@@ -9,6 +9,7 @@ import {
 
 import {
   ThreadListItemByIndexProvider,
+  ThreadListItemMorePrimitive,
   ThreadListItemPrimitive,
   ThreadListPrimitive,
   useAuiState,
@@ -620,24 +621,41 @@ export function LeftDrawer({
                           ) : null}
                           {!renaming && !confirming ? (
                             <div className="drawer__row-actions">
-                              <button
-                                type="button"
-                                className="bar__history-rename-open"
-                                aria-label={`Rename ${label}`}
-                                title={`Rename ${label}`}
-                                onClick={() => beginRename(conversation.id, conversation.title)}
-                              >
-                                <PencilIcon size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                className="bar__history-delete"
-                                aria-label={`Delete ${label}`}
-                                title={`Delete ${label}`}
-                                onClick={() => beginDelete(conversation.id)}
-                              >
-                                <TrashIcon size={14} />
-                              </button>
+                              {/* One keyboard-navigable menu per row instead of
+                                  two hand-built buttons; the rename editor and
+                                  the delete confirmation stay inline below. */}
+                              <ThreadListItemMorePrimitive.Root sharedFocusGroup>
+                                <ThreadListItemMorePrimitive.Trigger
+                                  className="bar__history-rename-open"
+                                  aria-label={`More actions for ${label}`}
+                                  title={`More actions for ${label}`}
+                                >
+                                  <MoreIcon size={14} />
+                                </ThreadListItemMorePrimitive.Trigger>
+                                <ThreadListItemMorePrimitive.Content
+                                  className="drawer__popover"
+                                  side="left"
+                                  align="start"
+                                  sideOffset={4}
+                                >
+                                  <ThreadListItemMorePrimitive.Item
+                                    className="drawer__popover-item"
+                                    onSelect={() =>
+                                      beginRename(conversation.id, conversation.title)
+                                    }
+                                  >
+                                    <PencilIcon size={14} />
+                                    <span className="drawer__popover-label">Rename</span>
+                                  </ThreadListItemMorePrimitive.Item>
+                                  <ThreadListItemMorePrimitive.Item
+                                    className="drawer__popover-item"
+                                    onSelect={() => beginDelete(conversation.id)}
+                                  >
+                                    <TrashIcon size={14} />
+                                    <span className="drawer__popover-label">Delete</span>
+                                  </ThreadListItemMorePrimitive.Item>
+                                </ThreadListItemMorePrimitive.Content>
+                              </ThreadListItemMorePrimitive.Root>
                             </div>
                           ) : null}
                           {confirming ? (

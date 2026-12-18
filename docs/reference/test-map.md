@@ -209,6 +209,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/assistant/quote.test.ts` | Exactly one copy: the composer strip is gone by the time the turn exists. |
 | `apps/studio/src/assistant/speech.test.ts` | — |
 | `apps/studio/src/assistant/starterCopy.test.ts` | The copy lint for the first-run starters (#316). |
+| `apps/studio/src/assistant/threadList.test.ts` | — |
 | `apps/studio/src/banners/BannerBridge.test.tsx` | jsdom reports `onLine: true`; the offline path needs to flip it and dispatch |
 | `apps/studio/src/banners/BannerProvider.test.tsx` | — |
 | `apps/studio/src/banners/BannerStack.test.tsx` | Scope to the banner itself: Radix also renders its own `role="status"` |
@@ -293,7 +294,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/customize/CustomizePage.test.tsx` | `com.acme/thing` installs as `thing`, so matching on the raw name would |
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | — |
 | `apps/studio/src/components/interview/answered.test.ts` | The answered record's pure mapping (issue #400). |
-| `apps/studio/src/components/layout/LeftDrawer.test.tsx` | Secondary actions stay tucked inside the Studio menu until requested. |
+| `apps/studio/src/components/layout/LeftDrawer.test.tsx` | A row's one overflow menu: open it, then pick the action by its name. */ |
 | `apps/studio/src/components/layout/ShellBar.test.tsx` | — |
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | The build table would otherwise name this `StudioBar.visual` after the file; |
 | `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | — |

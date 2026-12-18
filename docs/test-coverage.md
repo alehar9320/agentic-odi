@@ -153,6 +153,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/assistant/quote.test.ts` | `apps/studio/src/assistant/quote.ts` |
 | `apps/studio/src/assistant/speech.test.ts` | `apps/studio/src/assistant/speech.ts` |
 | `apps/studio/src/assistant/starterCopy.test.ts` | `apps/studio/src/assistant/StudioRuntime.tsx` |
+| `apps/studio/src/assistant/threadList.test.ts` | `apps/studio/src/assistant/threadList.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/banners/BannerBridge.test.tsx` | `apps/studio/src/banners/BannerBridge.tsx`<br>`apps/studio/src/banners/BannerProvider.tsx`<br>`apps/studio/src/banners/BannerStack.tsx` |
 | `apps/studio/src/banners/BannerProvider.test.tsx` | `apps/studio/src/banners/BannerProvider.tsx` |
 | `apps/studio/src/banners/BannerStack.test.tsx` | `apps/studio/src/banners/BannerProvider.tsx`<br>`apps/studio/src/banners/BannerStack.tsx`<br>`apps/studio/src/banners/types.ts` |
