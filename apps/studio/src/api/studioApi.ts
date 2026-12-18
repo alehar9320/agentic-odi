@@ -659,6 +659,42 @@ export function updateOutcome(
   );
 }
 
+export interface OutcomeSearchParams {
+  text?: string;
+  stage?: string;
+  confidence?: string;
+  minScore?: number;
+  jobId?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface OutcomeSearchResult {
+  items: Outcome[];
+  total: number;
+  facets: {
+    stage: Record<string, number>;
+    theme: Record<string, number>;
+    confidence: Record<string, number>;
+  };
+}
+
+/** Narrow the outcome library at the store (#680), not the loaded page. */
+export function searchOutcomes(
+  params: OutcomeSearchParams,
+  mcpUrl: string,
+): Promise<OutcomeSearchResult> {
+  const query = new URLSearchParams({ mcp_url: mcpUrl });
+  if (params.text) query.set("text", params.text);
+  if (params.stage) query.set("stage", params.stage);
+  if (params.confidence) query.set("confidence", params.confidence);
+  if (params.minScore !== undefined) query.set("min_score", String(params.minScore));
+  if (params.jobId) query.set("job_id", params.jobId);
+  if (params.limit !== undefined) query.set("limit", String(params.limit));
+  if (params.offset) query.set("offset", String(params.offset));
+  return getJson<OutcomeSearchResult>(`/api/outcomes/search?${query.toString()}`);
+}
+
 export function fetchOutcomeHistory(
   outcomeId: string,
   mcpUrl: string,

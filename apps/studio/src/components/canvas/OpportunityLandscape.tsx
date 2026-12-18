@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { fetchAlternativeLinks } from "../../api/studioApi";
+import {
+  fetchAlternativeLinks,
+  searchOutcomes,
+  type OutcomeSearchResult,
+} from "../../api/studioApi";
 import { canvasHasRecords, canvasStatus, keptByBrowserCaption, savedCopyCaption } from "../../lib/canvasProvenance";
 import {
   confidenceClass,
@@ -21,7 +25,7 @@ import {
 } from "../../lib/odi";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
-import type { Evidence, Outcome, OutcomeAlternativeLink } from "../../types";
+import type { Evidence, Outcome, OutcomeAlternativeLink, StudioError } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 import { ShareAction } from "../ShareAction";
 import { GhostMetrics, GhostOpportunityCards } from "../Skeletons";
@@ -38,6 +42,9 @@ type ViewMode = "matrix" | "cards" | "table";
  */
 const MATRIX_POINT_LIMIT = 200;
 
+/** Outcomes per store-backed page when narrowing (#680). */
+const SEARCH_PAGE_SIZE = 50;
+
 export function OpportunityLandscape() {
   const {
     canvasState,
@@ -50,7 +57,11 @@ export function OpportunityLandscape() {
     focusSubject,
     settings,
   } = useStudio();
-  const [underservedOnly, setUnderservedOnly] = useState(false);
+  const [scoreBand, setScoreBand] = useState<"all" | "underserved">("all");
+  const [stageFacet, setStageFacet] = useState("");
+  const [confidenceFacet, setConfidenceFacet] = useState("");
+  const [searchPage, setSearchPage] = useState(0);
+  const [searchRetryNonce, setSearchRetryNonce] = useState(0);
   const [workaroundOnly, setWorkaroundOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedOutcomeId, setSelectedOutcomeId] = useState<string | null>(
@@ -70,6 +81,16 @@ export function OpportunityLandscape() {
     links: OutcomeAlternativeLink[];
   } | null>(null);
   const [readFailureKey, setReadFailureKey] = useState<string | null>(null);
+  // The store-backed narrowing answer (#680), keyed by the query that produced
+  // it so a stale page is never drawn as the current narrowing's result.
+  const [serverRead, setServerRead] = useState<{
+    key: string;
+    result: OutcomeSearchResult;
+  } | null>(null);
+  const [serverFailure, setServerFailure] = useState<{
+    key: string;
+    error: StudioError;
+  } | null>(null);
 
   const canvas = canvasState.data;
   const sample = canvas?.source === "seed";
@@ -164,10 +185,22 @@ export function OpportunityLandscape() {
   // The average counts stored scores only.
   const averageScore = useMemo(() => scoredAverage(outcomes), [outcomes]);
 
-  const filteredOutcomes = useMemo(() => {
+  const localFiltered = useMemo(() => {
     return outcomes.filter((outcome) => {
-      if (underservedOnly && !isUnderserved(outcome.opportunity_score)) {
-        return false;
+      // A demonstration board cannot be narrowed (#680): on seed data the
+      // text/band controls explain instead of pretending to filter a store.
+      if (!sample) {
+        if (scoreBand === "underserved" && !isUnderserved(outcome.opportunity_score)) {
+          return false;
+        }
+        if (searchQuery.trim()) {
+          const query = searchQuery.toLowerCase();
+          const stmt = outcome.statement?.toLowerCase() ?? "";
+          const id = outcome.id?.toLowerCase() ?? "";
+          if (!(stmt.includes(query) || id.includes(query))) {
+            return false;
+          }
+        }
       }
       if (
         workaroundOnly &&
@@ -175,15 +208,80 @@ export function OpportunityLandscape() {
       ) {
         return false;
       }
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase();
-        const stmt = outcome.statement?.toLowerCase() ?? "";
-        const id = outcome.id?.toLowerCase() ?? "";
-        return stmt.includes(query) || id.includes(query);
-      }
       return true;
     });
-  }, [outcomes, underservedOnly, workaroundOnly, linksByOutcome, searchQuery]);
+  }, [outcomes, sample, scoreBand, workaroundOnly, linksByOutcome, searchQuery]);
+
+  const narrowing =
+    searchQuery.trim() !== "" || scoreBand !== "all" || stageFacet !== "" || confidenceFacet !== "";
+  const serverMode = narrowing && !sample && canvasState.kind === "ready";
+  const searchKey = JSON.stringify({
+    text: searchQuery.trim(),
+    band: scoreBand,
+    stage: stageFacet,
+    confidence: confidenceFacet,
+    page: searchPage,
+    mcp: settings.mcp_url,
+    retry: searchRetryNonce,
+  });
+
+
+  useEffect(() => {
+    if (!serverMode) return;
+    let cancelled = false;
+    void searchOutcomes(
+      {
+        text: searchQuery.trim() || undefined,
+        stage: stageFacet || undefined,
+        confidence: confidenceFacet || undefined,
+        minScore: scoreBand === "underserved" ? UNDERSERVED_THRESHOLD : undefined,
+        limit: SEARCH_PAGE_SIZE,
+        offset: searchPage * SEARCH_PAGE_SIZE,
+      },
+      settings.mcp_url,
+    )
+      .then((result) => {
+        if (cancelled) return;
+        setServerRead({ key: searchKey, result });
+        setServerFailure(null);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const shaped = (
+          error as { error?: StudioError }
+        )?.error;
+        setServerFailure({
+          key: searchKey,
+          error: shaped ?? {
+            code: "internal",
+            message: "The outcome search could not be completed.",
+            suggestion: "Check that the sidecar is running, then try again.",
+            retryable: true,
+          },
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // searchKey already stringifies every input this fetch reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverMode, searchKey]);
+
+  const serverResult = serverMode && serverRead?.key === searchKey ? serverRead.result : null;
+  const serverSearchFailed = serverMode && serverFailure?.key === searchKey;
+
+  // The list every view draws: the server's page while narrowing against the
+  // store, the canvas library otherwise. Workaround stays a local facet
+  // (alternative links are not part of the store query) in both modes.
+  const filteredOutcomes = useMemo(() => {
+    const base = serverMode ? (serverResult?.items ?? []) : localFiltered;
+    if (serverMode && workaroundOnly) {
+      return base.filter((outcome) =>
+        isOnlyWorkaround(outcome.id ? (linksByOutcome.get(outcome.id) ?? []) : []),
+      );
+    }
+    return base;
+  }, [serverMode, serverResult, localFiltered, workaroundOnly, linksByOutcome]);
 
   // One rule for every score on this canvas: compare the stored number, display the
   // rounded one. The sort, the underserved filter and the average all read
@@ -247,10 +345,14 @@ export function OpportunityLandscape() {
 
   const activeOutcome = useMemo(() => {
     if (selectedOutcomeId) {
-      return outcomes.find((o) => o.id === selectedOutcomeId) ?? null;
+      return (
+        outcomes.find((o) => o.id === selectedOutcomeId) ??
+        filteredOutcomes.find((o) => o.id === selectedOutcomeId) ??
+        null
+      );
     }
     return hoveredOutcome || sortedOutcomes[0] || null;
-  }, [selectedOutcomeId, outcomes, hoveredOutcome, sortedOutcomes]);
+  }, [selectedOutcomeId, outcomes, filteredOutcomes, hoveredOutcome, sortedOutcomes]);
 
   if (showEmpty) {
     return (
@@ -415,19 +517,51 @@ export function OpportunityLandscape() {
               placeholder="Search opportunities / outcomes by statement or ID..."
               value={searchQuery}
               disabled={isLoading && !hasRecords}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchPage(0);
+              }}
               style={{ width: "100%" }}
             />
           </div>
-          <label style={{ fontSize: "0.85rem", color: "var(--studio-text)", display: "flex", alignItems: "center", gap: 6, cursor: "pointer", userSelect: "none" }}>
-            <input
-              type="checkbox"
-              checked={underservedOnly}
+          <label style={{ fontSize: "0.85rem", color: "var(--studio-text)", display: "flex", alignItems: "center", gap: 6 }}>
+            Score band
+            <select
+              aria-label="Score band"
+              className="studio-input"
+              value={scoreBand}
               disabled={isLoading && !hasRecords}
-              onChange={(event) => setUnderservedOnly(event.target.checked)}
-              style={{ accentColor: "var(--studio-indigo)" }}
-            />
-            Show Underserved Only (&gt;10)
+              onChange={(event) => {
+                setScoreBand(event.target.value as "all" | "underserved");
+                setSearchPage(0);
+              }}
+            >
+              <option value="all">All scores</option>
+              <option value="underserved">Underserved (&gt;10)</option>
+            </select>
+          </label>
+          <label style={{ fontSize: "0.85rem", color: "var(--studio-text)", display: "flex", alignItems: "center", gap: 6 }}>
+            Recorded
+            <select
+              aria-label="Score recorded"
+              className="studio-input"
+              value={confidenceFacet}
+              disabled={isLoading && !hasRecords}
+              onChange={(event) => {
+                setConfidenceFacet(event.target.value);
+                setSearchPage(0);
+              }}
+            >
+              <option value="">
+                All{serverResult ? ` (${serverResult.facets.confidence.scored + serverResult.facets.confidence.unscored})` : ""}
+              </option>
+              <option value="scored">
+                Scored{serverResult ? ` (${serverResult.facets.confidence.scored})` : ""}
+              </option>
+              <option value="unscored">
+                Not scored{serverResult ? ` (${serverResult.facets.confidence.unscored})` : ""}
+              </option>
+            </select>
           </label>
           <label
             style={{ fontSize: "0.85rem", color: "var(--studio-text)", display: "flex", alignItems: "center", gap: 6, cursor: "pointer", userSelect: "none" }}
@@ -447,7 +581,7 @@ export function OpportunityLandscape() {
             />
             Only Workaround
           </label>
-          {searchQuery || underservedOnly || workaroundOnly ? (
+          {searchQuery || scoreBand !== "all" || stageFacet || confidenceFacet || workaroundOnly ? (
             <button
               type="button"
               className="studio-button"
@@ -455,8 +589,11 @@ export function OpportunityLandscape() {
               disabled={isLoading && !hasRecords}
               onClick={() => {
                 setSearchQuery("");
-                setUnderservedOnly(false);
+                setScoreBand("all");
+                setStageFacet("");
+                setConfidenceFacet("");
                 setWorkaroundOnly(false);
+                setSearchPage(0);
               }}
             >
               Clear Filters
@@ -465,9 +602,86 @@ export function OpportunityLandscape() {
         </div>
       )}
 
+      {sample && narrowing ? (
+        <p className="caption" role="status" style={{ marginBottom: 12 }}>
+          This demonstration board cannot be narrowed — it is not connected to a store.
+          Open the sidecar-backed Studio to search outcomes.
+        </p>
+      ) : null}
+
+      {serverMode && serverResult ? (
+        <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap", alignItems: "center" }}>
+          <span className="caption">Stage:</span>
+          <button
+            type="button"
+            className="studio-button"
+            style={{ fontSize: "0.78rem", padding: "4px 10px" }}
+            aria-pressed={stageFacet === ""}
+            onClick={() => {
+              setStageFacet("");
+              setSearchPage(0);
+            }}
+          >
+            {/* The stage facet is dimension-removed, so its values sum to the
+                count with *no* stage filter — the confidence facet would show
+                the selected stage's count instead (#680). */}
+            All ({Object.values(serverResult.facets.stage).reduce((sum, count) => sum + count, 0)})
+          </button>
+          {Object.entries(serverResult.facets.stage).map(([stage, count]) => (
+            <button
+              key={stage}
+              type="button"
+              className="studio-button"
+              style={{ fontSize: "0.78rem", padding: "4px 10px" }}
+              aria-pressed={stageFacet === stage}
+              onClick={() => {
+                setStageFacet(stageFacet === stage ? "" : stage);
+                setSearchPage(0);
+              }}
+            >
+              {stage} ({count})
+            </button>
+          ))}
+          <span className="caption">
+            Page {searchPage + 1} of {Math.max(1, Math.ceil(serverResult.total / SEARCH_PAGE_SIZE))} ·{" "}
+            {serverResult.total} outcomes
+          </span>
+          <button
+            type="button"
+            className="studio-button"
+            style={{ fontSize: "0.78rem", padding: "4px 10px" }}
+            aria-label="Previous page"
+            disabled={searchPage === 0}
+            onClick={() => setSearchPage((page) => Math.max(0, page - 1))}
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            className="studio-button"
+            style={{ fontSize: "0.78rem", padding: "4px 10px" }}
+            aria-label="Next page"
+            disabled={(searchPage + 1) * SEARCH_PAGE_SIZE >= serverResult.total}
+            onClick={() => setSearchPage((page) => page + 1)}
+          >
+            Next
+          </button>
+        </div>
+      ) : null}
+
       {isLoading && !hasRecords ? (
         <GhostOpportunityCards />
-      ) : canvasState.kind === "error" ? null : viewMode === "matrix" ? (
+      ) : canvasState.kind === "error" ? null : serverSearchFailed && serverFailure ? (
+        <FailurePanel
+          error={serverFailure.error}
+          onRetry={() => setSearchRetryNonce((nonce) => nonce + 1)}
+          retryText="retry"
+        />
+      ) : serverMode && !serverResult ? (
+        <p className="caption" role="status">
+          Searching the store…
+        </p>
+      ) : viewMode === "matrix" ? (
         <OpportunityPlot
           outcomes={filteredOutcomes}
           selectedOutcomeId={selectedOutcomeId}
