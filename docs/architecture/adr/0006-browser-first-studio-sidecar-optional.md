@@ -1,6 +1,6 @@
 # 0006 — Browser-first, sidecar-optional Studio
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-11-14
 
 ## Context
