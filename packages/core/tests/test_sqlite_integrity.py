@@ -558,19 +558,20 @@ def test_prune_keeps_the_newest_n(tmp_path, monkeypatch) -> None:
 def test_prune_never_deletes_one_per_day_for_a_week(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("AGENTIC_ODI_BACKUP_KEEP", raising=False)
     backups = tmp_path / "backups"
-    now = time.time()
+    # Use a fixed UTC noon timestamp to avoid midnight boundary issues and
+    # ensure stable, well-separated mtimes (1-hour gaps between slots).
+    now = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc)
+    now_ts = now.timestamp()
     for day in range(10):
         for slot in range(3):
             _aged_backup(
                 backups,
                 f"odi-2026010{day}-{slot}.db",
-                age_seconds=day * DAY + slot * 60,
-                now=now,
+                age_seconds=day * DAY + slot * 3600,  # 1-hour gaps avoid FS timestamp collisions
+                now=now_ts,
             )
 
-    recovery.prune_backups(
-        "/home/me/.agentic-odi/odi.db", keep=2, directory=backups, now=datetime.now(timezone.utc)
-    )
+    recovery.prune_backups("/home/me/.agentic-odi/odi.db", keep=2, directory=backups, now=now)
 
     remaining = {path.name for path in backups.glob("odi-*.db")}
     # The newest two survive outright, the newest of each of the last seven days
@@ -636,9 +637,12 @@ def test_a_non_numeric_keep_falls_back_to_the_default(tmp_path, monkeypatch) -> 
 
 def test_a_failed_unlink_does_not_raise(tmp_path, monkeypatch) -> None:
     backups = tmp_path / "backups"
-    now = time.time()
+    # Use a fixed timestamp with 1-hour gaps to avoid filesystem timestamp collisions.
+    now = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc).timestamp()
     for index in range(4):
-        _aged_backup(backups, f"odi-20260101T000{index:02d}Z.db", age_seconds=index * 60, now=now)
+        _aged_backup(
+            backups, f"odi-20260101T{index:02d}0000Z.db", age_seconds=index * 3600, now=now
+        )
     # The oldest snapshot is the one a keep=1 prune would remove first.
     stuck = min(backups.glob("odi-*.db"), key=lambda path: path.stat().st_mtime_ns)
     original = Path.unlink

@@ -10257,6 +10257,196 @@ textarea,
   opacity: 0.6;
 }
 
+/* Activity centre (#406): persistent notice history opened from the bar. */
+.activity {
+  position: fixed;
+  top: 56px;
+  right: 16px;
+  z-index: 2200;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 32px));
+  max-height: min(560px, calc(100vh - 80px));
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-dialog);
+}
+
+.activity__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.activity__title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.activity__header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.activity__mark-read,
+.activity__close,
+.activity__dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.activity__close,
+.activity__dismiss {
+  padding: 5px;
+}
+
+.activity__mark-read:hover,
+.activity__close:hover,
+.activity__dismiss:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.activity__mark-read:focus-visible,
+.activity__close:focus-visible,
+.activity__dismiss:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.activity__empty {
+  padding: 24px 14px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.activity__empty p {
+  margin: 0;
+}
+
+.activity__list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 14px 14px;
+  overflow-y: auto;
+}
+
+.activity__day-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.activity__day-label {
+  margin: 6px 0 0;
+  color: var(--faint);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.activity__item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.activity__item--dismissed {
+  opacity: 0.6;
+}
+
+.activity__item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.activity__item-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.activity__item-title {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.activity__severity {
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 600;
+}
+
+.activity__severity--info {
+  color: var(--accent);
+}
+
+.activity__severity--success {
+  color: var(--green);
+}
+
+.activity__severity--warning {
+  color: var(--amber);
+}
+
+.activity__severity--critical {
+  color: var(--red);
+}
+
+.activity__time {
+  color: var(--muted);
+  font-size: 0.66rem;
+}
+
+.activity__item-detail {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.activity__item-context {
+  margin: 0;
+  color: var(--faint);
+  font-size: 0.7rem;
+}
+
+.activity__item-actions {
+  flex: none;
+}
+
 /* The note the search box opened: marked like the evidence row search
    scrolled past. The amber matches the evidence row's own focus mark. */
 .memory-item.is-focused {

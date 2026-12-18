@@ -214,6 +214,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/banners/BannerStack.test.tsx` | Scope to the banner itself: Radix also renders its own `role="status"` |
 | `apps/studio/src/banners/BannerStack.visual.test.tsx` | The build table would otherwise name this `BannerStack.visual` after the test |
 | `apps/studio/src/banners/BannerToasts.test.tsx` | — |
+| `apps/studio/src/banners/activityStore.test.ts` | — |
 | `apps/studio/src/banners/catalog.test.ts` | A studio with no model chosen is the product working: the turn is carried |
 | `apps/studio/src/banners/store.test.ts` | — |
 | `apps/studio/src/bff/auth/session.test.ts` | — |
@@ -247,6 +248,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/ShareAction.test.tsx` | — |
 | `apps/studio/src/components/ShareSheet.test.tsx` | The primitive dismisses on a keydown it receives from the document, |
 | `apps/studio/src/components/SharedArtifact.test.tsx` | An ISO timestamp `ms` from now, so the expiry wording is stable in the test. */ |
+| `apps/studio/src/components/activity/ActivityCentre.test.tsx` | Mock useStudio |
 | `apps/studio/src/components/brief/BriefLens.test.tsx` | The brief sheet is the one place the document is read, so these tests hold it |
 | `apps/studio/src/components/canvas/CanvasSurfaces.visual.test.tsx` | The build table would otherwise name these after the file rather than the |
 | `apps/studio/src/components/canvas/Dashboard.test.tsx` | A signal from a month ago is in "All time" but not in "This week". |

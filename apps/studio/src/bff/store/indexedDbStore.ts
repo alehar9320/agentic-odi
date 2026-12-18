@@ -22,6 +22,7 @@ import {
   type StoredConversation,
   type StoredEvidence,
   type StoredJob,
+  type StoredNotice,
   type StoredOutcome,
   type StoredStep,
   type StoredTurn,
@@ -647,6 +648,7 @@ export class IndexedDbLocalStore implements LocalStore {
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "notices",
         ],
         "readwrite",
       );
@@ -662,8 +664,32 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("turns").clear(),
         tx.objectStore("interview_drafts").clear(),
         tx.objectStore("score_snapshots").clear(),
+        tx.objectStore("notices").clear(),
       ]);
       await tx.done;
+    });
+  }
+
+  async listNotices(): Promise<StoredNotice[]> {
+    const notices = await this.db.getAllFromIndex("notices", "by-at");
+    return notices.sort((left, right) => right.at.localeCompare(left.at));
+  }
+
+  async putNotice(notice: StoredNotice): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("notices", notice);
+    });
+  }
+
+  async deleteNotice(id: string): Promise<void> {
+    return this.write(async () => {
+      await this.db.delete("notices", id);
+    });
+  }
+
+  async clearNotices(): Promise<void> {
+    return this.write(async () => {
+      await this.db.clear("notices");
     });
   }
 

@@ -92,6 +92,7 @@ import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReaso
 import { deriveDeviceStatus, type DeviceStatus } from "./deviceStatus";
 import { LOCAL_BOARD_NOTE, isBrowserCanvas } from "../lib/canvasProvenance";
 import { isOnline } from "../lib/onlineStatus";
+import type { StoredNotice } from "../bff/store/types";
 import {
   PROBE_SETTINGS_DEBOUNCE_MS,
   createProbeScheduler,
@@ -708,6 +709,10 @@ export interface StudioContextValue {
   /** The evidence record a citation chip asked the Evidence lens to show. */
   focusedEvidenceId: string | null;
   focusEvidence: (evidenceId: string) => void;
+  /** Load activity notices from the local store. */
+  loadNotices: () => Promise<StoredNotice[]>;
+  /** Save activity notices to the local store. */
+  saveNotices: (notices: StoredNotice[]) => Promise<void>;
   /** The observation the search box asked the memory lens to show. */
   focusedObservationId: string | null;
   focusObservation: (observationId: string) => void;
@@ -1038,6 +1043,27 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const openRequestIdRef = useRef(0);
   /** The id of the newest turn on the wire; a steered cut-in takes it over (#410). */
   const liveTurnId = useRef<string | null>(null);
+
+  const loadNotices = useCallback(async (): Promise<StoredNotice[]> => {
+    try {
+      const store = await getStudioBff();
+      return await store.listNotices();
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const saveNotices = useCallback(async (noticesToSave: StoredNotice[]): Promise<void> => {
+    try {
+      const store = await getStudioBff();
+      for (const notice of noticesToSave) {
+        await store.putNotice(notice);
+      }
+    } catch {
+      /* storage failure - notice stays in memory */
+    }
+  }, []);
+
   /** The deferred connectivity probe, until the person speaks or the view unmounts. */
   const idleProbeRef = useRef<{ cancel: () => void } | null>(null);
   /**
@@ -3814,6 +3840,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       refreshSegments,
       focusedEvidenceId,
       focusEvidence,
+      loadNotices,
+      saveNotices,
       navigateTo,
       detail: regions.detail,
       openDetail,
@@ -3969,6 +3997,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       refreshSegments,
       focusedEvidenceId,
       focusEvidence,
+      loadNotices,
+      saveNotices,
       navigateTo,
       regions.detail,
       openDetail,

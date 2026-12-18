@@ -1,8 +1,9 @@
-import type { RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 
 import { PRODUCT_NAME } from "../../lib/brand";
 import { useStudio } from "../../state/StudioContext";
-import { PanelLeftIcon, PanelRightIcon, HomeIcon, SearchIcon } from "../icons";
+import { HistoryIcon, PanelLeftIcon, PanelRightIcon, HomeIcon, SearchIcon } from "../icons";
+import { ActivityCentre } from "../activity/ActivityCentre";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { ViewsMenu } from "./ViewsMenu";
 
@@ -40,6 +41,8 @@ export function ShellBar({
   const isOnHome =
     messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
   const showLeftToggle = !leftDrawerOpen || isMobile;
+  const [activityOpen, setActivityOpen] = useState(false);
+  const activityButtonRef = useRef<HTMLButtonElement>(null);
 
   return (
     <header className="bar bar--minimal">
@@ -86,6 +89,17 @@ export function ShellBar({
         >
           <SearchIcon size={17} />
         </button>
+        <button
+          ref={activityButtonRef}
+          type="button"
+          className="icon-button"
+          aria-label="Activity centre"
+          aria-expanded={activityOpen}
+          title="Activity centre"
+          onClick={() => setActivityOpen((open) => !open)}
+        >
+          <HistoryIcon size={17} />
+        </button>
         <UpdateIndicator />
         <div data-tour="views-menu">
           <ViewsMenu />
@@ -110,6 +124,12 @@ export function ShellBar({
           ? `${unreadSignalCount} new ${unreadSignalCount === 1 ? "notification" : "notifications"}`
           : ""}
       </p>
+
+      <ActivityCentre
+        isOpen={activityOpen}
+        onClose={() => setActivityOpen(false)}
+        triggerRef={activityButtonRef}
+      />
     </header>
   );
 }
