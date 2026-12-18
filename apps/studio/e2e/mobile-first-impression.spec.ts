@@ -8,7 +8,7 @@ const MOBILE_VIEWPORTS = [
 
 test.describe("mobile first-impression layout", () => {
   for (const viewport of MOBILE_VIEWPORTS) {
-    test(`keeps composer prominent and suggestions compact on ${viewport.name}`, async ({
+    test(`keeps composer prominent and shows starter cards as a grid on ${viewport.name}`, async ({
       page,
     }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -31,18 +31,25 @@ test.describe("mobile first-impression layout", () => {
       expect(shellBox!.height).toBeGreaterThanOrEqual(88);
       expect(inputBox!.height).toBeGreaterThanOrEqual(48);
 
-      // Suggestions must stay a single compact horizontal row, smaller than the composer.
-      expect(startersBox!.height).toBeLessThanOrEqual(60);
-      expect(shellBox!.height).toBeGreaterThan(startersBox!.height);
+      // Starter cards render as a single-column grid on mobile (3 cards × ~132px + gaps ≈ 418px).
+      expect(startersBox!.height).toBeGreaterThanOrEqual(380);
+      expect(startersBox!.height).toBeLessThanOrEqual(480);
+      expect(shellBox!.height).toBeGreaterThan(inputBox!.height);
 
-      // Every starter pill stays single-line.
-      const pills = page.locator(".composer__starters .suggestion--pill");
-      await expect(pills).toHaveCount(3);
+      // Every starter card shows title and preview (multi-line, min-height 132px).
+      const cards = page.locator(".composer__starters .suggestion--card");
+      await expect(cards).toHaveCount(3);
       for (let i = 0; i < 3; i += 1) {
-        const pillBox = await pills.nth(i).boundingBox();
-        expect(pillBox).not.toBeNull();
-        expect(pillBox!.height).toBeLessThanOrEqual(44);
+        const cardBox = await cards.nth(i).boundingBox();
+        expect(cardBox).not.toBeNull();
+        expect(cardBox!.height).toBeGreaterThanOrEqual(120);
+        expect(cardBox!.height).toBeLessThanOrEqual(160);
       }
+
+      // Landscape link button is present beneath the grid.
+      const landscapeLink = page.locator(".composer__starter--link");
+      await expect(landscapeLink).toBeVisible();
+      await expect(landscapeLink).toHaveText("Review opportunity landscape");
     });
   }
 });

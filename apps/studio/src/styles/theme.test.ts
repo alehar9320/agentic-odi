@@ -277,15 +277,13 @@ describe("mobile first-impression layout", () => {
     expect(block).toContain("justify-content: flex-end");
   });
 
-  it("renders starter suggestions as a single-row horizontal snap-scroll rail on mobile", () => {
+  it("renders starter cards as a single-column grid on mobile", () => {
     expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
     const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 4600);
     expect(block).toContain(".composer__starters");
-    expect(block).toContain("flex-wrap: nowrap");
-    expect(block).toContain("overflow-x: auto");
-    expect(block).toContain("scroll-snap-type: x proximity");
-    expect(block).toContain(".suggestion--pill");
-    expect(block).toContain("white-space: nowrap");
+    expect(block).toContain("grid-template-columns: 1fr");
+    expect(block).toContain(".suggestion--card");
+    expect(block).toContain("min-height: 132px");
   });
 
   it("does not force suggestion--pill to full width inside @media (max-width: 390px)", () => {
