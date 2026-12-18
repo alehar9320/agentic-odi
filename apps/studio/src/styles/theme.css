@@ -10235,6 +10235,38 @@ textarea,
   line-height: 1.4;
 }
 
+/* ------------------------------------------------------------------ */
+/* Code blocks: every snippet can be copied, revealed on hover/focus   */
+/* ------------------------------------------------------------------ */
+.code-block {
+  position: relative;
+}
+
+/* The control sits over the block, so the first line keeps clear of it instead
+   of running underneath the button while it is shown. */
+.code-block pre {
+  padding-right: 76px;
+}
+
+.code-block__copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+
+/* Kept focusable rather than display:none, so a keyboard user can reach it —
+   focusing the control is what reveals it. */
+.code-block:hover .code-block__copy,
+.code-block:focus-within .code-block__copy {
+  opacity: 1;
+}
+
 /* Batch scoring */
 .ui-card--scoring {
   border-color: rgba(129, 140, 248, 0.24);

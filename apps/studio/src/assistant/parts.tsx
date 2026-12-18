@@ -14,7 +14,11 @@ import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 
 import { formatFileSize, preparedAttachmentById } from "./attachments";
 import { CheckIcon, ChevronDownIcon, SparkIcon } from "../components/icons";
-import { mdPrimitiveComponents, mdRemarkPlugins } from "../components/chat/Markdown";
+import {
+  CopyableCode,
+  mdPrimitiveComponents,
+  mdRemarkPlugins,
+} from "../components/chat/Markdown";
 import { useStudio } from "../state/StudioContext";
 import type { Claim } from "../types";
 import type { UiNode } from "../ui/protocol";
@@ -150,9 +154,11 @@ export function ClaimText({ content, claims }: { content: string; claims: Claim[
       {blocks.map((block, index) => {
         if (block.kind === "code") {
           return (
-            <pre key={index} className="claim-text__code">
-              <code>{block.items[0]?.[0]?.text ?? ""}</code>
-            </pre>
+            <CopyableCode
+              key={index}
+              className="claim-text__code"
+              code={block.items[0]?.[0]?.text ?? ""}
+            />
           );
         }
         if (block.kind === "heading") {

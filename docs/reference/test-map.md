@@ -239,6 +239,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/BlockedReasonNote.test.tsx` | Setup renders in the chat stage, which Customize replaces while it is |
 | `apps/studio/src/components/BootFailurePage.test.tsx` | — |
 | `apps/studio/src/components/ChangelogModal.test.tsx` | The primitive dismisses on a keydown it receives from the document, |
+| `apps/studio/src/components/FailurePanel.test.tsx` | — |
 | `apps/studio/src/components/FailurePanel.visual.test.tsx` | The build table would otherwise name this `FailurePanel.visual` after the |
 | `apps/studio/src/components/LinkPreview.test.tsx` | The id is truncated to a short prefix; assert on the prefix rather than |
 | `apps/studio/src/components/OdiMascot.test.tsx` | Smoothing is what we want on a curved mark; crisp edges would snap the |
@@ -272,6 +273,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/Composer.test.tsx` | Main replaced the hint row's static local-mode phrase with the |
 | `apps/studio/src/components/chat/Conversation.test.tsx` | The clamp reads real layout, which jsdom does not compute. Each test that |
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | — |
+| `apps/studio/src/components/chat/CopyableCode.test.tsx` | — |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |
 | `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | — |
 | `apps/studio/src/components/chat/LocalIntelligenceStatus.test.tsx` | — |
@@ -372,6 +374,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/swUpdate.test.ts` | A worker whose state a test drives. */ |
 | `apps/studio/src/lib/theme.test.ts` | The provider keeps a subscription open and passes what it holds, so a |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — |
+| `apps/studio/src/lib/useCopyConfirmation.test.ts` | The first timer would have fired at 1600ms; the second copy restarts it. |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | The preference is live, not read once at mount: toggling the OS setting has |
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |
 | `apps/studio/src/lib/windowState.test.ts` | #962: the desktop app opens focused, not sprawling, and remembers the size |
@@ -385,6 +388,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/state/canvas/CanvasContext.test.tsx` | The split (#505) is only real if the two values move independently: a canvas |
 | `apps/studio/src/state/connection.test.ts` | A rejected key arrives from the sidecar's probe as the SDK's own text. It is |
 | `apps/studio/src/state/deviceStatus.test.ts` | A probed list shaped like the registry's: every id present, all unavailable. */ |
+| `apps/studio/src/state/notices/NoticesContext.test.tsx` | — |
 | `apps/studio/src/state/probeBreaker.test.ts` | A controllable clock, so the breaker's window is tested without waiting. */ |
 | `apps/studio/src/state/regions.test.ts` | The navigation contract from #735, proved without a renderer: |
 | `apps/studio/src/state/scheduleProbe.test.ts` | A document whose visibility the test drives, and which records its listeners. */ |

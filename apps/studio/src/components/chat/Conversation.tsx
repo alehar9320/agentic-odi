@@ -37,6 +37,7 @@ import {
 } from "../../assistant/parts";
 import { downloadMarkdown, messageFilename, messageToMarkdown } from "../../lib/export";
 import { formatDayHeading, formatTurnTime, startsNewDay } from "../../lib/relativeTime";
+import { COPY_CONFIRMATION_MS } from "../../lib/useCopyConfirmation";
 import { useStudio } from "../../state/StudioContext";
 import { DEFAULT_USER_PROFILE } from "../../lib/profile";
 import { UserAvatar } from "../profile/UserAvatar";
@@ -255,6 +256,7 @@ function AssistantMessage() {
             ) : null}
             <ActionBarPrimitive.Copy
               className="quiet-action"
+              copiedDuration={COPY_CONFIRMATION_MS}
               aria-label={copied ? "Reply copied" : "Copy reply"}
             >
               {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}

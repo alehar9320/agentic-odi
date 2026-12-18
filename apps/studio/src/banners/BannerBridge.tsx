@@ -106,7 +106,13 @@ export function useBannerActionDispatcher(): {
 } {
   const { dismiss } = useBanner();
   const updateService = useUpdateServiceOptional();
-  const { recheckConnections, openSetup, exportWorkspace, ask } = useStudio();
+  const {
+    recheckConnections,
+    openSetup,
+    exportWorkspace,
+    dismissToast,
+    ask,
+  } = useStudio();
 
   function onAction(action: BannerActionId) {
     switch (action) {
@@ -133,13 +139,19 @@ export function useBannerActionDispatcher(): {
     }
   }
 
-function onDismiss(id: string) {
+  function onDismiss(id: string) {
     // The update offer is once per page: dismissing it must not bring it back on
     // the next render, and it must never loop.
     if (id === "app-update-ready") {
       dismissAppUpdate();
     } else if (id === "update-ready") {
       updateService?.dismiss();
+    }
+    // An error banner is a toast the person chose to close. Clearing only the
+    // banner would leave the toast alive, so the bridge would raise it again on
+    // the next render and the dismissal would not stick.
+    if (id.startsWith("toast-")) {
+      dismissToast(Number(id.slice("toast-".length)));
     }
     dismiss(id);
   }
