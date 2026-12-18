@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { greetingCandidates } from "../../lib/greeting";
 import { isUnderserved } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 
 /**
  * The empty state.
@@ -11,7 +12,8 @@ import { useStudio } from "../../state/StudioContext";
  * lives in LeftDrawer, and starter prompts live below the composer.
  */
 export function Hero() {
-  const { displayName, canvas, llmHealth, brief } = useStudio();
+  const { displayName, llmHealth, brief } = useStudio();
+  const { canvas } = useCanvasState();
 
   const jobs = canvas?.jobs.length ?? 0;
   const outcomes = canvas?.outcomes.length ?? 0;

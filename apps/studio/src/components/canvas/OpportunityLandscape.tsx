@@ -21,6 +21,7 @@ import {
 } from "../../lib/odi";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasActions, useCanvasState } from "../../state/canvas/CanvasContext";
 import type { Evidence, Outcome, OutcomeAlternativeLink } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 import { ShareAction } from "../ShareAction";
@@ -39,17 +40,10 @@ type ViewMode = "matrix" | "cards" | "table";
 const MATRIX_POINT_LIMIT = 200;
 
 export function OpportunityLandscape() {
-  const {
-    canvasState,
-    canvasCached,
-    deleteThesis,
-    openPanel,
-    refreshCanvas,
-    theses,
-    focusedSubject,
-    focusSubject,
-    settings,
-  } = useStudio();
+  const { deleteThesis, openPanel, theses, focusedSubject, focusSubject, settings } =
+    useStudio();
+  const { canvasState, canvasCached } = useCanvasState();
+  const { refreshCanvas } = useCanvasActions();
   const [underservedOnly, setUnderservedOnly] = useState(false);
   const [workaroundOnly, setWorkaroundOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
