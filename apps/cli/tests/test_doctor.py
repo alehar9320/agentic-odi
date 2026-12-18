@@ -184,20 +184,22 @@ def test_get_reports_http_error_status_as_failure(monkeypatch) -> None:
     monkeypatch.setattr(
         doctor.httpx,
         "get",
-        lambda url, timeout=None: doctor.httpx.Response(500, json={"error": {"message": "boom"}}),
+        lambda url, timeout=None, **_kw: doctor.httpx.Response(
+            500, json={"error": {"message": "boom"}}
+        ),
     )
 
     ok, payload = doctor._get("http://x/health", 0.1)
 
     assert ok is False
-    assert payload == {"error": {"message": "boom"}}
+    assert payload == "HTTP 500: boom"
 
 
 def test_get_reports_success_status(monkeypatch) -> None:
     monkeypatch.setattr(
         doctor.httpx,
         "get",
-        lambda url, timeout=None: doctor.httpx.Response(200, json={"status": "ok"}),
+        lambda url, timeout=None, **_kw: doctor.httpx.Response(200, json={"status": "ok"}),
     )
 
     assert doctor._get("http://x/health", 0.1) == (True, {"status": "ok"})
@@ -207,30 +209,35 @@ def test_get_reports_text_error_body_as_failure(monkeypatch) -> None:
     monkeypatch.setattr(
         doctor.httpx,
         "get",
-        lambda url, timeout=None: doctor.httpx.Response(404, text="nope"),
+        lambda url, timeout=None, **_kw: doctor.httpx.Response(404, text="nope"),
     )
 
-    assert doctor._get("http://x/health", 0.1) == (False, "nope")
+    assert doctor._get("http://x/health", 0.1) == (False, "HTTP 404: nope")
 
 
 def test_post_reports_http_error_status_as_failure(monkeypatch) -> None:
     monkeypatch.setattr(
         doctor.httpx,
         "post",
-        lambda url, json=None, timeout=None: doctor.httpx.Response(503, json={"healthy": False}),
+        lambda url, json=None, timeout=None, **_kw: doctor.httpx.Response(
+            503, json={"healthy": False}
+        ),
     )
 
     ok, payload = doctor._post("http://x/api/health/llm", {}, 0.1)
 
     assert ok is False
-    assert payload == {"healthy": False}
+    assert "503" in payload
+    assert "healthy" in payload
 
 
 def test_post_reports_success_status(monkeypatch) -> None:
     monkeypatch.setattr(
         doctor.httpx,
         "post",
-        lambda url, json=None, timeout=None: doctor.httpx.Response(200, json={"healthy": True}),
+        lambda url, json=None, timeout=None, **_kw: doctor.httpx.Response(
+            200, json={"healthy": True}
+        ),
     )
 
     assert doctor._post("http://x/api/health/llm", {}, 0.1) == (True, {"healthy": True})
@@ -575,9 +582,13 @@ class _Response:
 
 
 def test_http_helpers_return_json_text_and_transport_errors(monkeypatch):
-    monkeypatch.setattr(doctor.httpx, "get", lambda url, timeout: _Response({"ok": True}))
     monkeypatch.setattr(
-        doctor.httpx, "post", lambda url, json, timeout: _Response(None, text="pong")
+        doctor.httpx, "get", lambda url, timeout=None, **kw: _Response({"ok": True})
+    )
+    monkeypatch.setattr(
+        doctor.httpx,
+        "post",
+        lambda url, json=None, timeout=None, **kw: _Response(None, text="pong"),
     )
 
     assert doctor._get("http://x", 0.01) == (True, {"ok": True})
@@ -590,6 +601,93 @@ def test_http_helpers_return_json_text_and_transport_errors(monkeypatch):
     monkeypatch.setattr(doctor.httpx, "post", refuse)
     assert doctor._get("http://x", 0.01)[0] is False
     assert doctor._post("http://x", {}, 0.01)[0] is False
+
+
+def test_http_helpers_attach_the_studio_token_when_present(monkeypatch, tmp_path):
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    seen: dict[str, object] = {}
+
+    def fake_get(url, timeout=None, **kwargs):
+        seen.update(kwargs)
+        return _Response({"ok": True})
+
+    monkeypatch.setattr(doctor.httpx, "get", fake_get)
+
+    assert doctor._get("http://x", 0.01) == (True, {"ok": True})
+    assert seen["headers"] == {"Authorization": "Bearer tok123"}
+
+
+def test_http_helpers_send_no_authorization_without_a_token_file(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "absent-token"))
+    seen: dict[str, object] = {}
+
+    def fake_get(url, timeout=None, **kwargs):
+        seen.update(kwargs)
+        return _Response({"ok": True})
+
+    monkeypatch.setattr(doctor.httpx, "get", fake_get)
+
+    assert doctor._get("http://x", 0.01) == (True, {"ok": True})
+    assert "Authorization" not in seen.get("headers", {})
+
+
+def test_http_helpers_surface_an_http_error_status(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "absent-token"))
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None, **kw: _Response(
+            {"error": {"message": "Unauthorized"}}, status_code=401
+        ),
+    )
+    monkeypatch.setattr(
+        doctor.httpx,
+        "post",
+        lambda url, json=None, timeout=None, **kw: _Response(
+            None, text="server boom", status_code=500
+        ),
+    )
+
+    ok, payload = doctor._get("http://x", 0.01)
+    assert ok is False
+    assert "401" in payload
+    assert "Unauthorized" in payload
+
+    ok, payload = doctor._post("http://x", {}, 0.01)
+    assert ok is False
+    assert "500" in payload
+    assert "server boom" in payload
+
+
+def test_http_helpers_never_echo_the_token_from_an_error_body(monkeypatch, tmp_path):
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None, **kw: _Response(
+            {"error": {"message": "bad header: Bearer tok123"}}, status_code=401
+        ),
+    )
+
+    ok, payload = doctor._get("http://x", 0.01)
+
+    assert ok is False
+    assert "tok123" not in payload
+    assert "***" in payload
+
+
+def test_studio_api_warns_with_the_status_when_the_probe_is_rejected(monkeypatch):
+    studio = doctor.StudioState(reachable=True)
+    monkeypatch.setattr(doctor, "_get", lambda url, timeout: (False, "HTTP 401: Unauthorized"))
+
+    check = doctor.check_studio_api(studio, 0.01, offline=False)
+
+    assert check.status == "warn"
+    assert "401" in (check.detail or "")
 
 
 def test_a_malformed_port_in_a_url_is_not_a_port():

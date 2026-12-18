@@ -252,28 +252,84 @@ def _tcp(host: str, port: int, timeout: float) -> tuple[bool, str]:
         return False, f"{type(exc).__name__}: {exc}"
 
 
-def _get(url: str, timeout: float) -> tuple[bool, Any]:
+def _studio_token() -> str | None:
+    """The issued studio token, or ``None`` when none has been written.
+
+    Load-only (doctor never mints): reads the same env/path convention as
+    every other local client. PR #1463 moves this into
+    ``agentic_odi_core.settings.load_studio_token``; doctor swaps to it on
+    rebase.
+    """
+    env = os.environ.get("AGENTIC_ODI_STUDIO_TOKEN")
+    path = Path(env) if env else Path.home() / ".config" / "agentic-odi" / "studio-token"
     try:
-        response = httpx.get(url, timeout=timeout)
-    except httpx.HTTPError as exc:
-        return False, f"{type(exc).__name__}: {exc}"
+        token = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return token or None
+
+
+def _studio_headers(token: str | None) -> dict[str, str]:
+    """The bearer header for ``token``, or ``{}`` when there is none."""
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def _scrub(text: str, token: str | None) -> str:
+    """Replace the token wherever it reached text, so doctor never echoes it.
+
+    A gated sidecar quotes the request in some error bodies; the bearer value
+    must not travel from there into a check summary or a remedy.
+    """
+    return text.replace(token, "***") if token else text
+
+
+def _unwrap(response: httpx.Response, token: str | None = None) -> tuple[bool, Any]:
+    """Success payload, or a failure naming the HTTP status.
+
+    A gated sidecar answers 401 with a JSON error body; parsing that as a
+    successful payload made doctor false-pass `studio.api` and
+    false-fail MCP reachability, so status is surfaced before any parsing.
+    """
+    if response.status_code >= 400:
+        detail = ""
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = None
+        if isinstance(payload, dict):
+            error = payload.get("error")
+            if isinstance(error, dict) and error.get("message"):
+                detail = str(error["message"])
+            elif payload.get("message"):
+                detail = str(payload["message"])
+        if not detail:
+            detail = (response.text or "").strip()[:200]
+        detail = _scrub(detail, token)
+        suffix = f": {detail}" if detail else ""
+        return False, f"HTTP {response.status_code}{suffix}"
     try:
-        payload: Any = response.json()
+        payload = response.json()
     except ValueError:
         payload = response.text
     return response.status_code < 400, payload
+
+
+def _get(url: str, timeout: float) -> tuple[bool, Any]:
+    token = _studio_token()
+    try:
+        response = httpx.get(url, headers=_studio_headers(token), timeout=timeout)
+    except httpx.HTTPError as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+    return _unwrap(response, token)
 
 
 def _post(url: str, body: dict[str, Any], timeout: float) -> tuple[bool, Any]:
+    token = _studio_token()
     try:
-        response = httpx.post(url, json=body, timeout=timeout)
+        response = httpx.post(url, json=body, headers=_studio_headers(token), timeout=timeout)
     except httpx.HTTPError as exc:
         return False, f"{type(exc).__name__}: {exc}"
-    try:
-        payload: Any = response.json()
-    except ValueError:
-        payload = response.text
-    return response.status_code < 400, payload
+    return _unwrap(response, token)
 
 
 def _url_port(url: str) -> int | None:
