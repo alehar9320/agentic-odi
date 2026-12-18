@@ -97,6 +97,7 @@ export default defineConfig({
         /pr-screenshots\.spec\.ts/,
         /visual\.spec\.ts/,
         /no-sidecar\.spec\.ts$/,
+        /promote\.spec\.ts$/,
       ],
     },
     {
