@@ -38,13 +38,16 @@ LLM directly; the sidecar is its only backend.
   `mcp/connector.py:78-89`). The app stores names, not values.
 - **OAuth tokens.** FastMCP's client cache is in memory for the life of one CLI
   process, so an OAuth connector may ask for consent again on the next command.
-- **The per-install sidecar token.** 32 random URL-safe bytes at
-  `~/.config/agentic-odi/studio-token` (override with
+- **The per-install sidecar token.** 32 random URL-safe bytes in the profile
+  directory (`studio-token` under `config_dir()` — `$XDG_CONFIG_HOME/agentic-odi/`
+  when set, else `~/.config/agentic-odi/`; override with
   `AGENTIC_ODI_STUDIO_TOKEN`, which names the file, not the value), issued
-  lazily by whichever local process starts first and reused by the rest
-  (`apps/studio-api/src/agentic_odi_studio_api/studio/paths.py`). It is a
-  shared local secret, not an identity: every holder of the file has the same
-  rights.
+  lazily by whichever local process starts first and reused by the rest.
+  Path resolution, loading, and issuance are one implementation in
+  `agentic_odi_core.settings` (`studio_token_path` / `load_studio_token` /
+  `issue_studio_token`); the sidecar, MCP server, and CLI delegate to it. It
+  is a shared local secret, not an identity: every holder of the file has the
+  same rights.
 - **MCP URL.** A request argument or `AGENTIC_ODI_MCP_URL`; not a secret.
 
 ## What crosses each wire
@@ -75,11 +78,11 @@ LLM directly; the sidecar is its only backend.
   `Authorization: Bearer <token>` with the issued key. `/health` and the static
   shell stay open, because the deployment's readiness probe and the browser's
   first request need them. The comparison is constant-time, and the token is
-  never read from a URL or a query string. The token file at
-  `~/.config/agentic-odi/studio-token` is written with mode `0o600` inside a
-  `0o700` directory regardless of the process umask, and a token that was
-  issued before that fix is tightened on read without being rotated
-  (`paths.py:TOKEN_FILE_MODE`, `paths.py:_tighten`).
+  never read from a URL or a query string. The token file in the profile
+  directory is written with mode `0o600` inside a `0o700` directory
+  regardless of the process umask, and a token that was issued before that
+  fix is tightened on read without being rotated
+  (`agentic_odi_core.settings:TOKEN_FILE_MODE`, `load_studio_token`).
 - **CORS allow-list.** The sidecar accepts `tauri://localhost`,
   `localhost:5173`, `127.0.0.1:5173`, `localhost:8100`, and `127.0.0.1:8100`,
   without credentials (`app.py:38-45`, `:211-213`).
