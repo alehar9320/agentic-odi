@@ -337,6 +337,10 @@ export function LeftDrawer({
   // the shortcut is inert, and a dialog owns its own keys.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      // A held key repeats; one press is one export, not a download per repeat.
+      if (event.repeat) {
+        return;
+      }
       const modifier = event.metaKey || event.ctrlKey;
       if (!modifier || !event.shiftKey || event.altKey) {
         return;
@@ -609,8 +613,10 @@ export function LeftDrawer({
                                       it says nothing rather than "0 turns". */}
                                   {conversation.turn_count > 0 ? (
                                     <span className="bar__history-meta">
-                                      {formatRelativeTime(conversation.updated_at)} ·{" "}
-                                      {conversation.turn_count}{" "}
+                                      <time dateTime={conversation.updated_at}>
+                                        {formatRelativeTime(conversation.updated_at)}
+                                      </time>{" "}
+                                      · {conversation.turn_count}{" "}
                                       {conversation.turn_count === 1 ? "turn" : "turns"}
                                     </span>
                                   ) : null}
@@ -758,6 +764,7 @@ export function LeftDrawer({
                   className="drawer__popover-item"
                   disabled={messages.length === 0}
                   onSelect={exportConversation}
+                  aria-keyshortcuts="Meta+Shift+E"
                 >
                   <FileIcon size={15} />
                   <span className="drawer__popover-label">Export → Markdown</span>
