@@ -103,9 +103,21 @@ export async function waitForStudioReady(page: Page): Promise<void> {
   await expect(composer.or(connectorSuggestion(page))).toBeVisible({
     timeout: READY_TIMEOUT_MS,
   });
-  // Also covers an offer that renders after its listing arrives, rather than
-  // with the first paint, which would otherwise open over the next click.
-  await dismissConnectorSuggestion(page);
+  // The offer can render after the composer (and the composer can render
+  // behind it). Answer it whenever it appears and wait for it to be gone
+  // before calling the shell ready; a spec that measures a bar under a modal
+  // is measuring the wrong thing.
+  await expect
+    .poll(
+      async () => {
+        if (await connectorSuggestion(page).isVisible().catch(() => false)) {
+          await dismissConnectorSuggestion(page);
+        }
+        return !(await connectorSuggestion(page).isVisible().catch(() => false));
+      },
+      { timeout: 10_000, intervals: [100, 250, 500] },
+    )
+    .toBe(true);
 
   await expect(composer).toBeVisible({ timeout: READY_TIMEOUT_MS });
 }
