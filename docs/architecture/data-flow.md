@@ -223,6 +223,17 @@ sidecar actually returned (a 422, `mcp_unreachable`, a rejected key) is not a
 transport failure and is shown as-is: falling back would hide the reason and
 leave two copies of the truth.
 
+Promotion is a write with the same seam. `promoteEvidence` goes through
+`queuedWrite`: the sidecar's `/api/evidence/{id}/promote` answers when it is
+reachable, and a browser-only Studio calls `LocalDataService.promoteEvidence`.
+It reproduces `ODIService.promote_evidence` — a job takes its label from the
+payload name, the evidence name, or the first non-blank line; an outcome is
+scored from confidence-weighted inputs (`claimed` weighs half, `verified` all,
+never below 1), linked back to the evidence row, and a quote promotes at most
+once unless `force` asks for a second opportunity. The fixture generated from
+core (`packages/core/tests/fixtures/promote-evidence.json`) pins that parity, and
+`apps/studio/src/bff/data/promote.test.ts` replays it.
+
 ### Schema migrations
 
 A schema change is a new numbered migration, never an edit to an old one. Both
