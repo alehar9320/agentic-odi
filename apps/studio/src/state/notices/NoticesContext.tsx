@@ -3,6 +3,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -51,6 +52,11 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [dismissedSidecarNotice, setDismissedSidecarNoticeState] = useState<boolean>(loadSidecarNoticeDismissed());
   const toastId = useRef(0);
+  // Auto-dismiss timers, keyed by toast id. Cleared when a toast is dismissed
+  // early and on unmount, so a callback can never fire after the provider (or
+  // its test environment) is gone -- it would call setState against a torn-down
+  // tree (`window is not defined` under jsdom) and leak past unmount in prod.
+  const timers = useRef(new Map<number, ReturnType<typeof window.setTimeout>>());
 
   const pushToast = useCallback(
     (
@@ -69,17 +75,32 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
           ...(options?.durationMs ? { durationMs: options.durationMs } : {}),
         },
       ]);
-      window.setTimeout(() => {
+      const handle = window.setTimeout(() => {
+        timers.current.delete(id);
         setToasts((prev) => prev.filter((toast) => toast.id !== id));
       }, options?.durationMs ?? 6000);
+      timers.current.set(id, handle);
       return id;
     },
     [],
   );
 
   const dismissToast = useCallback((id: number) => {
+    const handle = timers.current.get(id);
+    if (handle !== undefined) {
+      window.clearTimeout(handle);
+      timers.current.delete(id);
+    }
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
   }, []);
+
+  useEffect(
+    () => () => {
+      timers.current.forEach((handle) => window.clearTimeout(handle));
+      timers.current.clear();
+    },
+    [],
+  );
 
   const setDismissedSidecarNotice = useCallback((dismissed: boolean) => {
     setDismissedSidecarNoticeState(dismissed);
