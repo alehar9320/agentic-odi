@@ -118,7 +118,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Run Mypy
-        run: uv run mypy apps brand packages
+        run: uv run mypy apps brand packages scripts
 
       - name: Run Mypy (website)
         run: uv run --directory website mypy .
@@ -156,7 +156,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Run Bandit
-        run: uv run bandit -c pyproject.toml -r apps packages
+        run: uv run bandit -c pyproject.toml -r apps packages scripts
 
       - name: Run Bandit (website)
         run: uv run bandit -c pyproject.toml -r website/
