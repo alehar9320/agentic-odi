@@ -96,6 +96,30 @@ Environment variables: `AGENTIC_ODI_INSTALL_DIR` (override install root),
 `XDG_DATA_HOME`, `XDG_BIN_HOME`. The default backend is `local`
 (`--backend local`); no MCP server is required.
 
+## Desktop app bundles
+
+The Tauri app ships both Python sidecars as frozen PyInstaller onedir bundles
+under the app's resources, so a downloaded `.dmg`, `.deb`, or `.msi` serves
+live data on `127.0.0.1:8100` with no repository checkout and no `uv`.
+
+`scripts/build_sidecars.sh` freezes the two entrypoints
+(`packaging/pyinstaller/studio_api.spec`, `packaging/pyinstaller/mcp_server.spec`)
+into `apps/studio/src-tauri/resources/sidecars/<target-triple>/`, and
+`bundle.resources` copies that directory into the installed app. On macOS it
+signs every nested Mach-O file with `APPLE_SIGNING_IDENTITY` (or ad-hoc) before
+the outer bundle is signed.
+
+At launch the shell prefers the bundled sidecars, then `AGENTIC_ODI_REPO_ROOT`,
+then a repository walk from the cwd, and finally the standalone experience. In
+bundled mode both children receive `AGENTIC_ODI_DB` and `AGENTIC_ODI_STUDIO_DB`
+pointing at the OS app-data directory, and quitting the app stops both.
+
+`scripts/verify_bundled_sidecar.sh` is the release proof: it launches the built
+`.app` from a temporary cwd with no `uv` on `PATH`, polls
+`http://127.0.0.1:8100/health` for a 200, then quits and asserts both child
+processes are gone. The `sidecar-proof` job in `.github/workflows/tauri-release.yml`
+runs it before `build` and `manifest`.
+
 ## Unsigned binaries
 
 macOS may quarantine downloaded binaries:

@@ -197,24 +197,85 @@ jobs:
           if-no-files-found: ignore
           path: /tmp/studio-update-e2e/
 
+  sidecar-proof:
+    # #1452: an installed bundle must serve live data with no repo and no `uv`.
+    # Build the macOS app with its frozen sidecars and prove `/health` answers
+    # from the bundled binaries; `build` and `manifest` wait for this.
+    needs: resolve
+    if: needs.resolve.outputs.should_build == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/studio/src-tauri -> target
+
+      - name: Freeze the sidecars
+        env:
+          TARGET: aarch64-apple-darwin
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: bash scripts/build_sidecars.sh
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: apps/studio
+
+      - name: Build the app bundle
+        working-directory: apps/studio
+        run: npx tauri build --target aarch64-apple-darwin --bundles app
+
+      - name: Prove the bundled sidecar answers with no repo and no uv
+        run: bash scripts/verify_bundled_sidecar.sh
+
+      - name: Upload the proof log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sidecar-proof-log
+          if-no-files-found: ignore
+          path: |
+            apps/studio/src-tauri/target/**/release/bundle/macos/*.app/Contents/MacOS/*.log
+
   build:
-    needs: [resolve, preflight, updater-proof]
-    # The proof above has to have said yes: this job is the one that attaches and
-    # publishes the bundles, so it is the last place a release can still be stopped.
+    needs: [resolve, preflight, updater-proof, sidecar-proof]
+    # The proofs above have to have said yes: this job is the one that attaches
+    # and publishes the bundles, so it is the last place a release can still be
+    # stopped.
     if: ${{ needs.resolve.outputs.should_build == 'true'
-      && needs.updater-proof.result == 'success' }}
+      && needs.updater-proof.result == 'success'
+      && needs.sidecar-proof.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: ubuntu-22.04
             args: ""
+            triple: x86_64-unknown-linux-gnu
           - platform: macos-latest
             args: "--target aarch64-apple-darwin"
+            triple: aarch64-apple-darwin
           - platform: macos-latest
             args: "--target x86_64-apple-darwin"
+            triple: x86_64-apple-darwin
           - platform: windows-latest
             args: ""
+            triple: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 90
     steps:
@@ -295,6 +356,19 @@ jobs:
               } >> "$GITHUB_ENV"
             fi
           done
+
+      # Freeze both Python sidecars before Tauri bundles the app, so
+      # `bundle.resources` copies real binaries into the installed app.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+
+      - name: Freeze and stage the sidecars
+        shell: bash
+        env:
+          TARGET: ${{ matrix.triple }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: bash scripts/build_sidecars.sh
 
       # The release already exists (release-please cuts it for the tag), so this
       # attaches the desktop bundles to it and publishes it — no draft is left

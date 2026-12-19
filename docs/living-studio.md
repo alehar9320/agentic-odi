@@ -1125,9 +1125,14 @@ decorations, fullscreen, and visibility stay the shell's business, and a stale
 > ```
 >
 > The Tauri CLI ships as the `@tauri-apps/cli` npm dev dependency
-> (`npm --prefix apps/studio run tauri`). The sidecar is launched with
-> `uv run python -m …` from the repository root; if the app cannot locate the
-> repo root, set `AGENTIC_ODI_REPO_ROOT`.
+> (`npm --prefix apps/studio run tauri`). The shell looks for a sidecar in one
+> order: the frozen binaries bundled under `resources/sidecars/<target-triple>/`,
+> then `AGENTIC_ODI_REPO_ROOT`, then a repo walk from the cwd, then standalone.
+> A bundled build writes `odi.db` and `studio.db` under the OS app-data
+> directory (`AGENTIC_ODI_DB` / `AGENTIC_ODI_STUDIO_DB`), so an installed app
+> never writes next to the folder it was launched from. A missing or incomplete
+> bundle logs the gap and falls back to standalone; it never reports a healthy
+> sidecar it did not start.
 
 ## Desktop signing & updater secrets
 
