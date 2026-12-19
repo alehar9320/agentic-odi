@@ -78,6 +78,23 @@ describe("job CRUD", () => {
     const canvas = await service.fetchCanvas();
     expect(canvas.jobs.find((j) => j.id === job.id)).toBeUndefined();
   });
+
+  it("keeps the step an outcome hangs off, so sample cleanup can see a foreign child", async () => {
+    const service = new LocalDataService(makeStore());
+    const job = await service.createJob({ name: "Job" });
+    const step = await service.addStep({ job_id: job.id, name: "Step", order: 1 });
+    const outcome = await service.addOutcome({
+      job_id: job.id,
+      step_id: step.id,
+      statement: "Outcome",
+      importance: 5,
+      satisfaction: 5,
+    });
+
+    const canvas = await service.fetchCanvas();
+
+    expect(canvas.outcomes.find((item) => item.id === outcome.id)?.step_id).toBe(step.id);
+  });
 });
 
 describe("outcome scoring and cascades", () => {
