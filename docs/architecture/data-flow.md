@@ -223,6 +223,19 @@ sidecar actually returned (a 422, `mcp_unreachable`, a rejected key) is not a
 transport failure and is shown as-is: falling back would hide the reason and
 leave two copies of the truth.
 
+Because that fallback is a second production write path, it is checked against
+the service rather than trusted. `tests/fixtures/local-path.json` is one ordered
+scenario (create a job, score an outcome, add a step, attach evidence, update,
+then delete outcome, step, and job). `apps/studio-api/tests/test_local_path_conformance.py`
+replays it through `ODIService` and commits the canvas after each step to
+`local-path.expected.json`; `apps/studio/src/bff/data/conformance.test.ts`
+replays the same operations through `LocalDataService` over the in-memory store
+and must land on the same canvas. Records are compared by name, not id, because
+each side mints its own. The snapshot is generated with
+`pytest --update-fixtures`, never typed by hand, and the delete steps pin the
+cascade both paths share: research evidence is unlinked from a removed job,
+step, or outcome, never destroyed, and never left pointing at a missing record.
+
 ### Schema migrations
 
 A schema change is a new numbered migration, never an edit to an old one. Both
