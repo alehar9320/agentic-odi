@@ -38,7 +38,6 @@ DIRECT_READ_ALLOWLIST = {
     "apps/cli/src/agentic_odi_cli/update.py",
     "apps/mcp-server/src/agentic_odi_mcp_server/mcp_server.py",
     "apps/studio-api/src/agentic_odi_studio_api/app.py",
-    "apps/studio-api/src/agentic_odi_studio_api/studio/paths.py",
     "apps/studio-api/src/agentic_odi_studio_api/studio/probes.py",
     "apps/studio-api/src/agentic_odi_studio_api/studio/settings.py",
     "apps/studio-api/src/agentic_odi_studio_api/studio/sharing.py",
