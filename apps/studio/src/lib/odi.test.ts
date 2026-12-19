@@ -557,13 +557,27 @@ describe("formatMemberMean", () => {
 
 describe("segmentBasisLine", () => {
   it("calls an inferred group a candidate, not a researched market", () => {
-    expect(segmentBasisLine(true)).toBe(
+    expect(segmentBasisLine("job_step_inference", true)).toBe(
       "Candidate segment — grouped by the job it serves, not by researched people.",
     );
   });
 
-  it("claims only that the people were named when they were", () => {
-    expect(segmentBasisLine(false)).toBe("People named from your evidence.");
+  it("never calls a supplied group researched before its outcomes are evidenced", () => {
+    // A `people` string the user typed is not evidence; the old line claimed it
+    // came from their evidence, which the store cannot know.
+    expect(segmentBasisLine("job_step_inference", false)).toBe(
+      "Candidate segment — the people are named by you, but not every outcome is backed by evidence yet.",
+    );
+  });
+
+  it("reads an absent basis as the candidate default", () => {
+    expect(segmentBasisLine(undefined, true)).toMatch(/^Candidate segment/);
+  });
+
+  it("says supported by evidence only for the researched basis", () => {
+    expect(segmentBasisLine("research_evidence", false)).toBe(
+      "Supported by evidence: every outcome in this group has a stored evidence record.",
+    );
   });
 });
 

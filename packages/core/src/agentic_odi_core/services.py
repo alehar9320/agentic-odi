@@ -61,6 +61,7 @@ from agentic_odi_core.memo import (
 )
 from agentic_odi_core.models import (
     ALTERNATIVE_SOURCE_KINDS,
+    DEMO_EVIDENCE_SOURCE_KIND,
     JOB_STAGE_INDEX,
     JOB_STAGE_ORDER,
     MAX_VALUE_SOURCE,
@@ -103,6 +104,7 @@ from agentic_odi_core.models import (
     ScoreMethod,
     ScoreSnapshot,
     Segment,
+    SegmentBasis,
     SegmentVerdict,
     Signal,
     SignalKind,
@@ -3536,7 +3538,15 @@ class ODIService:
             raise JobNotFoundError(job_id)
         outcomes = list(self.repo.outcomes.values())
         strategy = self.segmentation or OutcomeClusterStrategy(
-            steps=list(self.repo.steps.values()), people=people
+            steps=list(self.repo.steps.values()),
+            people=people,
+            #: Fixture rows are stored but record nothing a person said (#78),
+            #: so they never promote a group to `research_evidence`.
+            evidenced_outcome_ids=frozenset(
+                record.outcome_id
+                for record in self.repo.list_evidence()
+                if record.outcome_id is not None and record.source_kind != DEMO_EVIDENCE_SOURCE_KIND
+            ),
         )
         #: One read for the whole derivation: the revision the clusters were
         #: computed from, stamped on every segment so a later outcome rescore
@@ -3793,9 +3803,14 @@ class ODIService:
 
     def _emit_segment_signal(self, segment: Segment, *, is_new: bool) -> None:
         severity = "notice" if segment.verdict is SegmentVerdict.UNDERSERVED else "info"
+        title_prefix = (
+            "Candidate segment"
+            if segment.basis is SegmentBasis.JOB_STEP_INFERENCE
+            else ("Segment identified" if is_new else "Segment re-scored")
+        )
         self.record_signal(
             SignalKind.SEGMENT_IDENTIFIED,
-            f'{"Segment identified" if is_new else "Segment re-scored"}: "{segment.name}"',
+            f'{title_prefix}: "{segment.name}"',
             subject_kind="segment",
             subject_id=segment.id,
             severity=severity,
