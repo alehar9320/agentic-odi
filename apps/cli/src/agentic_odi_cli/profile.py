@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 from dataclasses import dataclass
@@ -11,6 +12,8 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+
+log = logging.getLogger(__name__)
 
 app = typer.Typer(name="profile", help="Profile management commands")
 
@@ -123,10 +126,27 @@ def load_baseline() -> Baseline | None:
     return Baseline.from_dict(_read_json_object(baseline_file()))
 
 
+def _migrate_legacy_baseline(cfg_dir: Path) -> None:
+    """Move a legacy baseline from ``~/agentic-odi`` to the shared config dir.
+
+    The CLI previously wrote ``baseline.json`` under ``~/agentic-odi`` while
+    every other component reads ``~/.config/agentic-odi``. On the first save
+    after the directories reconciled, carry the old file over so a configured
+    profile is not silently abandoned. Only moves when the legacy file exists
+    and the current location does not, so a save never clobbers a newer profile.
+    """
+    legacy = Path.home() / "agentic-odi" / BASELINE_FILE_NAME
+    current = cfg_dir / BASELINE_FILE_NAME
+    if legacy.exists() and not current.exists():
+        shutil.move(legacy, current)
+        log.info("Migrated legacy baseline from %s to %s", legacy, current)
+
+
 def save_baseline(b: Baseline) -> Path:
     """Save the baseline atomically, setting created_at ISO-8601 UTC when None."""
     cfg_dir = config_dir()
     cfg_dir.mkdir(parents=True, exist_ok=True)
+    _migrate_legacy_baseline(cfg_dir)
     b = (
         b
         if b.created_at is not None

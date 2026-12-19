@@ -479,3 +479,20 @@ def test_config_dir_is_absolute_when_home_is_unset(monkeypatch, tmp_path):
     monkeypatch.setattr(paths.Path, "home", classmethod(lambda cls: tmp_path))
 
     assert profile.config_dir().is_absolute()
+
+
+def test_profile_and_paths_agree_on_one_config_directory(monkeypatch, tmp_path):
+    """The CLI's config directory and paths.config_dir() resolve to one place.
+
+    Guard against the CLI and paths modules diverging again: both must point at
+    ``~/.config/agentic-odi`` (or XDG_CONFIG_HOME) so a profile saved from the
+    CLI is the profile the Studio finds.
+    """
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert profile.config_dir() == paths.config_dir()
+
+
+def test_profile_and_paths_agree_with_xdg_config_home(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    assert profile.config_dir() == paths.config_dir() == tmp_path / "cfg" / "agentic-odi"
