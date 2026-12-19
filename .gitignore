@@ -187,3 +187,7 @@ node_modules/
 # Generated site output is built in CI and never committed.
 _site/
 factory/factory-queue.json
+
+# Frozen sidecars staged by scripts/build_sidecars.sh (built per release, never committed)
+apps/studio/src-tauri/resources/sidecars/
+!packaging/pyinstaller/*.spec
