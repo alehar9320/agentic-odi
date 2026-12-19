@@ -224,3 +224,102 @@
   color: var(--red);
   font-size: 0.72rem;
 }
+
+/* Starter references: the empty-state strip and the interview's first screen. */
+.starter-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.starter-picker__lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.starter-picker__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.starter-picker__card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.starter-picker__card:hover {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
+}
+
+.starter-picker__card:focus-visible,
+.starter-picker__more:focus-visible,
+.starter-picker__own:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.starter-picker__title {
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.starter-picker__summary {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.starter-picker__source {
+  color: var(--faint);
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.starter-picker__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.starter-picker__more,
+.starter-picker__own {
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.starter-picker__more:hover,
+.starter-picker__own:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+
+.starter-picker--compact .starter-picker__list {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+
+.hero .starter-picker {
+  margin-top: 24px;
+}
