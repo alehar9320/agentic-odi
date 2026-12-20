@@ -111,6 +111,10 @@ def start_studio() -> subprocess.Popen:
 def main() -> None:
     server = None
     studio = None
+    # A signal means the operator asked us to stop, so that path stays status 0.
+    # A startup failure must survive cleanup as a nonzero status, or the caller
+    # cannot tell a failed launch from a clean shutdown.
+    exit_code = 0
 
     def shutdown(signum=None, frame=None):
         print("\nShutting down...")
@@ -131,7 +135,7 @@ def main() -> None:
                 server.kill()
 
         print("✅ All processes stopped.")
-        sys.exit(0)
+        sys.exit(0 if signum is not None else exit_code)
 
     signal.signal(signal.SIGINT, shutdown)
     signal.signal(signal.SIGTERM, shutdown)
@@ -165,6 +169,7 @@ def main() -> None:
             time.sleep(1)
 
     except Exception as e:  # noqa: BLE001
+        exit_code = 1
         print(f"\nError: {e}")
     finally:
         shutdown()

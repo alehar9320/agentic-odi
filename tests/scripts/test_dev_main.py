@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import signal
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -156,25 +157,55 @@ def test_main_reports_startup_errors(monkeypatch, capsys) -> None:
 
     monkeypatch.setattr(run, "start_server", _boom)
 
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as exc_info:
         run.main()
 
     output = capsys.readouterr().out
+    assert exc_info.value.code == 1
     assert "Error: boom" in output
+    assert "All processes stopped." in output
+
+
+def test_main_exits_nonzero_when_readiness_fails(monkeypatch, capsys) -> None:
+    _quiet_main(monkeypatch)
+
+    def _never_ready(*args, **kwargs) -> None:
+        raise TimeoutError("Port 8000 did not become ready within 30s.")
+
+    monkeypatch.setattr(run, "wait_for_port", _never_ready)
+    monkeypatch.setattr(run, "start_server", lambda: _FakeProcess())
+
+    with pytest.raises(SystemExit) as exc_info:
+        run.main()
+
+    output = capsys.readouterr().out
+    assert exc_info.value.code == 1
+    assert "did not become ready" in output
     assert "All processes stopped." in output
 
 
 def test_main_installs_signal_handlers(monkeypatch) -> None:
     seen: list[int] = []
+    installed: list[Callable[..., None]] = []
+
+    def _capture(signum, handler) -> None:
+        seen.append(signum)
+        installed.append(handler)
+
     monkeypatch.setattr(run, "is_port_in_use", lambda port: False)
     monkeypatch.setattr(run, "wait_for_port", lambda *args, **kwargs: None)
-    monkeypatch.setattr(run.time, "sleep", lambda seconds: None)
-    monkeypatch.setattr(run.signal, "signal", lambda signum, handler: seen.append(signum))
-    monkeypatch.setattr(run, "start_server", lambda: _FakeProcess([0]))
-    monkeypatch.setattr(run, "start_studio", lambda: _FakeProcess([None]))
+    monkeypatch.setattr(run.signal, "signal", _capture)
+    monkeypatch.setattr(run, "start_server", lambda: _FakeProcess())
+    monkeypatch.setattr(run, "start_studio", lambda: _FakeProcess())
     monkeypatch.setattr(run, "SPA_DIST", Path("/nonexistent/studio/dist"))
 
-    with pytest.raises(SystemExit):
+    def _interrupt(_seconds: float) -> None:
+        installed[0](signal.SIGINT, None)
+
+    monkeypatch.setattr(run.time, "sleep", _interrupt)
+
+    with pytest.raises(SystemExit) as exc_info:
         run.main()
 
     assert seen == [signal.SIGINT, signal.SIGTERM]
+    assert exc_info.value.code == 0

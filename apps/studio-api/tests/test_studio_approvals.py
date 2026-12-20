@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
+import time
 
 import pytest
 from agentic_odi_studio_api.studio.approvals import (
@@ -77,33 +79,41 @@ def test_resolve_answers_the_waiting_turn() -> None:
 
 
 def test_resolve_from_another_thread_wakes_the_waiting_turn() -> None:
-    import threading
-
     registry = ApprovalRegistry()
 
-    async def _run() -> object:
+    async def _run() -> tuple[ApprovalDecision | None, float]:
         request, future = registry.open(
             tool_call_id="call-1", name="add_job", arguments={}, prompt="?"
         )
         pending = asyncio.create_task(wait_for_decision(registry, request, future, timeout=6))
-        await asyncio.sleep(0)
+
+        # The next task runs only after `pending` has suspended on the gate, so
+        # the resolver provably answers a blocked loop instead of racing the
+        # waiter's start.
+        waiter_blocked = asyncio.get_running_loop().create_future()
+
+        async def _mark_waiter_blocked() -> None:
+            waiter_blocked.set_result(None)
+
+        asyncio.create_task(_mark_waiter_blocked())
+        await waiter_blocked
 
         def resolve_later() -> None:
             registry.resolve(request.id, ApprovalDecision(approved=True))
 
+        started = time.monotonic()
         threading.Thread(target=resolve_later).start()
-        return await pending
+        return await pending, time.monotonic() - started
 
-    decision = asyncio.run(_run())
+    decision, elapsed = asyncio.run(_run())
 
     assert decision is not None
     assert decision.approved is True  # type: ignore[attr-defined]
+    assert elapsed < 6
     assert registry.pending == 0
 
 
 def test_resolve_from_another_thread_still_answers_once() -> None:
-    import threading
-
     registry = ApprovalRegistry()
 
     async def _run() -> None:
