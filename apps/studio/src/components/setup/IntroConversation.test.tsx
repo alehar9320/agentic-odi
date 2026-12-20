@@ -28,6 +28,8 @@ const harness = vi.hoisted(() => ({
     presets: [],
     dismissConnectorSuggestion: vi.fn(),
     refreshConnectors: vi.fn(),
+    pendingStarterReferenceId: null as string | null,
+    clearPendingStarterReference: vi.fn(),
   },
 }));
 

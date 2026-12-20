@@ -23,6 +23,7 @@ import {
   type IntroField,
 } from "../../lib/intro";
 import { isSavePhrase } from "../../lib/setup";
+import { starterReferenceById } from "../../lib/starterReferences";
 import { useStudio } from "../../state/StudioContext";
 import { addPaletteRecent } from "../../lib/paletteRecents";
 import type { StudioBrief, WorkspacePanelId } from "../../types";
@@ -189,9 +190,12 @@ export function IntroConversation() {
     pushToast,
     sendMessage,
     llmHealth,
+    pendingStarterReferenceId,
+    clearPendingStarterReference,
   } = useStudio();
 
   const editing = Boolean(brief);
+  const starterReference = editing ? null : starterReferenceById(pendingStarterReferenceId);
   const [draft, setDraft] = useState<IntroDraft>(() => {
     if (brief) {
       return draftFromBrief(brief);
@@ -397,7 +401,22 @@ export function IntroConversation() {
       jobId = null;
     }
 
-    saveBrief({ ...context, job_id: jobId ?? undefined });
+    saveBrief({
+      ...context,
+      job_id: jobId ?? undefined,
+      ...(starterReference
+        ? {
+            starter_reference: {
+              id: starterReference.id,
+              title: starterReference.title,
+              source_label: starterReference.source.label,
+              source_url: starterReference.source.url,
+              batch: starterReference.source.batch,
+            },
+          }
+        : {}),
+    });
+    clearPendingStarterReference();
     clearIntroDraft();
     if (!editing) {
       clearChat();
@@ -475,6 +494,19 @@ export function IntroConversation() {
       </div>
       <div ref={scrollRef} className="chat__scroll">
         <div className="chat__thread setup">
+          {starterReference ? (
+            <p className="intro__reference" role="note">
+              Starting from <strong>{starterReference.title}</strong> —{" "}
+              {starterReference.tagline}{" "}
+              <a
+                href={starterReference.source.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {starterReference.source.label}
+              </a>
+            </p>
+          ) : null}
           <div className="setup__turns" role="log" aria-live="polite">
             {history}
             {current ? <AssistantTurn content={questionContent(draft.turn)} /> : null}
