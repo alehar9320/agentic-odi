@@ -1298,10 +1298,11 @@ a {
 }
 
 .suggestion--card {
-  align-items: flex-start;
-  min-width: min(210px, 100%);
-  max-width: 260px;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
   min-height: 132px;
+  align-items: flex-start;
   padding: 11px 14px;
   border-radius: 14px;
   text-align: left;
@@ -1900,13 +1901,27 @@ html.theme-light .composer__shell[data-state="offline"] {
 }
 
 .composer__starters {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
+  gap: 10px;
   list-style: none;
   margin: 12px 0 0 0;
   padding: 0;
+}
+
+/* Three equal cards once the stage has room; one card per row below that, so
+ * the row never breaks into uneven widths. */
+@media (min-width: 720px) {
+  .composer__starters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.composer__starters-aside {
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
 }
 
 .composer__starter--link {
@@ -1916,10 +1931,15 @@ html.theme-light .composer__shell[data-state="offline"] {
   padding: 0;
   border: none;
   background: none;
-  color: var(--text);
+  color: var(--faint);
   font: inherit;
+  font-size: var(--text-sm);
   cursor: pointer;
   text-decoration: none;
+}
+
+.composer__starter--link:hover {
+  color: var(--text);
 }
 
 .composer__hint {
@@ -4625,11 +4645,6 @@ button.message__tag:hover {
     display: none;
   }
 
-  .suggestion--card {
-    flex: 1 1 100%;
-    max-width: 360px;
-  }
-
   .composer__status {
     max-width: 100%;
   }
@@ -4710,6 +4725,7 @@ button.message__tag:hover {
   }
 
   .composer__starters {
+    display: flex;
     flex-wrap: nowrap;
     justify-content: flex-start;
     gap: var(--space-2);
@@ -4729,6 +4745,27 @@ button.message__tag:hover {
   .composer__starters > li {
     flex: 0 0 auto;
     scroll-snap-align: start;
+  }
+
+  /* On a phone the rail stays one compact row; the artifact preview returns
+   * with the wider grid, where there is room for it. */
+  .suggestion--card {
+    width: auto;
+    min-height: 36px;
+    align-items: center;
+    padding: 7px 13px;
+    white-space: nowrap;
+  }
+
+  .suggestion--card .suggestion__description {
+    display: none;
+  }
+
+  .suggestion--card .suggestion__title {
+    display: inline;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+    white-space: nowrap;
   }
 
   .suggestion--pill {
