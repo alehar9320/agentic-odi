@@ -22,6 +22,7 @@ from agentic_odi_core.errors import StoreCorrupt, error_status
 from agentic_odi_core.integrity import (
     BOOT_CHECK_VM_BUDGET,
     check_integrity,
+    deep_check,
     ensure_intact,
 )
 from agentic_odi_core.intent_store import IntentStore
@@ -173,6 +174,26 @@ def test_the_default_budget_covers_the_reference_fixture(tmp_path) -> None:
     assert BOOT_CHECK_VM_BUDGET >= 5_000_000
 
 
+def test_deep_check_reports_a_non_database_as_a_problem(tmp_path) -> None:
+    """deep_check's ``DatabaseError`` fallback returns the error as a problem.
+
+    ``deep_check`` runs a full ``integrity_check`` after a failed quick check; a
+    file that is not a database raises ``sqlite3.DatabaseError``, which it must
+    surface as a problem rather than propagate.
+    """
+    path = tmp_path / "not-a-db.db"
+    path.write_text("this is plainly not a SQLite file")
+
+    connection = sqlite3.connect(str(path))
+    try:
+        problems = deep_check(connection)
+    finally:
+        connection.close()
+
+    assert problems
+    assert "not a database" in problems[0]
+
+
 # -- the gate on open ------------------------------------------------------
 
 
@@ -191,6 +212,32 @@ def test_ensure_intact_raises_a_message_that_names_the_file(tmp_path) -> None:
     assert raised.value.problems
 
 
+def test_ensure_intact_defers_on_spent_budget(tmp_path) -> None:
+    """A spent VM budget makes ``ensure_intact`` return ``deferred`` instead of raising.
+
+    A deferred check is not damage: the gate returns the result (``ok is False``)
+    promptly rather than treating an unfinished scan as a corrupt store.
+    """
+    db_path = str(tmp_path / "odi.db")
+    store = IntentStore(db_path)
+    try:
+        _write_events(store, 100)
+    finally:
+        store.close()
+
+    connection = sqlite3.connect(db_path)
+    try:
+        started = time.perf_counter()
+        result = ensure_intact(connection, db_path, budget=1)
+        elapsed = time.perf_counter() - started
+    finally:
+        connection.close()
+
+    assert result.status == "deferred"
+    assert not result.ok
+    assert elapsed < 1.0
+
+
 def test_opening_a_corrupt_store_raises_store_corrupt(tmp_path) -> None:
     db_path = _build_corrupt_store(tmp_path)
 
@@ -199,6 +246,39 @@ def test_opening_a_corrupt_store_raises_store_corrupt(tmp_path) -> None:
 
     assert raised.value.path == db_path
     assert "integrity check" in str(raised.value)
+
+
+def test_ensure_intact_rejects_bytes_past_the_last_page(tmp_path) -> None:
+    """Rubble past the last page passes ``quick_check`` but fails the gate.
+
+    Bytes appended past the last page belong to no page, so ``quick_check`` never
+    inspects them and reports a healthy file. The gate is what catches the damage:
+    it compares the file size against ``pages * page_size`` and raises
+    ``StoreCorrupt`` naming the "pages end sooner" problem.
+    """
+    db_path = str(tmp_path / "odi.db")
+    store = IntentStore(db_path)
+    try:
+        _write_events(store, 100)
+    finally:
+        store.close()
+
+    # Append rubble past the last page: not part of any page, never inspected by
+    # quick_check, but exactly what a truncated-then-extended file looks like.
+    with open(db_path, "ab") as handle:
+        handle.write(b"\xde\xad\xbe\xef" * 1024)
+
+    connection = sqlite3.connect(db_path)
+    try:
+        # quick_check passes because it only reads the pages the header claims.
+        assert check_integrity(connection).status == "ok"
+        # The gate still rejects the file, naming the path and the problem.
+        with pytest.raises(StoreCorrupt) as raised:
+            ensure_intact(connection, db_path, label="Your database")
+        assert raised.value.path == db_path
+        assert any("pages end sooner" in problem for problem in raised.value.problems)
+    finally:
+        connection.close()
 
 
 def test_a_failed_check_never_touches_the_file(tmp_path) -> None:
