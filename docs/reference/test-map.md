@@ -305,7 +305,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/records/RecordDetail.test.tsx` | The detail as the lens renders it: a real row out of the real builder, so a field the |
 | `apps/studio/src/components/records/RecordsPanel.test.tsx` | The file a person opens in a spreadsheet, asserted from the bytes the button hands over. |
 | `apps/studio/src/components/records/RecordsTable.test.tsx` | — |
-| `apps/studio/src/components/search/SearchBox.test.tsx` | Type into the box and let the debounce settle. */ |
+| `apps/studio/src/components/search/SearchBox.test.tsx` | Type into the box and advance the fake timer past the real debounce window. */ |
 | `apps/studio/src/components/settings/AboutSection.test.tsx` | The transport is supported, so the provider syncs currentVersion from the |
 | `apps/studio/src/components/settings/ConnectionsSection.test.tsx` | The failure-isolation contract: both sections are composed from props, |
 | `apps/studio/src/components/settings/ContextSection.test.tsx` | — |
@@ -327,6 +327,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/workspace/WorkbenchRail.parity.test.tsx` | The map promises a number; the lens below it renders rows. This suite renders |
 | `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | Three outcomes carry a note but only one record was stored: the chip used |
 | `apps/studio/src/components/workspace/WorkspacePanel.test.tsx` | The docked lens is the second panel of the stage split, so every test renders |
+| `apps/studio/src/components/workspace/WorkspaceStage.test.tsx` | — |
 | `apps/studio/src/components/workspace/panelContext.test.ts` | — |
 | `apps/studio/src/components/workspace/panels.test.tsx` | `findPanel` returns SETTINGS_PANEL for an id it does not know, so a lens |
 | `apps/studio/src/diagnostics/DiagnosticsModal.test.tsx` | The primitive hides the page behind from assistive technology (and marks |
