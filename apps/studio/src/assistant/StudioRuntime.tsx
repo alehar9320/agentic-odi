@@ -196,8 +196,8 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     };
   });
 
-  // Newest first, with an untitled thread named, lives in `threadList.ts` so
-  // the mapping has one tested owner instead of a second copy here.
+  // Naming an untitled thread lives in `threadList.ts` so the mapping has one
+  // tested owner instead of an inline copy here.
   const threads = useMemo<readonly ExternalStoreThreadData<"regular">[]>(
     () => toThreadData(conversations),
     [conversations],

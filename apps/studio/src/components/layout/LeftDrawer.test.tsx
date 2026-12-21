@@ -82,7 +82,9 @@ function renderDrawer(props: Partial<LeftDrawerProps> = {}) {
   };
 }
 
-/** A row's one overflow menu: open it, then pick the action by its name. */
+/**
+ * A row's one overflow menu: open it, then pick the action by its name.
+ */
 function chooseRowAction(label: string, action: "Rename" | "Delete") {
   const trigger = screen.getByRole("button", { name: `More actions for ${label}` });
   // Radix opens the menu on pointerdown; a click alone does nothing.

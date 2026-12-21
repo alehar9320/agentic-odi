@@ -21,24 +21,21 @@ describe("toThreadData", () => {
     expect(toThreadData(undefined)).toEqual([]);
   });
 
-  it("maps one conversation with title, status, and custom updatedAt", () => {
+  it("maps one conversation with title and status", () => {
     const [row] = toThreadData([conversation({ id: "c-1" })]);
     expect(row).toEqual({
       id: "c-1",
       title: "A conversation",
       status: "regular",
-      custom: { updatedAt: "2026-10-21T09:00:00Z" },
     });
   });
 
-  it("orders newest first regardless of input order", () => {
-    const rows = toThreadData(
-      [
-        conversation({ id: "c-1", updated_at: "2026-10-20T09:00:00Z" }),
-        conversation({ id: "c-2", updated_at: "2026-10-22T09:00:00Z" }),
-        conversation({ id: "c-3", updated_at: "2026-10-21T09:00:00Z" }),
-      ],
-    );
+  it("preserves the newest-first order the conversation store supplies", () => {
+    const rows = toThreadData([
+      conversation({ id: "c-2", updated_at: "2026-10-22T09:00:00Z" }),
+      conversation({ id: "c-3", updated_at: "2026-10-21T09:00:00Z" }),
+      conversation({ id: "c-1", updated_at: "2026-10-20T09:00:00Z" }),
+    ]);
     expect(rows.map((row) => row.id)).toEqual(["c-2", "c-3", "c-1"]);
   });
 
