@@ -32,6 +32,7 @@ import json
 import logging
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -579,13 +580,16 @@ def render_summary(plan: dict[str, Any]) -> str:
 # Live GitHub integration (thin shell around `gh`)
 # ---------------------------------------------------------------------------
 
+#: 25 PRs per page, not 50: each node carries up to 100 file entries and 50
+#: review threads, so a 50-PR page asks GitHub for thousands of nodes and can
+#: run past its GraphQL execution budget, which aborts the whole train.
 _OPEN_PRS_QUERY = """
 query($owner: String!, $name: String!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(
       states: OPEN
       baseRefName: "main"
-      first: 50
+      first: 25
       after: $cursor
       orderBy: {field: CREATED_AT, direction: ASC}
     ) {
@@ -635,13 +639,82 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String!) {
 """
 
 
+class GhCallError(subprocess.CalledProcessError):
+    """A failed ``gh`` call whose message carries the command's stderr.
+
+    ``CalledProcessError.__str__`` prints the command and exit code only, which
+    left the train's failure logs with no word from GitHub about *why* a read
+    failed. The stderr is the whole diagnosis, so it goes in the message.
+    """
+
+    def __str__(self) -> str:
+        detail = (self.stderr or "").strip()
+        base = f"gh exited {self.returncode}"
+        return f"{base}: {detail}" if detail else base
+
+
+#: Reads are retried this many times before the failure is real.
+_GH_READ_ATTEMPTS = 3
+
+#: First retry delay; each further attempt doubles it.
+_GH_RETRY_SECONDS = 1.5
+
+#: Substrings that mark a failure the next attempt can clear: GitHub aborts a
+#: GraphQL query that runs past its server-side execution budget (``Something
+#: went wrong while executing your query`` / a 502), rate limits a burst, and a
+#: runner can lose the connection. Everything else is a real error and is
+#: raised on the first attempt.
+_TRANSIENT_GH_ERRORS = (
+    "something went wrong",
+    "timeout",
+    "timed out",
+    "bad gateway",
+    "gateway timeout",
+    "service unavailable",
+    "connection reset",
+    "connection refused",
+    "temporary failure",
+    "rate limit",
+    "secondary rate",
+    "http 502",
+    "http 503",
+    "http 504",
+)
+
+
+def _is_transient_gh_error(stderr: str | None) -> bool:
+    text = (stderr or "").lower()
+    return any(marker in text for marker in _TRANSIENT_GH_ERRORS)
+
+
+def _gh_read(args: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run a read-only ``gh`` command, retrying the failures that clear on retry.
+
+    Only reads go through here. Mutations stay on ``_gh_run``, where a blind
+    retry could merge or label twice.
+    """
+    delay = _GH_RETRY_SECONDS
+    for attempt in range(1, _GH_READ_ATTEMPTS + 1):
+        proc = subprocess.run(["gh", *args], capture_output=True, text=True)
+        if proc.returncode == 0:
+            return proc
+        if attempt == _GH_READ_ATTEMPTS or not _is_transient_gh_error(proc.stderr):
+            raise GhCallError(proc.returncode, proc.args, output=proc.stdout, stderr=proc.stderr)
+        log.warning(
+            "gh %s failed (attempt %d/%d), retrying in %.1fs: %s",
+            " ".join(args[:2]),
+            attempt,
+            _GH_READ_ATTEMPTS,
+            delay,
+            (proc.stderr or "").strip().splitlines()[-1] if proc.stderr.strip() else "",
+        )
+        time.sleep(delay)
+        delay *= 2
+    raise AssertionError("unreachable: the loop either returns or raises")
+
+
 def _gh_json(args: list[str]) -> Any:
-    proc = subprocess.run(
-        ["gh", *args],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    proc = _gh_read(args)
     return json.loads(proc.stdout) if proc.stdout.strip() else {}
 
 
