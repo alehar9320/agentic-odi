@@ -321,9 +321,8 @@ describe("IndexedDbLocalStore", () => {
 
     await expect(store.restore(incoming)).rejects.toBeInstanceOf(StorageFullError);
     put.mockRestore();
-    //: The abort is settled on the task queue, after the rejection is seen.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
+    //: restore waits for the abort transaction to settle before it rejects, so
+    //: the read below sees the rolled-back rows without a timer to guess at it.
     const jobs = await store.listJobs();
     expect(jobs.map((job) => job.id)).toEqual(["j-keep"]);
     store.close();

@@ -10,7 +10,6 @@ import {
 import {
   ThreadListItemByIndexProvider,
   ThreadListItemMorePrimitive,
-  ThreadListItemPrimitive,
   ThreadListPrimitive,
   useAuiState,
 } from "@assistant-ui/react";
@@ -18,6 +17,7 @@ import {
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { ThreadListSidebarItem } from "../../vendor/components/assistant/threadlist-sidebar";
 import { LOCAL_MODE_LABEL, PRODUCT_NAME, versionLabel } from "../../lib/brand";
 import { conversationToMarkdown, downloadMarkdown, exportFilename } from "../../lib/export";
 import { isEndpointConfiguredForSettings, endpointReachability, isPrivateHost } from "../../lib/modelEndpoint";
@@ -92,6 +92,8 @@ export function LeftDrawer({
     unreadSignalCount,
     openPanel,
     activePanel,
+    detail = null,
+    closeStageView,
     customizeOpen,
     setupOpen,
     brief,
@@ -160,7 +162,12 @@ export function LeftDrawer({
   // leave: the plus is the documented way out of the first-run setup, and a
   // disabled control there would strand the person in it.
   const nothingToLeave =
-    messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
+    messages.length === 0 &&
+    !streaming &&
+    !setupOpen &&
+    !customizeOpen &&
+    activePanel === null &&
+    detail === null;
 
   const isOnHome = nothingToLeave;
 
@@ -580,75 +587,72 @@ export function LeftDrawer({
                             />
                           ) : index !== undefined ? (
                             <ThreadListItemByIndexProvider index={index} archived={false}>
-                              <ThreadListItemPrimitive.Root className="drawer__thread-item">
-                                <ThreadListItemPrimitive.Trigger
-                                  ref={current ? activeHistoryRef : undefined}
-                                  type="button"
-                                  className="bar__menu-item bar__history-item drawer__thread-trigger"
-                                  aria-current={current ? "true" : undefined}
-                                  onClick={() => {
-                                    closeSetup?.();
-                                    closeCustomize?.();
-                                    onThreadSwitch?.();
-                                    if (isMobile) {
-                                      onClose();
-                                    }
-                                  }}
-                                >
-                                  <span className="bar__history-title">
-                                    <ThreadListItemPrimitive.Title fallback="New conversation" />
-                                  </span>
-                                  {/* A thread with no turns has nothing to count, so
-                                      it says nothing rather than "0 turns". */}
-                                  {conversation.turn_count > 0 ? (
-                                    <span className="bar__history-meta">
-                                      {formatRelativeTime(conversation.updated_at)} ·{" "}
-                                      {conversation.turn_count}{" "}
-                                      {conversation.turn_count === 1 ? "turn" : "turns"}
-                                    </span>
-                                  ) : null}
-                                </ThreadListItemPrimitive.Trigger>
-                              </ThreadListItemPrimitive.Root>
+                              <ThreadListSidebarItem
+                                title={label}
+                                // A thread with no turns has nothing to count, so
+                                // it says nothing rather than "0 turns".
+                                meta={
+                                  conversation.turn_count > 0
+                                    ? `${formatRelativeTime(conversation.updated_at)} · ${
+                                        conversation.turn_count
+                                      } ${conversation.turn_count === 1 ? "turn" : "turns"}`
+                                    : null
+                                }
+                                current={current}
+                                triggerRef={current ? activeHistoryRef : undefined}
+                                onSelect={() => {
+                                  closeSetup?.();
+                                  closeCustomize?.();
+                                  closeStageView?.();
+                                  onThreadSwitch?.();
+                                  if (isMobile) {
+                                    onClose();
+                                  }
+                                }}
+                                actions={
+                                  !renaming && !confirming ? (
+                                    <>
+                                      {/* One keyboard-navigable menu per row instead
+                                          of two hand-built buttons; the rename
+                                          editor and delete confirmation stay
+                                          inline below. */}
+                                      <ThreadListItemMorePrimitive.Root sharedFocusGroup>
+                                        <ThreadListItemMorePrimitive.Trigger
+                                          className="bar__history-rename-open"
+                                          aria-label={`More actions for ${label}`}
+                                          title={`More actions for ${label}`}
+                                        >
+                                          <MoreIcon size={14} />
+                                        </ThreadListItemMorePrimitive.Trigger>
+                                        <ThreadListItemMorePrimitive.Content
+                                          className="drawer__popover"
+                                          side="left"
+                                          align="start"
+                                          sideOffset={4}
+                                        >
+                                          <ThreadListItemMorePrimitive.Item
+                                            className="drawer__popover-item"
+                                            onSelect={() =>
+                                              beginRename(conversation.id, conversation.title)
+                                            }
+                                          >
+                                            <PencilIcon size={14} />
+                                            <span className="drawer__popover-label">Rename</span>
+                                          </ThreadListItemMorePrimitive.Item>
+                                          <ThreadListItemMorePrimitive.Item
+                                            className="drawer__popover-item"
+                                            onSelect={() => beginDelete(conversation.id)}
+                                          >
+                                            <TrashIcon size={14} />
+                                            <span className="drawer__popover-label">Delete</span>
+                                          </ThreadListItemMorePrimitive.Item>
+                                        </ThreadListItemMorePrimitive.Content>
+                                      </ThreadListItemMorePrimitive.Root>
+                                    </>
+                                  ) : null
+                                }
+                              />
                             </ThreadListItemByIndexProvider>
-                          ) : null}
-                          {!renaming && !confirming ? (
-                            <div className="drawer__row-actions">
-                              {/* One keyboard-navigable menu per row instead of
-                                  two hand-built buttons; the rename editor and
-                                  the delete confirmation stay inline below. */}
-                              <ThreadListItemMorePrimitive.Root sharedFocusGroup>
-                                <ThreadListItemMorePrimitive.Trigger
-                                  className="bar__history-rename-open"
-                                  aria-label={`More actions for ${label}`}
-                                  title={`More actions for ${label}`}
-                                >
-                                  <MoreIcon size={14} />
-                                </ThreadListItemMorePrimitive.Trigger>
-                                <ThreadListItemMorePrimitive.Content
-                                  className="drawer__popover"
-                                  side="left"
-                                  align="start"
-                                  sideOffset={4}
-                                >
-                                  <ThreadListItemMorePrimitive.Item
-                                    className="drawer__popover-item"
-                                    onSelect={() =>
-                                      beginRename(conversation.id, conversation.title)
-                                    }
-                                  >
-                                    <PencilIcon size={14} />
-                                    <span className="drawer__popover-label">Rename</span>
-                                  </ThreadListItemMorePrimitive.Item>
-                                  <ThreadListItemMorePrimitive.Item
-                                    className="drawer__popover-item"
-                                    onSelect={() => beginDelete(conversation.id)}
-                                  >
-                                    <TrashIcon size={14} />
-                                    <span className="drawer__popover-label">Delete</span>
-                                  </ThreadListItemMorePrimitive.Item>
-                                </ThreadListItemMorePrimitive.Content>
-                              </ThreadListItemMorePrimitive.Root>
-                            </div>
                           ) : null}
                           {confirming ? (
                             <div
