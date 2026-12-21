@@ -1050,6 +1050,44 @@ describe("composer shortcuts (#692)", () => {
   });
 });
 
+describe("the peek drawer", () => {
+  async function openLandscape() {
+    // The restored session can carry a focused outcome, which the landscape
+    // opens already selected; start from nothing so the click selects it.
+    window.localStorage.removeItem("studio.session");
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /^where to focus, \d/i }));
+    await screen.findByText(/Opportunity Landscape/);
+  }
+
+  it("opens the detail over the canvas when an outcome is selected", async () => {
+    await openLandscape();
+
+    fireEvent.click(screen.getByRole("button", { name: /O-1, Minimize the time/ }));
+
+    const drawer = await screen.findByRole("region", { name: /Peek detail/i });
+    // The drawer takes focus when it opens, so Escape and its close control act
+    // on it rather than on the composer behind it.
+    expect(drawer).toHaveFocus();
+    // It overlays the lens: the grid underneath keeps its width.
+    expect(document.getElementById("studio-workspace-stage")).not.toBeNull();
+  });
+
+  it("closes on the first Escape and leaves the lens open", async () => {
+    await openLandscape();
+    fireEvent.click(screen.getByRole("button", { name: /O-1, Minimize the time/ }));
+    await screen.findByRole("region", { name: /Peek detail/i });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: /Peek detail/i })).toBeNull(),
+    );
+    // Only the drawer closed: the first Escape belongs to it, not to the lens.
+    expect(document.getElementById("studio-workspace-stage")).not.toBeNull();
+  });
+});
+
 describe("the bar's new thread can be undone (#319)", () => {
   async function withAThread() {
     window.localStorage.removeItem("studio.brief");
