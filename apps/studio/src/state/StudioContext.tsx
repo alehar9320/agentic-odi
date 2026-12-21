@@ -836,6 +836,7 @@ function loadBrief(): StudioBrief | null {
         : undefined,
       job_id: parsed.job_id ? String(parsed.job_id) : undefined,
       v2mom: parsed.v2mom,
+      starter_reference: parsed.starter_reference ? parsed.starter_reference : undefined,
     };
     return brief.product_name || brief.job_statement || brief.role ? brief : null;
   } catch {

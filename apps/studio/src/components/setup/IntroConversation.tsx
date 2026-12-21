@@ -414,7 +414,9 @@ export function IntroConversation() {
               batch: starterReference.source.batch,
             },
           }
-        : {}),
+        : brief?.starter_reference
+          ? { starter_reference: brief.starter_reference }
+          : {}),
     });
     clearPendingStarterReference();
     clearIntroDraft();
