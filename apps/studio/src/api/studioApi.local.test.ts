@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchActiveConversationId, fetchBrief, fetchCanvas, fetchMemory, fetchModels, fetchOutcomeHistory, fetchOutcomeInterval, healthLlm, isTransportFailure, listConversations, renameConversation, saveBrief, setActiveConversationId, streamChat } from "./studioApi";
 import type { OutboxRecord } from "../bff/store/types";
+import { setDataPort } from "./dataPort";
 
 const outbox: OutboxRecord[] = [];
 
@@ -104,6 +105,41 @@ describe("active conversation preference fallback", () => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  setDataPort("sidecar");
+});
+
+describe("local-primary data port", () => {
+  it("calls the local BFF without touching /api and reports the write as saved", async () => {
+    setDataPort("local");
+    vi.mocked(bff.data.fetchCanvas).mockResolvedValueOnce({
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      source: "browser",
+    });
+    vi.mocked(bff.createJob).mockResolvedValueOnce({ id: "j-1", name: "Retention" });
+
+    const canvas = await fetchCanvas("http://mcp");
+    expect(canvas.source).toBe("browser");
+
+    const job = await createJob({ name: "Retention", mcp_url: "http://mcp" });
+    expect(job.pending).toBe(false);
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("streams chat through the local BFF without touching /api/chat", async () => {
+    setDataPort("local");
+    vi.mocked(bff.chat.stream).mockResolvedValueOnce(undefined);
+
+    await streamChat(
+      { base_url: "https://example.test/v1", api_key: "", model: "m", mcp_url: "", messages: [] },
+      () => {},
+    );
+
+    expect(bff.chat.stream).toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
 
 describe("isTransportFailure", () => {

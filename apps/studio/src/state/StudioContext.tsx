@@ -88,6 +88,8 @@ import { createTurnQueue, queuedUserMessage } from "../assistant/queue";
 import { textWithQuote, type ComposerQuote } from "../assistant/quote";
 import { getStudioBff } from "../bff";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
+import { currentDataPort, selectDataPort, setDataPort } from "../api/dataPort";
+import { runtimeFacts } from "../bridge/runtime";
 import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReason";
 import { deriveDeviceStatus, type DeviceStatus } from "./deviceStatus";
 import { LOCAL_BOARD_NOTE, isBrowserCanvas } from "../lib/canvasProvenance";
@@ -350,7 +352,17 @@ export function writeReceipt(
   sessionOnly = false,
 ): string {
   const pending = (record as { pending?: boolean } | null | undefined)?.pending === true;
-  const base = pending ? "Saved on this device · will sync" : acknowledged;
+  const local = currentDataPort() === "local";
+  let base = pending && !local ? "Saved on this device · will sync" : acknowledged;
+  if (local) {
+    // The board's own note already names the browser; rewrite it once instead
+    // of appending a second "on this device" clause. A pending record from an
+    // earlier sidecar session also has no sync target now, so it must not
+    // promise one.
+    base = acknowledged.endsWith(LOCAL_BOARD_NOTE)
+      ? `${acknowledged.slice(0, -LOCAL_BOARD_NOTE.length)}Saved on this device.`
+      : `${acknowledged} · saved on this device`;
+  }
   // A memory-backed store keeps the write for this tab only (#519); the
   // receipt is where a person is told, every time, while acting is the habit.
   return sessionOnly ? `${base} (This session only — export before closing.)` : base;
@@ -1146,6 +1158,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
 
   const refreshSignals = useCallback(async () => {
+    // A local-primary browser has no server-side inbox to read. Skipping the
+    // request keeps a canvas refresh from firing a doomed `/api/signals` call.
+    if (currentDataPort() === "local") {
+      setServerSignals([]);
+      setUnreadSignalCount(0);
+      setSignalsError(null);
+      return;
+    }
     try {
       const [feed, unread] = await Promise.all([
         fetchSignals(settings.mcp_url, { limit: 50 }),
@@ -1166,6 +1186,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
    * board, which would read as "the evidence says nothing".
    */
   const refreshSegments = useCallback(async () => {
+    // Segments and strategy live on the sidecar; a local-primary browser has no
+    // server to read, so skip the request instead of failing it on every sync.
+    if (currentDataPort() === "local") {
+      setSegments([]);
+      setStrategy(null);
+      setSegmentsError(null);
+      return;
+    }
     try {
       const [nextSegments, nextStrategy] = await Promise.all([
         fetchSegments(settings.mcp_url),
@@ -1421,7 +1449,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // probe below can tell a kept store from a session-only one. A store
       // that never opens leaves the static answers standing.
       await getStudioBff().catch(() => undefined);
-      setCapabilities(await capabilityRegistry.statuses(settings));
+      const next = await capabilityRegistry.statuses(settings);
+      // Choose the data path once per runtime, from the probe that just ran.
+      // Until this answers, the default keeps today's sidecar-first behaviour.
+      setDataPort(selectDataPort(runtimeFacts(), next));
+      setCapabilities(next);
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
       /* Capability probes are advisory (#516): a failed probe keeps the last
