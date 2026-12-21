@@ -1,151 +1,75 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useState } from "react";
 
-import { useStudio } from "../../state/StudioContext";
-import { formatRelativeTime } from "../../lib/relativeTime";
-import { groupNoticesByDay, severityLabel } from "../../banners/activityStore";
+import { Dialog } from "@/components/ui/dialog";
+import { dismissNotice, groupNoticesByDay, severityLabel } from "../../banners/activityStore";
 import type { StoredNotice } from "../../bff/store/types";
+import { formatRelativeTime } from "../../lib/relativeTime";
+import { useStudio } from "../../state/StudioContext";
 import { CloseIcon } from "../icons";
 
 interface ActivityCentreProps {
   isOpen: boolean;
   onClose: () => void;
-  /** The control that opened the panel, so closing can return focus to it. */
-  triggerRef?: RefObject<HTMLButtonElement | null>;
 }
 
 const EMPTY_STATE_MESSAGE = "Nothing has happened yet in this workspace.";
 
-export function ActivityCentre({ isOpen, onClose, triggerRef }: ActivityCentreProps) {
+export function ActivityCentre({ isOpen, onClose }: ActivityCentreProps) {
   const { loadNotices, saveNotices } = useStudio();
   const [notices, setNotices] = useState<StoredNotice[]>([]);
   const [groups, setGroups] = useState<{ label: string; items: StoredNotice[] }[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const ownTriggerRef = useRef<HTMLButtonElement>(null);
-  const returnFocusRef = triggerRef ?? ownTriggerRef;
 
-  // Load notices when store is available
+  // Load notices when the dialog opens. Ignore a late answer after close.
   useEffect(() => {
     if (!isOpen) return;
-    loadNotices().then((loaded) => {
+    let active = true;
+    void loadNotices().then((loaded) => {
+      if (!active) return;
       setNotices(loaded);
       setGroups(groupNoticesByDay(loaded));
-      setUnreadCount(loaded.filter((n) => !n.dismissed).length);
+      setUnreadCount(loaded.filter((notice) => !notice.dismissed).length);
     });
+    return () => {
+      active = false;
+    };
   }, [isOpen, loadNotices]);
 
-  // Focus management
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const dialog = dialogRef.current;
-    const focusableElements = dialog?.querySelectorAll<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-    );
-    const firstElement = focusableElements?.[0];
-    const lastElement = focusableElements?.[focusableElements.length - 1];
-
-    firstElement?.focus();
-
-    function handleTab(event: KeyboardEvent) {
-      if (event.key !== "Tab") return;
-
-      if (event.shiftKey) {
-        if (document.activeElement === firstElement) {
-          event.preventDefault();
-          lastElement?.focus();
-        }
-      } else {
-        if (document.activeElement === lastElement) {
-          event.preventDefault();
-          firstElement?.focus();
-        }
-      }
-    }
-
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    }
-
-    dialog?.addEventListener("keydown", handleTab);
-    dialog?.addEventListener("keydown", handleEscape);
-    return () => {
-      dialog?.removeEventListener("keydown", handleTab);
-      dialog?.removeEventListener("keydown", handleEscape);
-    };
-  }, [isOpen, onClose]);
-
-  // Return focus to trigger on close
-  useEffect(() => {
-    if (!isOpen && returnFocusRef.current) {
-      returnFocusRef.current.focus();
-    }
-  }, [isOpen, returnFocusRef]);
-
   async function handleDismiss(id: string) {
-    const updated = notices.map((n) => (n.id === id ? { ...n, dismissed: true } : n));
+    const updated = dismissNotice({ notices }, id).notices;
     setNotices(updated);
     setGroups(groupNoticesByDay(updated));
-    setUnreadCount(updated.filter((n) => !n.dismissed).length);
+    setUnreadCount(updated.filter((notice) => !notice.dismissed).length);
     await saveNotices(updated);
   }
 
   async function handleMarkAllRead() {
-    const updated = notices.map((n) => ({ ...n, dismissed: true }));
+    const updated = notices.map((notice) => ({ ...notice, dismissed: true }));
     setNotices(updated);
     setGroups(groupNoticesByDay(updated));
     setUnreadCount(0);
     await saveNotices(updated);
   }
 
-  function formatTime(iso: string): string {
-    return formatRelativeTime(iso);
-  }
-
-  function getTimeElement(iso: string): React.ReactElement {
-    return (
-      <time dateTime={iso} className="activity__time">
-        {formatTime(iso)}
-      </time>
-    );
-  }
-
-  if (!isOpen) return null;
-
   return (
-    <div
-      className="activity"
-      ref={dialogRef}
-      role="dialog"
-      aria-label="Activity centre"
-      aria-modal="true"
-    >
-      <div className="activity__header">
-        <h2 className="activity__title">Activity centre</h2>
-        <div className="activity__header-actions">
-          {unreadCount > 0 && (
-            <button
-              type="button"
-              className="activity__mark-read"
-              onClick={handleMarkAllRead}
-            >
-              Mark all read
-            </button>
-          )}
+    <Dialog
+      open={isOpen}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title="Activity centre"
+      footer={
+        unreadCount > 0 ? (
           <button
             type="button"
-            className="activity__close"
-            onClick={onClose}
-            aria-label="Close activity centre"
+            className="button button--ghost"
+            onClick={() => void handleMarkAllRead()}
           >
-            <CloseIcon size={18} />
+            Mark all read
           </button>
-        </div>
-      </div>
-
+        ) : undefined
+      }
+    >
       {notices.length === 0 ? (
         <div className="activity__empty">
           <p>{EMPTY_STATE_MESSAGE}</p>
@@ -167,7 +91,9 @@ export function ActivityCentre({ isOpen, onClose, triggerRef }: ActivityCentrePr
                         {severityLabel(notice.severity)}
                       </span>
                       <h3 className="activity__item-title">{notice.title}</h3>
-                      {getTimeElement(notice.at)}
+                      <time dateTime={notice.at} className="activity__time">
+                        {formatRelativeTime(notice.at)}
+                      </time>
                     </div>
                     {notice.detail && (
                       <p className="activity__item-detail">{notice.detail}</p>
@@ -181,7 +107,7 @@ export function ActivityCentre({ isOpen, onClose, triggerRef }: ActivityCentrePr
                       <button
                         type="button"
                         className="activity__dismiss"
-                        onClick={() => handleDismiss(notice.id)}
+                        onClick={() => void handleDismiss(notice.id)}
                         aria-label={`Dismiss "${notice.title}"`}
                       >
                         <CloseIcon size={14} />
@@ -195,6 +121,6 @@ export function ActivityCentre({ isOpen, onClose, triggerRef }: ActivityCentrePr
           ))}
         </div>
       )}
-    </div>
+    </Dialog>
   );
 }

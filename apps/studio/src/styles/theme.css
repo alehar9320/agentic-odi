@@ -10257,52 +10257,12 @@ textarea,
   opacity: 0.6;
 }
 
-/* Activity centre (#406): persistent notice history opened from the bar. */
-.activity {
-  position: fixed;
-  top: 56px;
-  right: 16px;
-  z-index: 2200;
-  display: flex;
-  flex-direction: column;
-  width: min(380px, calc(100vw - 32px));
-  max-height: min(560px, calc(100vh - 80px));
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--bg-raised);
-  color: var(--text);
-  box-shadow: var(--shadow-dialog);
-}
-
-.activity__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line);
-}
-
-.activity__title {
-  margin: 0;
-  font-size: 0.92rem;
-  font-weight: 600;
-}
-
-.activity__header-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.activity__mark-read,
-.activity__close,
+/* Activity centre (#406): notice history. The shared Dialog owns the frame. */
 .activity__dismiss {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 8px;
+  padding: 5px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
@@ -10312,20 +10272,11 @@ textarea,
   cursor: pointer;
 }
 
-.activity__close,
-.activity__dismiss {
-  padding: 5px;
-}
-
-.activity__mark-read:hover,
-.activity__close:hover,
 .activity__dismiss:hover {
   background: var(--surface-hover);
   color: var(--text);
 }
 
-.activity__mark-read:focus-visible,
-.activity__close:focus-visible,
 .activity__dismiss:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -10347,7 +10298,6 @@ textarea,
   flex-direction: column;
   gap: 10px;
   padding: 8px 14px 14px;
-  overflow-y: auto;
 }
 
 .activity__day-group {

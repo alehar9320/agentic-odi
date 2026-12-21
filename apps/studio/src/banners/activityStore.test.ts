@@ -5,12 +5,12 @@ import {
   dismissNotice,
   deleteNotice,
   groupNoticesByDay,
-  severityWeight,
   severityLabel,
-  EMPTY_ACTIVITY_STATE,
   type NoticeStore,
 } from "./activityStore";
 import type { StoredNotice } from "../bff/store/types";
+
+const EMPTY_ACTIVITY_STATE = { notices: [] as StoredNotice[] };
 
 function makeNotice(overrides: Partial<StoredNotice> = {}): Omit<StoredNotice, "id" | "dismissed" | "at"> {
   return {
@@ -142,15 +142,6 @@ describe("groupNoticesByDay", () => {
 
   it("returns empty array for no notices", () => {
     expect(groupNoticesByDay([])).toEqual([]);
-  });
-});
-
-describe("severityWeight", () => {
-  it("returns correct weights", () => {
-    expect(severityWeight("critical")).toBe(4);
-    expect(severityWeight("warning")).toBe(3);
-    expect(severityWeight("info")).toBe(2);
-    expect(severityWeight("success")).toBe(1);
   });
 });
 

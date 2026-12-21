@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 
 import { PRODUCT_NAME } from "../../lib/brand";
 import { useStudio } from "../../state/StudioContext";
@@ -42,7 +42,6 @@ export function ShellBar({
     messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
   const showLeftToggle = !leftDrawerOpen || isMobile;
   const [activityOpen, setActivityOpen] = useState(false);
-  const activityButtonRef = useRef<HTMLButtonElement>(null);
 
   return (
     <header className="bar bar--minimal">
@@ -90,7 +89,6 @@ export function ShellBar({
           <SearchIcon size={17} />
         </button>
         <button
-          ref={activityButtonRef}
           type="button"
           className="icon-button"
           aria-label="Activity centre"
@@ -128,7 +126,6 @@ export function ShellBar({
       <ActivityCentre
         isOpen={activityOpen}
         onClose={() => setActivityOpen(false)}
-        triggerRef={activityButtonRef}
       />
     </header>
   );

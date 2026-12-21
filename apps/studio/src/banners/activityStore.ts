@@ -1,10 +1,9 @@
-import { MAX_NOTICES, DEDUPE_WINDOW_MS, type NoticeSeverity, type StoredNotice } from "../bff/store/types";
+import { newId } from "../bff/id";
+import { DEDUPE_WINDOW_MS, MAX_NOTICES, type NoticeSeverity, type StoredNotice } from "../bff/store/types";
 
 export interface ActivityState {
   notices: StoredNotice[];
 }
-
-export const EMPTY_ACTIVITY_STATE: ActivityState = { notices: [] };
 
 /**
  * Record a notice in the activity history.
@@ -37,10 +36,9 @@ export function recordNotice(
     return state;
   }
 
-  const id = `${notice.severity}-${now}-${Math.random().toString(36).slice(2, 9)}`;
   const newNotice: StoredNotice = {
     ...notice,
-    id,
+    id: newId(),
     at: isoNow,
     dismissed: false,
   };
@@ -107,19 +105,6 @@ export function groupNoticesByDay(notices: StoredNotice[]): { label: string; ite
   }
 
   return [...groups.entries()].map(([label, items]) => ({ label, items }));
-}
-
-/**
- * Severity weight for sorting (not used here since we preserve time order).
- */
-export function severityWeight(severity: NoticeSeverity): number {
-  const weights: Record<NoticeSeverity, number> = {
-    critical: 4,
-    warning: 3,
-    info: 2,
-    success: 1,
-  };
-  return weights[severity];
 }
 
 /**
