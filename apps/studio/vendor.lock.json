@@ -10,6 +10,15 @@
       "integrity": "sha256-6a39a4bf858a78a952c9122a93bc5fd0891efd566fa7b517d43b33efdc128b07",
       "localEdits": "extracted only the CodeHeader component because Markdown.tsx owns the remaining markdown elements; replaced TooltipIconButton with a plain button using lucide-react icons and @/hooks/use-copy-to-clipboard; replaced shadcn/tw-animate-css classes with Studio md-code-header classes so it styles via theme.css; scoped the copied confirmation to the code value that was copied so a streaming block can still be copied again once more tokens arrive"
     },
+    "components/assistant/composer.tsx": {
+      "source": "https://r.assistant-ui.com/elements-composer.json",
+      "retrievedBy": "fetched the assistant-ui elements-composer registry item",
+      "retrieved": "2026-12-20",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item elements-composer",
+      "integrity": "sha256-0cca303b0ea1f5ab1623e41ec58141be2e72d60d10d2ff4bef95986610367753",
+      "localEdits": "kept only ComposerBar and ComposerActions, the shell/actions family the thread composer needs; the registry menu, voice, context, attachment-chip and model-item pieces are dropped because the Studio owns its slash palette, dictation, model picker and usage display; the registry shadcn/Tailwind surface utilities are replaced with the Studio composer classes so the visual baseline is preserved; props, data-slot markers, drag-active passthrough and composition are unchanged"
+    },
     "components/assistant/conversation-search.tsx": {
       "source": "https://r.assistant-ui.com/elements-conversation-search.json",
       "retrievedBy": "fetched the assistant-ui `elements-conversation-search` registry item",
