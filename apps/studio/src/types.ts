@@ -545,6 +545,16 @@ export interface StudioBrief {
   /** What they already have to work from: calls, tickets, threads. */
   evidence_at_hand?: string[];
   job_id?: string;
+  /** When the brief was started from a starter reference, its provenance —
+   * shown in a reference-mode strip so the person always knows they are in
+   * reference mode. */
+  starter_reference?: {
+    id: string;
+    title: string;
+    source_label: string;
+    source_url: string;
+    batch: string;
+  };
   v2mom?: V2Mom;
 }
 
