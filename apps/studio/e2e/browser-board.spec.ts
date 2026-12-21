@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { COMPOSER, lens, openCapture, openStudio, resetRepository } from "./helpers";
+import { COMPOSER, lens, openCapture, openLens, openStudio, resetRepository } from "./helpers";
 
 /**
  * The receipt that names the store.
@@ -155,9 +155,12 @@ async function captureJobAndOutcome(page: Page): Promise<{ job: string; outcome:
  * the job the capture panel just made is the active one.
  */
 async function captureStep(page: Page): Promise<string> {
-  // Capture opens in the center stage (#1398), which replaces the conversation
-  // and its composer until the stage is closed.
-  await page.getByRole("button", { name: "Back to conversation" }).click();
+  // Capture opens in the center stage, which replaces the conversation and its
+  // composer; return to the conversation the way a person does before running
+  // the next command.
+  await openLens(page)
+    .getByRole("button", { name: /^(Back to conversation|Close workspace view)$/ })
+    .click();
   const composer = page.getByRole("textbox", { name: COMPOSER });
   await composer.fill("/jobmap");
   await composer.press("Enter");
