@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from agentic_odi_core.briefing import Briefing, BriefingItem, build_briefing
+from agentic_odi_core.briefing import MAX_TEXT_LENGTH, Briefing, BriefingItem, build_briefing
 
 
 def test_three_changes_become_three_items_in_a_stable_order() -> None:
@@ -76,6 +76,56 @@ def test_a_change_without_a_record_is_dropped_not_dressed_up() -> None:
     )
 
     assert [item.record_id for item in briefing.items] == ["O-1"]
+
+
+def test_a_line_at_the_length_limit_is_accepted_and_one_over_is_rejected() -> None:
+    accepted = BriefingItem(
+        kind="added", text="x" * MAX_TEXT_LENGTH, record_id="O-1", record_kind="outcome"
+    )
+
+    assert accepted.text == "x" * MAX_TEXT_LENGTH
+    with pytest.raises(ValueError, match=str(MAX_TEXT_LENGTH)):
+        BriefingItem(
+            kind="added",
+            text="x" * (MAX_TEXT_LENGTH + 1),
+            record_id="O-1",
+            record_kind="outcome",
+        )
+
+
+def test_a_line_that_is_just_its_record_id_is_rejected() -> None:
+    with pytest.raises(ValueError, match="prose"):
+        BriefingItem(kind="added", text="O-1", record_id="O-1", record_kind="outcome")
+
+
+def test_a_change_with_an_invalid_line_is_dropped_not_dressed_up() -> None:
+    briefing = build_briefing(
+        {
+            "run_id": "run-1",
+            "changes": [
+                {
+                    "kind": "added",
+                    "text": "x" * (MAX_TEXT_LENGTH + 1),
+                    "record_id": "O-1",
+                    "record_kind": "outcome",
+                },
+                {
+                    "kind": "added",
+                    "text": "O-2",
+                    "record_id": "O-2",
+                    "record_kind": "outcome",
+                },
+                {
+                    "kind": "added",
+                    "text": "a real line",
+                    "record_id": "O-3",
+                    "record_kind": "outcome",
+                },
+            ],
+        }
+    )
+
+    assert [item.record_id for item in briefing.items] == ["O-3"]
 
 
 def test_the_briefing_serialises_to_the_read_route_shape() -> None:

@@ -74,6 +74,8 @@ log = logging.getLogger(__name__)
 #: revision must not make a later derivation look stale. Signals are facts
 #: *about* the store, and segmentation reads jobs, steps, and outcomes — never
 #: signals — so recording one is not an input a later derivation would read.
+#: A briefing is a derived read-model of a finished run: writing one must not
+#: make previously derived records appear stale.
 _DERIVED_EVENT_TYPES = frozenset(
     {
         "SEGMENT_CREATED",
@@ -83,6 +85,7 @@ _DERIVED_EVENT_TYPES = frozenset(
         "SIGNAL_CREATED",
         "SIGNAL_READ",
         "SIGNAL_DISMISSED",
+        "BRIEFING_WRITTEN",
     }
 )
 

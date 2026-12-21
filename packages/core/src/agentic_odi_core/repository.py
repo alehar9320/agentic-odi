@@ -1224,7 +1224,7 @@ class InMemoryRepository:
         return False
 
     def add_briefing(self, briefing: Briefing) -> Briefing:
-        self._append_event()
+        self._append_derived_event()
         self.briefings[briefing.run_id] = briefing
         return briefing
 

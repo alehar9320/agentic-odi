@@ -17,6 +17,9 @@ from typing import Any
 #: briefing item, because the product only knows these three moves.
 BRIEFING_KINDS: tuple[str, ...] = ("added", "changed", "failed")
 
+#: A line is one short sentence, not a paragraph; the banner stays readable.
+MAX_TEXT_LENGTH = 200
+
 
 @dataclass(frozen=True)
 class BriefingItem:
@@ -35,12 +38,19 @@ class BriefingItem:
     def __post_init__(self) -> None:
         if self.kind not in BRIEFING_KINDS:
             raise ValueError(f"kind must be one of {BRIEFING_KINDS}, got {self.kind!r}")
-        if not self.text.strip():
+        text = (self.text or "").strip()
+        if not text:
             raise ValueError("a briefing item must say something")
+        if len(text) > MAX_TEXT_LENGTH:
+            raise ValueError(f"a briefing line must be at most {MAX_TEXT_LENGTH} characters")
         if not self.record_id.strip():
             raise ValueError("a briefing item must name the record it points at")
         if not self.record_kind.strip():
             raise ValueError("a briefing item must name the kind of record it points at")
+        if text == self.record_id:
+            raise ValueError("a briefing line is prose, not a raw record id")
+        # Normalise so an item built with padded whitespace compares equal.
+        object.__setattr__(self, "text", text)
 
     def as_dict(self) -> dict[str, str]:
         """The item as the four fields a read route returns."""
@@ -92,7 +102,10 @@ def _item_from_change(change: Any) -> BriefingItem | None:
     record_kind = str(change.get("record_kind") or "").strip()
     if kind not in BRIEFING_KINDS or not text or not record_id or not record_kind:
         return None
-    return BriefingItem(kind=kind, text=text, record_id=record_id, record_kind=record_kind)
+    try:
+        return BriefingItem(kind=kind, text=text, record_id=record_id, record_kind=record_kind)
+    except ValueError:
+        return None
 
 
 def build_briefing(run_result: Mapping[str, Any] | None) -> Briefing:

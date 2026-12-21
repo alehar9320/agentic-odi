@@ -145,6 +145,23 @@ def test_snapshot_reloads_briefings_and_keeps_the_latest(tmp_path) -> None:
     assert latest.run_id == "run-2"
 
 
+def test_a_briefing_write_advances_the_event_id_but_not_the_derived_input_revision(
+    tmp_path,
+) -> None:
+    repo = SQLiteRepository(db_path=str(tmp_path / "odi.db"))
+    repo.add_job(Job(id="job-1", name="Job"))
+    before_event = repo.last_event_id()
+    before_input = repo.last_input_event_id()
+
+    repo.add_briefing(Briefing(run_id="run-1", created_at="2026-11-04T02:00:00+00:00"))
+
+    # The briefing is a stored event, but it is derived: writing it must not
+    # make previously derived artifacts look stale.
+    assert repo.last_event_id() == before_event + 1
+    assert repo.last_input_event_id() == before_input
+    repo.close()
+
+
 def test_snapshot_drops_customer_outcomes_after_delete_event(tmp_path) -> None:
     db_path = str(tmp_path / "odi.db")
     repo = SQLiteRepository(db_path)
