@@ -29,8 +29,9 @@ import {
 } from "../../assistant/attachments";
 import { dictationSupported } from "../../assistant/dictation";
 import { recallAnnouncement, useComposerHistory } from "../../assistant/composerHistory";
+import { insertMentionDraft, mentionDraft } from "../../assistant/mentions";
 import { isSlashCommand, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
-import { buildPaletteItems } from "../../lib/palette";
+import { buildMentionPaletteItems, buildPaletteItems } from "../../lib/palette";
 import { readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
 import { buildJourneyState, suggestCompletion } from "../../lib/autocomplete";
@@ -186,13 +187,17 @@ function ComposerBody({
   const runtimeState = useAuiState(selectComposerRuntimeState);
   const visualState = resolveComposerVisualState(runtimeState, offline);
   const recents = useMemo(() => readPaletteRecents(), []);
+  const mention = mentionDraft(text);
   const paletteItems = useMemo(() => {
+    if (mention !== null) {
+      return buildMentionPaletteItems(canvas, mention);
+    }
     if (!paletteOpenFor(text)) {
       return [];
     }
     const query = text.trim().replace(/^\//, "").toLowerCase();
     return buildPaletteItems(query, recents);
-  }, [text, recents]);
+  }, [text, mention, canvas, recents]);
   const open = paletteOpenFor(text) && dismissedFor !== text;
   const activeIndex = Math.min(highlight, Math.max(paletteItems.length - 1, 0));
   const activeItem = paletteItems[activeIndex];
@@ -208,6 +213,13 @@ function ComposerBody({
   const showGhost = Boolean(suggestion && text !== "" && !isWrapped);
 
   function choose(item: PaletteItem) {
+    if (item.destination.kind === "mention") {
+      aui.composer.setText(insertMentionDraft(text, item.destination.id));
+      setHighlight(0);
+      setDismissedFor("");
+      document.getElementById(inputId)?.focus();
+      return;
+    }
     aui.composer.setText("");
     setHighlight(0);
     setDismissedFor("");
@@ -360,6 +372,8 @@ function ComposerBody({
         open={open}
         items={paletteItems}
         activeIndex={activeIndex}
+        label={mention !== null ? "Records" : "Commands"}
+        emptyMessage={mention !== null ? "No matching records." : undefined}
         onHover={setHighlight}
         onChoose={choose}
       />
