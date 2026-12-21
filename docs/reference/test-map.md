@@ -376,7 +376,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |
 | `apps/studio/src/lib/windowState.test.ts` | #962: the desktop app opens focused, not sprawling, and remembers the size |
 | `apps/studio/src/onboarding/FirstRunWizard.test.tsx` | Render and let the user ask for the tour, the only way it can open. */ |
-| `apps/studio/src/onboarding/LandScene.test.tsx` | — |
+| `apps/studio/src/onboarding/LandScene.test.tsx` | The Land step shows the sample quote and readings, reveals the linked records, |
 | `apps/studio/src/onboarding/guidedTour/GuidedTourProvider.test.tsx` | Manual replay still works even after dismissal. |
 | `apps/studio/src/onboarding/guidedTour/driverAdapter.test.ts` | — |
 | `apps/studio/src/onboarding/machine.test.ts` | — |

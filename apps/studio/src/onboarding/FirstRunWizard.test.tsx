@@ -194,6 +194,18 @@ describe("FirstRunWizard", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("shows the sample readings and scoring controls on the Land step", () => {
+    renderWizard();
+    walkToLand();
+
+    expect(screen.getByText("What is this person trying to get done?")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Importance/, { selector: "input" })).toHaveValue("9");
+    expect(screen.getByLabelText(/Satisfaction/, { selector: "input" })).toHaveValue("3");
+    expect(
+      screen.getByText("Importance 9, plus the 6-point gap, is 15."),
+    ).toBeInTheDocument();
+  });
+
   it("highlights the scored sample outcome in the plot", () => {
     renderWizard();
     walkToLand();

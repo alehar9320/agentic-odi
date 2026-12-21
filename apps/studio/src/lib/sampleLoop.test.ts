@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { isUnderserved } from "./odi";
+import { isUnderserved, opportunityScore } from "./odi";
 import {
   SAMPLE_EVIDENCE_ID,
   SAMPLE_EVIDENCE_IDS,
   SAMPLE_JOB_ID,
   SAMPLE_OUTCOME_ID,
   SAMPLE_OUTCOME_IDS,
+  SAMPLE_OUTCOMES,
+  SAMPLE_READINGS,
   SAMPLE_STEP_ID,
   sampleCanvas,
   sampleRecordsForTour,
+  scoreSampleOutcome,
 } from "./sampleLoop";
 
 describe("sample brief", () => {
@@ -49,5 +52,32 @@ describe("sample brief", () => {
     first.jobs[0].name = "changed";
 
     expect(sampleCanvas().jobs[0].name).not.toBe("changed");
+  });
+});
+
+describe("sample readings and scoring", () => {
+  it("offers exactly three readings of the quote: the job, a workaround, a solution", () => {
+    expect(SAMPLE_READINGS).toHaveLength(3);
+    expect(SAMPLE_READINGS.map((option) => option.kind)).toEqual([
+      "job",
+      "workaround",
+      "solution",
+    ]);
+    expect(SAMPLE_READINGS[0].text).toBe("Know which config is live before shipping.");
+  });
+
+  it("scores the outcome with the real formula, never a hard-coded number", () => {
+    const scored = scoreSampleOutcome(9, 3);
+
+    expect(scored.opportunity_score).toBe(opportunityScore(9, 3));
+    expect(scored.opportunity_score).toBe(15);
+    expect(scored.importance).toBe(9);
+    expect(scored.satisfaction).toBe(3);
+    // A different pair recomputes, so the number is derived rather than fixed.
+    expect(scoreSampleOutcome(9, 9).opportunity_score).toBe(9);
+  });
+
+  it("keeps the comparisons scored by the same formula", () => {
+    expect(SAMPLE_OUTCOMES.map((outcome) => outcome.opportunity_score)).toEqual([15, 10, 14]);
   });
 });

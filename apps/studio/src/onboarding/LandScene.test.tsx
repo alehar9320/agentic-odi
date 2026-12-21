@@ -1,8 +1,25 @@
-import { render, screen } from "@testing-library/react";
+/**
+ * The Land step shows the sample quote and readings, reveals the linked records,
+ * and scores the outcome with the shared formula and its arithmetic.
+ */
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { SAMPLE_COMPARISON_IDS, SAMPLE_MISSING_EVIDENCE, SAMPLE_OUTCOME_ID } from "../lib/sampleLoop";
+import { opportunityScore } from "../lib/odi";
+import {
+  SAMPLE_COMPARISON_IDS,
+  SAMPLE_EVIDENCE_ID,
+  SAMPLE_MISSING_EVIDENCE,
+  SAMPLE_OUTCOME_ID,
+  SAMPLE_OUTCOMES,
+  SAMPLE_QUOTE,
+  SAMPLE_QUOTE_SOURCE,
+  SAMPLE_READINGS,
+} from "../lib/sampleLoop";
 import { LandScene } from "./LandScene";
+
+const outcomeStatement =
+  SAMPLE_OUTCOMES.find((outcome) => outcome.id === SAMPLE_OUTCOME_ID)?.statement ?? "";
 
 describe("LandScene", () => {
   it("plots the sample outcome and highlights exactly that id", () => {
@@ -34,5 +51,99 @@ describe("LandScene", () => {
       expect(node).not.toBeNull();
       expect(node).not.toHaveAttribute("data-highlighted");
     }
+  });
+
+  it("shows the sample quote, its source line, and the Sample badge", () => {
+    render(<LandScene />);
+
+    expect(screen.getByText("Sample")).toBeInTheDocument();
+    expect(screen.getByText(SAMPLE_QUOTE, { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(`Source: ${SAMPLE_QUOTE_SOURCE}`)).toBeInTheDocument();
+    for (const reading of SAMPLE_READINGS) {
+      expect(
+        screen.getByRole("button", {
+          name: new RegExp(reading.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+        }),
+      ).toBeInTheDocument();
+    }
+  });
+
+  it("names the workaround and the solution as wrong readings", () => {
+    render(<LandScene />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Keep a spreadsheet/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("current workaround");
+
+    fireEvent.click(screen.getByRole("button", { name: /Stop using config keys/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("solution in disguise");
+  });
+
+  it("reveals the evidence record and the outcome linked to it once the job is chosen", () => {
+    render(<LandScene />);
+
+    expect(screen.queryByText("Evidence record")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Know which config is live/ }));
+
+    expect(screen.getByText("Evidence record")).toBeInTheDocument();
+    expect(screen.getByText("Outcome record — linked to the evidence")).toBeInTheDocument();
+    expect(
+      screen.getByText(`Evidence ${SAMPLE_EVIDENCE_ID} → outcome ${SAMPLE_OUTCOME_ID}`),
+    ).toBeInTheDocument();
+    const records = screen.getByRole("group", { name: "Sample records" });
+    expect(within(records).getByText(outcomeStatement)).toBeInTheDocument();
+  });
+
+  it("chooses an answer with the 1 / 2 / 3 keys", () => {
+    render(<LandScene />);
+
+    fireEvent.keyDown(window, { key: "2" });
+    expect(screen.getByRole("status")).toHaveTextContent("current workaround");
+
+    fireEvent.keyDown(window, { key: "1" });
+    expect(screen.getByText("Evidence record")).toBeInTheDocument();
+  });
+
+  it("shows the arithmetic before the number, and pins it to 15", () => {
+    render(<LandScene />);
+    const scoring = screen.getByRole("region", { name: "Score the sample outcome" });
+
+    expect(
+      within(scoring).getByText("Importance 9, plus the 6-point gap, is 15."),
+    ).toBeInTheDocument();
+    expect(within(scoring).getByText("15.0")).toBeInTheDocument();
+    expect(within(scoring).getByText("🔥 Underserved (Opp: 15.0)")).toBeInTheDocument();
+  });
+
+  it("stores importance and satisfaction and recomputes with the real formula", () => {
+    render(<LandScene />);
+    const scoring = screen.getByRole("region", { name: "Score the sample outcome" });
+    const importance = screen.getByLabelText(/Importance/, { selector: "input" });
+    const satisfaction = screen.getByLabelText(/Satisfaction/, { selector: "input" });
+    expect(importance).toHaveValue("9");
+    expect(satisfaction).toHaveValue("3");
+
+    fireEvent.change(satisfaction, { target: { value: "9" } });
+
+    // 9 + max(9 - 9, 0) = 9, and the label flips at the threshold.
+    expect(
+      within(scoring).getByText("Importance 9, plus no gap, is 9."),
+    ).toBeInTheDocument();
+    expect(within(scoring).getByText("9.0")).toBeInTheDocument();
+    expect(within(scoring).getByText("✓ Served (Opp: 9.0)")).toBeInTheDocument();
+  });
+
+  it("keeps the displayed number equal to the shared formula for any pair", () => {
+    render(<LandScene />);
+    const scoring = screen.getByRole("region", { name: "Score the sample outcome" });
+    const importance = screen.getByLabelText(/Importance/, { selector: "input" });
+    const satisfaction = screen.getByLabelText(/Satisfaction/, { selector: "input" });
+
+    fireEvent.change(importance, { target: { value: "8" } });
+    fireEvent.change(satisfaction, { target: { value: "2" } });
+
+    // 8 + (8 - 2) = 14 — the same number the studio's own function returns.
+    expect(opportunityScore(8, 2)).toBe(14);
+    expect(within(scoring).getByText("14.0")).toBeInTheDocument();
   });
 });
