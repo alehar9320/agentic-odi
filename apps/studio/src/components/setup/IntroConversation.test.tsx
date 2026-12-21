@@ -279,5 +279,77 @@ describe("IntroConversation", () => {
       }),
     );
     expect(harness.state.clearPendingStarterReference).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem(INTRO_DRAFT_KEY)).toBeNull();
+  });
+
+  it("persists the selected starter reference across a reload mid-introduction", async () => {
+    harness.state.pendingStarterReferenceId = "REF-yc-rfs-hourly-expert";
+    const first = render(<IntroConversation />);
+
+    expect(screen.getByRole("note")).toHaveTextContent("The $15-an-Hour Expert");
+    reply(ROLE);
+    reply(CUSTOMER);
+    first.unmount();
+
+    // Simulate a page reload where React pendingStarterReferenceId state is lost.
+    harness.state.pendingStarterReferenceId = null;
+    render(<IntroConversation />);
+
+    expect(screen.getByRole("note")).toHaveTextContent("The $15-an-Hour Expert");
+
+    reply(WIN);
+    reply(FRICTION);
+    reply(EVIDENCE);
+
+    fireEvent.click(screen.getByRole("button", { name: "Looks like me" }));
+
+    await waitFor(() => expect(harness.state.saveBrief).toHaveBeenCalledTimes(1));
+    expect(harness.state.saveBrief).toHaveBeenCalledWith(
+      expect.objectContaining({
+        starter_reference: expect.objectContaining({
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+        }),
+      }),
+    );
+    expect(window.localStorage.getItem(INTRO_DRAFT_KEY)).toBeNull();
+  });
+
+  it("does not overwrite a newly selected starter reference with an older draft reference", () => {
+    window.localStorage.setItem(
+      INTRO_DRAFT_KEY,
+      JSON.stringify({
+        turn: 1,
+        answers: { role: ROLE },
+        quotes: { role: ROLE },
+        starter_reference: {
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      }),
+    );
+    harness.state.pendingStarterReferenceId = "REF-yc-rfs-ai-for-city-hall";
+
+    render(<IntroConversation />);
+
+    expect(screen.getByRole("note")).toHaveTextContent("AI for City Hall");
+    const saved = JSON.parse(window.localStorage.getItem(INTRO_DRAFT_KEY) ?? "{}");
+    expect(saved.starter_reference?.id).toBe("REF-yc-rfs-ai-for-city-hall");
+  });
+
+  it("clears the starter reference when an unanswered introduction is discarded", () => {
+    harness.state.pendingStarterReferenceId = "REF-yc-rfs-hourly-expert";
+    render(<IntroConversation />);
+
+    expect(window.localStorage.getItem(INTRO_DRAFT_KEY)).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Explore on my own" }));
+
+    expect(harness.state.clearPendingStarterReference).toHaveBeenCalledTimes(1);
+    expect(harness.state.closeSetup).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem(INTRO_DRAFT_KEY)).toBeNull();
   });
 });
