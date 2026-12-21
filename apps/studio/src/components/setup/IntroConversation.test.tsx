@@ -79,6 +79,8 @@ beforeEach(() => {
   harness.state.closeSetup.mockClear();
   harness.state.sendMessage.mockClear();
   harness.state.pushToast.mockClear();
+  harness.state.pendingStarterReferenceId = null;
+  harness.state.clearPendingStarterReference.mockClear();
 });
 
 describe("IntroConversation", () => {
@@ -255,4 +257,27 @@ describe("IntroConversation", () => {
     );
   });
 
+  it("shows a chosen starter reference and records it on the saved brief", async () => {
+    harness.state.pendingStarterReferenceId = "REF-yc-rfs-hourly-expert";
+    seedDraft(COMPLETE);
+    render(<IntroConversation />);
+
+    expect(screen.getByRole("note")).toHaveTextContent("The $15-an-Hour Expert");
+
+    fireEvent.click(screen.getByRole("button", { name: "Looks like me" }));
+
+    await waitFor(() => expect(harness.state.saveBrief).toHaveBeenCalledTimes(1));
+    expect(harness.state.saveBrief).toHaveBeenCalledWith(
+      expect.objectContaining({
+        starter_reference: expect.objectContaining({
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        }),
+      }),
+    );
+    expect(harness.state.clearPendingStarterReference).toHaveBeenCalledTimes(1);
+  });
 });

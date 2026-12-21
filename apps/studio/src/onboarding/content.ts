@@ -6,7 +6,6 @@ import type { WorkspacePanelId } from "../types";
  */
 
 export type GoalId =
-  | "try-reference"
   | "have-opportunity"
   | "boss-priority"
   | "find-opportunity"
@@ -71,14 +70,6 @@ export const STEPS: OnboardingStep[] = [
 ];
 
 export const GOALS: OnboardingGoal[] = [
-  {
-    id: "try-reference",
-    title: "Explore a starter problem",
-    blurb:
-      "Pick a familiar problem from YC's Requests for Startups to see how ODI works.",
-    destination: { kind: "setup" },
-    icon: "compass",
-  },
   {
     id: "have-opportunity",
     title: "I have one in mind",
