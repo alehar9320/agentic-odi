@@ -3200,6 +3200,50 @@ describe("StudioContext agent focus", () => {
     expect(result.current.detail).toEqual({ panel: "catchup" });
   });
 
+  it("opens a briefing record through the shared lens path", async () => {
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    act(() => {
+      result.current.openRecord("outcome", "O-9");
+    });
+
+    expect(result.current.focusedSubject).toEqual({ kind: "outcome", id: "O-9" });
+    expect(result.current.detail).toEqual({
+      panel: "landscape",
+      subject: { kind: "outcome", id: "O-9" },
+    });
+  });
+
+  it("opens an evidence briefing record in the evidence lens", async () => {
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    act(() => {
+      result.current.openRecord("evidence", "EV-1");
+    });
+
+    expect(result.current.focusedEvidenceId).toBe("EV-1");
+    expect(result.current.detail).toEqual({
+      panel: "evidence",
+      subject: { kind: "evidence", id: "EV-1" },
+    });
+  });
+
   it("stops pointing at the screen once the person clears the focus", async () => {
     const { result } = renderHook(
       () => {

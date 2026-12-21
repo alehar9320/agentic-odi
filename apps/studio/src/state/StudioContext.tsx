@@ -109,7 +109,6 @@ import {
   dismissBriefing as rememberBriefingDismissed,
   readDismissedBriefings,
 } from "../lib/briefing";
-import { parseRoute, routeToPath, type Route, withSearch } from "../lib/routes";
 import {
   clearSession,
   loadConversationId,
@@ -119,6 +118,7 @@ import {
   SESSION_SCHEMA_VERSION,
   type StudioSession,
 } from "../lib/session";
+import { parseRoute, routeToPath, type Route, withSearch } from "../lib/routes";
 import { downloadJson, workspaceExportFilename } from "../lib/export";
 import type {
   AddConnectorPayload,
@@ -712,9 +712,6 @@ export interface StudioContextValue {
    * Zero items is the honest empty night; null means there is nothing to say.
    */
   briefing: Briefing | null;
-  /** A failed briefing read must never read as "nothing happened overnight". */
-  briefingError: StudioError | null;
-  refreshBriefing: () => Promise<void>;
   /** Run ids whose briefing the reader has dismissed on this browser. */
   dismissedBriefings: string[];
   dismissBriefing: (runId: string) => void;
@@ -1003,7 +1000,6 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [unreadSignalCount, setUnreadSignalCount] = useState(0);
   const [signalsError, setSignalsError] = useState<StudioError | null>(null);
   const [briefing, setBriefing] = useState<Briefing | null>(null);
-  const [briefingError, setBriefingError] = useState<StudioError | null>(null);
   const [dismissedBriefings, setDismissedBriefings] = useState<string[]>(readDismissedBriefings);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [strategy, setStrategy] = useState<Strategy | null>(null);
@@ -1186,11 +1182,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     try {
       const latest = await fetchLatestBriefing();
       setBriefing(latest);
-      setBriefingError(null);
-    } catch (error) {
+    } catch {
       // A failed read is not "nothing changed overnight": keep the last
-      // briefing on screen and record the failure.
-      setBriefingError(asStudioError(error));
+      // briefing on screen rather than replacing it with an empty answer.
     }
   }, []);
 
@@ -2297,19 +2291,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
    */
   const openRecord = useCallback(
     (kind: SignalSubjectKind, id: string) => {
-      focusSubject(kind, id);
-      if (kind === "evidence") {
-        setFocusedEvidenceId(id);
+      const panel = PANEL_FOR_SUBJECT[kind];
+      if (panel) {
+        openDetail(panel, { kind, id });
         return;
       }
-      const panel = PANEL_FOR_SUBJECT[kind];
-      // With a thread open, focusSubject already lands on the subject's own
-      // address; only the threadless case still needs the panel opened here.
-      if (panel && !conversationId) {
-        openPanel(panel);
-      }
+      focusSubject(kind, id);
     },
-    [focusSubject, conversationId, openPanel],
+    [focusSubject, openDetail],
   );
 
   /**
@@ -2326,13 +2315,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       if (!kind || !id) {
         return;
       }
-      focusSubject(kind, id);
-      const panel = PANEL_FOR_SUBJECT[kind];
-      if (panel) {
-        openDetail(panel, { kind, id });
-      }
+      openRecord(kind, id);
     },
-    [markSignalAsRead, openDetail, focusSubject],
+    [markSignalAsRead, openRecord],
   );
 
   /**
@@ -3874,8 +3859,6 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       revealFocusedSubject,
       focusedJobId,
       briefing,
-      briefingError,
-      refreshBriefing,
       dismissedBriefings,
       dismissBriefing,
       segments,
@@ -4035,8 +4018,6 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       revealFocusedSubject,
       focusedJobId,
       briefing,
-      briefingError,
-      refreshBriefing,
       dismissedBriefings,
       dismissBriefing,
       segments,

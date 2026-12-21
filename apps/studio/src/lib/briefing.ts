@@ -44,10 +44,6 @@ export function readDismissedBriefings(): string[] {
   }
 }
 
-export function isBriefingDismissed(runId: string): boolean {
-  return readDismissedBriefings().includes(runId);
-}
-
 /** Mark `runId`'s briefing dismissed and return the merged list. */
 export function dismissBriefing(runId: string): string[] {
   const merged = [...new Set([...readDismissedBriefings(), runId])];

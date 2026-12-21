@@ -136,8 +136,6 @@ const state = vi.hoisted(() => ({
   dismissConnectorSuggestion: vi.fn(),
   // Morning briefing
   briefing: null as unknown,
-  briefingError: null,
-  refreshBriefing: vi.fn(async () => undefined),
   dismissedBriefings: [] as string[],
   dismissBriefing: vi.fn(),
   openRecord: vi.fn(),
