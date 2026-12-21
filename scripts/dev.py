@@ -168,6 +168,8 @@ def main() -> None:
 
             time.sleep(1)
 
+    except SystemExit as e:
+        exit_code = e.code if isinstance(e.code, int) else 1
     except Exception as e:  # noqa: BLE001
         exit_code = 1
         print(f"\nError: {e}")

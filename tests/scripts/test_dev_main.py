@@ -209,3 +209,19 @@ def test_main_installs_signal_handlers(monkeypatch) -> None:
 
     assert seen == [signal.SIGINT, signal.SIGTERM]
     assert exc_info.value.code == 0
+
+
+def test_main_exits_nonzero_when_port_busy(monkeypatch, capsys) -> None:
+    _quiet_main(monkeypatch)
+
+    def _busy():
+        print(f"Error: Port {run.MCP_PORT} is already in use.")
+        run.sys.exit(1)
+
+    monkeypatch.setattr(run, "start_server", _busy)
+
+    with pytest.raises(SystemExit) as exc_info:
+        run.main()
+
+    assert exc_info.value.code == 1
+    assert "All processes stopped." in capsys.readouterr().out
