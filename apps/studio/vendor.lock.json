@@ -37,6 +37,15 @@
       "integrity": "sha256-5730679ac3e85e5fdf1f89647ec6ce689f4e1f490dbfc3b1382ced8bfcea4fd2",
       "localEdits": "only the frame is kept (root, viewport, viewport footer); the message, composer, attachment, markdown, reasoning, and tool-group sections are dropped because Conversation/parts.tsx and ThreadComposer render them, the frame keeps the Studio's classes, the viewport keeps auto-scroll, a float slot carries the jump-to-latest control, and the empty state is a prop rather than derived from the runtime"
     },
+    "components/assistant/threadlist-sidebar.tsx": {
+      "source": "https://r.assistant-ui.com/thread-list.json",
+      "retrievedBy": "copied the item presentation from the assistant-ui `thread-list` registry item, reached through the `threadlist-sidebar` Element",
+      "retrieved": "2026-12-21",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item thread-list (Element threadlist-sidebar)",
+      "integrity": "sha256-3921072b0ff4737e8dae8bc8dc418aa741ecf209af06f1b75859b352159a766e",
+      "localEdits": "kept only the list item root, its trigger, the title line and an actions slot; dropped the search box, day grouping, skeleton, load-more, rename input and more-menu because the Studio drawer owns grouping, rename, delete and ordering; replaced shadcn/tailwind classes with the drawer's bar__history-* and drawer__thread-* classes; title, meta, active state, trigger ref and actions arrive as props instead of being read from the runtime"
+    },
     "components/ui/button.tsx": {
       "source": "https://ui.shadcn.com/r/styles/new-york-v4/button.json",
       "retrievedBy": "npx shadcn@latest add button",

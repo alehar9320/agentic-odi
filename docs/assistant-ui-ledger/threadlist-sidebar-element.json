@@ -1,8 +1,8 @@
 {
   "capability": "`threadlist-sidebar` Element",
   "group": "copy-in-elements",
-  "status": "Decision",
-  "file": null,
-  "delivered": null,
-  "notes": "The thread-list sidebar Element. Deferred with the thread list (#408), which owns the switcher. Vendor question: does the Element carry timestamps, which the sidecar does not yet provide?"
+  "status": "Delivered",
+  "file": "apps/studio/src/vendor/components/assistant/threadlist-sidebar.tsx",
+  "delivered": "2026-12-21",
+  "notes": "The Element's item presentation now renders the drawer's recent-thread rows (#997). The Element's sidebar shell, search, day grouping and more-menu were not copied: the drawer already owns those, and LeftDrawer keeps the store, the ordering and the rename/delete flows. Timestamps still come from the Studio's own conversation list, not from the runtime, so the vendor question in the earlier note is answered by props."
 }
