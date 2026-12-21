@@ -353,4 +353,23 @@ describe("drainOutbox failure accounting", () => {
     expect(stored?.attempts).toBe(3);
     expect(stored?.last_error).toBeNull();
   });
+
+  it("marks a record conflict, not failed, when the target reports one", async () => {
+    const store = new MemoryLocalStore();
+    await store.enqueueOutbox(record({ id: "r1" }));
+
+    const conflict = Object.assign(new Error("duplicate"), { outboxState: "conflict" });
+    const outcome = await drainOutbox({
+      store,
+      send: () => {
+        throw conflict;
+      },
+      maxAttempts: 1,
+    });
+
+    expect(outcome.failed).toBe(0);
+    const stored = await store.getOutbox("r1");
+    expect(stored?.state).toBe("conflict");
+    expect(stored?.last_error).toBe("duplicate");
+  });
 });

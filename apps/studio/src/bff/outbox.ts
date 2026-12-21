@@ -157,14 +157,17 @@ async function drainPending(options: DrainOptions): Promise<{ sent: number; fail
       // Failure is per-record, never terminal for the run: persist the
       // attempt, keep the record pending for a later drain, and move on.
       // At the attempt ceiling it dead-letters to `failed` so the records
-      // behind it are no longer wedged behind a poison head.
+      // behind it are no longer wedged behind a poison head. A target that
+      // reports a conflict names that state instead, so the record is kept
+      // and surfaced rather than retried into `failed` or dropped.
       const attempts = record.attempts + 1;
-      const dead = attempts >= maxAttempts;
+      const conflict = (error as { outboxState?: string } | null)?.outboxState === "conflict";
+      const dead = !conflict && attempts >= maxAttempts;
       updated = {
         ...record,
         attempts,
         last_error: errorText(error),
-        state: dead ? "failed" : "pending",
+        state: conflict ? "conflict" : dead ? "failed" : "pending",
       };
       if (dead) {
         failed += 1;
