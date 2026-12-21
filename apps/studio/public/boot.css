@@ -4,20 +4,20 @@
  * The colours copy --bg/--line from src/styles/theme.css, the source of truth.
  */
 :root {
-  --boot-bg: #0a0b0e;
-  --boot-line: rgba(255, 255, 255, 0.07);
+  --boot-bg: #0a0a0a;
+  --boot-line: rgba(255, 255, 255, 0.12);
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
   html:not(.theme-dark) {
-    --boot-bg: #f5f6f8;
-    --boot-line: rgba(15, 23, 42, 0.09);
+    --boot-bg: #ffffff;
+    --boot-line: rgba(10, 10, 10, 0.12);
     color-scheme: light;
   }
 }
 html.theme-light {
-  --boot-bg: #f5f6f8;
-  --boot-line: rgba(15, 23, 42, 0.09);
+  --boot-bg: #ffffff;
+  --boot-line: rgba(10, 10, 10, 0.12);
   color-scheme: light;
 }
 html,

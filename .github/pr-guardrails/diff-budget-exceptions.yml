@@ -19,3 +19,14 @@
     same thread. The replaced store is the work item, not incidental churn: every
     removed behaviour is re-covered by the tests in
     apps/studio-api/tests/test_studio_conversations.py and test_studio_memory.py.
+- issue: 331
+  branch: feat/studio-design-system-realignment
+  max_deletions: 2100
+  reason: >-
+    #331's palette work (#542) retires the legacy token declarations and rewrites
+    every Studio stylesheet and component onto the canonical assistant-ui /
+    shadcn names, so the removed lines are the change itself: one deleted
+    declaration per renamed one, not behaviour dropped on the way. `theme.css`
+    alone retires 1133 lines, which no split of the stylesheets brings under the
+    default ceiling; the migration is verified by `theme.test.ts`,
+    `colors.test.ts`, `tokens.test.ts`, and the browser contrast gate.
