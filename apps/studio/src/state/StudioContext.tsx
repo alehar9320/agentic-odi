@@ -414,8 +414,12 @@ export interface StudioContextValue {
   saveBrief: (brief: StudioBrief) => void;
   /** True while the first-run context conversation is open. Never a modal. */
   setupOpen: boolean;
-  openSetup: () => void;
+  /** Open the context conversation, optionally from a chosen starter reference. */
+  openSetup: (starterReferenceId?: string) => void;
   closeSetup: () => void;
+  /** The starter reference the person picked on the way in, if any. */
+  pendingStarterReferenceId: string | null;
+  clearPendingStarterReference: () => void;
   canvas: CanvasData | null;
   canvasLoading: boolean;
   canvasCached: boolean;
@@ -848,6 +852,7 @@ function loadBrief(): StudioBrief | null {
         : undefined,
       job_id: parsed.job_id ? String(parsed.job_id) : undefined,
       v2mom: parsed.v2mom,
+      starter_reference: parsed.starter_reference ? parsed.starter_reference : undefined,
     };
     return brief.product_name || brief.job_statement || brief.role ? brief : null;
   } catch {
@@ -889,6 +894,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   // The context conversation is never a gate. It opens from the stage, from a
   // hint once the studio has answered something, from /start, or from Settings.
   const [setupOpen, setSetupOpen] = useState(false);
+  const [pendingStarterReferenceId, setPendingStarterReferenceId] = useState<string | null>(
+    null,
+  );
   const [offlineReplyFor, setOfflineReplyFor] = useState<string | null>(null);
   const [canvasState, setCanvasState] = useState<CanvasState>(() => {
     const cached = loadCanvasCache();
@@ -1658,13 +1666,18 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const openSetup = useCallback(() => {
+  const openSetup = useCallback((starterReferenceId?: string) => {
     // Setup is a full conversation, so it cannot open under a stage view; the
     // reverse direction is already handled by `openStageView`.
     regions.closeDetail();
     regions.closeStageView();
+    setPendingStarterReferenceId(starterReferenceId ?? null);
     setSetupOpen(true);
   }, [regions.closeDetail, regions.closeStageView]);
+
+  const clearPendingStarterReference = useCallback(() => {
+    setPendingStarterReferenceId(null);
+  }, []);
 
   const closeSetup = useCallback(() => {
     setSetupOpen(false);
@@ -3748,6 +3761,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setupOpen,
       openSetup,
       closeSetup,
+      pendingStarterReferenceId,
+      clearPendingStarterReference,
       boardStoredLocally,
       llmHealth,
       probeRetry,
@@ -3895,6 +3910,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setupOpen,
       openSetup,
       closeSetup,
+      pendingStarterReferenceId,
+      clearPendingStarterReference,
       llmHealth,
       probeRetry,
       models,
