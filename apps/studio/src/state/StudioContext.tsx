@@ -410,8 +410,12 @@ export interface StudioContextValue {
   setupOpen: boolean;
   /** Optional starter reference ID to pre-load when opening setup. */
   pendingStarterReferenceId: string | null;
+  /** Open the context conversation, optionally from a chosen starter reference. */
   openSetup: (starterReferenceId?: string) => void;
   closeSetup: () => void;
+  /** The starter reference the person picked on the way in, if any. */
+  pendingStarterReferenceId: string | null;
+  clearPendingStarterReference: () => void;
   canvas: CanvasData | null;
   canvasLoading: boolean;
   canvasCached: boolean;
@@ -834,6 +838,7 @@ function loadBrief(): StudioBrief | null {
         : undefined,
       job_id: parsed.job_id ? String(parsed.job_id) : undefined,
       v2mom: parsed.v2mom,
+      starter_reference: parsed.starter_reference ? parsed.starter_reference : undefined,
     };
     return brief.product_name || brief.job_statement || brief.role ? brief : null;
   } catch {
@@ -1631,15 +1636,17 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   }, []);
 
   const openSetup = useCallback((starterReferenceId?: string) => {
-    if (starterReferenceId) {
-      setPendingStarterReferenceId(starterReferenceId);
-    }
+    setPendingStarterReferenceId(starterReferenceId ?? null);
     // Setup is a full conversation, so it cannot open under a stage view; the
     // reverse direction is already handled by `openStageView`.
     regions.closeDetail();
     regions.closeStageView();
     setSetupOpen(true);
   }, [regions.closeDetail, regions.closeStageView]);
+
+  const clearPendingStarterReference = useCallback(() => {
+    setPendingStarterReferenceId(null);
+  }, []);
 
   const closeSetup = useCallback(() => {
     setSetupOpen(false);
@@ -3708,6 +3715,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       openSetup,
       closeSetup,
       pendingStarterReferenceId,
+      clearPendingStarterReference,
       boardStoredLocally,
       llmHealth,
       probeRetry,
@@ -3852,6 +3860,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       openSetup,
       closeSetup,
       pendingStarterReferenceId,
+      clearPendingStarterReference,
       llmHealth,
       probeRetry,
       models,

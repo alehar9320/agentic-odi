@@ -1250,6 +1250,9 @@ function toBrief(stored: StoredBrief): StudioBrief {
   if (stored.job_id !== undefined) {
     brief.job_id = stored.job_id;
   }
+  if (stored.starter_reference !== undefined) {
+    brief.starter_reference = stored.starter_reference;
+  }
   return brief;
 }
 

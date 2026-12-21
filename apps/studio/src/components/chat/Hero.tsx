@@ -47,8 +47,6 @@ export function Hero() {
   // A first run gets one still sentence. Changing the headline while someone is
   // deciding what to say is the opposite of focus.
   const current = candidates[0];
-
-  // Show starter references only when truly empty: no brief, no jobs.
   const showStarters = !brief && jobs === 0;
 
   return (
