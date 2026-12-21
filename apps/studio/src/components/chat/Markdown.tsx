@@ -112,6 +112,24 @@ export const mdRemarkPlugins = [remarkGfm];
  * A standalone string of markdown. `hideMarkers` is applied here so no caller
  * has to remember it: a claim marker is syntax, never prose.
  */
+/** The markdown a mid-line segment can carry without breaking its flow. */
+const INLINE_ELEMENTS = ["p", "strong", "em", "del", "code", "a", "br", "span", "img"];
+
+export function InlineMarkdown({ text }: { text: string }): ReactNode {
+  // One segment of a larger line: a paragraph is unwrapped so the caller's
+  // text keeps its own flow instead of becoming a block of its own.
+  return (
+    <ReactMarkdown
+      remarkPlugins={mdRemarkPlugins}
+      components={{ ...mdComponents, p: ({ children }) => <>{children}</> }}
+      allowedElements={INLINE_ELEMENTS}
+      unwrapDisallowed
+    >
+      {hideMarkers(text)}
+    </ReactMarkdown>
+  );
+}
+
 export function Markdown({ source }: { source: string }): ReactNode {
   // An empty part is not a paragraph. Rendering one leaves an empty paragraph
   // in the transcript, which reads as a blank reply.
