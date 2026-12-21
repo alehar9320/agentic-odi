@@ -194,6 +194,20 @@ describe("FirstRunWizard", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("opens the context conversation from the starter-problem goal (#1392)", async () => {
+    renderWizard();
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /Explore a starter problem/ }));
+    fireEvent.click(continueButton());
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
+
+    await waitFor(() => expect(studio.openSetup).toHaveBeenCalledTimes(1));
+    expect(studio.sendMessage).not.toHaveBeenCalled();
+    expect(studio.openPanel).not.toHaveBeenCalled();
+  });
+
   it("highlights the scored sample outcome in the plot", () => {
     renderWizard();
     walkToLand();

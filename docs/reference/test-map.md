@@ -276,6 +276,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | — |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |
 | `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | — |
+| `apps/studio/src/components/chat/Hero.test.tsx` | — |
 | `apps/studio/src/components/chat/LocalIntelligenceStatus.test.tsx` | — |
 | `apps/studio/src/components/chat/Markdown.test.tsx` | CommonMark keeps the fenced block's own trailing newline. |
 | `apps/studio/src/components/chat/ModelPicker.test.tsx` | The state rides aria-selected; the visible mark is a glyph so the menu |
@@ -322,6 +323,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/settings/sections/AppearanceSection.test.tsx` | `painted` is the palette the provider resolved, which is what the caption may |
 | `apps/studio/src/components/setup/IntroConversation.test.tsx` | The examples are text, never buttons that could store themselves. |
 | `apps/studio/src/components/setup/IntroConversation.visual.test.tsx` | The build table would otherwise name this `IntroConversation.visual` after |
+| `apps/studio/src/components/setup/StarterReferencePicker.test.tsx` | — |
 | `apps/studio/src/components/status/StatusDot.test.tsx` | The bug this file exists for: a shared `::before` rule painted a second, |
 | `apps/studio/src/components/status/StatusDot.visual.test.tsx` | Chromatic would otherwise name this build `StatusDot.visual` after the file. |
 | `apps/studio/src/components/studies/StudyComparison.test.tsx` | The two-wave study comparison (#1150): exact unique statement pairing, |
@@ -370,6 +372,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/session.test.ts` | — |
 | `apps/studio/src/lib/setup.test.ts` | — |
 | `apps/studio/src/lib/share.test.ts` | A token with a broken percent escape must not crash the boot; it is simply |
+| `apps/studio/src/lib/starterReferences.test.ts` | — |
 | `apps/studio/src/lib/swRouting.test.ts` | A request that never settles: the timeout is the only way out. |
 | `apps/studio/src/lib/swUpdate.test.ts` | A worker whose state a test drives. */ |
 | `apps/studio/src/lib/theme.test.ts` | The provider keeps a subscription open and passes what it holds, so a |

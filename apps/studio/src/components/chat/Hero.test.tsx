@@ -1,0 +1,65 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const studio = vi.hoisted(() => ({
+  displayName: "",
+  canvas: null as { jobs: unknown[]; outcomes: unknown[] } | null,
+  llmHealth: { healthy: true as boolean | null, message: "ok" },
+  brief: null as Record<string, unknown> | null,
+  openSetup: vi.fn(),
+}));
+
+vi.mock("../../state/StudioContext", () => ({
+  useStudio: () => studio,
+}));
+
+import { featuredStarterReferences } from "../../lib/starterReferences";
+import { Hero } from "./Hero";
+
+describe("Hero starter references (#1392)", () => {
+  beforeEach(() => {
+    studio.displayName = "";
+    studio.canvas = null;
+    studio.brief = null;
+    studio.openSetup.mockClear();
+  });
+
+  it("shows the three featured references on a first run", () => {
+    render(<Hero />);
+
+    for (const reference of featuredStarterReferences()) {
+      expect(screen.getByText(reference.title)).toBeTruthy();
+    }
+    expect(screen.getByRole("button", { name: /start with my own context/i })).toBeTruthy();
+  });
+
+  it("routes a chosen reference into setup", () => {
+    render(<Hero />);
+
+    fireEvent.click(screen.getByText(featuredStarterReferences()[0].title));
+
+    expect(studio.openSetup).toHaveBeenCalledWith(featuredStarterReferences()[0].id);
+  });
+
+  it("routes the own-context action into setup with no reference", () => {
+    render(<Hero />);
+
+    fireEvent.click(screen.getByRole("button", { name: /start with my own context/i }));
+
+    expect(studio.openSetup).toHaveBeenCalledWith();
+  });
+
+  it("hides the strip once a brief exists", () => {
+    studio.brief = { product_name: "Deploy tool" };
+    render(<Hero />);
+
+    expect(screen.queryByText(featuredStarterReferences()[0].title)).toBeNull();
+  });
+
+  it("hides the strip once the canvas holds a job", () => {
+    studio.canvas = { jobs: [{ id: "JOB-1" }], outcomes: [] };
+    render(<Hero />);
+
+    expect(screen.queryByText(featuredStarterReferences()[0].title)).toBeNull();
+  });
+});
