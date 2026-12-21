@@ -575,6 +575,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_doc_churn.py` | `scripts/doc_churn.py` |
 | `tests/scripts/test_doc_registers.py` | `scripts/doc_check.py`<br>`scripts/docs_index.py` |
 | `tests/scripts/test_docs_index.py` | `scripts/docs_index.py` |
+| `tests/scripts/test_export_domain_fixtures.py` | `scripts/export_domain_fixtures.py` |
 | `tests/scripts/test_factory_pipeline_skill.py` | — no direct source pair |
 | `tests/scripts/test_factory_queue.py` | `scripts/factory_queue.py` |
 | `tests/scripts/test_factory_ui.py` | `scripts/factory_queue.py` |
