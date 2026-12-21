@@ -121,6 +121,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/e2e/mobile-first-impression.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/motion.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/no-sidecar/endpoint-csp.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
+| `apps/studio/e2e/no-sidecar/no-sidecar.spec.ts` | `apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/no-sidecar/offline.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/pr-screenshots.spec.ts` | `apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/shell-layout.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |

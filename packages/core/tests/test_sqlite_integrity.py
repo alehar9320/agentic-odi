@@ -21,7 +21,10 @@ from agentic_odi_core import recovery
 from agentic_odi_core.errors import StoreCorrupt, error_status
 from agentic_odi_core.integrity import (
     BOOT_CHECK_VM_BUDGET,
+    MAX_PROBLEMS,
+    IntegrityResult,
     check_integrity,
+    deep_check,
     ensure_intact,
 )
 from agentic_odi_core.intent_store import IntentStore
@@ -228,6 +231,106 @@ def test_a_corrupt_store_fails_the_repository_open_too(tmp_path) -> None:
 
 def test_store_corrupt_maps_to_a_server_error() -> None:
     assert error_status(StoreCorrupt("/tmp/odi.db")) == 500
+
+
+# -- bounded check edge cases ---------------------------------------------
+
+
+def test_ensure_intact_returns_ok_for_a_healthy_file(tmp_path) -> None:
+    """The gate returns a result on success rather than only declining to raise."""
+    db_path = tmp_path / "odi.db"
+    _make_database(db_path)
+
+    connection = sqlite3.connect(str(db_path))
+    try:
+        result = ensure_intact(connection, str(db_path))
+    finally:
+        connection.close()
+
+    assert isinstance(result, IntegrityResult)
+    assert result.status == "ok"
+    assert result.ok is True
+    assert result.problems == []
+
+
+def test_ensure_intact_rejects_bytes_past_the_last_page(tmp_path) -> None:
+    """Rubble after the last page passes quick_check but is still damage.
+
+    ``PRAGMA quick_check`` only reads the pages the header claims, so bytes
+    appended past the last page — a truncated-then-extended file — are never
+    inspected. The gate must catch that damage itself.
+    """
+    db_path = tmp_path / "odi.db"
+    _make_database(db_path)
+
+    connection = sqlite3.connect(str(db_path))
+    try:
+        pages = connection.execute("PRAGMA page_count").fetchone()[0]
+        page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+        # The bounded check alone sees a healthy store: the extra bytes are not pages.
+        assert check_integrity(connection).status == "ok"
+    finally:
+        connection.close()
+
+    with open(db_path, "ab") as handle:
+        handle.write(b"rubble" * page_size)
+    assert os.path.getsize(db_path) > pages * page_size
+
+    connection = sqlite3.connect(str(db_path))
+    try:
+        with pytest.raises(StoreCorrupt) as raised:
+            ensure_intact(connection, str(db_path), label="Your database")
+    finally:
+        connection.close()
+
+    assert raised.value.path == str(db_path)
+    assert any("end sooner" in problem for problem in raised.value.problems)
+    assert str(db_path) in str(raised.value)
+
+
+def test_ensure_intact_defers_without_raising_when_the_budget_is_spent(tmp_path) -> None:
+    """A spent budget is not damage: the gate returns ``deferred``, it never raises."""
+    db_path = tmp_path / "odi.db"
+    _make_database(db_path)
+
+    connection = sqlite3.connect(str(db_path))
+    try:
+        result = ensure_intact(connection, str(db_path), budget=1)
+    finally:
+        connection.close()
+
+    assert result.status == "deferred"
+    assert result.ok is False
+
+
+def test_deep_check_reports_a_corrupt_page(tmp_path) -> None:
+    """The full check that follows a failed quick check names the damage."""
+    db_path = _build_corrupt_store(tmp_path)
+
+    connection = sqlite3.connect(db_path)
+    try:
+        problems = deep_check(connection)
+    finally:
+        connection.close()
+
+    assert problems
+    assert all(isinstance(problem, str) for problem in problems)
+    assert len(problems) <= MAX_PROBLEMS
+
+
+def test_deep_check_on_a_non_database_returns_the_error(tmp_path) -> None:
+    """A file that is not a database is reported, never raised, by the deep check."""
+    path = tmp_path / "not-a-db.db"
+    path.write_text("this is plainly not a SQLite file")
+
+    connection = sqlite3.connect(str(path))
+    try:
+        problems = deep_check(connection)
+    finally:
+        connection.close()
+
+    assert len(problems) == 1
+    assert "not a database" in problems[0]
 
 
 # -- clean shutdown --------------------------------------------------------
@@ -558,20 +661,19 @@ def test_prune_keeps_the_newest_n(tmp_path, monkeypatch) -> None:
 def test_prune_never_deletes_one_per_day_for_a_week(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("AGENTIC_ODI_BACKUP_KEEP", raising=False)
     backups = tmp_path / "backups"
-    # Use a fixed UTC noon timestamp to avoid midnight boundary issues and
-    # ensure stable, well-separated mtimes (1-hour gaps between slots).
-    now = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc)
-    now_ts = now.timestamp()
+    now = time.time()
     for day in range(10):
         for slot in range(3):
             _aged_backup(
                 backups,
                 f"odi-2026010{day}-{slot}.db",
-                age_seconds=day * DAY + slot * 3600,  # 1-hour gaps avoid FS timestamp collisions
-                now=now_ts,
+                age_seconds=day * DAY + slot * 60,
+                now=now,
             )
 
-    recovery.prune_backups("/home/me/.agentic-odi/odi.db", keep=2, directory=backups, now=now)
+    recovery.prune_backups(
+        "/home/me/.agentic-odi/odi.db", keep=2, directory=backups, now=datetime.now(timezone.utc)
+    )
 
     remaining = {path.name for path in backups.glob("odi-*.db")}
     # The newest two survive outright, the newest of each of the last seven days
@@ -637,12 +739,9 @@ def test_a_non_numeric_keep_falls_back_to_the_default(tmp_path, monkeypatch) -> 
 
 def test_a_failed_unlink_does_not_raise(tmp_path, monkeypatch) -> None:
     backups = tmp_path / "backups"
-    # Use a fixed timestamp with 1-hour gaps to avoid filesystem timestamp collisions.
-    now = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc).timestamp()
+    now = time.time()
     for index in range(4):
-        _aged_backup(
-            backups, f"odi-20260101T{index:02d}0000Z.db", age_seconds=index * 3600, now=now
-        )
+        _aged_backup(backups, f"odi-20260101T000{index:02d}Z.db", age_seconds=index * 60, now=now)
     # The oldest snapshot is the one a keep=1 prune would remove first.
     stuck = min(backups.glob("odi-*.db"), key=lambda path: path.stat().st_mtime_ns)
     original = Path.unlink

@@ -461,3 +461,18 @@ describe("FirstRunWizard", () => {
     );
   });
 });
+
+describe("the starter-problem goal (#1392)", () => {
+  it("offers a goal that opens the setup conversation", async () => {
+    const { GOALS, STEPS, goalById } = await import("./content");
+
+    const goal = goalById("try-reference");
+    expect(goal).not.toBeNull();
+    expect(goal?.destination).toEqual({ kind: "setup" });
+    expect(GOALS.map((option) => option.id)).toContain("try-reference");
+
+    // The extra starting point must not cost a wizard step: existing progress
+    // guarantees are pinned to four.
+    expect(STEPS).toHaveLength(4);
+  });
+});
