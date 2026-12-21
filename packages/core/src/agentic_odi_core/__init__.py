@@ -257,6 +257,15 @@ from agentic_odi_core.outcome_import import (
     import_outcomes,
     parse_outcome_table,
 )
+from agentic_odi_core.providers import (
+    BUILTIN_PROVIDERS,
+    DEFAULT_PROVIDER_PRIORITY,
+    CuratedModel,
+    ModelResolution,
+    ProviderSpec,
+    get_provider_spec,
+    rank_local_models,
+)
 from agentic_odi_core.remote import (
     StudioError,
     StudioErrorCode,
@@ -609,7 +618,14 @@ __all__ = [
     "MeasurementRecord",
     "ModelRouter",
     "ModelTier",
+    "BUILTIN_PROVIDERS",
+    "CuratedModel",
+    "DEFAULT_PROVIDER_PRIORITY",
+    "ModelResolution",
     "NO_CHANGE",
+    "ProviderSpec",
+    "get_provider_spec",
+    "rank_local_models",
     "NotFoundError",
     "RESOURCE_SPECS",
     "ResourceName",
