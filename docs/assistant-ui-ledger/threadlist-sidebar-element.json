@@ -1,8 +1,8 @@
 {
   "capability": "`threadlist-sidebar` Element",
   "group": "copy-in-elements",
-  "status": "Delivered",
+  "status": "Partial",
   "file": "apps/studio/src/vendor/components/assistant/threadlist-sidebar.tsx",
-  "delivered": "2026-12-21",
-  "notes": "The Element's item presentation now renders the drawer's recent-thread rows (#997). The Element's sidebar shell, search, day grouping and more-menu were not copied: the drawer already owns those, and LeftDrawer keeps the store, the ordering and the rename/delete flows. Timestamps still come from the Studio's own conversation list, not from the runtime, so the vendor question in the earlier note is answered by props."
+  "delivered": null,
+  "notes": "The item presentation is copied in: the list-item root, its trigger, the title line, the running spinner, and an actions slot, so the drawer's recent-conversation rows render through the Element (#997). The Element's sidebar shell, search box, day grouping, skeleton, load-more, rename input, and more-menu are not taken — `LeftDrawer` keeps its own store, grouping, ordering, and rename/delete flows, and the title, meta line, active state, trigger ref, and actions arrive as props rather than from the runtime. Timestamps come from the Studio's own conversation list, which answers the vendor question in the earlier note. The copy's provenance header and `vendor.lock.json` entry record exactly what was dropped."
 }
