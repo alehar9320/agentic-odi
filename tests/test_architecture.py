@@ -213,6 +213,7 @@ CORE_LAYERS: dict[str, tuple[str, ...]] = {
         "spine_similarity",
         "schedule",
         "traceability",
+        "briefing",
         "freshness",
         "stats",
     ),

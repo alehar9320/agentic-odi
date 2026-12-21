@@ -43,6 +43,13 @@ from agentic_odi_core.brief import (
     select_brief_strategy,
     select_underserved,
 )
+from agentic_odi_core.briefing import (
+    Briefing,
+    BriefingItem,
+    RunChange,
+    RunResult,
+    build_briefing,
+)
 from agentic_odi_core.compare import (
     MAX_COMPARE_OUTCOMES,
     MIN_COMPARE_OUTCOMES,
@@ -438,6 +445,11 @@ __all__ = [
     "BriefDocument",
     "BriefFigure",
     "BriefRenderer",
+    "Briefing",
+    "BriefingItem",
+    "RunChange",
+    "RunResult",
+    "build_briefing",
     "ScheduledWork",
     "ScheduledWorkNotFoundError",
     "OutcomeScoreMismatchError",

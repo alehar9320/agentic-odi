@@ -92,6 +92,12 @@ service.
   and its evidence on its own page — no rail, no composer, no way into the rest
   of the workspace — and states when the link expires. The link is a capability,
   not a copy of the database.
+- **A morning briefing.** A finished run leaves one readable briefing — what
+  changed, and what needs a decision — under "Since you were away". Each line
+  links to the record it describes, and a run that changed nothing says so
+  rather than inventing a line. The briefing is written by
+  ``complete_scheduled_work``, which a triggered run reaches, so the card is
+  live today; the route returns 204 only when no run has ever finished.
 - **A check on whether onboarding works.** Five counters — launch, first message,
   first outcome, first score, return session — appended to the same local event
   log and read back by `agentic-odi stats`. The numbers never leave the machine,
