@@ -147,6 +147,21 @@ def test_a_dependency_under_an_unshippable_licence_names_the_package() -> None:
     assert _named(errors, "GPL-3.0", "react"), errors
 
 
+def test_a_duplicate_ledger_row_cannot_hide_a_gpl_licence() -> None:
+    rows = (("react", "GPL-3.0", "dependencies"), ("react", "MIT", "dependencies")) + _ROWS[1:]
+    errors = _errors(doc=_doc(rows))
+
+    assert _named(errors, "react", "more than once"), errors
+    assert _named(errors, "GPL-3.0", "react"), errors
+
+
+def test_duplicate_ledger_rows_are_an_error_even_when_identical() -> None:
+    rows = (("react", "MIT", "dependencies"), ("react", "MIT", "dependencies")) + _ROWS[1:]
+    errors = _errors(doc=_doc(rows))
+
+    assert _named(errors, "react", "more than once"), errors
+
+
 # --- the ledger against the tree ---------------------------------------------
 
 
