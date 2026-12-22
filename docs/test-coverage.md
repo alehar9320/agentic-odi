@@ -613,6 +613,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_pr_guards.py` | `scripts/pr_guards.py` |
 | `tests/scripts/test_pr_labeler_workflow.py` | — no direct source pair |
 | `tests/scripts/test_pr_labels.py` | `scripts/pr_labels.py`<br>`scripts/pr_provenance.py` |
+| `tests/scripts/test_pr_merge_autopilot_workflow.py` | — no direct source pair |
 | `tests/scripts/test_pr_provenance.py` | `scripts/pr_provenance.py` |
 | `tests/scripts/test_pr_ship.py` | `scripts/pr_ship.py` |
 | `tests/scripts/test_pr_ship_workflow.py` | — no direct source pair |
