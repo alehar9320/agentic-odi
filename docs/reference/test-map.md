@@ -227,6 +227,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/chat/orchestrator.native.test.ts` | — |
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
 | `apps/studio/src/bff/chat/webLlmAdapter.test.ts` | — |
+| `apps/studio/src/bff/data/alternatives.test.ts` | Replays the Python-generated alternatives fixture through the local service. |
 | `apps/studio/src/bff/data/conformance.test.ts` | The local write path is a second production implementation, not a mock |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
 | `apps/studio/src/bff/data/promote.test.ts` | Replays the Python-generated promote fixture through the local service. |

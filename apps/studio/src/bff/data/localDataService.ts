@@ -366,6 +366,7 @@ export class LocalDataService {
     for (const outcome of outcomes) {
       await this.deleteOutcome(outcome.id);
     }
+    await this.store.deleteAlternativesForJob(jobId);
     await this.store.deleteJob(jobId);
     // Research evidence survives a job delete; it is unlinked, never destroyed.
     await this.unlinkEvidence((item) => item.job_id === jobId, { job_id: null });
@@ -539,6 +540,7 @@ export class LocalDataService {
       throw notFound("Outcome", outcomeId);
     }
     await this.store.deleteScoreSnapshots(outcomeId);
+    await this.store.deleteAlternativeLinksForOutcome(outcomeId);
     await this.store.deleteOutcome(outcomeId);
     await this.unlinkEvidence((item) => item.outcome_id === outcomeId, { outcome_id: null });
     return { deleted: outcomeId };
