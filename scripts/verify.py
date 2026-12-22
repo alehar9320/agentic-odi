@@ -12,12 +12,16 @@ this file and `.github/workflows/ci.yml` disagree about which jobs exist.
 
 A diff that selects no check is a failure. The gate used to print PASSED after
 running nothing for a studio-only or website-only diff, which made it report on
-work it had never looked at.
+work it had never looked at. An unresolvable ref or a failed diff is a failure
+too, and every command runs under the per-command ceiling with its process tree
+stopped on timeout.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
+import signal
 import subprocess  # nosec B404 - fixed argv, no shell (see B603 notes)
 import sys
 import time
@@ -136,48 +140,138 @@ class Step:
         return " ".join(self.argv)
 
 
+def _terminate_process_tree(proc: subprocess.Popen) -> None:
+    """Stop a timed-out command and the descendants it started.
+
+    Commands run in their own process group so an npm/uv child cannot keep
+    writing shared build output after the tier moves on.
+    """
+    if os.name == "nt":
+        try:
+            taskkill = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                capture_output=True,
+                check=False,
+                timeout=5,
+            )
+            killed = taskkill.returncode == 0
+        except (subprocess.SubprocessError, OSError):
+            killed = False
+        if not killed:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                print(
+                    f"    warning: process {proc.pid} did not exit after kill",
+                    file=sys.stderr,
+                )
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        proc.wait()
+        return
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
+
+
 def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, float]:
     start = time.time()
     print(f"  $ {' '.join(cmd)}")
     try:
-        result = subprocess.run(cmd, env=env)  # nosec B603 - fixed argv, no shell
-        elapsed = time.time() - start
-        print(f"    elapsed: {elapsed:.1f}s")
-        return result.returncode, elapsed
+        if os.name == "nt":
+            proc = subprocess.Popen(  # nosec B603 - fixed argv, no shell
+                cmd,
+                env=env,
+                creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+            )
+        else:
+            proc = subprocess.Popen(  # nosec B603 - fixed argv, no shell
+                cmd, env=env, start_new_session=True
+            )
     except (subprocess.SubprocessError, OSError, ValueError) as e:
         elapsed = time.time() - start
         print(f"    elapsed: {elapsed:.1f}s (error: {e})")
         return 127, elapsed
+    try:
+        returncode = proc.wait(timeout=BUDGET_CEILING_SECONDS)
+    except KeyboardInterrupt:
+        _terminate_process_tree(proc)
+        raise
+    except subprocess.TimeoutExpired:
+        _terminate_process_tree(proc)
+        elapsed = time.time() - start
+        print(
+            f"    elapsed: {elapsed:.1f}s (error: timed out after "
+            f"{BUDGET_CEILING_SECONDS}s per-command ceiling; process tree stopped)"
+        )
+        return 124, elapsed
+    except (subprocess.SubprocessError, OSError, ValueError) as e:
+        _terminate_process_tree(proc)
+        elapsed = time.time() - start
+        print(f"    elapsed: {elapsed:.1f}s (error: {e})")
+        return 127, elapsed
+    elapsed = time.time() - start
+    print(f"    elapsed: {elapsed:.1f}s")
+    return returncode, elapsed
 
 
 def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str]:
+    """Files changed between ``base`` and ``head`` (three-dot/merge-base diff).
+
+    Fails loud: an unresolvable ref or a failed diff raises ``ValueError``
+    naming the ref. There is no fallback file set — silently verifying
+    unstaged working-tree changes instead of the branch diff would turn
+    unverified work into a pass (see module docstring).
+    """
+    for ref in (base, head):
+        try:
+            resolved = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
+                ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=BUDGET_CEILING_SECONDS,
+            )
+        except (subprocess.SubprocessError, OSError) as exc:
+            raise ValueError(f"cannot resolve ref {ref!r}: {exc}") from exc
+        if resolved.returncode != 0:
+            detail = (resolved.stderr or resolved.stdout).strip().splitlines()
+            suffix = f": {detail[0]}" if detail else ""
+            raise ValueError(f"cannot resolve ref {ref!r}{suffix}")
     try:
         result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
             ["git", "diff", "--name-only", f"{base}...{head}"],
             capture_output=True,
             text=True,
             check=False,
+            timeout=BUDGET_CEILING_SECONDS,
         )
-        if result.returncode != 0:
-            # try without merge-base
-            result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
-                ["git", "diff", "--name-only", base, head],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        if result.returncode != 0:
-            # try just HEAD vs working tree
-            result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
-                ["git", "diff", "--name-only", "HEAD"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        files = [f.strip() for f in result.stdout.splitlines() if f.strip()]
-        return files
-    except (subprocess.SubprocessError, OSError):
-        return []
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise ValueError(f"cannot diff {base!r}...{head!r}: {exc}") from exc
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        suffix = f": {detail[0]}" if detail else ""
+        raise ValueError(f"cannot diff {base!r}...{head!r}{suffix}")
+    return [f.strip() for f in result.stdout.splitlines() if f.strip()]
 
 
 def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
@@ -507,7 +601,9 @@ def plan_full() -> list[Step]:
             ("uv", "run", "mypy", "apps", "brand", "packages", "scripts"),
         ),
         Step("mypy (website)", ("uv", "run", "--directory", WEBSITE_DIR, "mypy", ".")),
-        Step("pytest (all)", ("uv", "run", "pytest")),
+        # Parallel like CI's `pytest -n auto`: the serial suite takes ~277s on a
+        # 4-core machine, which the 300s per-command ceiling would kill.
+        Step("pytest (all)", ("uv", "run", "pytest", "-n", "auto")),
         Step("website pytest", ("uv", "run", "--directory", WEBSITE_DIR, "pytest", "tests/")),
         Step(
             "website build",
@@ -575,7 +671,13 @@ def verify_changed(base: str = "origin/main", head: str = "HEAD") -> int:
         f"{TOTAL_BUDGET_MINUTES} min including cold uv sync"
     )
     print()
-    files = get_changed_files(base, head)
+    try:
+        files = get_changed_files(base, head)
+    except ValueError as exc:
+        print(f"ERROR: {exc}")
+        print("Fetch the base ref (e.g. `git fetch origin main`) or pass an explicit --base.")
+        print("Selection must never turn an unverifiable diff into a passing report.")
+        return 1
     print(f"Changed files: {len(files)}")
     for f in files:
         print(f"  - {f}")
@@ -599,7 +701,13 @@ def verify_default(base: str = "origin/main", head: str = "HEAD") -> int:
         f"per-command ceiling {BUDGET_CEILING_SECONDS}s"
     )
     print()
-    files = get_changed_files(base, head)
+    try:
+        files = get_changed_files(base, head)
+    except ValueError as exc:
+        print(f"ERROR: {exc}")
+        print("Fetch the base ref (e.g. `git fetch origin main`) or pass an explicit --base.")
+        print("Selection must never turn an unverifiable diff into a passing report.")
+        return 1
     print(f"Changed files: {len(files)}")
     for f in files:
         print(f"  - {f}")
