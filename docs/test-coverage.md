@@ -340,6 +340,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/state/canvas/CanvasContext.test.tsx` | `apps/studio/src/state/canvas/CanvasContext.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/state/connection.test.ts` | `apps/studio/src/state/connection.ts` |
 | `apps/studio/src/state/deviceStatus.test.ts` | `apps/studio/src/bff/capabilities/registry.ts`<br>`apps/studio/src/state/deviceStatus.ts` |
+| `apps/studio/src/state/notices/NoticesContext.test.tsx` | `apps/studio/src/state/notices/NoticesContext.tsx` |
 | `apps/studio/src/state/probeBreaker.test.ts` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/state/probeBreaker.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/state/regions.test.ts` | `apps/studio/src/state/regions.ts` |
 | `apps/studio/src/state/scheduleProbe.test.ts` | `apps/studio/src/state/scheduleProbe.ts` |
@@ -539,6 +540,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `packages/core/tests/test_segments_staleness.py` | `packages/core/src/agentic_odi_core/freshness.py`<br>`packages/core/src/agentic_odi_core/models.py` |
 | `packages/core/tests/test_service.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/evaluation.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `packages/core/tests/test_settings.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/settings.py` |
+| `packages/core/tests/test_sidecar_token.py` | `packages/core/src/agentic_odi_core/sidecar_token.py` |
 | `packages/core/tests/test_signal_inbox.py` | `packages/core/src/agentic_odi_core/services.py` |
 | `packages/core/tests/test_similarity.py` | `packages/core/src/agentic_odi_core/similarity.py` |
 | `packages/core/tests/test_spine.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/schema.py`<br>`packages/core/src/agentic_odi_core/spine.py` |
