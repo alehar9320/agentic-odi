@@ -10,10 +10,11 @@ the retry is a no-op.
 from __future__ import annotations
 
 from collections import OrderedDict
+from typing import cast
 
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import Response, StreamingResponse
 
 #: Only writes carry intent worth replaying; reads are cheap and side-effect free.
 _MUTATING = frozenset({"POST", "PATCH", "DELETE"})
@@ -36,9 +37,7 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
             OrderedDict()
         )
 
-    async def dispatch(
-        self, request: Request, call_next: RequestResponseEndpoint
-    ) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         key = request.headers.get("Idempotency-Key")
         if not key or request.method not in _MUTATING:
             return await call_next(request)
@@ -50,7 +49,13 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
             return Response(content=body, status_code=status, headers=headers)
 
         response = await call_next(request)
-        body = b"".join([chunk async for chunk in response.body_iterator])
+        # ``call_next`` always returns a streaming response, but Starlette types
+        # it as the base ``Response``, which has no ``body_iterator``.
+        stream = cast(StreamingResponse, response)
+        chunks: list[bytes] = []
+        async for chunk in stream.body_iterator:
+            chunks.append(chunk.encode() if isinstance(chunk, str) else bytes(chunk))
+        body = b"".join(chunks)
         headers = {
             name: value
             for name, value in response.headers.items()
