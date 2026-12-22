@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchActiveConversationId, fetchBrief, fetchCanvas, fetchMemory, fetchModels, fetchOutcomeEvidence, fetchOutcomeHistory, fetchOutcomeInterval, healthLlm, isTransportFailure, listConversations, promoteEvidence, renameConversation, saveBrief, setActiveConversationId, streamChat } from "./studioApi";
+import { StudioApiError, addEvidence, addOutcome, addStep, clearMemory, createJob, deleteConversation, deleteEvidence, fetchActiveConversationId, fetchBrief, fetchCanvas, fetchMemory, fetchModels, fetchOutcomeEvidence, fetchOutcomeHistory, fetchOutcomeInterval, healthLlm, isTransportFailure, listConversations, promoteEvidence, renameConversation, saveBrief, setActiveConversationId, streamChat } from "./studioApi";
 import type { OutboxRecord } from "../bff/store/types";
 
 const outbox: OutboxRecord[] = [];
@@ -12,6 +12,7 @@ const bff = {
     listConversations: vi.fn(),
     renameConversation: vi.fn(),
     deleteConversation: vi.fn(),
+    clearMemory: vi.fn(async () => ({ ok: true })),
   },
   store: { getPreference: vi.fn(), setPreference: vi.fn() },
   chat: { stream: vi.fn() },
@@ -723,6 +724,10 @@ describe("local brief and direct model probes", () => {
     expect(saved).toEqual(brief);
     const loaded = await fetchBrief();
     expect(loaded).toEqual(brief);
+
+    await clearMemory();
+    expect(bff.memory.clearMemory).toHaveBeenCalledTimes(1);
+    expect(await fetchBrief()).toBeNull();
   });
 
   it("probes a public model endpoint directly when the sidecar is unreachable", async () => {
