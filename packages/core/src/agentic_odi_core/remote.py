@@ -177,10 +177,29 @@ _VALIDATION_MARKERS = (
 #: The bare pre-envelope not-found shape, anchored at the message start:
 #: ``NotFoundError`` renders as ``"{Kind} not found: {id}"``. Anchoring keeps
 #: successful payloads that merely mention the phrase mid-text (inside JSON
-#: string values or quoted notes) from being read as errors. The kind may
-#: carry digits or an underscore (``customer_outcome``, ``v2mom``), so the
-#: class allows both; a kind outside it would fall through as a success.
-_NOT_FOUND_MESSAGE = re.compile(r"^[A-Za-z][A-Za-z0-9_' -]* not found:", re.IGNORECASE)
+#: string values or quoted notes) from being read as errors. A single-token
+#: kind may carry digits or an underscore (``customer_outcome``); a multiword
+#: kind must be one the in-tree peers actually emit, so a success sentence
+#: such as "Outcome created successfully but theme not found: ..." is not
+#: mistaken for a resource named "Outcome created successfully but theme".
+_NOT_FOUND_MESSAGE = re.compile(r"^([A-Za-z][A-Za-z0-9_' -]*?) not found:", re.IGNORECASE)
+
+#: Multiword kinds rendered by ``NotFoundError`` subclasses in ``services.py``
+#: and the human message helpers in ``messages.py``. Keep this list in step
+#: with those owners; a new multiword kind must be added here or its bare
+#: legacy message will read as success unless it carries an ``Error:`` prefix.
+_LEGACY_NOT_FOUND_MULTIWORD_KINDS = frozenset(
+    {"customer outcome", "outcome candidate", "scheduled work"}
+)
+
+
+def _is_legacy_not_found(message: str) -> bool:
+    """Whether ``message`` is a supported bare ``NotFoundError`` sentence."""
+    match = _NOT_FOUND_MESSAGE.match(message)
+    if match is None:
+        return False
+    kind = " ".join(match.group(1).lower().split())
+    return " " not in kind or kind in _LEGACY_NOT_FOUND_MULTIWORD_KINDS
 
 
 def message_for_code(code: StudioErrorCode) -> str:
@@ -291,7 +310,7 @@ def parse_tool_result(text: str) -> StudioError | None:
     lowered = stripped.lower()
     has_error_prefix = lowered.startswith("error:")
     message = stripped[len("error:") :].strip() if has_error_prefix else stripped
-    is_error = has_error_prefix or _NOT_FOUND_MESSAGE.match(message) is not None
+    is_error = has_error_prefix or _is_legacy_not_found(message)
     if not is_error:
         return None
 
