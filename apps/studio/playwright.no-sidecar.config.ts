@@ -19,7 +19,7 @@ const PREVIEW_ORIGIN = "http://127.0.0.1:4173";
 
 export default defineConfig({
   testDir: "./e2e/no-sidecar",
-  testMatch: /no-sidecar\.spec\.ts|promote\.spec\.ts/,
+  testMatch: /no-sidecar\.spec\.ts|promote\.spec\.ts|share-snapshot\.spec\.ts/,
   // One preview server, one test at a time: the suite asserts on persistence,
   // and a second worker would share the same origin with a different context.
   workers: 1,
