@@ -475,7 +475,9 @@ def test_evidence_delete_and_promote(service: ODIService) -> None:
 
     job = service.promote_evidence(evidence.id, "job")
     assert isinstance(job, Job)
-    assert job.name == "quote"
+    # Promotion goes through the same job write path, so the label is massaged
+    # into the job statement format.
+    assert job.name == "Quote"
 
     outcome = service.promote_evidence(
         evidence.id,
