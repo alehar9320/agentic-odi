@@ -2,9 +2,9 @@
  * The desktop splash handover (#963).
  *
  * On launch the shell shows a `splashscreen` window and keeps `main` hidden. The
- * frontend calls `set_complete` once it has committed and finished first-boot
- * work, and the Rust side reveals `main` and retires the splash after a short
- * minimum display.
+ * frontend signals `set_complete` one frame after React's first commit (with a
+ * timer fallback for a hidden window), without waiting for first-boot work. The
+ * Rust side reveals `main` and retires the splash after a short minimum display.
  *
  * Nothing here runs in the browser: the splash is a desktop window, and the
  * browser keeps its own boot shell. A browser build therefore never imports the
@@ -16,9 +16,9 @@ import { isTauri } from "../bridge/desktopBridge";
 /**
  * The longest the frontend waits for the shell to acknowledge.
  *
- * The shell reveals `main` on its own watchdog well inside this, so a lost
- * message cannot leave the app on the splash. The timeout only bounds the await,
- * never the handover.
+ * This bounds only the frontend's wait for an acknowledgement; it never reveals
+ * `main` itself. The shell's 8 s watchdog still reveals `main` if the report
+ * never arrives, so a lost message cannot leave the app on the splash.
  */
 export const SPLASH_ACK_TIMEOUT_MS = 2_000;
 

@@ -32,7 +32,7 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "center": true,
-        "visible": true
+        "visible": false
       }
     ],
     "security": {
@@ -49,6 +49,9 @@
       "app"
     ],
     "createUpdaterArtifacts": true,
+    "resources": {
+      "resources/sidecars": "sidecars"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

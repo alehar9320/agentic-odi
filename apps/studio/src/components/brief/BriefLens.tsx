@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { buildDecisionBrief } from "../../lib/brief";
 import { briefFilename, briefToMarkdown, downloadMarkdown } from "../../lib/export";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import { Markdown } from "../chat/Markdown";
 
 /**
@@ -17,7 +18,8 @@ import { Markdown } from "../chat/Markdown";
  * dialog is open, and `print.css` keeps only the document on the page.
  */
 export function BriefLens() {
-  const { canvas, brief, theses, presets, canvasCached } = useStudio();
+  const { brief, theses, presets } = useStudio();
+  const { canvas, canvasCached } = useCanvasState();
   const [objection, setObjection] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const objectionId = useId();

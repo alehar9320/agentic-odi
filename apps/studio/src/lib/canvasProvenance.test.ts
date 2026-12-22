@@ -181,4 +181,34 @@ describe("kept by this browser caption", () => {
     expect(keptByBrowserCaption(kept(true), false)).toBeNull();
     expect(keptByBrowserCaption(kept(true), true)).toBe("Kept by this browser · will sync");
   });
+
+  it("surfaces sync conflicts instead of promising auto-sync", () => {
+    const oneConflict = canvas({
+      provenance: {
+        kind: "live",
+        reason: "store",
+        generated_at: "2026-11-01T12:00:00.000Z",
+        record_counts: { jobs: 1, steps: 0, outcomes: 0, evidence: 0 },
+        kept_by_browser: true,
+        sync_conflicts: 1,
+      },
+    });
+    const twoConflicts = canvas({
+      provenance: {
+        kind: "live",
+        reason: "store",
+        generated_at: "2026-11-01T12:00:00.000Z",
+        record_counts: { jobs: 1, steps: 0, outcomes: 0, evidence: 0 },
+        kept_by_browser: true,
+        sync_conflicts: 2,
+      },
+    });
+
+    expect(keptByBrowserCaption(oneConflict)).toBe(
+      "1 write conflicted with the sidecar · kept in this browser",
+    );
+    expect(keptByBrowserCaption(twoConflicts)).toBe(
+      "2 writes conflicted with the sidecar · kept in this browser",
+    );
+  });
 });

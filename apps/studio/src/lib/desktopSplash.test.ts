@@ -19,6 +19,7 @@ const TAURI = join(STUDIO, "src-tauri");
 
 const page = readFileSync(join(STUDIO, "public", "splashscreen.html"), "utf8");
 const rust = readFileSync(join(TAURI, "src", "lib.rs"), "utf8");
+const entry = readFileSync(join(STUDIO, "src", "main.tsx"), "utf8");
 
 interface WindowConfig {
   label: string;
@@ -38,14 +39,17 @@ const main = conf.app.windows.find((window) => window.label === "main")!;
 const splash = conf.app.windows.find((window) => window.label === "splashscreen")!;
 
 describe("the splash window", () => {
-  it("declares both windows, main hidden and the splash shown", () => {
+  it("declares both windows hidden until setup shows the splash", () => {
     expect(conf.app.windows).toHaveLength(2);
     expect(main).toBeDefined();
     expect(splash).toBeDefined();
     // The official Tauri pattern: main stays invisible until the frontend
-    // reports in, so nothing flashes behind the splash.
+    // reports in, so nothing flashes behind the splash. The splash is also
+    // hidden in config, then shown in setup only when the splash is enabled,
+    // so the opt-out never flashes a branded frame on the way to main.
     expect(main.visible).toBe(false);
-    expect(splash.visible).toBe(true);
+    expect(splash.visible).toBe(false);
+    expect(rust).toContain("splash.show()");
   });
 
   it("loads the splash page and wears the product name", () => {
@@ -80,6 +84,15 @@ describe("the handover", () => {
   it("holds a short minimum display, so a fast boot cannot blink past", () => {
     expect(rust).toMatch(/SPLASH_MIN_VISIBLE: Duration = Duration::from_millis\(9\d\d\)/);
     expect(rust).toContain("SPLASH_MIN_VISIBLE.saturating_sub");
+    // Skip is measured from boot; the minimum is measured from visibility.
+    expect(rust).toContain("splash.boot.elapsed() < SPLASH_SKIP_BELOW");
+    expect(rust).toContain("shown.elapsed()");
+  });
+
+  it("reports completion once, with a timer fallback for a hidden window", () => {
+    expect(entry.match(/signalSplashComplete\(\)/g)).toHaveLength(1);
+    expect(entry).toMatch(/requestAnimationFrame\(report\)/);
+    expect(entry).toMatch(/window\.setTimeout\(report, \d+\)/);
   });
 
   it("never strands the app on the splash when nothing reports", () => {
