@@ -107,6 +107,7 @@ def test_download_writes_and_verifies(tmp_path):
 
     assert archive == dest / asset
     assert archive.read_bytes() == payload
+    assert list(dest.iterdir()) == [archive]
     assert any(url.endswith("checksums.txt") for url in requested)
     assert any(url.endswith(asset) for url in requested)
 
@@ -119,10 +120,13 @@ def test_download_raises_on_checksum_mismatch(tmp_path):
     def fetch_bytes(url: str) -> bytes:
         return checksums.encode("utf-8")
 
-    with pytest.raises(update.UpdateError):
+    download_dir = tmp_path / "downloads"
+    with pytest.raises(update.UpdateError, match="checksum mismatch"):
         update.download(
             version,
-            tmp_path / "downloads",
+            download_dir,
             fetch_bytes=fetch_bytes,
             fetch_stream=lambda url: io.BytesIO(b"fake-archive-bytes"),
         )
+    assert not (download_dir / asset).exists()
+    assert list(download_dir.iterdir()) == []

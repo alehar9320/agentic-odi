@@ -259,10 +259,12 @@ def download(
 ) -> Path:
     """Download and verify the release archive for ``version``.
 
-    The archive streams to ``dest_dir`` in chunks under
-    ``MAX_ARCHIVE_BYTES`` — it is never held whole in memory — and a
-    partial file is removed on any failure. Checksums still come through
-    the bounded ``fetch_bytes`` seam.
+    The archive streams into a temporary file beside ``dest`` in chunks
+    under ``MAX_ARCHIVE_BYTES`` — it is never held whole in memory. The
+    destination is replaced atomically only after the checksum verifies;
+    a pre-existing destination is untouched on any failure, and the
+    temporary file is removed even on interruption. Checksums still come
+    through the bounded ``fetch_bytes`` seam.
     """
     fetcher = fetch_bytes if fetch_bytes is not None else _default_fetch_bytes
     streamer = fetch_stream if fetch_stream is not None else _default_fetch_stream
@@ -281,25 +283,37 @@ def download(
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / asset
+    tmp_path: Path | None = None
+    published = False
     total = 0
     try:
-        with streamer(f"{base}/{asset}") as source, open(dest, "wb") as out:
-            while chunk := source.read(_CHUNK_SIZE):
-                total += len(chunk)
-                if total > MAX_ARCHIVE_BYTES:
-                    raise UpdateError(
-                        f"download of {asset} exceeds {MAX_ARCHIVE_BYTES} bytes; refusing it"
-                    )
-                out.write(chunk)
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=dest_dir,
+            prefix=f".{asset}.",
+            suffix=".part",
+            delete=False,
+        ) as out:
+            tmp_path = Path(out.name)
+            with streamer(f"{base}/{asset}") as source:
+                while chunk := source.read(_CHUNK_SIZE):
+                    total += len(chunk)
+                    if total > MAX_ARCHIVE_BYTES:
+                        raise UpdateError(
+                            f"download of {asset} exceeds {MAX_ARCHIVE_BYTES} bytes; refusing it"
+                        )
+                    out.write(chunk)
+        if not verify_checksum(tmp_path, expected):
+            raise UpdateError(f"checksum mismatch for {asset}")
+        os.replace(tmp_path, dest)
+        published = True
     except UpdateError:
-        dest.unlink(missing_ok=True)
         raise
     except Exception as exc:  # noqa: BLE001
-        dest.unlink(missing_ok=True)
         raise UpdateError(f"failed to fetch {asset}: {exc}") from exc
-
-    if not verify_checksum(dest, expected):
-        raise UpdateError(f"checksum mismatch for {asset}")
+    finally:
+        if tmp_path is not None and not published:
+            tmp_path.unlink(missing_ok=True)
     return dest
 
 

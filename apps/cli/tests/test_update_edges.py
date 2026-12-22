@@ -191,6 +191,7 @@ def test_activate_version_replaces_a_stale_symlink(tmp_path: Path) -> None:
 class _Response:
     def __init__(self, payload: bytes) -> None:
         self._payload = payload
+        self._offset = 0
 
     def __enter__(self) -> _Response:
         return self
@@ -199,7 +200,10 @@ class _Response:
         return None
 
     def read(self, size: int = -1) -> bytes:
-        return self._payload[:size] if size >= 0 else self._payload
+        end = len(self._payload) if size < 0 else self._offset + size
+        chunk = self._payload[self._offset : end]
+        self._offset += len(chunk)
+        return chunk
 
 
 def test_default_fetchers_read_https_responses(monkeypatch) -> None:
@@ -207,6 +211,28 @@ def test_default_fetchers_read_https_responses(monkeypatch) -> None:
 
     assert update._default_fetch("https://example.test") == "body"
     assert update._default_fetch_bytes("https://example.test") == b"body"
+
+
+def test_download_uses_the_default_fetchers_without_network(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    payload = b"archive bytes"
+    digest = hashlib.sha256(payload).hexdigest()
+    calls: list[tuple[str, float]] = []
+
+    def _urlopen(url: str, timeout: float) -> _Response:
+        calls.append((url, timeout))
+        if url.endswith("checksums.txt"):
+            return _Response(f"{digest}  {asset}\n".encode())
+        return _Response(payload)
+
+    monkeypatch.setattr(update.urllib.request, "urlopen", _urlopen)
+
+    archive = update.download("0.2.0", tmp_path)
+
+    assert archive.read_bytes() == payload
+    assert list(tmp_path.iterdir()) == [archive]
+    assert [url.rsplit("/", 1)[-1] for url, _ in calls] == ["checksums.txt", asset]
+    assert all(timeout == 10 for _, timeout in calls)
 
 
 def test_parse_checksums_returns_none_without_a_match() -> None:
@@ -262,6 +288,10 @@ def test_download_refuses_an_oversized_archive_stream(tmp_path: Path, monkeypatc
     digest = hashlib.sha256(payload).hexdigest()
     monkeypatch.setattr(update, "MAX_ARCHIVE_BYTES", 1024)
 
+    class _ChunkedStream(io.BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            return super().read(min(size, 512) if size >= 0 else size)
+
     def _fetch_bytes(url: str) -> bytes:
         return f"{digest}  {asset}\n".encode()
 
@@ -270,9 +300,28 @@ def test_download_refuses_an_oversized_archive_stream(tmp_path: Path, monkeypatc
             "0.2.0",
             tmp_path,
             fetch_bytes=_fetch_bytes,
-            fetch_stream=lambda url: io.BytesIO(payload),
+            fetch_stream=lambda url: _ChunkedStream(payload),
         )
-    assert not (tmp_path / asset).exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_download_accepts_an_archive_at_the_exact_bound(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    payload = b"x" * 1024
+    digest = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setattr(update, "MAX_ARCHIVE_BYTES", len(payload))
+
+    def _fetch_bytes(url: str) -> bytes:
+        return f"{digest}  {asset}\n".encode()
+
+    archive = update.download(
+        "0.2.0",
+        tmp_path,
+        fetch_bytes=_fetch_bytes,
+        fetch_stream=lambda url: io.BytesIO(payload),
+    )
+    assert archive.read_bytes() == payload
+    assert list(tmp_path.iterdir()) == [archive]
 
 
 def test_download_removes_the_partial_archive_on_stream_failure(tmp_path: Path) -> None:
@@ -299,7 +348,78 @@ def test_download_removes_the_partial_archive_on_stream_failure(tmp_path: Path) 
             fetch_bytes=_fetch_bytes,
             fetch_stream=lambda url: _FailingStream(),
         )
-    assert not (tmp_path / asset).exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_download_preserves_an_existing_archive_when_the_stream_fails_early(
+    tmp_path: Path,
+) -> None:
+    asset = _asset("0.2.0")
+    existing = b"previous verified archive"
+    dest = tmp_path / asset
+    dest.write_bytes(existing)
+
+    def _fetch_bytes(url: str) -> bytes:
+        return f"{'0' * 64}  {asset}\n".encode()
+
+    def _fetch_stream(url: str):
+        raise OSError("offline")
+
+    with pytest.raises(update.UpdateError, match=f"failed to fetch {asset}"):
+        update.download("0.2.0", tmp_path, fetch_bytes=_fetch_bytes, fetch_stream=_fetch_stream)
+    assert dest.read_bytes() == existing
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_download_preserves_an_existing_archive_on_checksum_mismatch(tmp_path: Path) -> None:
+    asset = _asset("0.2.0")
+    existing = b"previous verified archive"
+    dest = tmp_path / asset
+    dest.write_bytes(existing)
+
+    def _fetch_bytes(url: str) -> bytes:
+        return f"{'0' * 64}  {asset}\n".encode()
+
+    with pytest.raises(update.UpdateError, match="checksum mismatch"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=_fetch_bytes,
+            fetch_stream=lambda url: io.BytesIO(b"corrupt archive"),
+        )
+    assert dest.read_bytes() == existing
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_download_removes_the_temporary_archive_on_interrupt(tmp_path: Path) -> None:
+    asset = _asset("0.2.0")
+    existing = b"previous verified archive"
+    dest = tmp_path / asset
+    dest.write_bytes(existing)
+
+    class _InterruptingStream(io.BytesIO):
+        def __init__(self) -> None:
+            super().__init__(b"part")
+            self._sent = False
+
+        def read(self, size: int | None = -1) -> bytes:
+            if self._sent:
+                raise KeyboardInterrupt
+            self._sent = True
+            return super().read(size)
+
+    def _fetch_bytes(url: str) -> bytes:
+        return f"{'0' * 64}  {asset}\n".encode()
+
+    with pytest.raises(KeyboardInterrupt):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=_fetch_bytes,
+            fetch_stream=lambda url: _InterruptingStream(),
+        )
+    assert dest.read_bytes() == existing
+    assert list(tmp_path.iterdir()) == [dest]
 
 
 def _auto_update_paths(monkeypatch, root: Path) -> None:
