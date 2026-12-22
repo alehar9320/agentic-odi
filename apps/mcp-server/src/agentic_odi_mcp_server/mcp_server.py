@@ -534,6 +534,15 @@ def odi_assistant_prompt() -> str:
 
 @mcp.tool
 def add_job(name: str, description: str | None = None) -> str:
+    """Create a Job-to-be-Done.
+
+    ``name`` is the Job-to-be-Done statement in the format
+    [Verb] + [Object] + [Contextual Clarifier], e.g. "Pass on life lessons to
+    children". When the user describes the job conversationally, massage their
+    sentence into that form instead of copying it; keep their own words in
+    ``description`` when they add context. A stable functional goal is a job,
+    never a product or a feature.
+    """
     job = get_service().add_job(name=name, description=description)
     return f"Job created successfully: {job.model_dump_json()}"
 
