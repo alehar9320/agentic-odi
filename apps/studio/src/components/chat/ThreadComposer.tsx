@@ -88,12 +88,14 @@ function AttachmentThumb({ file }: { file?: File }) {
 function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
   const attachments = useAuiState((state) => state.composer.attachments);
   const aui = useAui();
-  const [announcement, setAnnouncement] = useState("");
+  const statusRef = useRef<HTMLParagraphElement>(null);
   const previousStates = useRef(new Map<string, AttachmentState>());
 
   // A row's state word changes without focus moving, so a screen reader gets
   // the filename and result through this persistent polite region. Only a
   // transition out of Reading is announced, so a re-render does not repeat it.
+  // The region's text is written directly so the announcement does not schedule
+  // a React render of its own.
   useEffect(() => {
     const previous = previousStates.current;
     const next = new Map<string, AttachmentState>();
@@ -118,8 +120,8 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
       }
     }
     previousStates.current = next;
-    if (messages.length > 0) {
-      setAnnouncement(messages.join(" "));
+    if (messages.length > 0 && statusRef.current) {
+      statusRef.current.textContent = messages.join(" ");
     }
   }, [attachments]);
 
@@ -202,9 +204,13 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
           );
         }}
       </ComposerPrimitive.Attachments>
-      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        {announcement}
-      </p>
+      <p
+        ref={statusRef}
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      />
     </div>
   );
 }
