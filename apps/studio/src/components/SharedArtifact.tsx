@@ -47,9 +47,10 @@ export function SharedArtifact({ token, snapshot }: SharedArtifactProps) {
 
   useEffect(() => {
     let cancelled = false;
-    const load: Promise<SharedArtifactPayload | null> = snapshot
-      ? decodeSnapshot(snapshot)
-      : fetchSharedArtifact(token ?? "");
+    const load: Promise<SharedArtifactPayload | null> =
+      snapshot !== undefined
+        ? decodeSnapshot(snapshot)
+        : fetchSharedArtifact(token ?? "");
     load
       .then((payload) => {
         if (cancelled) {
