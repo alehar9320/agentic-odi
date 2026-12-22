@@ -202,24 +202,115 @@ jobs:
           if-no-files-found: ignore
           path: /tmp/studio-update-e2e/
 
+  sidecar-proof:
+    # #1452: an installed bundle must serve live data with no repo and no `uv`.
+    # Build the macOS app with its frozen sidecars, record the .dmg size delta,
+    # and prove `/health` answers from the bundled binaries; `build` and
+    # `manifest` wait for this.
+    needs: resolve
+    if: needs.resolve.outputs.should_build == 'true'
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - uses: ./.github/actions/setup
+        with:
+          python-version: "3.11"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/studio/src-tauri -> target
+
+      - name: Freeze and stage the sidecars
+        env:
+          TARGET: aarch64-apple-darwin
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: bash scripts/build_sidecars.sh
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: apps/studio
+
+      - name: Build the app and dmg bundles
+        working-directory: apps/studio
+        run: npx tauri build --target aarch64-apple-darwin --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Record .dmg size delta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sidecar_dir="apps/studio/src-tauri/resources/sidecars/aarch64-apple-darwin"
+          sidecar_kb="$(du -sk "$sidecar_dir" | awk '{print $1}')"
+          dmg="$(find apps/studio/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1 || true)"
+          dmg_bytes=0
+          if [ -n "$dmg" ] && [ -f "$dmg" ]; then
+            dmg_bytes="$(wc -c < "$dmg" | tr -d ' ')"
+          fi
+          prev_bytes="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '[.assets[] | select(.name | endswith("aarch64.dmg") or endswith("arm64.dmg")) | .size] | .[0] // 0' 2>/dev/null || echo 0)"
+          {
+            echo "## Bundled sidecar .dmg size report"
+            echo ""
+            echo "| Metric | Value |"
+            echo "|---|---|"
+            echo "| Staged sidecars (uncompressed) | ${sidecar_kb} KiB |"
+            echo "| Produced \`.dmg\` | ${dmg_bytes} bytes |"
+            if [ "${prev_bytes:-0}" -gt 0 ] && [ "$dmg_bytes" -gt 0 ]; then
+              delta=$((dmg_bytes - prev_bytes))
+              echo "| Previous release \`.dmg\` | ${prev_bytes} bytes |"
+              echo "| \`.dmg\` size delta | ${delta} bytes |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prove the bundled sidecar answers with no repo and no uv
+        run: bash scripts/verify_bundled_sidecar.sh
+
+      - name: Upload the proof logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sidecar-proof-log
+          if-no-files-found: ignore
+          path: |
+            apps/studio/src-tauri/target/**/release/bundle/macos/*.app/Contents/MacOS/*.log
+
   build:
-    needs: [resolve, preflight, updater-proof]
-    # The proof above has to have said yes: this job is the one that attaches and
-    # publishes the bundles, so it is the last place a release can still be stopped.
+    needs: [resolve, preflight, updater-proof, sidecar-proof]
+    # The proofs above have to have said yes: this job is the one that attaches
+    # and publishes the bundles, so it is the last place a release can still be
+    # stopped.
     if: ${{ needs.resolve.outputs.should_build == 'true'
-      && needs.updater-proof.result == 'success' }}
+      && needs.updater-proof.result == 'success'
+      && needs.sidecar-proof.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: ubuntu-22.04
             args: ""
-          - platform: macos-latest
+            triple: x86_64-unknown-linux-gnu
+          - platform: macos-14
             args: "--target aarch64-apple-darwin"
-          - platform: macos-latest
+            triple: aarch64-apple-darwin
+          - platform: macos-15-intel
             args: "--target x86_64-apple-darwin"
+            triple: x86_64-apple-darwin
           - platform: windows-latest
             args: ""
+            triple: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 90
     steps:
@@ -238,7 +329,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ startsWith(matrix.platform, 'macos') && matrix.triple || '' }}
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -253,6 +344,10 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
         working-directory: apps/studio
+
+      - uses: ./.github/actions/setup
+        with:
+          python-version: "3.11"
 
       - name: Import Windows signing certificate
         if: matrix.platform == 'windows-latest'
@@ -300,6 +395,14 @@ jobs:
               } >> "$GITHUB_ENV"
             fi
           done
+
+      # Freeze both Python sidecars before Tauri bundles the app, so
+      # `bundle.resources` copies real binaries into the installed app.
+      - name: Freeze and stage the sidecars
+        shell: bash
+        env:
+          TARGET: ${{ matrix.triple }}
+        run: bash scripts/build_sidecars.sh
 
       # The release already exists (release-please cuts it for the tag), so this
       # attaches the desktop bundles to it and publishes it — no draft is left
