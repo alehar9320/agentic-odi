@@ -224,6 +224,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
 | `apps/studio/src/bff/chat/webLlmAdapter.test.ts` | — |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
+| `apps/studio/src/bff/data/promote.test.ts` | Replays the Python-generated promote fixture through the local service. |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | — |
 | `apps/studio/src/bff/index.test.ts` | The records are the caller's to show now. |
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | A thread with timestamps the wall clock cannot move. */ |
@@ -572,6 +573,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_doc_churn.py` | ``scripts/doc_churn.py``, the instrument that makes conflicts measurable. |
 | `tests/scripts/test_doc_registers.py` | Ratchet: generated documentation registers cannot be hand-edited (issue #1045). |
 | `tests/scripts/test_docs_index.py` | Tests for scripts/docs_index.py. |
+| `tests/scripts/test_export_domain_fixtures.py` | The committed promote fixture must equal a fresh run of the Python service. |
 | `tests/scripts/test_factory_pipeline_skill.py` | Contract tests for the quota-aware factory-pipeline Antigravity skill. |
 | `tests/scripts/test_factory_queue.py` | Tests for the decoupled factory Next 3 Actions queue generator. |
 | `tests/scripts/test_factory_ui.py` | Tests for the static factory Next 3 Actions HTML queue UI. |
