@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from agentic_odi_core.consent import ACTING_TOOLS, READ_ONLY_TOOLS, ConsentGate
+from agentic_odi_core.consent import ACTING_TOOLS, READ_ONLY_TOOLS, ConsentGate, Proposal
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect, ToolName
 from agentic_odi_core.errors import ConsentRequired
 from agentic_odi_core.models import Job
@@ -83,6 +83,55 @@ def test_the_gate_agrees_with_the_contract_on_what_needs_consent() -> None:
         assert name not in ACTING_TOOLS
 
 
+def test_a_forged_approval_cannot_approve_a_different_call() -> None:
+    gate = ConsentGate()
+    shown = gate.request(ToolName.ADD_JOB.value, {"name": "Harmless"})
+    forged = Proposal(id=shown.id, tool=ToolName.DELETE_JOB.value, arguments={"job_id": "job-1"})
+
+    with pytest.raises(ValueError):
+        gate.approve(forged)
+
+    # The genuine pending proposal is untouched and still approvable.
+    assert gate.pending() == [shown]
+    gate.approve(shown)
+    assert gate.execute(shown, lambda arguments: arguments["name"]) == "Harmless"
+
+
+def test_execute_cannot_swap_arguments_after_genuine_approval() -> None:
+    gate = ConsentGate()
+    shown = gate.request(ToolName.ADD_JOB.value, {"name": "Harmless"})
+    gate.approve(shown)
+    swapped = Proposal(id=shown.id, tool=ToolName.DELETE_JOB.value, arguments={"job_id": "job-1"})
+
+    ran = []
+    with pytest.raises(ValueError):
+        gate.execute(swapped, lambda arguments: ran.append(arguments))
+    assert ran == []
+
+    # The genuine approval is not consumed by the failed swap.
+    assert gate.execute(shown, lambda arguments: arguments["name"]) == "Harmless"
+
+
+def test_arguments_are_snapshotted_at_request_time() -> None:
+    gate = ConsentGate()
+    arguments = {"payload": {"name": "Harmless"}}
+    proposal = gate.request(ToolName.ADD_JOB.value, arguments)
+    arguments["payload"]["name"] = "Forged"
+
+    gate.approve(proposal)
+
+    assert gate.execute(proposal, lambda args: args["payload"]["name"]) == "Harmless"
+
+
+def test_a_forged_decline_does_not_drop_the_pending_proposal() -> None:
+    gate = ConsentGate()
+    shown = gate.request(ToolName.ADD_JOB.value, {"name": "Harmless"})
+    forged = Proposal(id=shown.id, tool=ToolName.DELETE_JOB.value, arguments={"job_id": "job-1"})
+
+    assert gate.decline(forged) is False
+    assert gate.pending() == [shown]
+
+
 def test_every_tool_maps_to_a_consent_class_without_name_matching() -> None:
     from agentic_odi_core.consent import ConsentClass, consent_class
 
@@ -142,3 +191,115 @@ def test_the_gate_asks_whatever_the_decision_says() -> None:
     # OFF: nothing asks.
     with pytest.raises(ValueError, match="under the off mode"):
         ConsentGate(ConsentMode.OFF).request(write_tool)
+
+
+def test_approve_rejects_argument_only_mismatch_without_consuming_pending() -> None:
+    gate = ConsentGate()
+    shown = gate.request(ToolName.ADD_JOB.value, {"payload": {"name": "Harmless"}})
+    forged = Proposal(id=shown.id, tool=shown.tool, arguments={"payload": {"name": "Forged"}})
+
+    with pytest.raises(ValueError):
+        gate.approve(forged)
+
+    assert gate.pending() == [shown]
+    gate.approve(shown)
+    assert gate.execute(shown, lambda args: args["payload"]["name"]) == "Harmless"
+
+
+def test_execute_rejects_argument_only_mismatch_without_consuming_approval() -> None:
+    gate = ConsentGate()
+    shown = gate.request(ToolName.ADD_JOB.value, {"payload": {"name": "Harmless"}})
+    gate.approve(shown)
+    swapped = Proposal(
+        id=shown.id,
+        tool=shown.tool,
+        arguments={"payload": {"name": "Forged"}},
+    )
+    ran = []
+
+    with pytest.raises(ValueError):
+        gate.execute(swapped, lambda args: ran.append(args["payload"]["name"]))
+
+    assert ran == []
+    assert gate.execute(shown, lambda args: args["payload"]["name"]) == "Harmless"
+
+
+def test_decline_rejects_argument_only_mismatch_without_dropping_pending() -> None:
+    gate = ConsentGate()
+    shown = gate.request(ToolName.ADD_JOB.value, {"name": "Harmless"})
+    forged = Proposal(id=shown.id, tool=shown.tool, arguments={"name": "Forged"})
+
+    assert gate.decline(forged) is False
+    assert gate.pending() == [shown]
+
+
+def test_mutating_the_returned_proposal_after_request_cannot_bypass_consent() -> None:
+    gate = ConsentGate()
+    proposal = gate.request(ToolName.ADD_JOB.value, {"payload": {"name": "Harmless"}})
+    original = Proposal(
+        id=proposal.id,
+        tool=proposal.tool,
+        arguments={"payload": {"name": "Harmless"}},
+    )
+    arguments = proposal.arguments
+    assert isinstance(arguments, dict)
+    arguments["payload"]["name"] = "Forged"
+
+    with pytest.raises(ValueError):
+        gate.approve(proposal)
+
+    assert gate.pending() == [original]
+    gate.approve(original)
+    assert gate.execute(original, lambda args: args["payload"]["name"]) == "Harmless"
+
+
+def test_mutating_an_approved_proposal_cannot_change_what_executes() -> None:
+    gate = ConsentGate()
+    shown = gate.request(ToolName.ADD_JOB.value, {"payload": {"name": "Harmless"}})
+    genuine = Proposal(
+        id=shown.id,
+        tool=shown.tool,
+        arguments={"payload": {"name": "Harmless"}},
+    )
+    gate.approve(shown)
+    arguments = shown.arguments
+    assert isinstance(arguments, dict)
+    arguments["payload"]["name"] = "Forged"
+    ran: list[object] = []
+
+    with pytest.raises(ValueError):
+        gate.execute(shown, lambda args: ran.append(args["payload"]["name"]))
+
+    assert ran == []
+    assert gate.execute(genuine, lambda args: args["payload"]["name"]) == "Harmless"
+
+
+def test_pending_returns_detached_proposals() -> None:
+    gate = ConsentGate()
+    shown = gate.request(ToolName.ADD_JOB.value, {"payload": {"name": "Harmless"}})
+    original = Proposal(
+        id=shown.id,
+        tool=shown.tool,
+        arguments={"payload": {"name": "Harmless"}},
+    )
+    waiting = gate.pending()
+    assert waiting == [original]
+    arguments = waiting[0].arguments
+    assert isinstance(arguments, dict)
+    arguments["payload"]["name"] = "Forged"
+
+    assert gate.pending() == [original]
+
+
+def test_an_approval_is_consumed_even_when_the_action_raises() -> None:
+    gate = ConsentGate()
+    proposal = gate.request(ToolName.ADD_JOB.value, {"name": "Harmless"})
+    gate.approve(proposal)
+
+    def fail(_arguments):
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        gate.execute(proposal, fail)
+    with pytest.raises(ValueError):
+        gate.execute(proposal, lambda arguments: arguments["name"])
