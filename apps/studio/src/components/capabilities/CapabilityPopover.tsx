@@ -1,4 +1,4 @@
-import type { Capability } from "../../bff/capabilities/registry";
+import { capabilityGroup, type Capability } from "../../bff/capabilities/registry";
 import { describeCapabilities, type CapabilityWord } from "../../lib/capabilityWording";
 import { Dialog } from "../../vendor/components/ui/dialog";
 import { StatusDot, type StatusTone } from "../status/StatusDot";
@@ -41,7 +41,8 @@ export function CapabilityPopover({
   const sidecarDown =
     capabilities.length > 0 &&
     capabilities.some(
-      (capability) => capability.id.startsWith("sidecar-") && capability.status === "unavailable",
+      (capability) =>
+        capabilityGroup(capability.id) === "sidecar" && capability.status === "unavailable",
     );
 
   function openSettings() {

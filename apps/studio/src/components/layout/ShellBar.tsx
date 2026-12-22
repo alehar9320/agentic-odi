@@ -1,23 +1,21 @@
 import { useState, type RefObject } from "react";
 
-import { PRODUCT_NAME } from "../../lib/brand";
 import { useStudio } from "../../state/StudioContext";
-import { PanelLeftIcon, PanelRightIcon, HomeIcon, SparkIcon, SearchIcon } from "../icons";
+import { PanelLeftIcon, PanelRightIcon, SparkIcon, SearchIcon } from "../icons";
 import { CapabilityPopover } from "../capabilities/CapabilityPopover";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { ViewsMenu } from "./ViewsMenu";
 
 /**
- * Minimal center-stage chrome: toggles for the Left Navigation Drawer (when
- * collapsed or on mobile) and the Right Detail Drawer. All navigation lives in
- * LeftDrawer.
+ * Minimal center-stage chrome: the Left Navigation Drawer toggle (mobile only;
+ * desktop has the drawer rail) and the Right Detail Drawer toggle. All
+ * navigation, including Home, lives in LeftDrawer.
  */
 export function ShellBar({
   leftDrawerOpen,
   rightDrawerOpen,
   isMobile = false,
   leftToggleRef,
-  onHome,
   onToggleLeftDrawer,
   onToggleRightDrawer,
 }: {
@@ -25,28 +23,22 @@ export function ShellBar({
   rightDrawerOpen: boolean;
   isMobile?: boolean;
   leftToggleRef?: RefObject<HTMLButtonElement | null>;
-  onHome?: () => void;
   onToggleLeftDrawer: () => void;
   onToggleRightDrawer: () => void;
 }) {
   const {
     unreadSignalCount,
-    messages = [],
-    streaming = false,
-    setupOpen = false,
-    customizeOpen = false,
-    activePanel = null,
+    openSearch,
     capabilities = [],
     deviceStatus,
     closeCustomize,
     openPanel,
     openSetup,
-    openSearch,
     recheckConnections,
   } = useStudio();
-  const isOnHome =
-    messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
-  const showLeftToggle = !leftDrawerOpen || isMobile;
+  // On desktop the toggle lives in the drawer rail so Home and the toggle keep
+  // one place; the bar only carries it where there is no rail.
+  const showLeftToggle = isMobile;
   const [capabilityOpen, setCapabilityOpen] = useState(false);
 
   return (
@@ -66,18 +58,6 @@ export function ShellBar({
               onClick={onToggleLeftDrawer}
             >
               <PanelLeftIcon size={17} />
-            </button>
-            <button
-              type="button"
-              className={`bar__brand${isOnHome ? " is-active" : ""}`}
-              onClick={onHome}
-              aria-label={`${PRODUCT_NAME}, go to home`}
-              aria-current={isOnHome ? "page" : undefined}
-              title="Home"
-            >
-              <span className="brand__mark" aria-hidden="true">
-                <HomeIcon size={18} filled={isOnHome} />
-              </span>
             </button>
           </>
         )}

@@ -1,4 +1,4 @@
-import type { Capability } from "../bff/capabilities/registry";
+import { capabilityGroup, type Capability } from "../bff/capabilities/registry";
 
 /**
  * One word per capability state, in exactly one place, so the bar, the popover,
@@ -7,7 +7,9 @@ import type { Capability } from "../bff/capabilities/registry";
  * `unknown` is its own state: a probe that has not run yet must not read as
  * working, and it must not read as broken either. A probe that ran and failed
  * is also unknown — the honest answer is "we checked and do not know", not
- * "works here".
+ * "works here". The groups come from the registry's exhaustive
+ * `capabilityGroup` table (#517), so a new capability cannot be added without
+ * a group and a word.
  */
 export type CapabilityWord =
   | "Works here"
@@ -23,32 +25,18 @@ export interface CapabilityRow {
   reason?: string;
 }
 
-const LOCAL_IDS: Capability["id"][] = ["local-data", "local-memory", "deterministic-assistant"];
-const SIDECAR_IDS: Capability["id"][] = [
-  "sidecar-connectors",
-  "sidecar-mcp",
-  "sidecar-import",
-];
-const MODEL_IDS: Capability["id"][] = ["endpoint-model", "browser-model", "sidecar-llm"];
-
 function wordFor(capability: Capability): CapabilityWord {
   if (capability.status !== "available") {
     return "Unknown — not checked yet";
   }
-  if (LOCAL_IDS.includes(capability.id)) {
+  const group = capabilityGroup(capability.id);
+  if (group === "device") {
     return "Works here";
   }
-  if (SIDECAR_IDS.includes(capability.id)) {
+  if (group === "sidecar") {
     return "Needs the local service";
   }
-  if (MODEL_IDS.includes(capability.id)) {
-    return "Needs a model";
-  }
-  // The registry's CapabilityId union is the nine ids above; anything that
-  // reaches this branch is a capability the vocabulary does not yet describe,
-  // and saying "Works here" would be a lie. It reads as unknown until someone
-  // writes a word for it.
-  return "Unknown — not checked yet";
+  return "Needs a model";
 }
 
 /** Map a capability to the words the person should read. */

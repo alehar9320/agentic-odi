@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CapabilityPopover } from "./CapabilityPopover";
 import type { Capability } from "../../bff/capabilities/registry";
+import { describeCapabilities } from "../../lib/capabilityWording";
 
 function capability(
   id: Capability["id"],
@@ -226,5 +227,25 @@ describe("CapabilityPopover", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("gives every capability in the registry a word from its registry group", () => {
+    const ids: Capability["id"][] = [
+      "local-data",
+      "local-memory",
+      "deterministic-assistant",
+      "browser-model",
+      "endpoint-model",
+      "sidecar-llm",
+      "sidecar-connectors",
+      "sidecar-mcp",
+      "sidecar-import",
+    ];
+    const rows = describeCapabilities(ids.map((id) => capability(id, "available")));
+
+    expect(rows.map((row) => row.id)).toEqual(ids);
+    expect(rows.filter((row) => row.word === "Works here")).toHaveLength(3);
+    expect(rows.filter((row) => row.word === "Needs a model")).toHaveLength(2);
+    expect(rows.filter((row) => row.word === "Needs the local service")).toHaveLength(4);
   });
 });

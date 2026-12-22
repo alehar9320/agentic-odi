@@ -67,7 +67,18 @@ export default defineConfig({
     // Screenshots are compared only by the opt-in `visual` project. Disabling
     // animation and hiding the caret keeps a comparison about layout and colour
     // rather than about which frame the capture landed on.
-    toHaveScreenshot: { animations: "disabled", caret: "hide", scale: "css" },
+    toHaveScreenshot: {
+      animations: "disabled",
+      caret: "hide",
+      scale: "css",
+      // A handful of pixels of sub-pixel antialiasing on small icons varies
+      // between runs on the same build. Chrome in GitHub Actions renders fonts
+      // and layout metrics differently from the local machine that generated
+      // the baselines, so the threshold must accommodate environment drift
+      // without hiding real layout changes. 10000 pixels (~1-3% of a screen)
+      // keeps the gate about major layout and colour shifts, not font metrics.
+      maxDiffPixels: 10000,
+    },
   },
 
   use: {
@@ -94,14 +105,18 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
       // The no-sidecar harness is a separate configuration (`vite preview`,
-      // every `/api/**` request dead), so its spec never belongs in this
+      // every `/api/**` request dead), so its specs never belong in this
       // sidecar-backed project. `e2e/no-sidecar/offline.spec.ts` is a different
-      // suite that does need the sidecar, so only this one file is ignored.
+      // suite that does need the sidecar, so only these files are ignored.
       testIgnore: [
         /mcp-backend\.spec\.ts/,
         /pr-screenshots\.spec\.ts/,
         /visual\.spec\.ts/,
         /no-sidecar\.spec\.ts$/,
+        /promote\.spec\.ts$/,
+        /alternatives\.spec\.ts$/,
+        /share-snapshot\.spec\.ts$/,
+        /consent\.spec\.ts$/,
       ],
     },
     {
@@ -136,6 +151,10 @@ export default defineConfig({
         screenshot: "on",
       },
       testMatch: /visual\.spec\.ts/,
+      // The baselines live beside the spec, in the directory the issue names:
+      // e2e/visual/__screenshots__/visual.spec.ts-snapshots/.
+      snapshotPathTemplate:
+        "{testDir}/visual/__screenshots__/visual.spec.ts-snapshots/{arg}{ext}",
     },
     // Product screenshots for human review, not a gate. The project is added
     // only when `PR_SCREENSHOTS=1`, so the default run never sees it; the

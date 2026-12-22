@@ -76,7 +76,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/cli/tests/test_themes_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
 | `apps/cli/tests/test_trust_cli.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `apps/cli/tests/test_update.py` | `apps/cli/src/agentic_odi_cli/update.py` |
-| `apps/cli/tests/test_update_check.py` | `apps/cli/src/agentic_odi_cli/update.py` |
+| `apps/cli/tests/test_update_check.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`apps/cli/src/agentic_odi_cli/update.py`<br>`packages/core/src/agentic_odi_core/errors.py` |
 | `apps/cli/tests/test_update_command.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`apps/cli/src/agentic_odi_cli/update.py`<br>`apps/cli/src/agentic_odi_cli/version.py` |
 | `apps/cli/tests/test_update_edges.py` | `apps/cli/src/agentic_odi_cli/update.py` |
 | `apps/cli/tests/test_version_flag.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`apps/cli/src/agentic_odi_cli/version.py` |
@@ -119,10 +119,15 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/e2e/landscape.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/mcp-backend.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/mobile-first-impression.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
+| `apps/studio/e2e/mobile-shell.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/motion.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
+| `apps/studio/e2e/no-sidecar/alternatives.spec.ts` | `apps/studio/e2e/helpers.ts` |
+| `apps/studio/e2e/no-sidecar/consent.spec.ts` | `apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/no-sidecar/endpoint-csp.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/no-sidecar/no-sidecar.spec.ts` | `apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/no-sidecar/offline.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
+| `apps/studio/e2e/no-sidecar/promote.spec.ts` | `apps/studio/e2e/helpers.ts` |
+| `apps/studio/e2e/no-sidecar/share-snapshot.spec.ts` | `apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/pr-screenshots.spec.ts` | `apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/shell-layout.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/starters.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
@@ -163,13 +168,17 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/bff/auth/session.test.ts` | `apps/studio/src/bff/auth/session.ts` |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | `apps/studio/src/bff/capabilities/registry.ts` |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | `apps/studio/src/bff/chat/browserModel.ts` |
+| `apps/studio/src/bff/chat/consent.test.ts` | `apps/studio/src/bff/chat/consent.ts`<br>`apps/studio/src/bff/chat/toolSpecs.generated.json` |
 | `apps/studio/src/bff/chat/localRouter.test.ts` | `apps/studio/src/bff/chat/localRouter.ts`<br>`apps/studio/src/bff/chat/webLlmAdapter.ts` |
 | `apps/studio/src/bff/chat/orchestrator.native.test.ts` | `apps/studio/src/api/sse.ts`<br>`apps/studio/src/bff/chat/orchestrator.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/memory/localMemoryService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | `apps/studio/src/api/sse.ts`<br>`apps/studio/src/bff/chat/orchestrator.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/memory/localMemoryService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/bff/chat/webLlmAdapter.test.ts` | `apps/studio/src/bff/chat/webLlmAdapter.ts` |
+| `apps/studio/src/bff/data/alternatives.test.ts` | `apps/studio/src/bff/data/localAlternativesService.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
+| `apps/studio/src/bff/data/conformance.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/data/localDataService.test.ts` | `apps/studio/src/bff/auth/session.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
+| `apps/studio/src/bff/data/promote.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/id.ts`<br>`apps/studio/src/bff/store/indexedDbStore.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
-| `apps/studio/src/bff/index.test.ts` | `apps/studio/src/bff/index.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
+| `apps/studio/src/bff/index.test.ts` | `apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/index.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | `apps/studio/src/bff/memory/localMemoryService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/outbox.test.ts` | `apps/studio/src/bff/outbox.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts` |
 | `apps/studio/src/bff/pending.test.ts` | `apps/studio/src/bff/pending.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/types.ts` |
@@ -178,6 +187,8 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/bff/store/indexedDbStore.test.ts` | `apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/store/indexedDbStore.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/migrations.ts`<br>`apps/studio/src/bff/store/types.ts` |
 | `apps/studio/src/bff/store/migrations.test.ts` | `apps/studio/src/bff/store/migrations.ts` |
 | `apps/studio/src/bff/store/storageFull.test.ts` | `apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/store/indexedDbStore.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/storageFull.ts`<br>`apps/studio/src/bff/store/types.ts` |
+| `apps/studio/src/bff/sync/sidecarSyncTarget.test.ts` | `apps/studio/src/bff/auth/session.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/bff/sync/sidecarSyncTarget.ts`<br>`apps/studio/src/bff/sync/types.ts` |
+| `apps/studio/src/bff/sync/startOutboxSync.test.ts` | `apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/bff/sync/startOutboxSync.ts`<br>`apps/studio/src/bff/sync/types.ts` |
 | `apps/studio/src/bridge/desktopBridge.test.ts` | `apps/studio/src/bridge/desktopBridge.ts` |
 | `apps/studio/src/bridge/runtime.test.ts` | `apps/studio/src/bridge/runtime.ts` |
 | `apps/studio/src/components/BlockedReasonNote.test.tsx` | `apps/studio/src/components/BlockedReasonNote.tsx` |
@@ -188,9 +199,9 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/OdiMascot.test.tsx` | `apps/studio/src/components/OdiMascot.tsx` |
 | `apps/studio/src/components/OdiMascot.visual.test.tsx` | `apps/studio/src/components/OdiMascot.tsx` |
 | `apps/studio/src/components/SettingsPanel.test.tsx` | `apps/studio/src/components/SettingsPanel.tsx`<br>`apps/studio/src/lib/version.ts`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/updater/types.ts` |
-| `apps/studio/src/components/ShareAction.test.tsx` | `apps/studio/src/components/ShareAction.tsx`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/components/ShareAction.test.tsx` | `apps/studio/src/components/ShareAction.tsx`<br>`apps/studio/src/lib/shareSnapshot.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/ShareSheet.test.tsx` | `apps/studio/src/components/ShareSheet.tsx`<br>`apps/studio/src/types.ts` |
-| `apps/studio/src/components/SharedArtifact.test.tsx` | `apps/studio/src/App.tsx`<br>`apps/studio/src/components/SharedArtifact.tsx` |
+| `apps/studio/src/components/SharedArtifact.test.tsx` | `apps/studio/src/App.tsx`<br>`apps/studio/src/components/SharedArtifact.tsx`<br>`apps/studio/src/lib/shareSnapshot.ts` |
 | `apps/studio/src/components/brief/BriefLens.test.tsx` | `apps/studio/src/components/brief/BriefLens.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/canvas/CanvasSurfaces.visual.test.tsx` | `apps/studio/src/components/canvas/JobMap.tsx`<br>`apps/studio/src/components/canvas/OpportunityLandscape.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/canvas/Dashboard.test.tsx` | `apps/studio/src/components/canvas/Dashboard.tsx`<br>`apps/studio/src/types.ts` |
@@ -198,7 +209,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/canvas/EvidenceStream.test.tsx` | `apps/studio/src/components/canvas/EvidenceStream.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/canvas/JobMap.test.tsx` | `apps/studio/src/components/canvas/JobMap.tsx`<br>`apps/studio/src/domain/jobStages.ts`<br>`apps/studio/src/lib/commands.ts` |
 | `apps/studio/src/components/canvas/MemoryPanel.test.tsx` | `apps/studio/src/components/canvas/MemoryPanel.tsx`<br>`apps/studio/src/types.ts` |
-| `apps/studio/src/components/canvas/OpportunityLandscape.test.tsx` | `apps/studio/src/components/canvas/OpportunityLandscape.tsx`<br>`apps/studio/src/lib/odi.ts`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/components/canvas/OpportunityLandscape.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/components/canvas/OpportunityLandscape.tsx`<br>`apps/studio/src/lib/odi.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/canvas/OpportunityLandscapeFacet.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/components/canvas/OpportunityLandscape.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/canvas/OutcomeCard.test.tsx` | `apps/studio/src/components/canvas/OutcomeCard.tsx` |
 | `apps/studio/src/components/canvas/OutcomeCardAlternatives.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/components/canvas/OutcomeCard.tsx` |
@@ -210,7 +221,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | `apps/studio/src/components/canvas/SegmentBoard.tsx`<br>`apps/studio/src/lib/odi.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/canvas/ThesisAction.test.tsx` | `apps/studio/src/components/canvas/OutcomeCard.tsx` |
 | `apps/studio/src/components/canvas/opportunityLandscape.perf.test.tsx` | `apps/studio/src/components/canvas/OpportunityLandscape.tsx`<br>`apps/studio/src/types.ts` |
-| `apps/studio/src/components/capabilities/CapabilityPopover.test.tsx` | `apps/studio/src/bff/capabilities/registry.ts`<br>`apps/studio/src/components/capabilities/CapabilityPopover.tsx` |
+| `apps/studio/src/components/capabilities/CapabilityPopover.test.tsx` | `apps/studio/src/bff/capabilities/registry.ts`<br>`apps/studio/src/components/capabilities/CapabilityPopover.tsx`<br>`apps/studio/src/lib/capabilityWording.ts` |
 | `apps/studio/src/components/chat/ChatStage.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/chat/ChatStage.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/chat/ClaimCitation.test.tsx` | `apps/studio/src/components/chat/ClaimCitation.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/chat/CommandPalette.test.tsx` | `apps/studio/src/components/chat/Composer.tsx`<br>`apps/studio/src/state/StudioContext.tsx` |
@@ -236,7 +247,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/chat/arrivalCount.test.ts` | `apps/studio/src/components/chat/arrivalCount.ts` |
 | `apps/studio/src/components/chat/composerState.test.ts` | `apps/studio/src/assistant/convert.ts`<br>`apps/studio/src/components/chat/composerState.ts` |
 | `apps/studio/src/components/customize/ConnectorSuggestionModal.test.tsx` | `apps/studio/src/components/customize/ConnectorSuggestionModal.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/types.ts` |
-| `apps/studio/src/components/customize/CustomizePage.test.tsx` | `apps/studio/src/components/customize/CustomizePage.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/components/customize/CustomizePage.test.tsx` | `apps/studio/src/components/customize/CustomizePage.tsx`<br>`apps/studio/src/lib/blockedReason.ts`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | `apps/studio/src/components/interview/InterviewCard.tsx`<br>`apps/studio/src/components/interview/types.ts`<br>`apps/studio/src/test/axe.ts` |
 | `apps/studio/src/components/interview/answered.test.ts` | `apps/studio/src/components/interview/answered.ts` |
 | `apps/studio/src/components/layout/LeftDrawer.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/layout/LeftDrawer.tsx`<br>`apps/studio/src/lib/brand.ts`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/state/settings/SettingsContext.tsx`<br>`apps/studio/src/updater/types.ts` |
@@ -315,7 +326,9 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/session.test.ts` | `apps/studio/src/lib/session.ts` |
 | `apps/studio/src/lib/setup.test.ts` | `apps/studio/src/lib/setup.ts` |
 | `apps/studio/src/lib/share.test.ts` | `apps/studio/src/lib/share.ts` |
-| `apps/studio/src/lib/starterReferences.test.ts` | `apps/studio/src/lib/starterReferences.ts` |
+| `apps/studio/src/lib/shareSnapshot.test.ts` | `apps/studio/src/lib/share.ts`<br>`apps/studio/src/lib/shareSnapshot.ts`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/lib/starterCanvases.test.ts` | `apps/studio/src/lib/brief.ts`<br>`apps/studio/src/lib/canvasProvenance.ts`<br>`apps/studio/src/lib/odi.ts`<br>`apps/studio/src/lib/starterCanvases.ts`<br>`apps/studio/src/lib/starterReferences.ts`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/lib/starterReferences.test.ts` | `apps/studio/src/data/yc-rfs.snapshot.json`<br>`apps/studio/src/lib/intro.ts`<br>`apps/studio/src/lib/starterReferences.ts` |
 | `apps/studio/src/lib/swRouting.test.ts` | `apps/studio/src/lib/swRouting.ts` |
 | `apps/studio/src/lib/swUpdate.test.ts` | `apps/studio/src/lib/swUpdate.ts` |
 | `apps/studio/src/lib/theme.test.ts` | `apps/studio/src/lib/theme.ts` |
@@ -333,11 +346,13 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/state/canvas/CanvasContext.test.tsx` | `apps/studio/src/state/canvas/CanvasContext.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/state/connection.test.ts` | `apps/studio/src/state/connection.ts` |
 | `apps/studio/src/state/deviceStatus.test.ts` | `apps/studio/src/bff/capabilities/registry.ts`<br>`apps/studio/src/state/deviceStatus.ts` |
+| `apps/studio/src/state/notices/NoticesContext.test.tsx` | `apps/studio/src/state/notices/NoticesContext.tsx` |
 | `apps/studio/src/state/probeBreaker.test.ts` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/state/probeBreaker.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/state/regions.test.ts` | `apps/studio/src/state/regions.ts` |
 | `apps/studio/src/state/scheduleProbe.test.ts` | `apps/studio/src/state/scheduleProbe.ts` |
 | `apps/studio/src/state/settings/SettingsContext.test.ts` | `apps/studio/src/state/settings/SettingsContext.tsx` |
 | `apps/studio/src/state/settings/SettingsTheme.test.tsx` | `apps/studio/src/state/settings/SettingsContext.tsx` |
+| `apps/studio/src/state/useStudioBudget.test.ts` | — no direct source pair |
 | `apps/studio/src/styles/bootShell.test.ts` | — no direct source pair |
 | `apps/studio/src/styles/brief.test.ts` | — no direct source pair |
 | `apps/studio/src/styles/colors.test.ts` | — no direct source pair |
@@ -346,7 +361,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/styles/mainstage.test.ts` | — no direct source pair |
 | `apps/studio/src/styles/motion.test.ts` | — no direct source pair |
 | `apps/studio/src/styles/print.test.ts` | — no direct source pair |
-| `apps/studio/src/styles/theme.test.ts` | — no direct source pair |
+| `apps/studio/src/styles/theme.test.ts` | `apps/studio/src/lib/breakpoints.ts` |
 | `apps/studio/src/styles/tokens.test.ts` | — no direct source pair |
 | `apps/studio/src/test/a11y.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/ChangelogModal.tsx`<br>`apps/studio/src/components/SettingsPanel.tsx`<br>`apps/studio/src/components/brief/BriefLens.tsx`<br>`apps/studio/src/components/canvas/JobMap.tsx`<br>`apps/studio/src/components/canvas/OpportunityLandscape.tsx`<br>`apps/studio/src/components/chat/ChatStage.tsx`<br>`apps/studio/src/components/chat/Composer.tsx`<br>`apps/studio/src/components/layout/LeftDrawer.tsx`<br>`apps/studio/src/components/layout/ShellBar.tsx`<br>`apps/studio/src/components/notifications/CatchUpFeed.tsx`<br>`apps/studio/src/components/search/SearchBox.tsx`<br>`apps/studio/src/components/workspace/WorkspacePanel.tsx`<br>`apps/studio/src/onboarding/FirstRunWizard.tsx`<br>`apps/studio/src/onboarding/OnboardingProvider.tsx`<br>`apps/studio/src/onboarding/context.ts`<br>`apps/studio/src/state/settings/SettingsContext.tsx`<br>`apps/studio/src/test/axe.ts`<br>`apps/studio/src/types.ts`<br>`apps/studio/src/updater/types.ts` |
 | `apps/studio/src/test/buttonType.test.ts` | — no direct source pair |
@@ -368,10 +383,12 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/vendor/ledger.test.ts` | — no direct source pair |
 | `apps/studio/src/vendor/vendor.test.tsx` | — no direct source pair |
 | `apps/studio-api/tests/test_api.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`packages/core/src/agentic_odi_core/repository.py` |
-| `apps/studio-api/tests/test_app_spa.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/main.py`<br>`packages/core/src/agentic_odi_core/messages.py`<br>`packages/core/src/agentic_odi_core/repository.py` |
+| `apps/studio-api/tests/test_app_spa.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/main.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/messages.py`<br>`packages/core/src/agentic_odi_core/repository.py` |
 | `apps/studio-api/tests/test_boot_integrity.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/intent_store.py` |
 | `apps/studio-api/tests/test_capability_routes.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
+| `apps/studio-api/tests/test_idempotency.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/idempotency.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `apps/studio-api/tests/test_interview_import.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/errors.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/router.py`<br>`packages/core/src/agentic_odi_core/remote.py` |
+| `apps/studio-api/tests/test_local_path_conformance.py` | — no direct source pair |
 | `apps/studio-api/tests/test_openapi_contract.py` | `apps/studio-api/src/agentic_odi_studio_api/openapi.py` |
 | `apps/studio-api/tests/test_outcome_import_router.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/errors.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/router.py`<br>`packages/core/src/agentic_odi_core/remote.py` |
 | `apps/studio-api/tests/test_outcome_search_api.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/router.py` |
@@ -386,7 +403,8 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio-api/tests/test_studio_capabilities.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_studio_chat_branches.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/chat.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/connectors.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/schemas.py` |
 | `apps/studio-api/tests/test_studio_chat_prompt.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/chat.py` |
-| `apps/studio-api/tests/test_studio_chat_stream.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/approvals.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/chat.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/schemas.py`<br>`packages/core/src/agentic_odi_core/contract.py` |
+| `apps/studio-api/tests/test_studio_chat_resume.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/chat.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/memory.py` |
+| `apps/studio-api/tests/test_studio_chat_stream.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/approvals.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/chat.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/schemas.py`<br>`packages/core/src/agentic_odi_core/contract.py` |
 | `apps/studio-api/tests/test_studio_chat_ui.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/chat.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/schemas.py` |
 | `apps/studio-api/tests/test_studio_claims.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/claims.py` |
 | `apps/studio-api/tests/test_studio_compare.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
@@ -415,7 +433,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio-api/tests/test_studio_outcome_value.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_studio_paths.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/paths.py` |
 | `apps/studio-api/tests/test_studio_pillar3_routes.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
-| `apps/studio-api/tests/test_studio_probes.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/probes.py` |
+| `apps/studio-api/tests/test_studio_probes.py` | `apps/cli/src/agentic_odi_cli/paths.py`<br>`apps/cli/src/agentic_odi_cli/profile.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/probes.py` |
 | `apps/studio-api/tests/test_studio_proposals.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_studio_provenance.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`packages/core/src/agentic_odi_core/extraction.py` |
 | `apps/studio-api/tests/test_studio_review_and_bets.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
@@ -470,7 +488,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `packages/core/tests/test_conversations.py` | `packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `packages/core/tests/test_decisions.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `packages/core/tests/test_default_db_path.py` | `packages/core/src/agentic_odi_core/paths.py` |
-| `packages/core/tests/test_demo.py` | `packages/core/src/agentic_odi_core/demo.py`<br>`packages/core/src/agentic_odi_core/evaluation.py`<br>`packages/core/src/agentic_odi_core/factory.py` |
+| `packages/core/tests/test_demo.py` | `packages/core/src/agentic_odi_core/demo.py`<br>`packages/core/src/agentic_odi_core/evaluation.py`<br>`packages/core/src/agentic_odi_core/factory.py`<br>`packages/core/src/agentic_odi_core/models.py` |
 | `packages/core/tests/test_errors.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/services.py` |
 | `packages/core/tests/test_evaluation.py` | `packages/core/src/agentic_odi_core/evaluation.py` |
 | `packages/core/tests/test_evaluation_harness.py` | `packages/core/src/agentic_odi_core/evaluation.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py` |
@@ -514,6 +532,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `packages/core/tests/test_repository.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py` |
 | `packages/core/tests/test_repository_factory.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `packages/core/tests/test_repository_health.py` | `packages/core/src/agentic_odi_core/factory.py` |
+| `packages/core/tests/test_repository_parity.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/mapping.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `packages/core/tests/test_review.py` | `packages/core/src/agentic_odi_core/decision_review.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/evaluation.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/review.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/spine_extraction.py` |
 | `packages/core/tests/test_review_summary.py` | `packages/core/src/agentic_odi_core/decision_review.py` |
 | `packages/core/tests/test_roadmap.py` | `packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/roadmap.py` |
@@ -526,21 +545,23 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `packages/core/tests/test_search.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py` |
 | `packages/core/tests/test_segment_profile.py` | `packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/segment_profile.py` |
 | `packages/core/tests/test_segmentation.py` | `packages/core/src/agentic_odi_core/segmentation.py` |
-| `packages/core/tests/test_segments_service.py` | `packages/core/src/agentic_odi_core/errors.py` |
+| `packages/core/tests/test_segments_service.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py` |
 | `packages/core/tests/test_segments_staleness.py` | `packages/core/src/agentic_odi_core/freshness.py`<br>`packages/core/src/agentic_odi_core/models.py` |
 | `packages/core/tests/test_service.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/evaluation.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
+| `packages/core/tests/test_settings.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/settings.py` |
+| `packages/core/tests/test_sidecar_token.py` | `packages/core/src/agentic_odi_core/sidecar_token.py` |
 | `packages/core/tests/test_signal_inbox.py` | `packages/core/src/agentic_odi_core/services.py` |
 | `packages/core/tests/test_similarity.py` | `packages/core/src/agentic_odi_core/similarity.py` |
 | `packages/core/tests/test_spine.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/schema.py`<br>`packages/core/src/agentic_odi_core/spine.py` |
 | `packages/core/tests/test_spine_end_to_end.py` | `packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/spine.py` |
 | `packages/core/tests/test_spine_extraction.py` | `packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/spine_extraction.py` |
 | `packages/core/tests/test_spine_similarity.py` | `packages/core/src/agentic_odi_core/spine_similarity.py` |
-| `packages/core/tests/test_spine_stages.py` | `packages/core/src/agentic_odi_core/factory.py`<br>`packages/core/src/agentic_odi_core/spine_stages.py` |
+| `packages/core/tests/test_spine_stages.py` | `packages/core/src/agentic_odi_core/factory.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/spine_stages.py` |
 | `packages/core/tests/test_sqlite_integrity.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/integrity.py`<br>`packages/core/src/agentic_odi_core/intent_store.py`<br>`packages/core/src/agentic_odi_core/recovery.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `packages/core/tests/test_sqlite_repository.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/intent_store.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `packages/core/tests/test_stats.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/stats.py` |
 | `packages/core/tests/test_steve_jobs.py` | `packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/steve_jobs.py` |
-| `packages/core/tests/test_strategy.py` | `packages/core/src/agentic_odi_core/strategy.py` |
+| `packages/core/tests/test_strategy.py` | `packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/strategy.py` |
 | `packages/core/tests/test_study.py` | `packages/core/src/agentic_odi_core/contract.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/schema.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `packages/core/tests/test_survey.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/survey.py` |
 | `packages/core/tests/test_survey_input_retention.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py`<br>`packages/core/src/agentic_odi_core/stats.py`<br>`packages/core/src/agentic_odi_core/survey.py`<br>`packages/core/src/agentic_odi_core/trust.py` |
@@ -558,6 +579,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/contract/test_no_unregistered_gitlinks.py` | — no direct source pair |
 | `tests/contract/test_outcome_search_parity.py` | `apps/cli/src/agentic_odi_cli/backend.py`<br>`apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `tests/contract/test_protected_files.py` | — no direct source pair |
+| `tests/contract/test_tool_specs_export_drift.py` | — no direct source pair |
 | `tests/contract/test_workflow_analysis.py` | — no direct source pair |
 | `tests/e2e/__init__.py` | — no direct source pair |
 | `tests/e2e/test_spine.py` | `packages/core/src/agentic_odi_core/factory.py` |
@@ -579,15 +601,18 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_doc_churn.py` | `scripts/doc_churn.py` |
 | `tests/scripts/test_doc_registers.py` | `scripts/doc_check.py`<br>`scripts/docs_index.py` |
 | `tests/scripts/test_docs_index.py` | `scripts/docs_index.py` |
+| `tests/scripts/test_export_domain_fixtures.py` | `scripts/export_domain_fixtures.py` |
 | `tests/scripts/test_factory_pipeline_skill.py` | — no direct source pair |
 | `tests/scripts/test_factory_queue.py` | `scripts/factory_queue.py` |
 | `tests/scripts/test_factory_ui.py` | `scripts/factory_queue.py` |
-| `tests/scripts/test_gen_corpus.py` | `packages/core/src/agentic_odi_core/corpus.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py`<br>`scripts/gen_corpus.py` |
+| `tests/scripts/test_fetch_yc_rfs.py` | `scripts/fetch_yc_rfs.py` |
+| `tests/scripts/test_gen_corpus.py` | `packages/core/src/agentic_odi_core/corpus.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py`<br>`scripts/gen_corpus.py` |
 | `tests/scripts/test_gen_job_stages.py` | `scripts/gen_job_stages.py` |
 | `tests/scripts/test_hosted_first_run_workflow.py` | — no direct source pair |
 | `tests/scripts/test_label_merge_conflicts.py` | `scripts/pr_labels.py` |
 | `tests/scripts/test_migrations_registry.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`packages/core/src/agentic_odi_core/migrations.py` |
 | `tests/scripts/test_openapi_contract_ci.py` | — no direct source pair |
+| `tests/scripts/test_packaging_spec.py` | — no direct source pair |
 | `tests/scripts/test_pr_ai_authorize.py` | `scripts/pr_ai_authorize.py` |
 | `tests/scripts/test_pr_ai_merge.py` | `scripts/pr_ai_merge.py` |
 | `tests/scripts/test_pr_ai_merge_act.py` | — no direct source pair |
@@ -640,7 +665,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `website/tests/test_content_sync.py` | `website/tools/build_sample.py`<br>`website/tools/extract.py` |
 | `website/tests/test_design_system.py` | `website/tools/extract.py` |
 | `website/tests/test_docs_render.py` | `scripts/artifact_a11y.py`<br>`website/tools/build_site.py`<br>`website/tools/markdown_render.py` |
-| `website/tests/test_generated.py` | `website/tools/build_site.py`<br>`website/tools/extract.py` |
+| `website/tests/test_generated.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`website/tools/build_site.py`<br>`website/tools/extract.py` |
 | `website/tests/test_make_og.py` | `website/tools/make_og.py` |
 | `website/tests/test_og_pages.py` | `website/tools/build_site.py`<br>`website/tools/make_og.py` |
 | `website/tests/test_pages_deploy.py` | — no direct source pair |

@@ -319,11 +319,13 @@ here** and nothing else — the answer lives in the popover it opens, and the la
 never changes with state, so the control is always the same gesture.
 
 The popover lists every capability the registry models, one row each, with a
-single word: **Works here** for the local canvas, memory, and deterministic
-assistant; **Needs the local service** for the sidecar's connectors, MCP, and
-import; **Needs a model** for the configured endpoint, the browser's built-in,
-and the sidecar proxy; and **Unknown — not checked yet** for anything a probe
-has not settled. A probe that ran and failed is also unknown — the honest
+single word: **Works here** for the device capabilities (local canvas data,
+local memory, and deterministic assistant); **Needs the local service** for the
+sidecar group (connectors, MCP, import, and model proxy); **Needs a model** for
+the model group (configured endpoint and browser built-in); and **Unknown — not
+checked yet** for anything a probe has not settled. The words follow the
+registry's `capabilityGroup` (#517), so a capability cannot drift into a second
+vocabulary. A probe that ran and failed is also unknown — the honest
 answer is *we checked and do not know*, not *works here*. Each row carries the
 description from `apps/studio/src/bff/capabilities/registry.ts` and the reason
 the probe gave when it had one. The wording is one exported function,
@@ -584,6 +586,7 @@ without giving up the message model the sidecar already understands.
 |---|---|
 | **Streaming** | `delta` frames append to the open prose part; the send button becomes stop. Prose is published once per animation frame — deltas accumulate in the turn and one render shows them all — while a citation, a tool row, the terminal frame, a cancel, and an error publish immediately and cancel any pending frame. Before the first token, the last message shows the current phase with a shimmering label and dots. When you scroll away during a reply, a keyboard-accessible **Jump to latest** control names how much arrived (`3 new · Jump to latest`) and returns you to the live end without interrupting assistant-ui's follow behavior; a polite live region announces the count once per arrival, never once per token. Empty-thread starter cards pair each suggested move with its reason, then give way to the conversation after the first turn. |
 | **Silence** | A run that stops producing tokens for eight seconds shows *Still working · no new output for Ns* under the reply, while the Stop button keeps its meaning. The signal comes from assistant-ui's stall detection over text, reasoning, tool arguments, and tool results — never from a timer watching the DOM — so a long tool call reads as work, not a freeze. A dropped stream never shows it: that path ends in the failure panel. |
+| **Resume** | The SSE reader is a real parser (`api/sse.ts`): CRLF, CR, and LF lines, multi-line `data:` joined with `\n`, comments, `id:`/`retry:` tracking, `[DONE]`, a flush at end of stream, and a 1 MiB guard on unterminated frames. A sidecar turn also lands in a per-assistant buffer (`GET /api/chat/streams/{assistant_id}`): every frame carries `id: {assistant_id}:{seq}` and the first carries `retry: 1500`, so when the socket drops mid-answer the client waits the server's retry delay, replays from `Last-Event-ID`, and the turn completes exactly once — already-applied sequence numbers are ignored. Deliberate Stop calls `POST /api/chat/streams/{assistant_id}/cancel` to cancel the server task while leaving passive socket drops resumable. The buffer is in-process only, kept 512 KiB / 120 s past the terminal frame; an unknown or expired id answers one honest *no longer resumable* error frame, and the browser BFF fallback runs only when no resumable sidecar stream was ever seen. |
 | **Reasoning** | `reasoning` frames render in a disclosure that starts open while the model is thinking, then reads *Thought for Ns* and can be reopened. Never persisted, never counted as the answer. |
 | **Work** | What a turn did folds into one row: *Working… · 3 calls* while it runs, then *Worked for 12s · 3 calls*, closed and reopenable. Opening it is the turn's own record, not a paraphrase — the same reasoning disclosure and trace chips, in the order they arrived. A turn the browser did not watch from the start shows its calls with no duration. |
 | **Tools** | Each MCP call is a trace chip with its status and a short preview of what came back. |
