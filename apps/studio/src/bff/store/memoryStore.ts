@@ -10,6 +10,8 @@ import {
   type LocalStore,
   type OutboxRecord,
   type StoreWriteTx,
+  type StoredAlternative,
+  type StoredAlternativeLink,
   type StoredConversation,
   type StoredEvidence,
   type StoredJob,
@@ -29,6 +31,8 @@ export class MemoryLocalStore implements LocalStore {
   private readonly steps = new Map<string, StoredStep>();
   private readonly outcomes = new Map<string, StoredOutcome>();
   private readonly scoreSnapshots = new Map<string, StoredScoreSnapshot>();
+  private readonly alternatives = new Map<string, StoredAlternative>();
+  private readonly alternativeLinks = new Map<string, StoredAlternativeLink>();
   private readonly evidence = new Map<string, StoredEvidence>();
   private readonly observations = new Map<string, Observation>();
   private readonly conversations = new Map<string, StoredConversation>();
@@ -159,6 +163,77 @@ export class MemoryLocalStore implements LocalStore {
       for (const [id, snapshot] of this.scoreSnapshots) {
         if (snapshot.outcome_id === outcomeId) {
           this.scoreSnapshots.delete(id);
+        }
+      }
+    });
+  }
+
+  async listAlternatives(jobId?: string): Promise<StoredAlternative[]> {
+    return [...this.alternatives.values()]
+      .filter((alternative) => !jobId || alternative.job_id === jobId)
+      .sort(bySeq);
+  }
+
+  async getAlternative(id: string): Promise<StoredAlternative | undefined> {
+    return this.alternatives.get(id);
+  }
+
+  async putAlternative(alternative: StoredAlternative): Promise<void> {
+    return this.write(async () => {
+      this.alternatives.set(alternative.id, alternative);
+    });
+  }
+
+  async deleteAlternative(id: string): Promise<void> {
+    return this.write(async () => {
+      this.alternatives.delete(id);
+      for (const [key, link] of this.alternativeLinks) {
+        if (link.alternative_id === id) {
+          this.alternativeLinks.delete(key);
+        }
+      }
+    });
+  }
+
+  async listAlternativeLinks(outcomeId?: string): Promise<StoredAlternativeLink[]> {
+    return [...this.alternativeLinks.values()]
+      .filter((link) => !outcomeId || link.outcome_id === outcomeId)
+      .sort(bySeq);
+  }
+
+  async putAlternativeLink(link: StoredAlternativeLink): Promise<void> {
+    return this.write(async () => {
+      this.alternativeLinks.set(`${link.outcome_id}\u0000${link.alternative_id}`, link);
+    });
+  }
+
+  async deleteAlternativeLink(outcomeId: string, alternativeId: string): Promise<boolean> {
+    return this.write(async () =>
+      this.alternativeLinks.delete(`${outcomeId}\u0000${alternativeId}`),
+    );
+  }
+
+  async deleteAlternativeLinksForOutcome(outcomeId: string): Promise<void> {
+    return this.write(async () => {
+      for (const [key, link] of this.alternativeLinks) {
+        if (link.outcome_id === outcomeId) {
+          this.alternativeLinks.delete(key);
+        }
+      }
+    });
+  }
+
+  async deleteAlternativesForJob(jobId: string): Promise<void> {
+    return this.write(async () => {
+      for (const [id, alternative] of this.alternatives) {
+        if (alternative.job_id !== jobId) {
+          continue;
+        }
+        this.alternatives.delete(id);
+        for (const [key, link] of this.alternativeLinks) {
+          if (link.alternative_id === id) {
+            this.alternativeLinks.delete(key);
+          }
         }
       }
     });
@@ -439,6 +514,8 @@ export class MemoryLocalStore implements LocalStore {
       score_snapshots: [...this.scoreSnapshots.values()].sort(
         (left, right) => left.seq - right.seq,
       ),
+      alternatives: [...this.alternatives.values()].sort(bySeq),
+      alternative_links: [...this.alternativeLinks.values()].sort(bySeq),
     };
   }
 
@@ -474,6 +551,14 @@ export class MemoryLocalStore implements LocalStore {
       for (const scoreSnapshot of snapshot.score_snapshots ?? []) {
         this.scoreSnapshots.set(scoreSnapshot.id, scoreSnapshot);
       }
+      this.alternatives.clear();
+      for (const alternative of snapshot.alternatives ?? []) {
+        this.alternatives.set(alternative.id, alternative);
+      }
+      this.alternativeLinks.clear();
+      for (const link of snapshot.alternative_links ?? []) {
+        this.alternativeLinks.set(`${link.outcome_id}\u0000${link.alternative_id}`, link);
+      }
       // A snapshot carries no queued intents, so importing drops them, matching
       // the IndexedDB store's clearAll-then-restore.
       this.outbox.clear();
@@ -484,6 +569,8 @@ export class MemoryLocalStore implements LocalStore {
         ...snapshot.steps.map((step) => step.seq),
         ...snapshot.outcomes.map((outcome) => outcome.seq),
         ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) => scoreSnapshot.seq),
+        ...(snapshot.alternatives ?? []).map((alternative) => alternative.seq),
+        ...(snapshot.alternative_links ?? []).map((link) => link.seq),
       );
       this.turnId = Math.max(0, ...snapshot.turns.map((turn) => Number(turn.id) || 0));
     });
@@ -545,6 +632,8 @@ export class MemoryLocalStore implements LocalStore {
       this.steps.clear();
       this.outcomes.clear();
       this.scoreSnapshots.clear();
+      this.alternatives.clear();
+      this.alternativeLinks.clear();
       this.evidence.clear();
       this.observations.clear();
       this.conversations.clear();

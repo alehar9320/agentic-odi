@@ -618,6 +618,18 @@ async function rowsOf(name: string, version: number) {
 function expectedSchema() {
   return [
     {
+      store: "alternative_links",
+      keyPath: ["outcome_id", "alternative_id"],
+      autoIncrement: false,
+      indexes: ["by-alternative", "by-outcome", "by-seq"],
+    },
+    {
+      store: "alternatives",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-job", "by-seq"],
+    },
+    {
       store: "conversations",
       keyPath: "id",
       autoIncrement: false,

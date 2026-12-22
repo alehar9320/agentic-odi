@@ -1,4 +1,6 @@
 import type {
+  Alternative,
+  AlternativeLink,
   Conversation,
   ConversationTurn,
   Evidence,
@@ -74,6 +76,31 @@ export interface StoredEvidence extends Evidence, OwnedRecord {
  */
 export interface StoredScoreSnapshot extends ScoreSnapshot {
   seq: number;
+}
+
+/** What a customer uses today, stored with the same ordering metadata as a job. */
+export interface StoredAlternative extends Alternative, OwnedRecord {
+  id: string;
+  job_id: string;
+  name: string;
+  kind: NonNullable<Alternative["kind"]>;
+  notes: string | null;
+  source_kind: string;
+  seq: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A customer's adequacy rating of one alternative against one outcome. */
+export interface StoredAlternativeLink extends AlternativeLink, OwnedRecord {
+  outcome_id: string;
+  alternative_id: string;
+  adequacy: number;
+  usage_n: number | null;
+  note: string | null;
+  seq: number;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface StoredConversation extends Conversation {
@@ -153,6 +180,9 @@ export interface WorkspaceSnapshot {
   turns: StoredTurn[];
   /** Accepted score snapshots, oldest first. Optional so older exports import. */
   score_snapshots?: StoredScoreSnapshot[];
+  /** Alternatives and their adequacy links. Optional so older exports import. */
+  alternatives?: StoredAlternative[];
+  alternative_links?: StoredAlternativeLink[];
 }
 
 /**
@@ -204,6 +234,19 @@ export interface LocalStore {
   listScoreSnapshots(outcomeId?: string): Promise<ScoreSnapshot[]>;
   /** Drop every snapshot for an outcome, matching the outcome delete cascade. */
   deleteScoreSnapshots(outcomeId: string): Promise<void>;
+  listAlternatives(jobId?: string): Promise<StoredAlternative[]>;
+  getAlternative(id: string): Promise<StoredAlternative | undefined>;
+  putAlternative(alternative: StoredAlternative): Promise<void>;
+  /** Delete one alternative and every link that rates it. */
+  deleteAlternative(id: string): Promise<void>;
+  listAlternativeLinks(outcomeId?: string): Promise<StoredAlternativeLink[]>;
+  putAlternativeLink(link: StoredAlternativeLink): Promise<void>;
+  /** Delete one outcome/alternative link; false when it was already gone. */
+  deleteAlternativeLink(outcomeId: string, alternativeId: string): Promise<boolean>;
+  /** Drop every link for an outcome, matching the outcome delete cascade. */
+  deleteAlternativeLinksForOutcome(outcomeId: string): Promise<void>;
+  /** Drop every alternative for a job and the links that rate them. */
+  deleteAlternativesForJob(jobId: string): Promise<void>;
   listEvidence(jobId?: string): Promise<StoredEvidence[]>;
   getEvidence(id: string): Promise<StoredEvidence | undefined>;
   putEvidence(evidence: StoredEvidence): Promise<void>;
