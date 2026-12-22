@@ -178,7 +178,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/bff/data/localDataService.test.ts` | `apps/studio/src/bff/auth/session.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
 | `apps/studio/src/bff/data/promote.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/id.ts`<br>`apps/studio/src/bff/store/indexedDbStore.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
-| `apps/studio/src/bff/index.test.ts` | `apps/studio/src/bff/index.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
+| `apps/studio/src/bff/index.test.ts` | `apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/index.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | `apps/studio/src/bff/memory/localMemoryService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/outbox.test.ts` | `apps/studio/src/bff/outbox.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts` |
 | `apps/studio/src/bff/pending.test.ts` | `apps/studio/src/bff/pending.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/types.ts` |
