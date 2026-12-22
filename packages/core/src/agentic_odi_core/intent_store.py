@@ -212,15 +212,26 @@ class IntentStore:
         timestamp: str,
         event_type: str,
         payload_json: str,
-    ) -> None:
-        self.conn.execute(
+        server_seq: int | None = None,
+    ) -> int:
+        cursor = self.conn.execute(
             """
             INSERT OR IGNORE INTO events
-                (event_id, workspace_id, device_id, timestamp, event_type, payload)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (event_id, workspace_id, device_id, timestamp,
+                 event_type, payload, server_seq)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (event_id, workspace_id, device_id, timestamp, event_type, payload_json),
+            (
+                event_id,
+                workspace_id,
+                device_id,
+                timestamp,
+                event_type,
+                payload_json,
+                server_seq,
+            ),
         )
+        return cursor.rowcount
 
     def _select_event(self, event_id: str) -> tuple[Any, ...] | None:
         return self.conn.execute(
@@ -353,24 +364,16 @@ class IntentStore:
         inserted = 0
         with self.conn:
             for event in events:
-                cursor = self.conn.execute(
-                    """
-                    INSERT OR IGNORE INTO events
-                        (event_id, workspace_id, device_id, timestamp,
-                         event_type, payload, server_seq)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        event["event_id"],
-                        event["workspace_id"],
-                        event["device_id"],
-                        event["timestamp"],
-                        event["type"],
-                        json.dumps(event["payload"]),
-                        event.get("server_seq"),
-                    ),
+                rowcount = self._insert_event(
+                    event["event_id"],
+                    event["workspace_id"],
+                    event["device_id"],
+                    event["timestamp"],
+                    event["type"],
+                    json.dumps(event["payload"]),
+                    event.get("server_seq"),
                 )
-                if cursor.rowcount == 1:
+                if rowcount == 1:
                     inserted += 1
                     continue
                 # The insert was ignored: the event_id already exists. Verify
@@ -379,21 +382,18 @@ class IntentStore:
                 # id, or the server has already sequenced this event
                 # differently - both are divergent copies, not re-deliveries.
                 # Raising inside `with self.conn` rolls the whole batch back.
-                stored = self.conn.execute(
-                    "SELECT workspace_id, server_seq FROM events WHERE event_id = ?",
-                    (event["event_id"],),
-                ).fetchone()
+                stored = self._select_event(event["event_id"])
                 if stored is None:
                     raise StoreError(f"event {event['event_id']} could not be stored")
-                if stored[0] != event["workspace_id"]:
+                if stored[2] != event["workspace_id"]:
                     raise ConflictError(
                         f"event_id {event['event_id']} already belongs to another workspace"
                     )
                 incoming_seq = event.get("server_seq")
-                if stored[1] is not None and incoming_seq is not None and stored[1] != incoming_seq:
+                if stored[7] is not None and incoming_seq is not None and stored[7] != incoming_seq:
                     raise ConflictError(
                         f"event_id {event['event_id']} was already assigned "
-                        f"server_seq {stored[1]}, not {incoming_seq}"
+                        f"server_seq {stored[7]}, not {incoming_seq}"
                     )
                 self.conn.execute(
                     """
