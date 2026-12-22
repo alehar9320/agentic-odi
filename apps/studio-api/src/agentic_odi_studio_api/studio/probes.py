@@ -243,7 +243,7 @@ async def list_models(base_url: str, api_key: str) -> tuple[list[str], str | Non
     so the sidecar asks on the user's behalf and never raises: a failed probe
     is a message the picker can show, not a 500.
     """
-    if not is_endpoint_reachable(base_url, timeout=0.4):
+    if not await asyncio.to_thread(is_endpoint_reachable, base_url, timeout=0.4):
         return [], OFFLINE_MESSAGE
 
     try:
@@ -265,7 +265,7 @@ async def list_models(base_url: str, api_key: str) -> tuple[list[str], str | Non
 async def _probe_llm_health(base_url: str, api_key: str, model_name: str) -> tuple[bool, str]:
     """The actual network probe: socket pre-check, then model list."""
 
-    if not is_endpoint_reachable(base_url, timeout=0.3):
+    if not await asyncio.to_thread(is_endpoint_reachable, base_url, timeout=0.3):
         return False, OFFLINE_MESSAGE
 
     try:
@@ -305,7 +305,7 @@ async def probe_llm_health(
     by TTL eviction and a size cap.
     """
 
-    key_hash = credential_fingerprint(api_key)
+    key_hash = await asyncio.to_thread(credential_fingerprint, api_key)
     key = (base_url, model_name, key_hash)
     t = now()
 
