@@ -3312,44 +3312,44 @@ html.theme-light .composer__shell[data-state="offline"] {
    trigger carries the label, so the reader knows what they are about to read. */
 .card__support {
   display: grid;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .card__support-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .card__support-list {
   margin: 0;
-  padding-left: 16px;
+  padding-left: var(--space-4);
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
   color: var(--muted);
-  font-size: 0.78rem;
-  line-height: 1.5;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
 }
 
 .card__support-title {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   margin: 0;
   color: var(--text);
   font-weight: 600;
 }
 
 .card__support-rationale {
-  margin: 2px 0 0;
+  margin: var(--space-1) 0 0;
 }
 
 .card__support-source {
-  margin: 2px 0 0;
+  margin: var(--space-1) 0 0;
   color: var(--faint);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
 }
 
 .card__support-note {

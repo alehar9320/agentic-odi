@@ -411,8 +411,12 @@ export function OutcomeCard({
         </div>
       ) : null}
 
-      <WaysToFix remedies={remedies} />
-      <CustomerWords evidence={sessionEvidence} />
+      {detail ? (
+        <>
+          <WaysToFix remedies={remedies} />
+          <CustomerWords evidence={sessionEvidence} />
+        </>
+      ) : null}
 
       {showConfidence && (
         <div className={`claim-check claim-check--${confidence.level}`}>

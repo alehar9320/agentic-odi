@@ -152,6 +152,7 @@ export function ChatStage({
     canvas,
     brief,
     settings,
+    capabilities,
     mcpReachable,
     llmHealth,
     hostPolicyReason,
@@ -275,7 +276,10 @@ export function ChatStage({
           "I want to capture an outcome I heard from a customer. Ask me what they said.",
         );
         return;
-      case "status":
+      case "status": {
+        const unavailable = capabilities.filter(
+          (capability) => capability.status === "unavailable",
+        );
         pushNotice(
           [
             "**Studio status**",
@@ -291,9 +295,14 @@ export function ChatStage({
               brief ? `${brief.product_name || "named job"} — ${brief.job_statement}` : "not set"
             }`,
             `- Canvas: ${canvas?.jobs.length ?? 0} jobs, ${canvas?.outcomes.length ?? 0} outcomes`,
+            ...unavailable.map(
+              (capability) =>
+                `- Unavailable: ${capability.label}${capability.reason ? ` — ${capability.reason}` : ""}`,
+            ),
           ].join("\n"),
         );
         return;
+      }
       default:
         return;
     }

@@ -394,6 +394,39 @@ describe("SettingsPanel capabilities", () => {
     expect(row?.textContent).toMatch(/configured, not checked/i);
     expect(row?.textContent).not.toMatch(/unavailable/i);
   });
+
+  it("reports finding-support capabilities as unavailable with their reasons (#741)", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        capabilities: [
+          {
+            id: "remedies",
+            label: "Suggested ways to fix a finding",
+            description:
+              "Computes remedies for a finding. The interface exists; nothing fills it yet, so the panel shows labelled examples.",
+            status: "unavailable",
+            reason: "No backend computes remedies yet.",
+          },
+          {
+            id: "session-verbatims",
+            label: "Customer quotes and session data",
+            description:
+              "Reads the quotes behind a finding. The interface exists; the store has no session or verbatim layer yet.",
+            status: "unavailable",
+            reason: "No session or verbatim layer in the store yet.",
+          },
+        ],
+      }),
+    );
+
+    renderPanel();
+    openSection("Connections");
+
+    const remediesRow = screen.getByText(/suggested ways to fix a finding/i).closest("li");
+    expect(remediesRow).toHaveTextContent("unavailable — No backend computes remedies yet.");
+    const quotesRow = screen.getByText(/customer quotes and session data/i).closest("li");
+    expect(quotesRow).toHaveTextContent("unavailable — No session or verbatim layer in the store yet.");
+  });
 });
 
 describe("SettingsPanel about section", () => {

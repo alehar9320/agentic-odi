@@ -360,8 +360,15 @@ describe("CustomerWords", () => {
 });
 
 describe("OutcomeCard finding support", () => {
-  it("offers two labelled ways to fix the finding in the detail card", () => {
+  it("keeps both support controls out of list cards", () => {
     render(<OutcomeCard outcome={outcome} />);
+
+    expect(screen.queryByRole("button", { name: /Ways to fix this/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /View customer quotes/ })).toBeNull();
+  });
+
+  it("offers two labelled ways to fix the finding in the detail card", () => {
+    render(<OutcomeCard outcome={outcome} detail />);
 
     const trigger = screen.getByRole("button", { name: "Ways to fix this (2)" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
@@ -374,7 +381,7 @@ describe("OutcomeCard finding support", () => {
   });
 
   it("shows the session quotes behind the finding, uncounted without provenance", () => {
-    render(<OutcomeCard outcome={outcome} />);
+    render(<OutcomeCard outcome={outcome} detail />);
 
     fireEvent.click(screen.getByRole("button", { name: "View customer quotes & session data" }));
 
@@ -401,7 +408,7 @@ describe("OutcomeCard finding support", () => {
     } as unknown as typeof harness.state.canvasState;
 
     try {
-      render(<OutcomeCard outcome={outcome} />);
+      render(<OutcomeCard outcome={outcome} detail />);
 
       const trigger = screen.getByRole("button", {
         name: "View customer quotes & session data (142)",
