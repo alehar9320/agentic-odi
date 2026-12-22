@@ -59,6 +59,52 @@ describe("StudioBff queued writes (#523)", () => {
     expect(records.every((record) => record.entity === "job")).toBe(true);
     expect(records.every((record) => record.local_id === job.id)).toBe(true);
   });
+
+  it("queues a promoted job and a promoted outcome plus dependent evidence link", async () => {
+    const bff = makeBff();
+    const job = await bff.createJob({ name: "Deploy" });
+    const ev1 = await bff.addEvidence({
+      source_name: "Call",
+      name: "Quote 1",
+      content: "Rotating secrets takes forever.",
+      job_id: job.id,
+    });
+    const ev2 = await bff.addEvidence({
+      source_name: "Call",
+      name: "Quote 2",
+      content: "Deploy pipelines flake often.",
+      job_id: job.id,
+    });
+    await bff.store.clearOutbox();
+
+    const jobPromo = await bff.promoteEvidence(ev1.id, { target: "job", name: "Rotate secrets" });
+    const outcomePromo = await bff.promoteEvidence(ev2.id, {
+      target: "outcome",
+      importance: 8,
+      satisfaction: 3,
+    });
+
+    const records = await bff.listOutbox();
+    const jobCreate = records.find((r) => r.entity === "job" && r.kind === "create");
+    const outcomeCreate = records.find((r) => r.entity === "outcome" && r.kind === "create");
+    const evidenceUpdate = records.find((r) => r.entity === "evidence" && r.kind === "update");
+
+    expect(jobCreate?.local_id).toBe(jobPromo.result.id);
+    expect(outcomeCreate?.local_id).toBe(outcomePromo.result.id);
+    expect(evidenceUpdate?.local_id).toBe(ev2.id);
+    expect(evidenceUpdate?.payload).toEqual({ outcome_id: outcomePromo.result.id });
+    expect(evidenceUpdate?.depends_on).toEqual([outcomeCreate?.id]);
+
+    // Repeating non-forced promotion on the already-linked quote creates no duplicate outbox entries.
+    await bff.store.clearOutbox();
+    const repeat = await bff.promoteEvidence(ev2.id, {
+      target: "outcome",
+      importance: 9,
+      satisfaction: 2,
+    });
+    expect(repeat.result.id).toBe(outcomePromo.result.id);
+    expect(await bff.listOutbox()).toEqual([]);
+  });
 });
 
 describe("StudioBff workspace export/import", () => {

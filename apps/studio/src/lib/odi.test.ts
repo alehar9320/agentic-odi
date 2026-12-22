@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   MIN_MEANINGFUL_N,
   confidenceClass,
+  confidenceWeightedInputs,
   existingSolutionLabel,
   formatBand,
   formatBandProvenance,
@@ -738,5 +739,24 @@ describe("PR outcome score honesty", () => {
   it("renders the shared label for nullish scores", () => {
     expect(formatOpportunityScore(null)).toBe(UNSCORED_LABEL);
     expect(formatOpportunityScore(undefined)).toBe(UNSCORED_LABEL);
+  });
+});
+
+describe("confidenceWeightedInputs", () => {
+  it("keeps verified inputs whole and halves claimed, nullish, or unknown inputs", () => {
+    expect(confidenceWeightedInputs(8, 4, "verified")).toEqual({ importance: 8, satisfaction: 4 });
+    expect(confidenceWeightedInputs(8, 4, "claimed")).toEqual({ importance: 4, satisfaction: 2 });
+    expect(confidenceWeightedInputs(8, 4, null)).toEqual({ importance: 4, satisfaction: 2 });
+    expect(confidenceWeightedInputs(8, 4, undefined)).toEqual({ importance: 4, satisfaction: 2 });
+    expect(confidenceWeightedInputs(8, 4, "rumor")).toEqual({ importance: 4, satisfaction: 2 });
+  });
+
+  it("clamps weighted inputs at OUTCOME_INPUT_MIN", () => {
+    expect(confidenceWeightedInputs(1, 1, "claimed")).toEqual({ importance: 1, satisfaction: 1 });
+  });
+
+  it("ignores inherited Object.prototype keys and falls back to claimed", () => {
+    expect(confidenceWeightedInputs(8, 4, "constructor")).toEqual({ importance: 4, satisfaction: 2 });
+    expect(confidenceWeightedInputs(8, 4, "toString")).toEqual({ importance: 4, satisfaction: 2 });
   });
 });
