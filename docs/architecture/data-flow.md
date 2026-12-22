@@ -208,6 +208,45 @@ in the profile directory. `GET /api/settings` answers with `has_api_key`
 and a mask (`sk-…4f2a`), never the value, and a chat turn left without a key
 gets the stored one substituted server-side.
 
+#### Browser fallback
+
+`apps/studio` calls the sidecar first. A transport failure — no answer, a
+502/503/504 proxy response with no sidecar body, or the hosted Worker's
+`sidecar_unavailable` code — falls through to the browser BFF. Reads, canvas
+writes, and the chat stream all take that path, with one exception:
+shared-artifact reads (`fetchSharedArtifact`) call the sidecar directly and do
+not fall back, so shared links need the sidecar. A write drops `mcp_url` on the
+way in, because IndexedDB has no server to address; when browser storage is
+unavailable an in-memory store is used instead and captures last only for the
+session. An application error the
+sidecar actually returned (a 422, `mcp_unreachable`, a rejected key) is not a
+transport failure and is shown as-is: falling back would hide the reason and
+leave two copies of the truth.
+
+Promotion is a write with the same seam. `promoteEvidence` goes through
+`queuedWrite`: the sidecar's `/api/evidence/{id}/promote` answers when it is
+reachable, and a browser-only Studio calls `LocalDataService.promoteEvidence`.
+It reproduces `ODIService.promote_evidence` — a job takes its label from the
+payload name, the evidence name, or the first non-blank line; an outcome is
+scored from confidence-weighted inputs (`claimed` weighs half, `verified` all,
+never below 1), linked back to the evidence row, and a quote promotes at most
+once unless `force` asks for a second opportunity. The fixture generated from
+core (`packages/core/tests/fixtures/promote-evidence.json`) pins that parity, and
+`apps/studio/src/bff/data/promote.test.ts` replays it.
+
+Because that fallback is a second production write path, it is checked against
+the service rather than trusted. `tests/fixtures/local-path.json` is one ordered
+scenario (create a job, score an outcome, add a step, attach evidence, update,
+then delete outcome, step, and job). `apps/studio-api/tests/test_local_path_conformance.py`
+replays it through `ODIService` and commits the canvas after each step to
+`local-path.expected.json`; `apps/studio/src/bff/data/conformance.test.ts`
+replays the same operations through `LocalDataService` over the in-memory store
+and must land on the same canvas. Records are compared by name, not id, because
+each side mints its own. The snapshot is generated with
+`pytest --update-fixtures`, never typed by hand, and the delete steps pin the
+cascade both paths share: research evidence is unlinked from a removed job,
+step, or outcome, never destroyed, and never left pointing at a missing record.
+
 ### Schema migrations
 
 A schema change is a new numbered migration, never an edit to an old one. Both
@@ -309,6 +348,13 @@ Approval gates are process-local and single-user. `ApprovalRegistry` holds one
 the same stream continues with the call or with a declined tool result. A
 timeout (300 s), a cancelled turn, or sidecar shutdown closes the gate, so a
 turn always terminates.
+
+The browser assistant enforces the same gate with no sidecar. Which tools need
+consent is not a second list: `apps/studio/src/bff/chat/toolSpecs.generated.json`
+is exported from `TOOL_SPECS` and `consent.ACTING_TOOLS` by
+`scripts/export_tool_specs.py`, and `consent.ts` reads it. An acting call emits
+the same `approval` frame, waits, and continues on its stream when
+`bff.chat.resolveApproval(id, approved, reason)` answers.
 
 The SPA owns the visible path; the sidecar owns the record. Turns persist with
 `message_id` and `parent_id`, and the conversation stores `head_id`:
