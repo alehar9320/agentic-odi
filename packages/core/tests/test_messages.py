@@ -52,3 +52,14 @@ def test_invalid_strategy_request_uses_the_one_spelling() -> None:
 def test_not_found_helpers_include_the_id() -> None:
     assert messages.job_not_found("job-1") == "Job not found: job-1"
     assert messages.customer_outcome_not_found("co-1") == "Customer outcome not found: co-1"
+
+
+def test_tool_round_limit_is_one_shared_value() -> None:
+    assert messages.MAX_TOOL_ROUNDS == 3
+
+
+def test_tool_round_limit_note_names_the_limit() -> None:
+    assert messages.tool_rounds_exhausted_note() == (
+        "I reached the limit of 3 tool rounds for this turn. "
+        "Ask me to continue and I will pick up where I left off."
+    )
