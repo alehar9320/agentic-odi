@@ -353,3 +353,28 @@ def test_load_profile_fallback_reads_utf8_non_ascii(monkeypatch, tmp_path) -> No
     loaded = probes._load_profile_fallback()
     assert loaded.get("model") == "münchen-7b"
     assert loaded.get("base_url") == "http://localhost:8001/v1"
+
+
+def test_load_profile_fallback_reads_the_shared_config_dir(monkeypatch, tmp_path) -> None:
+    """The Studio reads the llm_profile.json the CLI writes.
+
+    settings.config_dir() and agentic_odi_cli.paths.config_dir() must agree on
+    ``~/.config/agentic-odi`` (XDG unset) so the Studio's fallback finds the
+    profile the CLI saved.
+    """
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    from agentic_odi_cli import paths, profile
+
+    expected = tmp_path / ".config" / "agentic-odi"
+    assert probes._profile_file().parent == expected
+    assert probes._profile_file().parent == paths.config_dir()
+
+    profile.save_llm_profile(
+        profile.LLMProfile(model="shared-model", base_url="http://localhost:8001/v1")
+    )
+
+    loaded = probes._load_profile_fallback()
+    assert loaded.get("model") == "shared-model"
+    assert loaded.get("base_url") == "http://localhost:8001/v1"
