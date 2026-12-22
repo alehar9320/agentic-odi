@@ -128,6 +128,7 @@ let catalogFetches = 0;
 let featuredFetches = 0;
 let capabilityProbes = 0;
 let approvalCalls: Record<string, unknown>[] = [];
+let scorePlanCalls: { url: string; body: Record<string, unknown> }[] = [];
 let scoreCalls: unknown[] = [];
 let headPatches: Record<string, unknown>[] = [];
 /** When true, a memory write never reaches the sidecar and falls to the BFF. */
@@ -397,6 +398,28 @@ function route(
   if (url.startsWith("/api/approvals/")) {
     approvalCalls.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
     return json({ ok: true, id: url.split("/").pop() });
+  }
+  if (url.startsWith("/api/score-plans/")) {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    scorePlanCalls.push({ url, body });
+    return json({
+      plan: {
+        id: url.split("/").pop(),
+        conversation_id: "c-1",
+        statement: "Minimize the time it takes to file a claim",
+        job_id: "JOB-1",
+        importance: 8.6,
+        satisfaction: 4.9,
+        questions: ["Who feels it?", "What workaround?", "What does it cost?"],
+        status: "answers" in body ? "answered" : "skipped",
+        answers: body.answers ?? [],
+        skips: [],
+        skip_reason: body.skip_reason ?? null,
+        created_at: "2026-12-22T10:00:00+00:00",
+        updated_at: "2026-12-22T10:00:00+00:00",
+        expires_at: "2026-12-23T10:00:00+00:00",
+      },
+    });
   }
   if (init?.method === "DELETE" && url.startsWith("/api/conversations/")) {
     if (conversationDeleteHangs) {
@@ -2485,6 +2508,38 @@ describe("StudioContext write approval and branches", () => {
     });
 
     expect(approvalCalls).toEqual([{ approved: true, reason: "yes please" }]);
+  });
+
+  it("keeps a streamed score plan and posts the person's answers", async () => {
+    chatStream =
+      'event: score_plan\ndata: {"id":"plan-1","conversation_id":"c-1","statement":"Minimize the time it takes to file a claim","job_id":"JOB-1","importance":8.6,"satisfaction":4.9,"questions":["Who feels it?","What workaround?","What does it cost?"],"status":"open","answers":[],"skips":[],"skip_reason":null,"created_at":"2026-12-22T10:00:00+00:00","updated_at":"2026-12-22T10:00:00+00:00","expires_at":"2026-12-23T10:00:00+00:00"}\n\n' +
+      'event: message\ndata: {"content":"Answer the questions first."}\n\n';
+    scorePlanCalls = [];
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await result.current.sendMessage("score this claim");
+    });
+
+    expect(result.current.scorePlans).toHaveLength(1);
+    expect(result.current.scorePlans[0].status).toBe("open");
+
+    await act(async () => {
+      await result.current.resolveScorePlan("plan-1", { answers: ["a", "b", "c"] });
+    });
+
+    expect(scorePlanCalls).toEqual([
+      { url: "/api/score-plans/plan-1", body: { answers: ["a", "b", "c"] } },
+    ]);
+    expect(result.current.scorePlans[0].status).toBe("answered");
   });
 
   it("asks the server for approval before any write", async () => {

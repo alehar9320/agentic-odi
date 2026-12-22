@@ -1,11 +1,13 @@
 """Conversational helper with offline fallbacks and a streaming tool loop.
 
-The loop fans the MCP tools and three local tools — ``render_ui``,
-``remember``, and ``add_connector`` — into the completion. Local tools are
-intercepted rather than forwarded: ``render_ui`` validates its spec against the
-catalog the client sent and streams a ``ui`` event, ``remember`` stores a
-proposed observation and streams a ``memory`` event, and ``add_connector``
-writes the shared connector registry and streams a ``connector`` event.
+The loop fans the MCP tools and four local tools — ``render_ui``,
+``remember``, ``add_connector``, and ``prepare_score`` — into the completion.
+Local tools are intercepted rather than forwarded: ``render_ui`` validates its
+spec against the catalog the client sent and streams a ``ui`` event,
+``remember`` stores a proposed observation and streams a ``memory`` event,
+``add_connector`` writes the shared connector registry and streams a
+``connector`` event, and ``prepare_score`` opens the plan that must resolve
+before a score is written and streams a ``score_plan`` event.
 
 The conversation is persisted when a memory store is supplied, in the same
 event-sourced store the canvas uses, so a PM can leave and come back to the
@@ -49,7 +51,12 @@ from agentic_odi_studio_api.studio.claims import (
 )
 from agentic_odi_studio_api.studio.connectors import ConnectorService
 from agentic_odi_studio_api.studio.memory import MAX_TEXT as MAX_OBSERVATION_TEXT
-from agentic_odi_studio_api.studio.memory import OBSERVATION_KINDS, StudioMemory, Turn
+from agentic_odi_studio_api.studio.memory import (
+    OBSERVATION_KINDS,
+    ScorePlan,
+    StudioMemory,
+    Turn,
+)
 from agentic_odi_studio_api.studio.observability import log_turn
 from agentic_odi_studio_api.studio.probes import check_llm_health, is_endpoint_reachable
 from agentic_odi_studio_api.studio.schemas import (
@@ -68,9 +75,10 @@ log = logging.getLogger(__name__)
 #: missing must not be able to loop forever.
 MAX_TOOL_ROUNDS = 3
 
-#: Local tools deliberately handled without a write approval: rendering a UI
-#: and suggesting a memory observation retain their existing conversation flow.
-_LOCAL_UNGATED_TOOLS = frozenset({"remember", RENDER_UI_TOOL})
+#: Local tools deliberately handled without a write approval: rendering a UI,
+#: suggesting a memory observation, and opening a score plan retain their
+#: existing conversation flow.
+_LOCAL_UNGATED_TOOLS = frozenset({"remember", RENDER_UI_TOOL, "prepare_score"})
 
 #: Attachments are context, not a corpus: five files (MAX_ATTACHMENTS,
 #: single-sourced in schemas where the parse bound lives), bounded slices.
@@ -501,7 +509,7 @@ def _apply_prepare_score(
 
 def _resolved_plan_for(
     memory: StudioMemory | None, conversation_id: str | None, arguments: dict[str, Any]
-) -> Any:
+) -> ScorePlan | None:
     """The resolved score plan backing this scored write, if any."""
     if memory is None or conversation_id is None:
         return None
@@ -521,48 +529,47 @@ def _resolved_plan_for(
 SCORED_TOOLS: frozenset[str] = frozenset({"add_outcome", "update_outcome"})
 
 
-def _score_gate_message(
+def _score_gate(
     name: str, arguments: dict[str, Any], memory: StudioMemory | None, conversation_id: str | None
-) -> str | None:
-    """Why a scored ``add_outcome`` may not run yet, or ``None`` to allow it.
+) -> tuple[str | None, ScorePlan | None]:
+    """Why a scored write may not run yet, plus the plan a permitted one uses.
 
     The MCP gate proves a ``claim_check`` is present, not that a person answered.
-    This is the Studio half: a score is written only when a plan resolved in
-    this conversation, so a model cannot self-certify a number in its first
-    turn.
+    This is the Studio half: a score is written only when a plan resolved in this
+    conversation, so a model cannot self-certify a number in its first turn. The
+    plan is read once and handed to the basis injection, so an expiry between two
+    reads cannot reopen the gate.
     """
     if name not in SCORED_TOOLS or memory is None or conversation_id is None:
-        return None
+        return None, None
     scored = arguments.get("importance") is not None or arguments.get("satisfaction") is not None
     if not scored:
-        return None
+        return None, None
     if name == "update_outcome":
         return (
             "No score was changed: update_outcome cannot carry a score plan's basis, so a "
             "score cannot be written through it here. Call prepare_score, resolve the plan, "
             "and file the score with add_outcome; use update_outcome only for non-score fields."
-        )
-    if _resolved_plan_for(memory, conversation_id, arguments) is not None:
-        return None
+        ), None
+    plan = _resolved_plan_for(memory, conversation_id, arguments)
+    if plan is not None:
+        return None, plan
     return (
         "No score was written: this outcome has no resolved score plan in this conversation. "
         "Call prepare_score first with three to five questions, then ask the person to answer "
         "or skip before recording the number."
-    )
+    ), None
 
 
-def _inject_score_basis(
-    arguments: dict[str, Any], memory: StudioMemory | None, conversation_id: str | None
-) -> dict[str, Any] | None:
+def _inject_score_basis(arguments: dict[str, Any], plan: ScorePlan | None) -> dict[str, Any] | None:
     """Attach the resolved plan's basis, discarding any the model supplied.
 
-    ``None`` means a scored write has no resolved plan *now*, even though the
-    gate saw one a moment ago: a plan that expired between the two reads must
-    fail closed, not be written with the model's own ``claim_check``.
+    ``None`` means a scored write reached injection without the resolved plan
+    snapshot: that fails closed rather than forwarding the model's own
+    ``claim_check``.
     """
     if arguments.get("importance") is None and arguments.get("satisfaction") is None:
         return arguments
-    plan = _resolved_plan_for(memory, conversation_id, arguments)
     if plan is None:
         return None
     return {**arguments, "claim_check": plan.basis().model_dump(mode="json")}
@@ -1364,16 +1371,15 @@ async def _turn_frames(
                         yield frame("tool", {"name": name, "status": "ok"})
                         yield frame("score_plan", plan_event)
                 else:
-                    gate = _score_gate_message(name, arguments, memory, conversation_id)
+                    gate, plan = _score_gate(name, arguments, memory, conversation_id)
                     if gate is None and name == "add_outcome":
-                        # Attach the plan's basis here, before the gate's verdict
-                        # is acted on: a plan that expired between the gate's read
-                        # and the write must refuse, not be written with the
-                        # model's own claim_check.
-                        with_basis = _inject_score_basis(arguments, memory, conversation_id)
+                        # Attach the basis from the plan snapshot the gate read:
+                        # no second lookup, and no plan means fail closed rather
+                        # than forwarding the model's own claim_check.
+                        with_basis = _inject_score_basis(arguments, plan)
                         if with_basis is None:
                             gate = (
-                                "No score was written: the score plan expired before the write. "
+                                "No score was written: the score plan is no longer resolved. "
                                 "Call prepare_score again with the questions, then ask the person "
                                 "to answer or skip before recording the number."
                             )

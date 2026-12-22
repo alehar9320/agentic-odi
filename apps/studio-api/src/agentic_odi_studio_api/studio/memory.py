@@ -78,12 +78,15 @@ MAX_SCORE_PLAN_STATEMENT = 400
 #: silently reused, and the card says so.
 SCORE_PLAN_TTL_SECONDS = 24 * 60 * 60
 #: At least one question must ask about the current workaround or what it costs,
-#: or the basis is opinion rather than evidence. A bare "today" or "current"
-#: does not qualify: "Who feels this problem most sharply today?" carries one
-#: and asks about neither the workaround nor its price.
-_WORKAROUND_HINTS = ("workaround", "work around", "work-around")
-_COST_HINTS = ("cost", "pay", "spend", "price", "budget", "charge")
-_TIME_HINTS = ("today", "currently", "right now", "now")
+#: or the basis is opinion rather than evidence. Whole words only, so "current"
+#: in "current team size" and "now" in "know" cannot stand in for evidence.
+_WORKAROUND_HINTS = re.compile(r"\b(?:workarounds?|work[\s-]+around)\b")
+_COST_HINTS = re.compile(
+    r"\b(?:cost|costs|costing|costly|pay|pays|paying|paid|spend|spends|spending|"
+    r"price|prices|priced|pricing|budget|budgets|charge|charges|charged|fee|fees|"
+    r"expense|expenses)\b"
+)
+_TIME_HINTS = re.compile(r"\b(?:today|currently|right now|now|day to day|these days)\b")
 
 _SYNTHESIZED_TURN_ID_RE = re.compile(r"^turn-(0|[1-9][0-9]*)$")
 
@@ -485,27 +488,6 @@ CREATE TABLE IF NOT EXISTS shares (
 );
 
 CREATE INDEX IF NOT EXISTS shares_by_hash ON shares(token_hash);
-
-CREATE TABLE IF NOT EXISTS score_plans (
-    id TEXT PRIMARY KEY,
-    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    statement_hash TEXT NOT NULL,
-    statement TEXT NOT NULL,
-    job_id TEXT,
-    importance REAL,
-    satisfaction REAL,
-    questions TEXT NOT NULL DEFAULT '[]',
-    status TEXT NOT NULL DEFAULT 'open',
-    answers TEXT NOT NULL DEFAULT '[]',
-    skips TEXT NOT NULL DEFAULT '[]',
-    skip_reason TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS score_plans_by_statement
-    ON score_plans(conversation_id, statement_hash);
 """
 
 
@@ -541,6 +523,35 @@ def _studio_migration_2(connection: sqlite3.Connection) -> None:
     )
 
 
+def _studio_migration_3(connection: sqlite3.Connection) -> None:
+    """Store the questions that must be answered before a Studio score is written."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS score_plans (
+            id TEXT PRIMARY KEY,
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            statement_hash TEXT NOT NULL,
+            statement TEXT NOT NULL,
+            job_id TEXT,
+            importance REAL,
+            satisfaction REAL,
+            questions TEXT NOT NULL DEFAULT '[]',
+            status TEXT NOT NULL DEFAULT 'open',
+            answers TEXT NOT NULL DEFAULT '[]',
+            skips TEXT NOT NULL DEFAULT '[]',
+            skip_reason TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS score_plans_by_statement "
+        "ON score_plans(conversation_id, statement_hash)"
+    )
+
+
 #: Every step for ``studio.db``, keyed by the version it produces. The runner in
 #: ``agentic_odi_core.migrations`` applies the steps newer than the file records.
 STUDIO_MIGRATIONS: tuple[Migration, ...] = (
@@ -548,6 +559,7 @@ STUDIO_MIGRATIONS: tuple[Migration, ...] = (
         1, "Add head_id, message_id, parent_id, and observation subjects.", _studio_migration_1
     ),
     Migration(2, "Index turns by conversation and message id.", _studio_migration_2),
+    Migration(3, "Add score_plans for the two-turn Studio score gate.", _studio_migration_3),
 )
 
 
@@ -680,9 +692,9 @@ def _asks_about_workaround(question: str) -> bool:
     sharply today" does not.
     """
     text = _normalize_statement(question)
-    if any(hint in text for hint in _WORKAROUND_HINTS):
+    if _WORKAROUND_HINTS.search(text):
         return True
-    return any(hint in text for hint in _COST_HINTS) and any(hint in text for hint in _TIME_HINTS)
+    return bool(_COST_HINTS.search(text)) and bool(_TIME_HINTS.search(text))
 
 
 def _validate_score(value: Any, name: str) -> float | None:
@@ -1153,9 +1165,9 @@ class StudioMemory:
     ) -> ScorePlan:
         """Open the questions that must be answered before this score is written.
 
-        Re-opening the same statement in the same conversation replaces any
-        still-open plan for it rather than stacking a second one: one statement
-        has one live interrogation at a time.
+        Re-opening the same statement for the same job in the same conversation
+        replaces any still-open plan for it rather than stacking a second one:
+        one statement has one live interrogation per job at a time.
         """
         clean_statement = _validate_score_plan_statement(statement)
         clean_questions = _validate_score_plan_questions(questions)
@@ -1179,11 +1191,14 @@ class StudioMemory:
             expires_at=(now + timedelta(seconds=SCORE_PLAN_TTL_SECONDS)).isoformat(),
         )
         with self._lock, self._connection:
-            self._connection.execute(
-                "DELETE FROM score_plans WHERE conversation_id = ? AND statement_hash = ? "
-                "AND status = 'open'",
+            existing = self._connection.execute(
+                "SELECT id, job_id FROM score_plans WHERE conversation_id = ? "
+                "AND statement_hash = ? AND status = 'open'",
                 (conversation_id, statement_hash),
-            )
+            ).fetchall()
+            for row in existing:
+                if row["job_id"] == job_id:
+                    self._connection.execute("DELETE FROM score_plans WHERE id = ?", (row["id"],))
             self._connection.execute(
                 "INSERT INTO score_plans "
                 "(id, conversation_id, statement_hash, statement, job_id, importance, "
@@ -1236,10 +1251,9 @@ class StudioMemory:
                 (conversation_id, statement_hash),
             ).fetchall()
         plans = [self._score_plan_from_row(row) for row in rows]
-        # A plan opened for one job answers only that job's score; a plan opened
-        # for the conversation (no job) answers any job's score for the
-        # statement. The reverse never holds, or two jobs' answers would merge.
-        covers = [plan for plan in plans if plan.job_id is None or plan.job_id == job_id]
+        # A plan answers only the job it was opened for (or a score with no job
+        # when the plan itself names no job); answers never cross between jobs.
+        covers = [plan for plan in plans if plan.job_id == job_id]
         if any(plan.status == "open" and not plan.is_expired() for plan in covers):
             return None
         for plan in covers:

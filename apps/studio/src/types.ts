@@ -871,6 +871,36 @@ export interface ScoreBatchResponse {
   results: ScoreBatchItemResult[];
 }
 
+/** One skip recorded against a score plan's questions. */
+export interface ScorePlanSkip {
+  question: string;
+  reason: string;
+}
+
+/** The open questions that must resolve before a scored outcome is written. */
+export interface ScorePlan {
+  id: string;
+  conversation_id: string;
+  statement: string;
+  job_id: string | null;
+  importance: number | null;
+  satisfaction: number | null;
+  questions: string[];
+  status: "open" | "answered" | "skipped";
+  answers: string[];
+  skips: ScorePlanSkip[];
+  skip_reason: string | null;
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
+}
+
+/** The person's answer or skip reason posted to `/api/score-plans/{id}`. */
+export interface ResolveScorePlanPayload {
+  answers?: string[];
+  skip_reason?: string;
+}
+
 /** The metadata the thread hands the shared importer for one attachment. */
 export interface ImportInterviewPayload {
   text: string;

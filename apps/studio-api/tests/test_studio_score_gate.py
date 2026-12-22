@@ -216,7 +216,7 @@ def test_prepare_score_streams_a_plan_that_is_not_recorded(monkeypatch) -> None:
 def test_a_model_supplied_claim_check_is_discarded(monkeypatch) -> None:
     memory = StudioMemory(":memory:")
     conversation = memory.create_conversation()
-    plan = memory.open_score_plan(conversation.id, STATEMENT, QUESTIONS)
+    plan = memory.open_score_plan(conversation.id, STATEMENT, QUESTIONS, job_id="JOB-1")
     memory.answer_score_plan(plan.id, ["Claims reps", "Email threads", "40 minutes"])
 
     _install(
@@ -267,7 +267,7 @@ def test_a_model_supplied_claim_check_is_discarded(monkeypatch) -> None:
 def test_a_skip_plan_lets_the_score_through_with_a_recorded_reason(monkeypatch) -> None:
     memory = StudioMemory(":memory:")
     conversation = memory.create_conversation()
-    plan = memory.open_score_plan(conversation.id, STATEMENT, QUESTIONS)
+    plan = memory.open_score_plan(conversation.id, STATEMENT, QUESTIONS, job_id="JOB-1")
     memory.skip_score_plan(plan.id, "No customer access this week")
 
     _install(
@@ -382,10 +382,9 @@ def test_update_outcome_cannot_write_a_score(monkeypatch) -> None:
     assert "add_outcome" in gate["reason"]
 
 
-def test_a_plan_that_expires_between_the_reads_fails_closed(monkeypatch) -> None:
-    # The gate and the basis write read the plan separately. If the second read
-    # finds nothing, the write is refused rather than sent with the model's own
-    # claim_check.
+def test_a_plan_that_expires_before_the_gate_fails_closed(monkeypatch) -> None:
+    # An expired plan is not resolved, so the write is refused rather than sent
+    # with the model's own claim_check.
     _install(
         monkeypatch,
         [
@@ -413,16 +412,15 @@ def test_a_plan_that_expires_between_the_reads_fails_closed(monkeypatch) -> None
     )
     memory = StudioMemory(":memory:")
     conversation = memory.create_conversation()
-    plan = memory.open_score_plan(conversation.id, STATEMENT, QUESTIONS)
+    plan = memory.open_score_plan(conversation.id, STATEMENT, QUESTIONS, job_id="JOB-1")
     memory.answer_score_plan(plan.id, ["a", "b", "c"])
-    calls: list[Any] = []
-    original = chat._resolved_plan_for
+    from datetime import datetime, timedelta, timezone
 
-    def _expires(*args: Any, **kwargs: Any) -> Any:
-        calls.append(args)
-        return original(*args, **kwargs) if len(calls) == 1 else None
-
-    monkeypatch.setattr(chat, "_resolved_plan_for", _expires)
+    past = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+    with memory._lock, memory._connection:  # noqa: SLF001 - the test ages the row on purpose
+        memory._connection.execute(  # noqa: SLF001
+            "UPDATE score_plans SET expires_at = ? WHERE id = ?", (past, plan.id)
+        )
     try:
         events = _collect(_request(conversation_id=conversation.id), memory)
     finally:
@@ -430,7 +428,65 @@ def test_a_plan_that_expires_between_the_reads_fails_closed(monkeypatch) -> None
 
     assert _Mcp.calls == []
     gate = next(data for name, data in events if name == "score_gate")
-    assert "expired" in gate["reason"]
+    assert "resolved score plan" in gate["reason"]
+
+
+def test_a_scored_write_reads_the_plan_snapshot_once(monkeypatch) -> None:
+    memory = StudioMemory(":memory:")
+    conversation = memory.create_conversation()
+    plan = memory.open_score_plan(conversation.id, STATEMENT, QUESTIONS, job_id="JOB-1")
+    memory.answer_score_plan(plan.id, ["a", "b", "c"])
+    calls: list[Any] = []
+    original = chat._resolved_plan_for
+
+    def _count(*args: Any, **kwargs: Any) -> Any:
+        calls.append(args)
+        return original(*args, **kwargs)
+
+    _install(
+        monkeypatch,
+        [
+            _FakeStream(
+                [
+                    _chunk(
+                        tool_calls=[
+                            _tool_call(
+                                json.dumps(
+                                    {
+                                        "job_id": "JOB-1",
+                                        "statement": STATEMENT,
+                                        "importance": 8.6,
+                                    }
+                                ),
+                                "add_outcome",
+                            )
+                        ]
+                    )
+                ]
+            ),
+            _FakeStream([_chunk(content="Recorded.")]),
+        ],
+    )
+    monkeypatch.setattr(chat, "_resolved_plan_for", _count)
+    try:
+        _collect(_request(conversation_id=conversation.id), memory)
+    finally:
+        memory.close()
+
+    assert len(calls) == 1
+
+
+def test_score_basis_injection_without_a_plan_fails_closed() -> None:
+    result = chat._inject_score_basis(
+        {
+            "statement": STATEMENT,
+            "importance": 8.6,
+            "claim_check": {"basis": "the model said so"},
+        },
+        None,
+    )
+
+    assert result is None
 
 
 def test_the_person_answers_reach_the_next_turn() -> None:

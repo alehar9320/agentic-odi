@@ -283,6 +283,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/PendingCalls.test.tsx` | The pending-call strip (issue #390). |
 | `apps/studio/src/components/chat/PlanPanel.test.tsx` | — |
 | `apps/studio/src/components/chat/QueueLane.test.tsx` | A turn that only settles when the test says so: everything queued behind it |
+| `apps/studio/src/components/chat/ScoreBasisCard.test.tsx` | The score-plan card (issue #341). |
 | `apps/studio/src/components/chat/SelectionToolbar.test.tsx` | jsdom has a Range but no layout; assistant-ui only needs a rectangle to |
 | `apps/studio/src/components/chat/Speech.test.tsx` | — |
 | `apps/studio/src/components/chat/StallNotice.test.tsx` | The notice's own polite region, beside the transcript's phase status. */ |

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from agentic_odi_studio_api.studio.memory import (
     MAX_SCORE_PLAN_QUESTIONS,
+    STUDIO_MIGRATIONS,
     ConversationNotFoundError,
     MemoryError,
     ScorePlanNotFoundError,
@@ -250,14 +251,24 @@ def test_a_plan_for_one_job_does_not_answer_another_job(memory: StudioMemory) ->
     assert memory.resolved_score_plan(conversation_id, STATEMENT, "JOB-2") is None
 
 
-def test_a_conversation_plan_answers_any_job(memory: StudioMemory) -> None:
-    # A plan opened without a job belongs to the conversation and covers a score
-    # on any of its jobs.
+def test_a_conversation_plan_does_not_answer_a_job_score(memory: StudioMemory) -> None:
+    # A plan opened without a job covers only a score without one; answers never
+    # cross between jobs.
     conversation_id = _conversation(memory)
     plan = memory.open_score_plan(conversation_id, STATEMENT, QUESTIONS)
     memory.answer_score_plan(plan.id, ["a", "b", "c"])
 
-    assert memory.resolved_score_plan(conversation_id, STATEMENT, "JOB-1") is not None
+    assert memory.resolved_score_plan(conversation_id, STATEMENT, "JOB-1") is None
+    assert memory.resolved_score_plan(conversation_id, STATEMENT, None) is not None
+
+
+def test_opening_a_plan_for_one_job_keeps_another_jobs_open_plan(memory: StudioMemory) -> None:
+    conversation_id = _conversation(memory)
+    first = memory.open_score_plan(conversation_id, STATEMENT, QUESTIONS, job_id="JOB-1")
+    second = memory.open_score_plan(conversation_id, STATEMENT, QUESTIONS, job_id="JOB-2")
+
+    assert memory.get_score_plan(first.id) is not None
+    assert memory.get_score_plan(second.id) is not None
 
 
 def test_a_second_resolve_cannot_overwrite_the_first(memory: StudioMemory) -> None:
@@ -287,6 +298,72 @@ def test_a_bare_today_question_is_not_a_workaround_question(memory: StudioMemory
                 "How satisfied are they with it?",
             ],
         )
+
+
+def test_a_bare_current_team_size_question_is_not_a_workaround_question(
+    memory: StudioMemory,
+) -> None:
+    conversation_id = _conversation(memory)
+    with pytest.raises(MemoryError):
+        memory.open_score_plan(
+            conversation_id,
+            STATEMENT,
+            [
+                "What is your current team size?",
+                "How important is this outcome to them?",
+                "How satisfied are they with it?",
+            ],
+        )
+
+
+def test_a_word_containing_now_is_not_a_cost_question(memory: StudioMemory) -> None:
+    # "know" contains "now" as a substring; only whole words count as a time hint.
+    conversation_id = _conversation(memory)
+    with pytest.raises(MemoryError):
+        memory.open_score_plan(
+            conversation_id,
+            STATEMENT,
+            [
+                "How much do you know about their cost?",
+                "How important is this outcome to them?",
+                "How satisfied are they with it?",
+            ],
+        )
+
+
+def test_an_existing_v2_studio_db_gains_score_plans(tmp_path) -> None:
+    import sqlite3
+
+    from agentic_odi_core.migrations import current_version
+
+    path = tmp_path / "studio.db"
+    connection = sqlite3.connect(str(path))
+    connection.executescript(
+        """
+        CREATE TABLE conversations (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        INSERT INTO conversations (id, title, created_at, updated_at)
+        VALUES ('c-old', 'Old thread', '2026-01-01', '2026-01-01');
+        PRAGMA user_version = 2;
+        """
+    )
+    connection.commit()
+    connection.close()
+
+    store = StudioMemory(path)
+    try:
+        assert current_version(store._connection) == max(  # noqa: SLF001
+            step.version for step in STUDIO_MIGRATIONS
+        )
+        assert store.get_conversation("c-old") is not None
+        plan = store.open_score_plan("c-old", STATEMENT, QUESTIONS)
+        assert plan.status == "open"
+    finally:
+        store.close()
 
 
 def test_the_answers_are_readable_for_the_next_turn(memory: StudioMemory) -> None:
