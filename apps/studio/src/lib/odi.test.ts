@@ -342,6 +342,12 @@ describe("confidenceClass", () => {
       "thin",
     );
   });
+
+  it("calls a pair with one unknown count none whichever side is missing", () => {
+    expect(confidenceClass({ score_method: "survey", importance_n: 40 })).toBe("none");
+    expect(confidenceClass({ score_method: "survey", satisfaction_n: 40 })).toBe("none");
+    expect(confidenceClass({ score_method: "survey", importance_n: 2 })).toBe("none");
+  });
 });
 
 describe("formatBandProvenance", () => {
