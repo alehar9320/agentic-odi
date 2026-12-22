@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { asStudioError, fetchSignals, fetchStudies, fetchStudyUsage } from "../../api/studioApi";
 import { formatOpportunityScore } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import type {
   Evidence,
   Outcome,
@@ -335,7 +336,8 @@ function StudyUsagePanel({
 }
 
 export function StudyInspector() {
-  const { canvasState, settings, ask } = useStudio();
+  const { settings, ask } = useStudio();
+  const { canvasState } = useCanvasState();
   const [studies, setStudies] = useState<Study[]>([]);
   const [studiesError, setStudiesError] = useState<StudioError | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
