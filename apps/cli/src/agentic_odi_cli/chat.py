@@ -445,7 +445,7 @@ class ChatSession:
                 # The REPL prints only streamed deltas once any content arrived.
                 on_delta(f"\n\n{note}" if final else note)
             exhausted = f"{final}\n\n{note}".strip() if final else note
-            self.messages.append({"role": "assistant", "content": exhausted})
+            self.messages.append({"role": "assistant", "content": note})
             return exhausted
         except Exception:
             del self.messages[checkpoint:]

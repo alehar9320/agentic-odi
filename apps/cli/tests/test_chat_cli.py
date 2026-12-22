@@ -337,6 +337,12 @@ def test_session_streams_limit_note_after_partial_content() -> None:
     assert len(completions.calls) == cap
     assert reply == expected
     assert "".join(pieces) == expected
+    assert session.messages[-1]["role"] == "assistant"
+    assert session.messages[-1]["content"] == _tool_round_limit_note(cap)
+    # Earlier tool-call rounds keep their own prose without duplication in the final note.
+    assert [m["content"] for m in session.messages if "tool_calls" in m] == [
+        "Still working. "
+    ] * cap
 
 
 def test_session_rolls_back_failed_turn() -> None:
