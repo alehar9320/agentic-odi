@@ -114,6 +114,7 @@ export default defineConfig({
         /visual\.spec\.ts/,
         /no-sidecar\.spec\.ts$/,
         /promote\.spec\.ts$/,
+        /share-snapshot\.spec\.ts$/,
       ],
     },
     {

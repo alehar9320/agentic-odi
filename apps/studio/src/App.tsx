@@ -27,7 +27,7 @@ const WorkspaceStage = lazy(() =>
 import { dialogOpen, focusComposer, startComposerCommand } from "./lib/composerFocus";
 import { homeTitle, threadTitle, unreadPrefix } from "./lib/brand";
 import { isEditableTarget } from "./lib/commands";
-import { sharedTokenFromPath } from "./lib/share";
+import { sharedSnapshotFromLocation, sharedTokenFromPath } from "./lib/share";
 import { useMediaQuery } from "./lib/useMediaQuery";
 import { isTauri } from "./bridge/desktopBridge";
 import { FirstRunWizard, OnboardingProvider } from "./onboarding";
@@ -444,6 +444,18 @@ export default function App() {
   // config — so it is decided before any provider mounts.
   const sharedToken =
     typeof window === "undefined" ? null : sharedTokenFromPath(window.location.pathname);
+  // A snapshot rides in the fragment, so it renders from the link alone: no
+  // token, no API call, and nothing the reader's browser asks a server for.
+  const sharedSnapshot =
+    typeof window === "undefined" ? null : sharedSnapshotFromLocation(window.location);
+
+  if (sharedSnapshot) {
+    return (
+      <ErrorBoundary>
+        <SharedArtifact snapshot={sharedSnapshot} />
+      </ErrorBoundary>
+    );
+  }
 
   if (sharedToken) {
     return (
