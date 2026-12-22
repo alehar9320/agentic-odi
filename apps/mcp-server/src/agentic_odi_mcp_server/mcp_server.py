@@ -1054,6 +1054,8 @@ def update_job(job_id: str, name: str | None = None, description: str | None = N
         job = get_service().update_job(job_id, updates)
     except JobNotFoundError:
         return _fail(JobNotFoundError(job_id), job_not_found(job_id))
+    except (CoreValidationError, ValueError) as exc:
+        return _fail(exc)
     return f"Job updated successfully: {job.model_dump_json()}"
 
 
@@ -1077,6 +1079,8 @@ def update_step(step_id: str, name: str | None = None, order: int | None = None)
         step = get_service().update_step(step_id, updates)
     except StepNotFoundError:
         return _step_not_found(step_id)
+    except (CoreValidationError, ValueError) as exc:
+        return _fail(exc)
     return f"Step updated successfully: {step.model_dump_json()}"
 
 
