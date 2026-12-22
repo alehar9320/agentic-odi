@@ -955,6 +955,17 @@
             "title": "Routing Mode",
             "type": "string"
           },
+          "study_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Study Id"
+          },
           "ui_catalog": {
             "anyOf": [
               {
@@ -3678,6 +3689,156 @@
           }
         },
         "title": "StudioBrief",
+        "type": "object"
+      },
+      "StudyUsage": {
+        "description": "One completed model run recorded against a study wave.\n\nEvery field the provider did not report stays ``None`` and renders as\n\"Not recorded\": nothing is inferred and no cost is computed. Usage is\nappend-only, and a turn carries one record per ``turn_id`` so a retry of\nthe same stream cannot double-count it.",
+        "properties": {
+          "created_at": {
+            "description": "When the record was written",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Measured wall-clock time for the run, in milliseconds",
+            "title": "Duration Ms"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Prompt tokens the provider reported, if any",
+            "title": "Input Tokens"
+          },
+          "model": {
+            "description": "The model identifier the provider reported",
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Completion tokens the provider reported, if any",
+            "title": "Output Tokens"
+          },
+          "provider": {
+            "default": "unknown",
+            "description": "The endpoint family the run used; never guessed from a key",
+            "title": "Provider",
+            "type": "string"
+          },
+          "study_id": {
+            "description": "The wave this run measured",
+            "title": "Study Id",
+            "type": "string"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The assistant turn this run belongs to; one record per turn",
+            "title": "Turn Id"
+          }
+        },
+        "required": [
+          "study_id",
+          "model"
+        ],
+        "title": "StudyUsage",
+        "type": "object"
+      },
+      "StudyUsageReportResponse": {
+        "description": "A wave's recorded model runs, and the totals over them.",
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/StudyUsage"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/StudyUsageTotalsResponse"
+          }
+        },
+        "required": [
+          "records",
+          "totals"
+        ],
+        "title": "StudyUsageReportResponse",
+        "type": "object"
+      },
+      "StudyUsageTotalsResponse": {
+        "description": "Totals across a wave's runs.\n\n``None`` for a token half means not recorded, never zero: a total is only\nreported when every recorded run carries that half.",
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "complete"
+        ],
+        "title": "StudyUsageTotalsResponse",
         "type": "object"
       },
       "Theme": {
@@ -11052,6 +11213,62 @@
           }
         },
         "summary": "Get Studies"
+      }
+    },
+    "/api/studies/{study_id}/usage": {
+      "get": {
+        "description": "The recorded model runs for one wave, and their totals.\n\nSame records under both backends. A run the provider did not report usage\nfor is absent, so a missing total means \"not recorded\" — never zero.",
+        "operationId": "get_study_usage_api_studies__study_id__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyUsageReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Study Usage"
       }
     },
     "/api/themes": {

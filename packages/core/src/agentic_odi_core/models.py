@@ -1103,6 +1103,41 @@ class Study(BaseModel):
         return self
 
 
+class StudyUsage(BaseModel):
+    """One completed model run recorded against a study wave.
+
+    Every field the provider did not report stays ``None`` and renders as
+    "Not recorded": nothing is inferred and no cost is computed. Usage is
+    append-only, and a turn carries one record per ``turn_id`` so a retry of
+    the same stream cannot double-count it.
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    study_id: str = Field(..., description="The wave this run measured")
+    model: str = Field(..., description="The model identifier the provider reported")
+    provider: str = Field(
+        default="unknown",
+        description="The endpoint family the run used; never guessed from a key",
+    )
+    input_tokens: int | None = Field(
+        None, ge=0, description="Prompt tokens the provider reported, if any"
+    )
+    output_tokens: int | None = Field(
+        None, ge=0, description="Completion tokens the provider reported, if any"
+    )
+    duration_ms: int | None = Field(
+        None, ge=0, description="Measured wall-clock time for the run, in milliseconds"
+    )
+    turn_id: str | None = Field(
+        None,
+        description="The assistant turn this run belongs to; one record per turn",
+    )
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        description="When the record was written",
+    )
+
+
 class SegmentVerdict(str, Enum):
     """Stage 5's verdict on a group of people, computed from their outcomes."""
 

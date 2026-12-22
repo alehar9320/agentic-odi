@@ -115,4 +115,26 @@ describe("applyPendingWrites create/delete ordering", () => {
     expect(result.jobs).toHaveLength(1);
     expect(result.jobs[0].pending).toBe(true);
   });
+
+  it("a pending evidence update marks the surviving evidence row pending", () => {
+    const result = applyPendingWrites(
+      canvas({
+        evidence: [
+          { id: "ev-x", name: "Call notes", content: "Quote", outcome_id: null },
+        ],
+      }),
+      [
+        record({
+          id: "1",
+          kind: "update",
+          entity: "evidence",
+          local_id: "ev-x",
+          payload: { outcome_id: "out-1" },
+        }),
+      ],
+    );
+
+    expect(result.evidence).toHaveLength(1);
+    expect(result.evidence?.[0].pending).toBe(true);
+  });
 });

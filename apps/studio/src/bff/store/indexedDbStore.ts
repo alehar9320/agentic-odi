@@ -19,6 +19,7 @@ import {
   type InterviewDraft,
   type LocalStore,
   type OutboxRecord,
+  type StoreWriteTx,
   type StoredConversation,
   type StoredEvidence,
   type StoredJob,
@@ -588,47 +589,124 @@ export class IndexedDbLocalStore implements LocalStore {
       );
       //: A refused write aborts the transaction, so `done` rejects with the same
       //: failure the refill reports; keep that rejection handled and let the
-      //: refill's error win.
+      //: refill's error win. Wait for the abort to settle before rejecting so a
+      //: caller that reads immediately after the failure sees rolled-back data,
+      //: not a transaction that is still unwinding on the task queue.
       const done = tx.done;
       done.catch(() => undefined);
-      await Promise.all([
-        tx.objectStore("meta").clear(),
-        tx.objectStore("jobs").clear(),
-        tx.objectStore("steps").clear(),
-        tx.objectStore("outcomes").clear(),
-        tx.objectStore("evidence").clear(),
-        tx.objectStore("observations").clear(),
-        tx.objectStore("outbox").clear(),
-        tx.objectStore("conversations").clear(),
-        tx.objectStore("turns").clear(),
-        tx.objectStore("interview_drafts").clear(),
-        tx.objectStore("score_snapshots").clear(),
-      ]);
-      if (activeConversationId !== null) {
-        await tx.objectStore("meta").put({
-          key: "preference:active_conversation_id",
-          value: activeConversationId,
-        });
+      let failed = false;
+      let failure: unknown;
+      try {
+        await Promise.all([
+          tx.objectStore("meta").clear(),
+          tx.objectStore("jobs").clear(),
+          tx.objectStore("steps").clear(),
+          tx.objectStore("outcomes").clear(),
+          tx.objectStore("evidence").clear(),
+          tx.objectStore("observations").clear(),
+          tx.objectStore("outbox").clear(),
+          tx.objectStore("conversations").clear(),
+          tx.objectStore("turns").clear(),
+          tx.objectStore("interview_drafts").clear(),
+          tx.objectStore("score_snapshots").clear(),
+        ]);
+        if (activeConversationId !== null) {
+          await tx.objectStore("meta").put({
+            key: "preference:active_conversation_id",
+            value: activeConversationId,
+          });
+        }
+        await Promise.all([
+          ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
+          ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
+          ...snapshot.outcomes.map((outcome) => tx.objectStore("outcomes").put(outcome)),
+          ...(snapshot.evidence ?? []).map((record) =>
+            tx.objectStore("evidence").put(record),
+          ),
+          ...snapshot.observations.map((observation) =>
+            tx.objectStore("observations").put(observation),
+          ),
+          ...snapshot.conversations.map((conversation) =>
+            tx.objectStore("conversations").put(conversation),
+          ),
+          ...snapshot.turns.map((turn) => tx.objectStore("turns").put(turn)),
+          ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
+            tx.objectStore("score_snapshots").put(scoreSnapshot),
+          ),
+        ]);
+      } catch (error) {
+        failed = true;
+        failure = error;
       }
-      await Promise.all([
-        ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
-        ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
-        ...snapshot.outcomes.map((outcome) => tx.objectStore("outcomes").put(outcome)),
-        ...(snapshot.evidence ?? []).map((record) =>
-          tx.objectStore("evidence").put(record),
-        ),
-        ...snapshot.observations.map((observation) =>
-          tx.objectStore("observations").put(observation),
-        ),
-        ...snapshot.conversations.map((conversation) =>
-          tx.objectStore("conversations").put(conversation),
-        ),
-        ...snapshot.turns.map((turn) => tx.objectStore("turns").put(turn)),
-        ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
-          tx.objectStore("score_snapshots").put(scoreSnapshot),
-        ),
-      ]);
+      await done.catch(() => undefined);
+      if (failed) {
+        throw failure;
+      }
       await done;
+    });
+  }
+
+  async writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T> {
+    return this.write(async () => {
+      const tx = this.db.transaction(
+        ["meta", "jobs", "steps", "outcomes", "evidence", "score_snapshots", "outbox"],
+        "readwrite",
+      );
+      const done = tx.done;
+      done.catch(() => undefined);
+      let failed = false;
+      let failure: unknown;
+      let result!: T;
+      const adapter: StoreWriteTx = {
+        nextSeq: async () => {
+          const metaStore = tx.objectStore("meta");
+          const current = (await metaStore.get("seq"))?.value;
+          const next = (typeof current === "number" ? current : 0) + 1;
+          await metaStore.put({ key: "seq", value: next });
+          return next;
+        },
+        getJob: (id) => tx.objectStore("jobs").get(id),
+        putJob: async (job) => {
+          await tx.objectStore("jobs").put(job);
+        },
+        getStep: (id) => tx.objectStore("steps").get(id),
+        getOutcome: (id) => tx.objectStore("outcomes").get(id),
+        putOutcome: async (outcome) => {
+          await tx.objectStore("outcomes").put(outcome);
+        },
+        putScoreSnapshot: async (snapshot) => {
+          const seq = await adapter.nextSeq();
+          await tx.objectStore("score_snapshots").put({ ...snapshot, seq });
+        },
+        getEvidence: (id) => tx.objectStore("evidence").get(id),
+        listEvidence: async () => {
+          const rows = await tx.objectStore("evidence").getAll();
+          return rows.sort(bySeq);
+        },
+        putEvidence: async (evidence) => {
+          await tx.objectStore("evidence").put(evidence);
+        },
+        enqueueOutbox: async (record) => {
+          await tx.objectStore("outbox").put(record);
+        },
+      };
+      try {
+        result = await run(adapter);
+      } catch (error) {
+        failed = true;
+        failure = error;
+        try {
+          tx.abort();
+        } catch {
+          /* transaction already aborted or committed */
+        }
+      }
+      await done.catch(() => undefined);
+      if (failed) {
+        throw failure;
+      }
+      await done;
+      return result;
     });
   }
 
