@@ -631,7 +631,7 @@ export interface StudioContextValue {
   /** The left drawer's collapsed state. */
   collapsed: boolean;
   /** Close any open lens and hand the intent to the agent. One gesture. */
-  ask: (intent: string) => void;
+  ask: (intent: string, studyId?: string | null) => void;
   pushToast: (
     kind: ToastKind,
     message: string,
@@ -2425,6 +2425,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       text: string,
       attachments: ChatAttachment[] = [],
       existingUserMessage?: ChatMessage,
+      studyId: string | null = null,
     ) => {
       const trimmed = text.trim();
       // Starting a turn is separate from a turn being running (#410): the
@@ -2839,6 +2840,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             approvals: true,
             assistant_id: assistantId,
             focus: focusPointer(focusedSubject),
+            study_id: studyId,
           },
           handleEvent,
           controller.signal,
@@ -2910,20 +2912,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   useEffect(() => {
     queueDispatch.current = async (message) => {
       const custom = message.metadata?.custom as
-        | { quote?: ComposerQuote; attachments?: ChatAttachment[] }
-        | undefined;
+      | { quote?: ComposerQuote; attachments?: ChatAttachment[]; studyId?: string }
+      | undefined;
       await runTurn(
         messages,
         textWithQuote(textOf(message), custom?.quote),
         // A composer send carries file ids the attachment adapter can re-read; a
         // studio send carries the prepared extraction itself (see #410's queue).
         custom?.attachments ?? preparedAttachments(message.attachments),
+        undefined,
+        custom?.studyId ?? null,
       );
     };
   });
 
   const sendMessage = useCallback(
-    async (text: string, attachments: ChatAttachment[] = []) => {
+    async (text: string, attachments: ChatAttachment[] = [], studyId?: string | null) => {
       const trimmed = text.trim();
       if (!trimmed && attachments.length === 0) {
         return;
@@ -2939,6 +2943,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           trimmed,
           messages.length ? messages[messages.length - 1].id : null,
           attachments,
+          studyId,
         ),
       );
     },
@@ -3087,10 +3092,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   /** The single conversational exit from any lens, whichever region holds it. */
   const ask = useCallback(
-    (intent: string) => {
+    (intent: string, studyId?: string | null) => {
       regions.closeDetail();
       regions.closeStageView();
-      void sendMessage(intent);
+      void sendMessage(intent, [], studyId);
     },
     [sendMessage, regions.closeDetail, regions.closeStageView],
   );

@@ -55,6 +55,7 @@ import type {
   Thesis,
   V2MOM,
   Study,
+  StudyUsageReport,
   Theme,
 } from "../types";
 import { createSseParser, type RawSseEvent } from "./sse";
@@ -1051,6 +1052,17 @@ export async function fetchStudies(mcpUrl: string, jobId?: string): Promise<Stud
     params.set("job_id", jobId);
   }
   return getJson<Study[]>(`/api/studies?${params.toString()}`);
+}
+
+/** The recorded model runs for one wave, or an empty report when none. */
+export async function fetchStudyUsage(
+  mcpUrl: string,
+  studyId: string,
+): Promise<StudyUsageReport> {
+  const params = new URLSearchParams({ mcp_url: mcpUrl });
+  return getJson<StudyUsageReport>(
+    `/api/studies/${encodeURIComponent(studyId)}/usage?${params.toString()}`,
+  );
 }
 
 export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme[]> {
