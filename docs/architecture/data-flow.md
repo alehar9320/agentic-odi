@@ -234,6 +234,19 @@ once unless `force` asks for a second opportunity. The fixture generated from
 core (`packages/core/tests/fixtures/promote-evidence.json`) pins that parity, and
 `apps/studio/src/bff/data/promote.test.ts` replays it.
 
+Because that fallback is a second production write path, it is checked against
+the service rather than trusted. `tests/fixtures/local-path.json` is one ordered
+scenario (create a job, score an outcome, add a step, attach evidence, update,
+then delete outcome, step, and job). `apps/studio-api/tests/test_local_path_conformance.py`
+replays it through `ODIService` and commits the canvas after each step to
+`local-path.expected.json`; `apps/studio/src/bff/data/conformance.test.ts`
+replays the same operations through `LocalDataService` over the in-memory store
+and must land on the same canvas. Records are compared by name, not id, because
+each side mints its own. The snapshot is generated with
+`pytest --update-fixtures`, never typed by hand, and the delete steps pin the
+cascade both paths share: research evidence is unlinked from a removed job,
+step, or outcome, never destroyed, and never left pointing at a missing record.
+
 ### Schema migrations
 
 A schema change is a new numbered migration, never an edit to an old one. Both
@@ -335,6 +348,13 @@ Approval gates are process-local and single-user. `ApprovalRegistry` holds one
 the same stream continues with the call or with a declined tool result. A
 timeout (300 s), a cancelled turn, or sidecar shutdown closes the gate, so a
 turn always terminates.
+
+The browser assistant enforces the same gate with no sidecar. Which tools need
+consent is not a second list: `apps/studio/src/bff/chat/toolSpecs.generated.json`
+is exported from `TOOL_SPECS` and `consent.ACTING_TOOLS` by
+`scripts/export_tool_specs.py`, and `consent.ts` reads it. An acting call emits
+the same `approval` frame, waits, and continues on its stream when
+`bff.chat.resolveApproval(id, approved, reason)` answers.
 
 The SPA owns the visible path; the sidecar owns the record. Turns persist with
 `message_id` and `parent_id`, and the conversation stores `head_id`:

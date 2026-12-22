@@ -237,12 +237,12 @@ describe("ChatOrchestrator endpoint tool approvals", () => {
     );
   }
 
-  it("declines a mutating tool call when approvals are on", async () => {
+  it("pauses on an acting tool until the person declines", async () => {
     const { data, orchestrator, job } = await seededOrchestrator();
     stubEndpointToolCall("delete_job", { job_id: job.id });
     const { events, onEvent } = collectEvents();
 
-    await orchestrator.stream(
+    const turn = orchestrator.stream(
       {
         ...streamRequest("delete the job please"),
         base_url: "https://api.example.com/v1",
@@ -252,6 +252,18 @@ describe("ChatOrchestrator endpoint tool approvals", () => {
       onEvent,
     );
 
+    await vi.waitFor(() => {
+      expect(events.some((event) => event.event === "approval")).toBe(true);
+    });
+    // The gate is announced before anything runs.
+    expect((await data.fetchCanvas()).jobs.map((candidate) => candidate.id)).toEqual([job.id]);
+    const approval = events.find((event) => event.event === "approval");
+    expect(approval?.data.name).toBe("delete_job");
+    expect(String(approval?.data.prompt)).toContain("delete the job");
+
+    expect(orchestrator.resolveApproval(String(approval?.data.id), false, "not now").ok).toBe(true);
+    await turn;
+
     expect((await data.fetchCanvas()).jobs.map((candidate) => candidate.id)).toEqual([job.id]);
     expect(
       events.some(
@@ -259,13 +271,38 @@ describe("ChatOrchestrator endpoint tool approvals", () => {
           event.event === "tool" && event.data.name === "delete_job" && event.data.status === "declined",
       ),
     ).toBe(true);
-    expect(
-      events.some(
-        (event) =>
-          event.event === "tool" && event.data.name === "delete_job" && event.data.status === "ok",
-      ),
-    ).toBe(false);
     expect(events.some((event) => event.event === "canvas_dirty")).toBe(false);
+  });
+
+  it("runs the acting tool once the person approves", async () => {
+    const { data, orchestrator, job } = await seededOrchestrator();
+    stubEndpointToolCall("delete_job", { job_id: job.id });
+    const { events, onEvent } = collectEvents();
+
+    const turn = orchestrator.stream(
+      {
+        ...streamRequest("delete the job please"),
+        base_url: "https://api.example.com/v1",
+        api_key: "sk-test",
+        approvals: true,
+      },
+      onEvent,
+    );
+
+    await vi.waitFor(() => {
+      expect(events.some((event) => event.event === "approval")).toBe(true);
+    });
+    const approval = events.find((event) => event.event === "approval");
+    expect(orchestrator.resolveApproval(String(approval?.data.id), true).ok).toBe(true);
+    await turn;
+
+    expect((await data.fetchCanvas()).jobs).toHaveLength(0);
+    expect(events.some((event) => event.event === "canvas_dirty")).toBe(true);
+  });
+
+  it("reports an approval id that is not waiting instead of faking success", async () => {
+    const { orchestrator } = await seededOrchestrator();
+    expect(orchestrator.resolveApproval("ap-404", true).ok).toBe(false);
   });
 
   it("still executes a read tool when approvals are on", async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { BREAKPOINTS, SHELL_MOBILE_QUERY } from "../lib/breakpoints";
 import themeCss from "./theme.css?raw";
 
 /**
@@ -302,5 +303,29 @@ describe("mobile first-impression layout", () => {
     expect(block).toContain("env(safe-area-inset-top, 0px)");
     expect(block).toContain(".bar__brand");
     expect(block).toContain("white-space: nowrap");
+  });
+});
+
+describe("the mobile breakpoint contract (#578)", () => {
+  it("names the three widths in the stylesheet header", () => {
+    expect(themeCss).toContain("--shell-mobile: 1023px");
+    expect(themeCss).toContain("--compact: 640px");
+    expect(themeCss).toContain("--small-phone: 390px");
+    expect(themeCss).toContain(`--shell-mobile: ${BREAKPOINTS.shellMobile}px`);
+    expect(themeCss).toContain(`--compact: ${BREAKPOINTS.compact}px`);
+    expect(themeCss).toContain(`--small-phone: ${BREAKPOINTS.smallPhone}px`);
+  });
+
+  it("keeps the shell query and the stylesheet widths in sync", () => {
+    expect(SHELL_MOBILE_QUERY).toBe(`(max-width: ${BREAKPOINTS.shellMobile}px)`);
+    expect(themeCss).toContain(`(max-width: ${BREAKPOINTS.compact}px)`);
+    expect(themeCss).toContain(`(max-width: ${BREAKPOINTS.smallPhone}px)`);
+  });
+
+  it("turns the shell into a column and styles the bottom bar", () => {
+    expect(themeCss).toContain(".shell--mobile {");
+    expect(themeCss).toContain(".mobile-bottom-nav {");
+    expect(themeCss).toContain(".mobile-bottom-nav__item {");
+    expect(themeCss).toContain("min-height: 44px");
   });
 });

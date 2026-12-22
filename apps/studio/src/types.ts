@@ -378,7 +378,7 @@ export interface SharedArtifactPayload {
   kind: SharedArtifactKind;
   expires_at: string;
   generated_at: string;
-  source: "local" | "mcp" | "seed";
+  source: CanvasData["source"];
   /** The job context a landscape names; absent for a vision. */
   jobs?: Job[];
   outcomes?: Outcome[];
