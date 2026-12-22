@@ -125,6 +125,11 @@ from agentic_odi_core.history import (
     outcome_delta,
     outcome_history,
 )
+from agentic_odi_core.job_statements import (
+    JOB_STATEMENT_EXAMPLE,
+    JOB_STATEMENT_FORMAT,
+    massage_job_statement,
+)
 from agentic_odi_core.logging import configure_logging
 from agentic_odi_core.mapping import (
     HeuristicProposalStrategy,
@@ -750,6 +755,9 @@ __all__ = [
     "format_opportunity_score_insight",
     "generate_steve_jobs_response",
     "importance_decile",
+    "JOB_STATEMENT_EXAMPLE",
+    "JOB_STATEMENT_FORMAT",
+    "massage_job_statement",
     "missing_stages",
     "interview_not_found",
     "import_outcomes",

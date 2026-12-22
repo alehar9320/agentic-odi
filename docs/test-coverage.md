@@ -309,6 +309,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/greeting.test.ts` | `apps/studio/src/lib/greeting.ts` |
 | `apps/studio/src/lib/guidance.test.ts` | `apps/studio/src/lib/guidance.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/intro.test.ts` | `apps/studio/src/lib/intro.ts`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/lib/jobStatement.test.ts` | `apps/studio/src/lib/jobStatement.ts` |
 | `apps/studio/src/lib/modelEndpoint.test.ts` | `apps/studio/src/lib/modelEndpoint.ts` |
 | `apps/studio/src/lib/odi.test.ts` | `apps/studio/src/lib/odi.ts` |
 | `apps/studio/src/lib/offlinePage.test.ts` | — no direct source pair |
@@ -499,6 +500,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `packages/core/tests/test_history.py` | `packages/core/src/agentic_odi_core/history.py`<br>`packages/core/src/agentic_odi_core/models.py` |
 | `packages/core/tests/test_intent_store.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/events.py`<br>`packages/core/src/agentic_odi_core/intent_store.py` |
 | `packages/core/tests/test_interview.py` | `packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py`<br>`packages/core/src/agentic_odi_core/transcript.py` |
+| `packages/core/tests/test_job_statements.py` | `packages/core/src/agentic_odi_core/job_statements.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py` |
 | `packages/core/tests/test_job_validation.py` | `packages/core/src/agentic_odi_core/models.py` |
 | `packages/core/tests/test_logging.py` | `packages/core/src/agentic_odi_core/logging.py` |
 | `packages/core/tests/test_memo.py` | `packages/core/src/agentic_odi_core/brief.py`<br>`packages/core/src/agentic_odi_core/memo.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/schema.py`<br>`packages/core/src/agentic_odi_core/services.py` |
@@ -647,6 +649,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/test_docs_method.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
 | `tests/test_guide_commands.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
 | `tests/test_integration_example.py` | `packages/core/src/agentic_odi_core/contract.py` |
+| `tests/test_job_statement_parity.py` | `packages/core/src/agentic_odi_core/job_statements.py`<br>`packages/core/src/agentic_odi_core/models.py` |
 | `tests/test_score_tolerance_parity.py` | `packages/core/src/agentic_odi_core/models.py` |
 | `tests/test_timeout_ceiling.py` | — no direct source pair |
 | `tests/test_tour.py` | `scripts/tour.py` |

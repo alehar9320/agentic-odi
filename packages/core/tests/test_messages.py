@@ -20,6 +20,15 @@ def test_the_guidelines_put_three_questions_before_a_score() -> None:
     assert "three questions" in TOOL_SPECS["add_outcome"].summary
 
 
+def test_the_guidelines_ask_for_the_job_statement_format() -> None:
+    """Conversational job input is rewritten, not copied, before add_job."""
+    guidelines = messages.get_odi_framework_guidelines()
+
+    assert messages.JOB_STATEMENT_FORMAT in guidelines
+    assert messages.JOB_STATEMENT_EXAMPLE in guidelines
+    assert "never store their sentence verbatim" in guidelines
+
+
 def test_framework_guidelines_cover_segmentation_and_strategy() -> None:
     """Stages 5 and 6 are in the prompt, not only in the tools."""
     guidelines = messages.get_odi_framework_guidelines()
