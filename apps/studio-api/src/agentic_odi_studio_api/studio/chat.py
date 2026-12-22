@@ -1282,7 +1282,7 @@ async def _turn_frames(
                                 timeout=MCP_TOOL_CALL_TIMEOUT_S,
                             )
                             result_str = tool_result_text(result)
-                        except TimeoutError:
+                        except (asyncio.TimeoutError, TimeoutError):
                             result_str = (
                                 f"Error calling {name}: timed out after "
                                 f"{MCP_TOOL_CALL_TIMEOUT_S:g}s"
