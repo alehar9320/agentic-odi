@@ -24,7 +24,7 @@ export const DB_NAME = "agentic-odi-studio";
  * `MIGRATIONS` entry is caught by `migrations.test.ts`, so a release can never
  * ship a bump that would throw `ConstraintError` on an existing database.
  */
-export const DB_VERSION = 7;
+export const DB_VERSION = 8;
 
 /**
  * How far the identity backfill (#1294) got, recorded in `meta`. A store is
@@ -217,10 +217,6 @@ export const MIGRATIONS: Record<number, Migration> = {
     // read-then-write inside the upgrade transaction cannot await.
   },
   7: (db) => {
-    // Notices are a persistent activity log (Activity Centre). Ordered by time
-    // so history reads render newest-first without a full scan.
-    const notices = db.createObjectStore("notices", { keyPath: "id" });
-    notices.createIndex("by-at", "at");
     // "What do customers use today?" (#1289) needs its own stores: alternatives
     // are a job-level inventory, and a link rates one alternative against one
     // outcome. The compound key makes a second link for the same pair an update.
@@ -233,6 +229,14 @@ export const MIGRATIONS: Record<number, Migration> = {
     links.createIndex("by-outcome", "outcome_id");
     links.createIndex("by-alternative", "alternative_id");
     links.createIndex("by-seq", "seq");
+  },
+  8: (db) => {
+    // Notices are a persistent activity log (Activity Centre). Ordered by time
+    // so history reads render newest-first without a full scan. This is its own
+    // step because v7 already shipped (#1289); an existing v7 database only
+    // upgrades when DB_VERSION moves past it.
+    const notices = db.createObjectStore("notices", { keyPath: "id" });
+    notices.createIndex("by-at", "at");
   },
 };
 

@@ -903,18 +903,6 @@ export class IndexedDbLocalStore implements LocalStore {
     });
   }
 
-  async deleteNotice(id: string): Promise<void> {
-    return this.write(async () => {
-      await this.db.delete("notices", id);
-    });
-  }
-
-  async clearNotices(): Promise<void> {
-    return this.write(async () => {
-      await this.db.clear("notices");
-    });
-  }
-
   close(): void {
     this.db.close();
   }

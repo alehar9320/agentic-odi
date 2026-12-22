@@ -410,8 +410,6 @@ export interface LocalStore {
   // Notices
   listNotices(): Promise<StoredNotice[]>;
   putNotice(notice: StoredNotice): Promise<void>;
-  deleteNotice(id: string): Promise<void>;
-  clearNotices(): Promise<void>;
 }
 
 /**

@@ -686,18 +686,6 @@ export class MemoryLocalStore implements LocalStore {
     });
   }
 
-  async deleteNotice(id: string): Promise<void> {
-    return this.write(async () => {
-      this.notices.delete(id);
-    });
-  }
-
-  async clearNotices(): Promise<void> {
-    return this.write(async () => {
-      this.notices.clear();
-    });
-  }
-
   close(): void {
     /* nothing to release */
   }

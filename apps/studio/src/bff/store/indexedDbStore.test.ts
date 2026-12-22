@@ -11,6 +11,8 @@ import {
   DB_VERSION,
   IDENTITY_BACKFILL_KEY,
   IDENTITY_STORES,
+  migrationSteps,
+  type StudioDb,
 } from "./migrations";
 import { MemoryLocalStore } from "./memoryStore";
 import type { LocalStore, StoredJob, StoredOutcome, StoredStep, StoredTurn } from "./types";
@@ -624,6 +626,41 @@ describe("IndexedDbLocalStore", () => {
     fresh.close();
     expect(migrated).toEqual(await schemaOf(DB_NAME, DB_VERSION));
     expect(migrated).toEqual(expectedSchema());
+  });
+
+  it("adds the notices store when an existing v7 database upgrades", async () => {
+    // Build the v7 schema main already shipped, before notices existed. Opening
+    // the current build must run the v8 step, not expect v7 to create it.
+    const v7 = await openDB<StudioDb>(DB_NAME, 7, {
+      upgrade(database, oldVersion, newVersion) {
+        for (const step of migrationSteps(oldVersion, newVersion ?? 7)) {
+          step(database);
+        }
+      },
+    });
+    expect(Array.from(v7.objectStoreNames)).not.toContain("notices");
+    v7.close();
+
+    const store = await makeStore();
+    await store.putNotice({
+      id: "notice-1",
+      severity: "info",
+      title: "Upgraded",
+      detail: "Stored after the v8 migration",
+      context: null,
+      at: "2026-01-01T00:00:00.000Z",
+      dismissed: false,
+    });
+    expect(await store.listNotices()).toHaveLength(1);
+    store.close();
+
+    const upgraded = await schemaOf(DB_NAME, DB_VERSION);
+    expect(upgraded.find((shape) => shape.store === "notices")).toEqual({
+      store: "notices",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-at"],
+    });
   });
 
   it("closes the old connection and flags a reload when another tab upgrades", async () => {
