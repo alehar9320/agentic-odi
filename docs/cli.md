@@ -481,12 +481,13 @@ Add `--json` to any command for machine-readable output.
 
 `demo` loads a labelled corpus so you can see a filled canvas before you have
 research of your own. Every row it writes carries `origin="demo"`; loading is
-additive and a second load is a no-op. `clear` removes only the `origin="demo"`
-rows and never touches your own data.
+additive and a second load is a no-op. Counts report rows inserted by that call,
+so a reload reports zero. `clear` removes only the `origin="demo"` rows and
+never touches your own data.
 
 ```bash
 agentic-odi demo load            # 1 job, 8 steps, 40 outcomes, 12 evidence rows
-agentic-odi demo load --json     # the same counts, machine-readable
+agentic-odi demo load --json     # inserted-row counts, machine-readable
 agentic-odi demo clear --yes     # remove only the sample rows
 ```
 

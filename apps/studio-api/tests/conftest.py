@@ -6,6 +6,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--update-fixtures",
+        action="store_true",
+        default=False,
+        help="Rewrite golden fixtures from the current service output.",
+    )
+
+
 @pytest.fixture(autouse=True)
 def isolate_studio_memory(tmp_path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("AGENTIC_ODI_STUDIO_DB", str(tmp_path / "studio.db"))
