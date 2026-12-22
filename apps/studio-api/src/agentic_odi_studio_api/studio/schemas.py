@@ -503,6 +503,12 @@ class ApprovalDecisionResponse(BaseModel):
     id: str
 
 
+class ChatStreamCancelResponse(BaseModel):
+    ok: bool = True
+    assistant_id: str
+    cancelled: bool
+
+
 class AddConnectorRequest(BaseModel):
     name: str | None = None
     preset: str | None = None
