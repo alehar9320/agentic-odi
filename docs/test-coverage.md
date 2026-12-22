@@ -540,7 +540,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `packages/core/tests/test_router.py` | `packages/core/src/agentic_odi_core/router.py`<br>`packages/core/src/agentic_odi_core/steve_jobs.py` |
 | `packages/core/tests/test_schedule.py` | `packages/core/src/agentic_odi_core/schedule.py` |
 | `packages/core/tests/test_scheduled_work.py` | `packages/core/src/agentic_odi_core/schedule.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
-| `packages/core/tests/test_schema.py` | `packages/core/src/agentic_odi_core/schema.py` |
+| `packages/core/tests/test_schema.py` | `packages/core/src/agentic_odi_core/models.py` |
 | `packages/core/tests/test_schema_version.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/intent_store.py`<br>`packages/core/src/agentic_odi_core/migrations.py` |
 | `packages/core/tests/test_score_history.py` | `packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py`<br>`packages/core/src/agentic_odi_core/sqlite_repository.py` |
 | `packages/core/tests/test_search.py` | `packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/repository.py`<br>`packages/core/src/agentic_odi_core/services.py` |
