@@ -156,10 +156,8 @@ def test_load_baseline_unreadable_file_reports_permission_not_parse(monkeypatch,
 
 
 def test_an_unreadable_file_names_permissions_not_parsing(monkeypatch, tmp_path):
-    if (
-        sys.platform == "win32" or os.geteuid() == 0
-    ):  # pragma: no cover - chmod does not deny reads on Windows or as root
-        pytest.skip("chmod cannot deny reads on Windows or as root")
+    if sys.platform == "win32":  # pragma: no cover - chmod does not deny reads on Windows
+        pytest.skip("chmod cannot deny reads on Windows")
     _isolate(monkeypatch, tmp_path)
     target = profile.baseline_file()
     target.parent.mkdir(parents=True)
@@ -289,6 +287,36 @@ def test_llm_profile_a_non_dict_mapping_root_is_refused():
 def test_llm_profile_with_no_known_keys_is_refused():
     with pytest.raises(ValueError, match="base_urll"):
         profile.LLMProfile.from_dict({"base_urll": "https://example.com"})
+
+
+def test_load_baseline_with_no_known_keys_is_a_profile_file_error(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    target = profile.baseline_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text('{"product_nam": "Acme"}')
+
+    with pytest.raises(profile.ProfileFileError, match="product_nam"):
+        profile.load_baseline()
+
+
+def test_load_baseline_with_non_object_json_is_a_profile_file_error(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    target = profile.baseline_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("[]")
+
+    with pytest.raises(profile.ProfileFileError, match="expected a dict, got list"):
+        profile.load_baseline()
+
+
+def test_load_llm_profile_with_no_known_keys_is_a_profile_file_error(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    target = profile.llm_profile_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text('{"base_urll": "https://example.com"}')
+
+    with pytest.raises(profile.ProfileFileError, match="base_urll"):
+        profile.load_llm_profile()
 
 
 def test_from_dict_accepts_known_keys(monkeypatch, tmp_path):

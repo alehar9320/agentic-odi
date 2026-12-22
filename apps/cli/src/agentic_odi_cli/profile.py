@@ -17,8 +17,6 @@ log = logging.getLogger(__name__)
 
 app = typer.Typer(name="profile", help="Profile management commands")
 
-log = logging.getLogger(__name__)
-
 BASELINE_FILE_NAME = "baseline.json"
 BASELINE_BACKUP_KEEP = 5
 
@@ -30,7 +28,8 @@ def _split_known_keys(cls: type, d: object, label: str) -> dict:
     the dropped keys are named once at DEBUG instead of failing the load. A
     mapping where *nothing* is known is not a newer file, it is a typo or a
     foreign file, and an all-defaults profile from it would look loaded — that
-    case names the dropped keys and raises at normal log level, as before.
+    case names the dropped keys in the error and raises instead of returning
+    defaults.
     """
     if not isinstance(d, dict):
         raise TypeError(f"{cls.__name__}.from_dict: expected a dict, got {type(d).__name__}")
@@ -48,7 +47,7 @@ def _split_known_keys(cls: type, d: object, label: str) -> dict:
 
 
 class ProfileFileError(ValueError):
-    """A profile file could not be read or parsed, with the reason named.
+    """A profile file could not be read, parsed, or validated, with the reason named.
 
     Subclasses ValueError so existing `except ValueError` handlers keep working.
     """
@@ -161,14 +160,19 @@ def _migrate_legacy_baseline(cfg_dir: Path) -> None:
 def load_baseline() -> Baseline | None:
     """Load the baseline file, returning None if it does not exist.
 
-    Raises ProfileFileError naming the path and whether reading or parsing failed.
+    Raises ProfileFileError naming the path and whether reading, parsing, or
+    validating failed.
     """
     cfg_dir = config_dir()
     _migrate_legacy_baseline(cfg_dir)
     target = cfg_dir / BASELINE_FILE_NAME
     if not target.exists():
         return None
-    return Baseline.from_dict(_read_json_object(target))
+    data = _read_json_object(target)
+    try:
+        return Baseline.from_dict(data)
+    except (TypeError, ValueError) as exc:
+        raise ProfileFileError(f"{target} is not a valid profile: {exc}") from exc
 
 
 def save_baseline(b: Baseline) -> Path:
@@ -285,11 +289,17 @@ def llm_profile_exists() -> bool:
 def load_llm_profile() -> LLMProfile | None:
     """Load the LLM profile file, returning None if it does not exist.
 
-    Raises ProfileFileError naming the path and whether reading or parsing failed.
+    Raises ProfileFileError naming the path and whether reading, parsing, or
+    validating failed.
     """
     if not llm_profile_exists():
         return None
-    return LLMProfile.from_dict(_read_json_object(llm_profile_file()))
+    target = llm_profile_file()
+    data = _read_json_object(target)
+    try:
+        return LLMProfile.from_dict(data)
+    except (TypeError, ValueError) as exc:
+        raise ProfileFileError(f"{target} is not a valid profile: {exc}") from exc
 
 
 def load_llm_config_dict() -> dict[str, str]:
