@@ -414,7 +414,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio-api/tests/test_studio_outcome_value.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_studio_paths.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/paths.py` |
 | `apps/studio-api/tests/test_studio_pillar3_routes.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
-| `apps/studio-api/tests/test_studio_probes.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/probes.py` |
+| `apps/studio-api/tests/test_studio_probes.py` | `apps/cli/src/agentic_odi_cli/paths.py`<br>`apps/cli/src/agentic_odi_cli/profile.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/probes.py` |
 | `apps/studio-api/tests/test_studio_proposals.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_studio_provenance.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`packages/core/src/agentic_odi_core/extraction.py` |
 | `apps/studio-api/tests/test_studio_review_and_bets.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |

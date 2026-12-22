@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 from dataclasses import dataclass
@@ -11,6 +12,8 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+
+log = logging.getLogger(__name__)
 
 app = typer.Typer(name="profile", help="Profile management commands")
 
@@ -113,20 +116,46 @@ def baseline_exists() -> bool:
     return baseline_file().exists()
 
 
+def _migrate_legacy_baseline(cfg_dir: Path) -> None:
+    """Move a legacy baseline from ``~/agentic-odi`` to the shared config dir.
+
+    The CLI previously wrote ``baseline.json`` under ``~/agentic-odi`` while
+    every other component reads ``~/.config/agentic-odi``. Carry the old file
+    over before the first read or save so a configured profile is not silently
+    abandoned. Only moves when the legacy file exists and the current location
+    does not, so a newer profile is never clobbered.
+    """
+    legacy = Path.home() / "agentic-odi" / BASELINE_FILE_NAME
+    current = cfg_dir / BASELINE_FILE_NAME
+    if not legacy.exists() or current.exists():
+        return
+    try:
+        current.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(legacy, current)
+    except OSError as exc:
+        log.warning("Could not migrate legacy baseline from %s to %s: %s", legacy, current, exc)
+        return
+    log.info("Migrated legacy baseline from %s to %s", legacy, current)
+
+
 def load_baseline() -> Baseline | None:
     """Load the baseline file, returning None if it does not exist.
 
     Raises ProfileFileError naming the path and whether reading or parsing failed.
     """
-    if not baseline_exists():
+    cfg_dir = config_dir()
+    _migrate_legacy_baseline(cfg_dir)
+    target = cfg_dir / BASELINE_FILE_NAME
+    if not target.exists():
         return None
-    return Baseline.from_dict(_read_json_object(baseline_file()))
+    return Baseline.from_dict(_read_json_object(target))
 
 
 def save_baseline(b: Baseline) -> Path:
     """Save the baseline atomically, setting created_at ISO-8601 UTC when None."""
     cfg_dir = config_dir()
     cfg_dir.mkdir(parents=True, exist_ok=True)
+    _migrate_legacy_baseline(cfg_dir)
     b = (
         b
         if b.created_at is not None
