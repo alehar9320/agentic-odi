@@ -414,4 +414,67 @@ describe("IntroConversation", () => {
       }),
     );
   });
+
+  it("creates a real job instead of updating a retained starter REF-* job_id after leaving reference mode", async () => {
+    harness.state.brief = {
+      product_name: "Hourly expert",
+      target_user: CUSTOMER,
+      job_statement: WIN,
+      core_problem: FRICTION,
+      job_id: "REF-yc-rfs-hourly-expert-JOB",
+      starter_reference: undefined,
+    };
+    harness.state.canvas = {
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      source: "browser",
+      provenance: { kind: "empty", reason: "local_store_empty", generated_at: "2027-01-01T00:00:00.000Z" },
+    };
+    render(<IntroConversation />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Looks like me" }));
+
+    await waitFor(() => expect(harness.state.saveBrief).toHaveBeenCalledTimes(1));
+    expect(harness.state.updateJob).not.toHaveBeenCalled();
+    expect(harness.state.createJob).toHaveBeenCalledWith(
+      expect.objectContaining({ name: WIN }),
+    );
+    expect(harness.state.saveBrief).toHaveBeenCalledWith(
+      expect.objectContaining({ job_id: "JOB-1" }),
+    );
+  });
+
+  it("preserves updateJob for an existing non-starter user job on the live canvas", async () => {
+    harness.state.brief = {
+      product_name: "Deploy tool",
+      target_user: CUSTOMER,
+      job_statement: WIN,
+      core_problem: FRICTION,
+      job_id: "JOB-USER-42",
+    };
+    harness.state.canvas = {
+      jobs: [{ id: "JOB-USER-42", name: "Earlier job name" }],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      source: "local",
+      provenance: { kind: "live", reason: "local", generated_at: "2027-01-01T00:00:00.000Z" },
+    };
+    seedDraft(COMPLETE);
+    render(<IntroConversation />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Looks like me" }));
+
+    await waitFor(() => expect(harness.state.saveBrief).toHaveBeenCalledTimes(1));
+    expect(harness.state.createJob).not.toHaveBeenCalled();
+    expect(harness.state.updateJob).toHaveBeenCalledWith(
+      "JOB-USER-42",
+      expect.objectContaining({ name: WIN }),
+    );
+    expect(harness.state.saveBrief).toHaveBeenCalledWith(
+      expect.objectContaining({ job_id: "JOB-USER-42" }),
+    );
+  });
 });

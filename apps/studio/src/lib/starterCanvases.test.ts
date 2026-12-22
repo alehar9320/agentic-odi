@@ -7,13 +7,20 @@ import { opportunityScore } from "./odi";
 import {
   STARTER_CANVAS_GENERATED_AT,
   STARTER_STEP_STAGES,
+  addStarterOutcome,
+  addStarterStep,
   canLoadStarterCanvas,
   isStarterCanvas,
+  isStarterCanvasFor,
+  promoteStarterEvidence,
   removeStarterRecord,
   resolveStarterCanvas,
   starterCanvasFor,
   starterCanvases,
   starterRecordIdsFor,
+  updateStarterJob,
+  updateStarterOutcome,
+  updateStarterStep,
 } from "./starterCanvases";
 import { STARTER_REFERENCES } from "./starterReferences";
 
@@ -160,10 +167,48 @@ describe("starter canvases", () => {
       }),
     ).toBe(false);
     expect(canLoadStarterCanvas({ ...starter, source: "mcp", provenance: undefined })).toBe(false);
+    expect(
+      canLoadStarterCanvas({
+        jobs: [],
+        steps: [],
+        outcomes: [],
+        evidence: [
+          {
+            id: "EV-USER-1",
+            name: "Unlinked user quote",
+            content: "Kept after deleting the last job",
+            job_id: null,
+          },
+        ],
+        source: "browser",
+        provenance: {
+          kind: "live",
+          reason: "local_store",
+          generated_at: STARTER_CANVAS_GENERATED_AT,
+          record_counts: { jobs: 0, steps: 0, outcomes: 0, evidence: 1 },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      canLoadStarterCanvas({
+        jobs: [],
+        steps: [],
+        outcomes: [{ id: "O-USER-1", statement: "User outcome" }],
+        evidence: [],
+        source: "browser",
+        provenance: {
+          kind: "live",
+          reason: "local_store",
+          generated_at: STARTER_CANVAS_GENERATED_AT,
+          record_counts: { jobs: 0, steps: 0, outcomes: 1, evidence: 0 },
+        },
+      }),
+    ).toBe(false);
   });
 
   it("identifies starter canvases and resolves them only when no user jobs exist", () => {
     const reference = STARTER_REFERENCES[0];
+    const otherReference = STARTER_REFERENCES[1];
     const starter = starterCanvasFor(reference.id) as CanvasData;
     const emptyLive: CanvasData = {
       jobs: [],
@@ -196,6 +241,8 @@ describe("starter canvases", () => {
     };
 
     expect(isStarterCanvas(starter)).toBe(true);
+    expect(isStarterCanvasFor(starter, reference.id)).toBe(true);
+    expect(isStarterCanvasFor(starter, otherReference.id)).toBe(false);
     expect(
       isStarterCanvas({
         ...starter,
@@ -211,6 +258,12 @@ describe("starter canvases", () => {
     expect(resolveStarterCanvas(emptyLive, reference.id)).toEqual(starter);
     expect(resolveStarterCanvas(userLive, reference.id)).toBe(userLive);
     expect(resolveStarterCanvas(emptyLive, "REF-unknown")).toBe(emptyLive);
+
+    const modified = removeStarterRecord(starter, "outcome", starter.outcomes[0].id!);
+    expect(resolveStarterCanvas(emptyLive, reference.id, modified)).toBe(modified);
+    expect(resolveStarterCanvas(emptyLive, otherReference.id, modified)).toEqual(
+      starterCanvasFor(otherReference.id),
+    );
   });
 
   it("removes starter records in memory and updates provenance counts", () => {
@@ -225,5 +278,54 @@ describe("starter canvases", () => {
     expect(withoutJob.steps).toEqual([]);
     expect(withoutJob.outcomes).toEqual([]);
     expect(withoutJob.evidence).toEqual([]);
+    expect(isStarterCanvasFor(withoutJob, reference.id)).toBe(true);
+  });
+
+  it("mutates starter records in memory while preserving seed provenance", () => {
+    const reference = STARTER_REFERENCES[0];
+    const starter = starterCanvasFor(reference.id) as CanvasData;
+    const jobId = starter.jobs[0].id;
+    const stepId = starter.steps[0].id!;
+    const outcomeId = starter.outcomes[0].id!;
+    const evidenceId = starter.evidence![0].id;
+
+    const jobUpdated = updateStarterJob(starter, jobId, { name: "Renamed starter job" })!;
+    expect(jobUpdated.jobs[0].name).toBe("Renamed starter job");
+    expect(jobUpdated.source).toBe("seed");
+    expect(jobUpdated.provenance?.reason).toBe("starter_reference");
+
+    const stepAdded = addStarterStep(jobUpdated, { job_id: jobId, name: "Extra step", order: 9 })!;
+    expect(stepAdded.steps).toHaveLength(starter.steps.length + 1);
+    expect(stepAdded.provenance?.record_counts.steps).toBe(starter.steps.length + 1);
+
+    const stepUpdated = updateStarterStep(stepAdded, stepId, { name: "Edited step", order: 10 })!;
+    expect(stepUpdated.steps.find((step) => step.id === stepId)?.name).toBe("Edited step");
+    expect(stepUpdated.steps.at(-1)?.id).toBe(stepId);
+
+    const outcomeAdded = addStarterOutcome(stepUpdated, {
+      job_id: jobId,
+      statement: "Minimize the time to review when urgent",
+      importance: 9,
+      satisfaction: 3,
+    })!;
+    expect(outcomeAdded.outcome.opportunity_score).toBe(15);
+    expect(outcomeAdded.canvas.outcomes).toHaveLength(starter.outcomes.length + 1);
+    expect(outcomeAdded.canvas.provenance?.record_counts.outcomes).toBe(starter.outcomes.length + 1);
+
+    const outcomeUpdated = updateStarterOutcome(outcomeAdded.canvas, outcomeId, {
+      importance: 7,
+      satisfaction: 5,
+    })!;
+    expect(outcomeUpdated.outcome.opportunity_score).toBe(9);
+
+    const promoted = promoteStarterEvidence(outcomeUpdated.canvas, evidenceId, {
+      target: "outcome",
+      job_id: jobId,
+      statement: "Promoted outcome",
+      importance: 8,
+      satisfaction: 4,
+    })!;
+    expect(promoted.outcomes).toHaveLength(outcomeUpdated.canvas.outcomes.length + 1);
+    expect(promoted.source).toBe("seed");
   });
 });

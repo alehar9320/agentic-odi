@@ -4129,4 +4129,167 @@ describe("StudioContext starter canvases (#1393)", () => {
     expect(result.current.canvas?.jobs[0].id).toBe("JOB-USER-1");
     expect(isSimulatedCanvas(result.current.canvas)).toBe(false);
   });
+
+  it("handles starter record mutations locally in state and localStorage while preserving seed provenance", async () => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/canvas")) {
+        return json({
+          jobs: [],
+          steps: [],
+          outcomes: [],
+          evidence: [],
+          source: "browser",
+          provenance: { kind: "empty", reason: "local_store_empty", generated_at: "2027-01-01T00:00:00.000Z" },
+        });
+      }
+      return route(input, init);
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    act(() => {
+      result.current.saveBrief({
+        product_name: "Hourly expert",
+        target_user: "New rep",
+        job_statement: "Turn an ordinary worker into an expert with AI.",
+        core_problem: "Credentials are the bottleneck",
+        job_id: "REF-yc-rfs-hourly-expert-JOB",
+        starter_reference: {
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      });
+    });
+
+    const starterJobId = result.current.canvas!.jobs[0].id;
+    const starterStepId = result.current.canvas!.steps[0].id!;
+    const starterOutcomeId = result.current.canvas!.outcomes[0].id!;
+    const starterEvidenceId = result.current.canvas!.evidence![0].id;
+
+    fetchSpy.mockClear();
+
+    await act(async () => {
+      await result.current.updateJob(starterJobId, { name: "Edited starter job" });
+      await result.current.updateStep(starterStepId, { name: "Edited starter step", order: 2 });
+      await result.current.addStep({ job_id: starterJobId, name: "Added starter step", order: 9 });
+      await result.current.addOutcome({
+        job_id: starterJobId,
+        statement: "Minimize the time to onboard when urgent",
+        importance: 9,
+        satisfaction: 3,
+      });
+      await result.current.updateOutcome(starterOutcomeId, {
+        statement: "Updated starter outcome",
+        importance: 8,
+        satisfaction: 4,
+      });
+      await result.current.scoreOutcome({
+        outcome_id: starterOutcomeId,
+        importance: 7,
+        satisfaction: 2,
+      });
+      await result.current.promoteEvidence(starterEvidenceId, {
+        target: "outcome",
+        job_id: starterJobId,
+        statement: "Promoted starter evidence",
+        importance: 8,
+        satisfaction: 4,
+      });
+    });
+
+    expect(result.current.canvas?.jobs[0].name).toBe("Edited starter job");
+    expect(result.current.canvas?.steps.some((s) => s.name === "Edited starter step")).toBe(true);
+    expect(result.current.canvas?.steps.some((s) => s.name === "Added starter step")).toBe(true);
+    expect(result.current.canvas?.outcomes).toHaveLength(8);
+    expect(result.current.canvas?.outcomes[0]).toMatchObject({
+      id: starterOutcomeId,
+      statement: "Updated starter outcome",
+      importance: 7,
+      satisfaction: 2,
+      opportunity_score: 12,
+    });
+    expect(result.current.canvas?.source).toBe("seed");
+    expect(result.current.canvas?.provenance?.reason).toBe("starter_reference");
+    expect(result.current.toasts.some((t) => t.kind === "error")).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem("studio.canvas") ?? "{}") as {
+      source?: string;
+      jobs?: Array<{ name?: string }>;
+      outcomes?: unknown[];
+    };
+    expect(stored.source).toBe("seed");
+    expect(stored.jobs?.[0]?.name).toBe("Edited starter job");
+    expect(stored.outcomes).toHaveLength(8);
+
+    const writeUrls = fetchSpy.mock.calls.map(([input]) => String(input));
+    expect(writeUrls.some((url) => url.includes("/api/jobs") || url.includes("/api/steps") || url.includes("/api/outcomes") || url.includes("/api/evidence"))).toBe(false);
+  });
+
+  it("preserves deleted and edited starter records across refreshCanvas when store is empty", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({
+            jobs: [],
+            steps: [],
+            outcomes: [],
+            evidence: [],
+            source: "browser",
+            provenance: { kind: "empty", reason: "local_store_empty", generated_at: "2027-01-01T00:00:00.000Z" },
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    act(() => {
+      result.current.saveBrief({
+        product_name: "Hourly expert",
+        target_user: "New rep",
+        job_statement: "Turn an ordinary worker into an expert with AI.",
+        core_problem: "Credentials are the bottleneck",
+        job_id: "REF-yc-rfs-hourly-expert-JOB",
+        starter_reference: {
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      });
+    });
+
+    const deletedOutcomeId = result.current.canvas!.outcomes[0].id!;
+    await act(async () => {
+      await result.current.deleteOutcome(deletedOutcomeId);
+      await result.current.updateJob("REF-yc-rfs-hourly-expert-JOB", { name: "Kept across refresh" });
+    });
+    expect(result.current.canvas?.outcomes).toHaveLength(5);
+
+    await act(async () => {
+      await result.current.refreshCanvas();
+    });
+
+    expect(result.current.canvas?.outcomes).toHaveLength(5);
+    expect(result.current.canvas?.outcomes.some((o) => o.id === deletedOutcomeId)).toBe(false);
+    expect(result.current.canvas?.jobs[0].name).toBe("Kept across refresh");
+  });
 });

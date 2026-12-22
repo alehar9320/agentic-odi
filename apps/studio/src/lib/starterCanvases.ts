@@ -1,6 +1,6 @@
-import type { CanvasData, Evidence, Job, Outcome, Step } from "../types";
+import type { AddOutcomePayload, CanvasData, Evidence, Job, Outcome, Step } from "../types";
 import { isSimulatedCanvas } from "./canvasProvenance";
-import { opportunityScore } from "./odi";
+import { confidenceWeightedInputs, opportunityScore } from "./odi";
 import { STARTER_REFERENCES, starterReferenceById, type StarterReference } from "./starterReferences";
 
 /**
@@ -433,6 +433,7 @@ export function starterCanvasFor(referenceId: string): CanvasData | null {
       kind: "seed",
       reason: STARTER_CANVAS_REASON,
       generated_at: STARTER_CANVAS_GENERATED_AT,
+      reference_id: reference.id,
       record_counts: {
         jobs: 1,
         steps: steps.length,
@@ -468,14 +469,20 @@ export function starterRecordIdsFor(referenceId: string): Array<{
  * Whether a starter canvas may be loaded over the canvas already on screen.
  *
  * It may when there is nothing to lose: no canvas at all, a simulated canvas, or
- * a canvas holding no jobs. A canvas with any job of the person's own is never
- * overwritten by picking a reference.
+ * a canvas holding no user jobs, outcomes, or evidence. A live canvas with any
+ * user-created job, outcome, or unlinked evidence is never overwritten by
+ * picking a reference.
  */
 export function canLoadStarterCanvas(canvas: CanvasData | null | undefined): boolean {
   if (!canvas) {
     return true;
   }
-  return isSimulatedCanvas(canvas) || canvas.jobs.length === 0;
+  return (
+    isSimulatedCanvas(canvas) ||
+    (canvas.jobs.length === 0 &&
+      canvas.outcomes.length === 0 &&
+      (canvas.evidence ?? []).length === 0)
+  );
 }
 
 /**
@@ -490,17 +497,106 @@ export function isStarterCanvas(canvas: CanvasData | null | undefined): boolean 
 }
 
 /**
+ * Whether a canvas is a starter-reference canvas belonging to `referenceId`.
+ * Checks `provenance.reference_id` first (so even a starter canvas whose
+ * records were all deleted stays recognized) and falls back to the
+ * `REF-<slug>-` record ID prefix for older cached snapshots.
+ */
+export function isStarterCanvasFor(
+  canvas: CanvasData | null | undefined,
+  referenceId: string | null | undefined,
+): boolean {
+  if (!canvas || !referenceId || !isStarterCanvas(canvas)) {
+    return false;
+  }
+  if (canvas.provenance?.reference_id) {
+    return canvas.provenance.reference_id === referenceId;
+  }
+  const prefix = `${referenceId}-`;
+  return (
+    canvas.jobs.some((row) => row.id.startsWith(prefix)) ||
+    canvas.steps.some((row) => row.id?.startsWith(prefix)) ||
+    canvas.outcomes.some((row) => row.id?.startsWith(prefix)) ||
+    (canvas.evidence ?? []).some((row) => row.id.startsWith(prefix))
+  );
+}
+
+/**
  * Overlay a starter-reference canvas when the fetched/current canvas holds no
- * user-created work. A live canvas with any user job is returned untouched.
+ * user-created work. A live canvas with any user job, outcome, or evidence is
+ * returned untouched. When `retainedCanvas` already holds a modified starter
+ * snapshot for the same `starterReferenceId`, that snapshot is retained instead
+ * of regenerating a fresh starter canvas.
  */
 export function resolveStarterCanvas(
   canvas: CanvasData,
   starterReferenceId: string | null | undefined,
+  retainedCanvas?: CanvasData | null,
 ): CanvasData {
   if (!starterReferenceId || !canLoadStarterCanvas(canvas)) {
     return canvas;
   }
+  if (retainedCanvas && isStarterCanvasFor(retainedCanvas, starterReferenceId)) {
+    return retainedCanvas;
+  }
   return starterCanvasFor(starterReferenceId) ?? canvas;
+}
+
+function withStarterCounts(
+  canvas: CanvasData,
+  next: {
+    jobs?: Job[];
+    steps?: Step[];
+    outcomes?: Outcome[];
+    evidence?: Evidence[];
+  },
+): CanvasData {
+  const jobs = next.jobs ?? canvas.jobs;
+  const steps = next.steps ?? canvas.steps;
+  const outcomes = next.outcomes ?? canvas.outcomes;
+  const evidence = next.evidence ?? canvas.evidence ?? [];
+  return {
+    ...canvas,
+    source: "seed",
+    jobs,
+    steps,
+    outcomes,
+    evidence,
+    ...(canvas.provenance
+      ? {
+          provenance: {
+            ...canvas.provenance,
+            record_counts: {
+              jobs: jobs.length,
+              steps: steps.length,
+              outcomes: outcomes.length,
+              evidence: evidence.length,
+            },
+          },
+        }
+      : {}),
+  };
+}
+
+function nextStarterRecordId(canvas: CanvasData, suffix: "JOB" | "STP" | "O"): string {
+  const prefix = canvas.provenance?.reference_id ?? "REF-custom";
+  const existing = new Set<string>([
+    ...canvas.jobs.map((row) => row.id),
+    ...canvas.steps.map((row) => row.id ?? ""),
+    ...canvas.outcomes.map((row) => row.id ?? ""),
+  ]);
+  let index =
+    suffix === "JOB"
+      ? canvas.jobs.length + 1
+      : suffix === "STP"
+        ? canvas.steps.length + 1
+        : canvas.outcomes.length + 1;
+  let candidate = `${prefix}-${suffix}-${index}`;
+  while (existing.has(candidate)) {
+    index += 1;
+    candidate = `${prefix}-${suffix}-${index}`;
+  }
+  return candidate;
 }
 
 /**
@@ -536,26 +632,175 @@ export function removeStarterRecord(
         : kind === "step"
           ? existingEvidence.filter((row) => row.step_id !== id)
           : existingEvidence.filter((row) => row.outcome_id !== id);
-  return {
-    ...canvas,
-    jobs,
-    steps,
-    outcomes,
-    evidence,
-    ...(canvas.provenance
+  return withStarterCounts(canvas, { jobs, steps, outcomes, evidence });
+}
+
+/** Update a starter job in memory, preserving seed provenance. */
+export function updateStarterJob(
+  canvas: CanvasData,
+  jobId: string,
+  payload: { name?: string; description?: string },
+): CanvasData | null {
+  if (!canvas.jobs.some((job) => job.id === jobId)) {
+    return null;
+  }
+  const jobs = canvas.jobs.map((job) =>
+    job.id === jobId
       ? {
-          provenance: {
-            ...canvas.provenance,
-            record_counts: {
-              jobs: jobs.length,
-              steps: steps.length,
-              outcomes: outcomes.length,
-              evidence: evidence.length,
-            },
-          },
+          ...job,
+          name: payload.name === undefined ? job.name : payload.name.trim(),
+          description:
+            payload.description === undefined ? job.description : payload.description.trim(),
         }
-      : {}),
+      : job,
+  );
+  return withStarterCounts(canvas, { jobs });
+}
+
+/** Add a step under a starter job in memory, keeping steps ordered. */
+export function addStarterStep(
+  canvas: CanvasData,
+  payload: { job_id: string; name: string; order: number },
+): CanvasData | null {
+  if (!canvas.jobs.some((job) => job.id === payload.job_id)) {
+    return null;
+  }
+  const step: Step = {
+    id: nextStarterRecordId(canvas, "STP"),
+    job_id: payload.job_id,
+    name: payload.name.trim(),
+    order: payload.order,
+    stage: STARTER_STEP_STAGES[payload.order - 1] ?? null,
   };
+  const steps = [...canvas.steps, step].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  return withStarterCounts(canvas, { steps });
+}
+
+/** Update a starter step's name or order in memory, keeping steps ordered. */
+export function updateStarterStep(
+  canvas: CanvasData,
+  stepId: string,
+  payload: { name?: string; order?: number },
+): CanvasData | null {
+  if (!canvas.steps.some((step) => step.id === stepId)) {
+    return null;
+  }
+  const steps = canvas.steps
+    .map((step) =>
+      step.id === stepId
+        ? {
+            ...step,
+            name: payload.name === undefined ? step.name : payload.name.trim(),
+            order: payload.order === undefined ? step.order : payload.order,
+          }
+        : step,
+    )
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  return withStarterCounts(canvas, { steps });
+}
+
+/** Add an outcome under a starter job in memory, computing its opportunity score. */
+export function addStarterOutcome(
+  canvas: CanvasData,
+  payload: Omit<AddOutcomePayload, "mcp_url">,
+): { canvas: CanvasData; outcome: Outcome } | null {
+  if (!canvas.jobs.some((job) => job.id === payload.job_id)) {
+    return null;
+  }
+  const outcome: Outcome = {
+    id: nextStarterRecordId(canvas, "O"),
+    job_id: payload.job_id,
+    step_id: null,
+    statement: payload.statement.trim(),
+    importance: payload.importance,
+    satisfaction: payload.satisfaction,
+    opportunity_score: opportunityScore(payload.importance, payload.satisfaction),
+    importance_n: payload.importance_n ?? null,
+    satisfaction_n: payload.satisfaction_n ?? null,
+    score_method: payload.score_method ?? "estimate",
+  };
+  return {
+    canvas: withStarterCounts(canvas, { outcomes: [...canvas.outcomes, outcome] }),
+    outcome,
+  };
+}
+
+/** Update a starter outcome's statement or scores in memory. */
+export function updateStarterOutcome(
+  canvas: CanvasData,
+  outcomeId: string,
+  payload: { statement?: string; importance?: number | null; satisfaction?: number | null },
+): { canvas: CanvasData; outcome: Outcome } | null {
+  const existing = canvas.outcomes.find((row) => row.id === outcomeId);
+  if (!existing) {
+    return null;
+  }
+  const importance =
+    payload.importance === undefined ? (existing.importance ?? null) : payload.importance;
+  const satisfaction =
+    payload.satisfaction === undefined ? (existing.satisfaction ?? null) : payload.satisfaction;
+  const updated: Outcome = {
+    ...existing,
+    statement:
+      payload.statement === undefined ? existing.statement : payload.statement.trim(),
+    importance,
+    satisfaction,
+    opportunity_score:
+      importance !== null && satisfaction !== null
+        ? opportunityScore(importance, satisfaction)
+        : null,
+  };
+  const outcomes = canvas.outcomes.map((row) => (row.id === outcomeId ? updated : row));
+  return {
+    canvas: withStarterCounts(canvas, { outcomes }),
+    outcome: updated,
+  };
+}
+
+/** Promote a starter evidence row into a starter job or outcome in memory. */
+export function promoteStarterEvidence(
+  canvas: CanvasData,
+  evidenceId: string,
+  payload: {
+    target: "job" | "outcome";
+    job_id?: string;
+    statement?: string;
+    name?: string;
+    importance?: number;
+    satisfaction?: number;
+  },
+): CanvasData | null {
+  const evidence = (canvas.evidence ?? []).find((row) => row.id === evidenceId);
+  if (!evidence) {
+    return null;
+  }
+  if (payload.target === "job") {
+    const job: Job = {
+      id: nextStarterRecordId(canvas, "JOB"),
+      name: payload.name?.trim() || evidence.name || "Starter job",
+      description: evidence.content ?? undefined,
+    };
+    return withStarterCounts(canvas, { jobs: [...canvas.jobs, job] });
+  }
+  const targetJobId = payload.job_id ?? evidence.job_id ?? canvas.jobs[0]?.id;
+  if (!targetJobId || !canvas.jobs.some((job) => job.id === targetJobId)) {
+    return null;
+  }
+  const weighted =
+    payload.importance !== undefined && payload.satisfaction !== undefined
+      ? confidenceWeightedInputs(payload.importance, payload.satisfaction, evidence.confidence)
+      : null;
+  const outcome: Outcome = {
+    id: nextStarterRecordId(canvas, "O"),
+    job_id: targetJobId,
+    step_id: evidence.step_id ?? null,
+    statement: payload.statement?.trim() || evidence.content || evidence.name || "Starter outcome",
+    importance: weighted?.importance ?? null,
+    satisfaction: weighted?.satisfaction ?? null,
+    opportunity_score: weighted ? opportunityScore(weighted.importance, weighted.satisfaction) : null,
+    score_method: "estimate",
+  };
+  return withStarterCounts(canvas, { outcomes: [...canvas.outcomes, outcome] });
 }
 
 /** Every reference this build can build a starter canvas for. */

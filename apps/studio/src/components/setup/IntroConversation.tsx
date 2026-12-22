@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { LOCAL_BOARD_NOTE } from "../../lib/canvasProvenance";
+import { LOCAL_BOARD_NOTE, isSimulatedCanvas } from "../../lib/canvasProvenance";
 import { HELP_TEXT, type StudioCommand } from "../../lib/commands";
 import {
   INTRO_TURNS,
@@ -25,6 +25,7 @@ import {
 import { isSavePhrase } from "../../lib/setup";
 import { canLoadStarterCanvas, starterCanvasFor } from "../../lib/starterCanvases";
 import { starterReferenceById, type StarterReference } from "../../lib/starterReferences";
+import { isStarterRecordId } from "../../onboarding/sampleCleanup";
 import { useStudio } from "../../state/StudioContext";
 import { addPaletteRecent } from "../../lib/paletteRecents";
 import type { StarterReferenceMeta, StudioBrief, WorkspacePanelId } from "../../types";
@@ -456,7 +457,15 @@ export function IntroConversation() {
       // A live canvas already holds user-created jobs; never overwrite or mutate it.
       jobId = brief?.job_id ?? null;
     } else {
-      jobId = brief?.job_id ?? canvas?.jobs.find((job) => job.name === jobName)?.id ?? null;
+      const nonStarterJobs = isSimulatedCanvas(canvas) ? [] : (canvas?.jobs ?? []);
+      const candidateJobId =
+        brief?.job_id ?? nonStarterJobs.find((job) => job.name === jobName)?.id ?? null;
+      jobId =
+        candidateJobId &&
+        !isStarterRecordId(candidateJobId) &&
+        nonStarterJobs.some((job) => job.id === candidateJobId)
+          ? candidateJobId
+          : null;
       if (jobName && jobId) {
         // A job write that fails must not cost the person their context: the
         // brief is saved either way.
