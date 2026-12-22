@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   fetchExistingSolution,
@@ -21,7 +21,7 @@ import {
 } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
 import type { ExistingSolution, Evidence, Outcome, OutcomeAlternative, OutcomeInterval } from "../../types";
-import { CopyIcon } from "../icons";
+import { CheckIcon, CopyIcon } from "../icons";
 import { DetailBlock } from "../workspace/DetailBlock";
 import { ScorePopover } from "./ScorePopover";
 
@@ -55,9 +55,33 @@ export function OutcomeCard({
   const [evidence, setEvidence] = useState<Evidence[] | null>(null);
   const [evidenceError, setEvidenceError] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const statement = outcome.statement ?? "Untitled outcome";
+  // The copy button keeps its confirmation in place for a beat: a green check
+  // that pops in, so the action feels answered before the toast fades. Bind it
+  // to the copied statement so a late clipboard resolution or prop update
+  // cannot mark a newer statement as copied.
+  const [copiedStatement, setCopiedStatement] = useState<string | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statementRef = useRef(statement);
+  const copied = copiedStatement !== null && copiedStatement === statement;
+
+  useEffect(() => {
+    statementRef.current = statement;
+  }, [statement]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimer.current !== null) {
+        clearTimeout(copiedTimer.current);
+      }
+    };
+  }, []);
   // The score panel is the one place the arithmetic and its two inputs are seen
   // together, so the card opens it rather than growing a second edit surface.
   const [scorePopoverOpen, setScorePopoverOpen] = useState(startEditing);
+  // The badge opens the read-only explanation (#499); Adjust scores opens
+  // the editable panel (#500). They never share one open flag.
+  const [explainOpen, setExplainOpen] = useState(false);
   const [thesisOpen, setThesisOpen] = useState(false);
   const [rationale, setRationale] = useState("");
   // The reason recorded with the most recent accepted score change. It is
@@ -153,7 +177,6 @@ export function OutcomeCard({
       : null;
 
   const opp = outcome.opportunity_score;
-  const statement = outcome.statement ?? "Untitled outcome";
   const scored = hasScore(opp);
   const underserved = scored && isUnderserved(opp);
   const advisory = scored ? nAdvisory(outcome) : null;
@@ -197,7 +220,21 @@ export function OutcomeCard({
             {outcomeId}
           </span>
         ) : null}
-        <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
+        {outcome.id && !sample && scored ? (
+          <button
+            type="button"
+            className={`badge badge--${pill.variant} badge--button`}
+            aria-haspopup="dialog"
+            aria-expanded={explainOpen}
+            aria-controls="score-popover"
+            aria-label={`Explain score ${formatOpportunityScore(outcome.opportunity_score)} for ${statement}`}
+            onClick={() => setExplainOpen((prev) => !prev)}
+          >
+            {pill.label}
+          </button>
+        ) : (
+          <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
+        )}
         {showConfidence && (
           <button
             type="button"
@@ -337,8 +374,21 @@ export function OutcomeCard({
         </div>
       )}
 
+      {explainOpen && outcome.id ? (
+        <ScorePopover
+          outcome={outcome}
+          evidenceCount={linkedEvidence.length}
+          readOnly
+          onClose={() => setExplainOpen(false)}
+        />
+      ) : null}
+
       {scorePopoverOpen && outcome.id ? (
-        <ScorePopover outcome={outcome} onClose={() => setScorePopoverOpen(false)} />
+        <ScorePopover
+          outcome={outcome}
+          evidenceCount={linkedEvidence.length}
+          onClose={() => setScorePopoverOpen(false)}
+        />
       ) : null}
 
       <div className="card__actions">
@@ -347,18 +397,33 @@ export function OutcomeCard({
           className="quiet-action"
           aria-label="Copy outcome statement"
           title="Copy the statement"
+          data-copied={copied ? "true" : undefined}
           onClick={() => {
             if (!navigator.clipboard) {
               pushToast("error", "Could not copy the statement.");
               return;
             }
+            const targetStatement = statement;
             void navigator.clipboard
-              .writeText(statement)
-              .then(() => pushToast("success", "Copied"))
+              .writeText(targetStatement)
+              .then(() => {
+                pushToast("success", "Copied");
+                if (statementRef.current !== targetStatement) {
+                  return;
+                }
+                setCopiedStatement(targetStatement);
+                if (copiedTimer.current !== null) {
+                  clearTimeout(copiedTimer.current);
+                }
+                copiedTimer.current = setTimeout(() => {
+                  copiedTimer.current = null;
+                  setCopiedStatement(null);
+                }, 1800);
+              })
               .catch(() => pushToast("error", "Could not copy the statement."));
           }}
         >
-          <CopyIcon size={14} /> Copy
+          {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />} Copy
         </button>
         <button
           type="button"

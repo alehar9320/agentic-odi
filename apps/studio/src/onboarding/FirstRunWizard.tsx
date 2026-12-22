@@ -260,6 +260,18 @@ export function FirstRunWizard() {
     return null;
   }
 
+  // The readiness lead follows the model probe (#517): stay neutral while
+  // pending (null), confirm connection only on true, and state the shared
+  // blocked sentence on false.
+  const lead =
+    stepId === "readiness"
+      ? llmHealth.healthy === true && step.connectedLead
+        ? step.connectedLead
+        : llmHealth.healthy === false && step.blockedLead
+          ? step.blockedLead
+          : step.lead
+      : step.lead;
+
   return (
     <div className="wizard-backdrop">
       <div
@@ -303,7 +315,7 @@ export function FirstRunWizard() {
             {step.title}
           </h2>
           <p className="wizard-lead" id={leadId}>
-            {step.lead}
+            {lead}
           </p>
 
           {stepId === "welcome" ? <WelcomeStep /> : null}
