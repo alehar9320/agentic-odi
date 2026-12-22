@@ -105,3 +105,11 @@ def test_existing_loose_token_is_tightened_not_rotated(token_home) -> None:
 
     assert load_sidecar_token() == "kept-token"
     assert stat.S_IMODE(token_home.stat().st_mode) == 0o600
+
+
+def test_auth_headers_absent_when_the_token_is_undecodable(token_home) -> None:
+    """Invalid UTF-8 bytes in the token file degrade to anonymous calls everywhere."""
+    token_home.write_bytes(b"\xff\xfe\x00\x80")
+
+    assert sidecar_auth_headers("http://127.0.0.1:8000/mcp") is None
+    assert sidecar_auth_headers("https://example.com/mcp") is None

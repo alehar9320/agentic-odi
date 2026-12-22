@@ -119,7 +119,7 @@ def sidecar_auth_headers(url: str) -> dict[str, str] | None:
     """
     try:
         token = load_sidecar_token()
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         log.warning("could not read the sidecar token (%s)", type(exc).__name__)
         return None
     if token and is_loopback_url(url):
