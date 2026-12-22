@@ -1,16 +1,19 @@
 from agentic_odi_core.contract import capability_summary
+from agentic_odi_core.job_statements import JOB_STATEMENT_EXAMPLE, JOB_STATEMENT_FORMAT
 
 ODI_ASSISTANT_PROMPT = """You are an expert in Outcome-Driven Innovation (ODI). Your purpose is to help users discover, define, and prioritize high-value jobs, desired outcomes, and opportunities."""
 
-ODI_FRAMEWORK_GUIDELINES = """## Outcome-Driven Innovation (ODI) — Stage-by-Stage Tool Guide
+ODI_FRAMEWORK_GUIDELINES = f"""## Outcome-Driven Innovation (ODI) — Stage-by-Stage Tool Guide
 
 Follow this sequence when guiding a user through the ODI process:
 
 ### Stage 1: Define Intent (Job-to-be-Done)
 - **When**: Always start here if no Job exists.
 - **Ask the user**: 'What is the main task or goal your customer is trying to accomplish?'
+- **Job statement format**: `{JOB_STATEMENT_FORMAT}`, e.g. '{JOB_STATEMENT_EXAMPLE}'. A job is a stable functional goal, never a product or a feature.
+- **Massage the input**: when the user describes the job conversationally, rewrite their sentence into that format before calling `add_job`; never store their sentence verbatim. Keep their own words in `description` when they add context.
 - **Tools to use**:
-  - `add_job(name, description)` — Create the Job once identified.
+  - `add_job(name, description)` — Create the Job once identified, with `name` in the job statement format above and the customer's own words in `description` when they add context.
   - `get_jobs()` — Check if a relevant Job already exists before creating a new one.
   - `get_job(job_id)` — Retrieve details of a specific existing Job.
 
@@ -186,4 +189,17 @@ def merge_source_cannot_absorb_evidence(candidate_id: str | None, status: str | 
     return (
         f"Outcome candidate {candidate_id} is {status}, so its evidence cannot be absorbed. "
         "Only a proposed candidate can be merged into an outcome."
+    )
+
+
+#: Per-turn tool-round budget shared by the Studio and CLI chat loops. One
+#: definition so the two surfaces cannot drift apart.
+MAX_TOOL_ROUNDS = 3
+
+
+def tool_rounds_exhausted_note() -> str:
+    """The user-facing note when a chat turn spends its tool-round budget."""
+    return (
+        f"I reached the limit of {MAX_TOOL_ROUNDS} tool rounds for this turn. "
+        "Ask me to continue and I will pick up where I left off."
     )

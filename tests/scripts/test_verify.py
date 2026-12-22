@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
 import verify
 
 
@@ -55,3 +61,187 @@ def test_map_files_to_targets_release_surface_files_are_mapped():
     )
     assert targets["unmapped"] == set()
     assert targets["tests_root"] is True
+
+
+def _git_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (
+        ["init", "-q"],
+        ["config", "user.email", "t@t"],
+        ["config", "user.name", "t"],
+        ["config", "commit.gpgsign", "false"],
+    ):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    (repo / "f.py").write_text("x = 1\n")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "init"], cwd=repo, check=True, capture_output=True)
+    return repo
+
+
+def test_get_changed_files_rejects_unresolvable_base(tmp_path, monkeypatch):
+    repo = _git_repo(tmp_path)
+    monkeypatch.chdir(repo)
+    (repo / "f.py").write_text("x = 2\n")  # unstaged only — must NOT be selected
+
+    with pytest.raises(ValueError, match="no-such-ref-xyz"):
+        verify.get_changed_files("no-such-ref-xyz", "HEAD")
+
+
+def test_tiers_fail_loud_on_an_unresolvable_base(tmp_path, monkeypatch, capsys):
+    repo = _git_repo(tmp_path)
+    monkeypatch.chdir(repo)
+    calls: list[tuple] = []
+    monkeypatch.setattr(verify, "run_cmd", lambda *args, **kwargs: calls.append(args) or (0, 0.0))
+
+    assert verify.verify_changed("no-such-ref-xyz", "HEAD") == 1
+    assert verify.verify_default("no-such-ref-xyz", "HEAD") == 1
+
+    out = capsys.readouterr().out
+    assert "no-such-ref-xyz" in out
+    assert "Fetch the base ref" in out
+    assert calls == []
+
+
+def test_get_changed_files_returns_the_committed_diff(tmp_path, monkeypatch):
+    repo = _git_repo(tmp_path)
+    monkeypatch.chdir(repo)
+    (repo / "f.py").write_text("x = 2\n")
+    subprocess.run(["git", "commit", "-qam", "change"], cwd=repo, check=True, capture_output=True)
+
+    assert verify.get_changed_files("HEAD~1", "HEAD") == ["f.py"]
+
+
+def test_get_changed_files_rejects_a_failed_diff(tmp_path, monkeypatch):
+    repo = _git_repo(tmp_path)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    subprocess.run(
+        ["git", "checkout", "--orphan", "other", "-q"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    (repo / "f.py").unlink()
+    (repo / "g.py").write_text("y = 1\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "orphan"], cwd=repo, check=True, capture_output=True)
+    monkeypatch.chdir(repo)
+
+    with pytest.raises(ValueError, match="cannot diff"):
+        verify.get_changed_files(base, "HEAD")
+
+
+def test_plan_full_runs_pytest_with_auto_workers():
+    step = next(step for step in verify.plan_full() if step.name == "pytest (all)")
+
+    assert step.argv[-2:] == ("-n", "auto")
+
+
+@pytest.mark.client_process
+def test_run_cmd_enforces_the_budget_ceiling(monkeypatch):
+    monkeypatch.setattr(verify, "BUDGET_CEILING_SECONDS", 1)
+
+    code, elapsed = verify.run_cmd([sys.executable, "-c", "import time; time.sleep(5)"])
+
+    assert code == 124
+    assert elapsed < 5
+
+
+@pytest.mark.client_process
+def test_run_cmd_kills_descendants_on_timeout(tmp_path, monkeypatch):
+    marker = tmp_path / "heartbeat.log"
+    descendant = tmp_path / "descendant.py"
+    descendant.write_text(
+        "import signal, sys, time\n"
+        "from pathlib import Path\n"
+        "if sys.platform != 'win32':\n"
+        "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"with Path({str(marker)!r}).open('w') as handle:\n"
+        "    while True:\n"
+        "        handle.write('x')\n"
+        "        handle.flush()\n"
+        "        time.sleep(0.05)\n"
+    )
+    launcher = tmp_path / "launcher.py"
+    launcher.write_text(
+        "import subprocess, sys, time\n"
+        f"subprocess.Popen([sys.executable, {str(descendant)!r}])\n"
+        "time.sleep(10)\n"
+    )
+    monkeypatch.setattr(verify, "BUDGET_CEILING_SECONDS", 1)
+
+    code, elapsed = verify.run_cmd([sys.executable, str(launcher)])
+
+    assert code == 124
+    assert elapsed < 5
+    size_after_timeout = marker.stat().st_size
+    assert size_after_timeout > 0
+    time.sleep(0.4)
+    assert marker.stat().st_size == size_after_timeout
+
+
+def test_terminate_process_tree_nt_falls_back_to_kill_when_taskkill_fails(monkeypatch):
+    monkeypatch.setattr(verify.os, "name", "nt")
+    run_calls: list[dict[str, object]] = []
+
+    def fake_run(cmd, **kwargs):
+        run_calls.append({"cmd": cmd, **kwargs})
+        return subprocess.CompletedProcess(cmd, returncode=128)
+
+    monkeypatch.setattr(verify.subprocess, "run", fake_run)
+
+    class FakeProc:
+        pid = 4321
+
+        def __init__(self) -> None:
+            self.kill_calls = 0
+            self.wait_timeouts: list[object] = []
+
+        def kill(self) -> None:
+            self.kill_calls += 1
+
+        def wait(self, timeout=None) -> int:
+            self.wait_timeouts.append(timeout)
+            return 1
+
+    proc = FakeProc()
+    verify._terminate_process_tree(proc)
+
+    assert len(run_calls) == 1
+    assert run_calls[0]["cmd"] == ["taskkill", "/T", "/F", "/PID", "4321"]
+    assert run_calls[0]["timeout"] == 5
+    assert proc.kill_calls == 1
+    assert proc.wait_timeouts == [5]
+
+
+def test_terminate_process_tree_nt_bounds_wait_on_timeout(monkeypatch):
+    monkeypatch.setattr(verify.os, "name", "nt")
+    monkeypatch.setattr(
+        verify.subprocess,
+        "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, returncode=0),
+    )
+
+    class FakeProc:
+        pid = 9876
+
+        def __init__(self) -> None:
+            self.kill_calls = 0
+            self.wait_timeouts: list[object] = []
+
+        def kill(self) -> None:
+            self.kill_calls += 1
+
+        def wait(self, timeout=None) -> int:
+            self.wait_timeouts.append(timeout)
+            if len(self.wait_timeouts) == 1:
+                raise subprocess.TimeoutExpired(cmd="fake", timeout=timeout or 5)
+            return 1
+
+    proc = FakeProc()
+    verify._terminate_process_tree(proc)
+
+    assert proc.kill_calls == 1
+    assert proc.wait_timeouts == [5, 5]

@@ -173,6 +173,23 @@ describe("WorkbenchRail", () => {
     expect(studio.openPanel).toHaveBeenCalledWith("segments");
   });
 
+  it("pops a count when the number it shows changes", () => {
+    studio.canvas = canvas({ outcomes: [{ id: "O-1" }] });
+    const { rerender } = render(<WorkbenchRail />);
+    const first = screen
+      .getByRole("button", { name: /^where to focus/i })
+      .querySelector(".rail__count");
+    expect(first?.textContent).toBe("1");
+
+    studio.canvas = canvas({ outcomes: [{ id: "O-1" }, { id: "O-2" }] });
+    rerender(<WorkbenchRail />);
+    const after = screen
+      .getByRole("button", { name: /^where to focus/i })
+      .querySelector(".rail__count");
+    expect(after?.textContent).toBe("2");
+    expect(after).not.toBe(first);
+  });
+
   it("omits a view that has nothing to show", () => {
     studio.canvas = canvas({ outcomes: [{ id: "O-1" }] });
 
