@@ -115,6 +115,23 @@ def test_the_cli_reference_mentions_every_registered_command():
     assert missing == []
 
 
+def test_read_cli_matches_the_live_typer_tree():
+    # The extractor is the oracle for the reference test above, so it must be
+    # pinned against the live Typer tree itself - an AST guess that misses
+    # whole command groups would pass both tests vacuously.
+    from agentic_odi_cli.cli import app
+    from typer.main import get_command
+
+    live = get_command(app)
+    extracted = extract.read_cli(ROOT / "apps" / "cli" / "src" / "agentic_odi_cli" / "cli.py")
+
+    assert [c["name"] for c in extracted] == sorted(live.commands)
+    by_name = {c["name"]: c for c in extracted}
+    for name, command in live.commands.items():
+        live_subs = sorted(getattr(command, "commands", {}) or {})
+        assert [s["name"] for s in by_name[name]["subcommands"]] == live_subs
+
+
 def test_build_emits_a_search_index(tmp_path):
     # The docs are static, so the only way to search them without a network
     # call is an index the build writes next to the pages.
