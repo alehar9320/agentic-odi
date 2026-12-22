@@ -7,6 +7,8 @@ export interface Job {
   description?: string;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** True when the sidecar rejected a queued write with 409 Conflict. */
+  conflict?: boolean;
 }
 
 export interface Step {
@@ -14,8 +16,11 @@ export interface Step {
   job_id?: string;
   name?: string;
   order?: number;
+  stage?: string | null;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** True when the sidecar rejected a queued write with 409 Conflict. */
+  conflict?: boolean;
 }
 
 /** A question put to the person that they did not answer, and why not. */
@@ -48,6 +53,8 @@ export interface OutcomeAlignment {
 export interface Outcome {
   id?: string;
   job_id?: string;
+  /** The step the outcome was measured under, when the server links one. */
+  step_id?: string | null;
   statement?: string;
   /** The study wave this outcome was measured in, or null for a row predating studies. */
   study_id?: string | null;
@@ -71,6 +78,8 @@ export interface Outcome {
   trace?: OutcomeAlignment[];
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** True when the sidecar rejected a queued write with 409 Conflict. */
+  conflict?: boolean;
 }
 
 /**
@@ -170,6 +179,11 @@ export interface Evidence {
   outcome_id?: string | null;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** True when the sidecar rejected a queued write with 409 Conflict. */
+  conflict?: boolean;
+  /** Whether the person confirmed the record (`verified`) or merely asserted it
+   * (`claimed`). Promotion discounts claimed inputs; core defaults to `claimed`. */
+  confidence?: "verified" | "claimed";
 }
 
 export interface Thesis {
@@ -194,16 +208,21 @@ export type SegmentVerdict = "underserved" | "overserved" | "appropriately_serve
  * guessing. No demographic field exists here by design.
  *
  * `people_inferred` is the provenance of the group itself: true when `people`
- * was derived from the outcomes rather than supplied, which the board words as
- * a candidate segment. The `basis` field (#475) will name the derivation more
- * precisely; it is deliberately not added here.
+ * was derived from the outcomes rather than supplied. `basis` (#475) names what
+ * the group actually rests on: `job_step_inference` for a hypothesis grouped by
+ * job step, `research_evidence` only when every outcome carries a stored,
+ * non-fixture evidence row and the people were supplied. Core derives it; no
+ * surface re-derives it here, and an absent value reads as the inference default.
  */
+export type SegmentBasis = "job_step_inference" | "research_evidence";
+
 export interface Segment {
   id: string;
   job_id?: string | null;
   name: string;
   people: string;
   people_inferred?: boolean;
+  basis?: SegmentBasis;
   job_statement: string;
   outcome_ids: string[];
   verdict?: SegmentVerdict | null;
@@ -280,6 +299,7 @@ export interface Strategy {
   id: string;
   kind: StrategyKind;
   segment_id?: string | null;
+  basis?: SegmentBasis;
   thesis: string;
   bets: string[];
   rejected: RejectedPath[];
@@ -308,6 +328,13 @@ export interface CanvasProvenance {
    * because the sidecar was unreachable, so the board says who holds the record.
    */
   kept_by_browser?: boolean;
+  /** Number of queued writes that conflicted with the sidecar (409). */
+  sync_conflicts?: number;
+  /**
+   * Curated starter reference ID when this seed canvas came from a starter
+   * reference, so edits or deletions stay tied to that reference across refreshes.
+   */
+  reference_id?: string;
 }
 
 export interface CanvasData {
@@ -375,7 +402,7 @@ export interface SharedArtifactPayload {
   kind: SharedArtifactKind;
   expires_at: string;
   generated_at: string;
-  source: "local" | "mcp" | "seed";
+  source: CanvasData["source"];
   /** The job context a landscape names; absent for a vision. */
   jobs?: Job[];
   outcomes?: Outcome[];

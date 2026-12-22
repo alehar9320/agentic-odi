@@ -373,6 +373,45 @@ describe("SettingsPanel capabilities", () => {
     expect(llmRow?.textContent).toMatch(/optional \(local service\)/i);
   });
 
+  it("groups capabilities and explains an unavailable row in one sentence (#517)", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        capabilities: [
+          {
+            id: "local-data",
+            label: "Local canvas data",
+            description: "Jobs, steps, and outcomes stored in your browser.",
+            status: "available",
+          },
+          {
+            id: "endpoint-model",
+            label: "Configured",
+            description: "Calls the model endpoint you configured in Settings directly.",
+            status: "unavailable",
+            reason: "raw probe failure detail",
+          },
+          {
+            id: "sidecar-mcp",
+            label: "Sidecar MCP",
+            description: "Runs MCP servers through the sidecar.",
+            status: "unavailable",
+          },
+        ],
+      }),
+    );
+
+    renderPanel();
+    openSection("Connections");
+
+    expect(screen.getByText(/On this device/i)).toBeInTheDocument();
+    expect(screen.getByText(/Needs a model/i)).toBeInTheDocument();
+    expect(screen.getByText(/Needs the sidecar/i)).toBeInTheDocument();
+
+    const row = screen.getByText("Configured").closest("li");
+    expect(row?.textContent).toMatch(/No model endpoint is reachable/i);
+    expect(row?.textContent).not.toMatch(/raw probe failure detail/i);
+  });
+
   it("says a configured endpoint is not checked instead of unavailable (#515)", () => {
     vi.mocked(useStudio).mockReturnValue(
       stubContext({
@@ -422,10 +461,16 @@ describe("SettingsPanel capabilities", () => {
     renderPanel();
     openSection("Connections");
 
+    // The row uses the one blocked-reason vocabulary rather than the registry's
+    // raw probe detail, so the sentence explains what the person sees now.
     const remediesRow = screen.getByText(/suggested ways to fix a finding/i).closest("li");
-    expect(remediesRow).toHaveTextContent("unavailable — No backend computes remedies yet.");
+    expect(remediesRow).toHaveTextContent(
+      "unavailable — Nothing computes suggested fixes yet, so the panel shows labelled examples.",
+    );
     const quotesRow = screen.getByText(/customer quotes and session data/i).closest("li");
-    expect(quotesRow).toHaveTextContent("unavailable — No session or verbatim layer in the store yet.");
+    expect(quotesRow).toHaveTextContent(
+      "unavailable — Nothing reads customer quotes yet, so the panel shows labelled examples.",
+    );
   });
 });
 

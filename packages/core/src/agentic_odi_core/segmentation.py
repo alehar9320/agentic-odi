@@ -31,6 +31,7 @@ from agentic_odi_core.models import (
     Job,
     Outcome,
     Segment,
+    SegmentBasis,
     SegmentVerdict,
     Step,
 )
@@ -94,6 +95,10 @@ class OutcomeClusterStrategy:
 
     steps: Sequence[Step] = field(default_factory=tuple)
     people: str | None = None
+    #: Outcomes with at least one stored Evidence row (#475), supplied by
+    #: the service; only a group whose every outcome is in here — and whose
+    #: people were supplied rather than derived — counts as researched.
+    evidenced_outcome_ids: frozenset[str] = frozenset()
 
     def segment(self, jobs: Sequence[Job], outcomes: Sequence[Outcome]) -> list[Segment]:
         segments: list[Segment] = []
@@ -124,12 +129,18 @@ class OutcomeClusterStrategy:
         label = step_label if step is not None else job.name
         share = len(group) / len(job_outcomes) if job_outcomes else 1.0
         size = min(len(group) / _FULL_EVIDENCE_COUNT, 1.0)
+        basis = (
+            SegmentBasis.RESEARCH_EVIDENCE
+            if not inferred and all(outcome.id in self.evidenced_outcome_ids for outcome in group)
+            else SegmentBasis.JOB_STEP_INFERENCE
+        )
         return Segment(
             id=_cluster_id(job.id, step_id),
             job_id=job.id,
             name=f"{people}, {label}",
             people=people,
             people_inferred=inferred,
+            basis=basis,
             job_statement=job.description or job.name,
             outcome_ids=[outcome.id for outcome in group],
             verdict=verdict,
