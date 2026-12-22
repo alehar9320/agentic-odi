@@ -11797,3 +11797,244 @@ html.theme-light .landscape__view[aria-pressed="true"] {
   background: var(--surface);
   color: var(--accent);
 }
+
+/* ------------------------------------------------------------------ */
+/* Micro-delight: tactile presses, hover lifts, and small rewards      */
+/* ------------------------------------------------------------------ */
+/* Every duration is a motion token, so reduced motion collapses the
+   whole set with the rest of the scale. Finite only: no new loops. */
+.button {
+  transition:
+    background var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) ease;
+}
+
+.quiet-action {
+  transition:
+    background var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.icon-button {
+  transition:
+    background var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.banner__action,
+.banner__dismiss {
+  transition:
+    background var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.chip {
+  transition:
+    color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    background var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.rail__chip {
+  transition:
+    color var(--motion-fast) ease,
+    background var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    transform var(--motion-base) var(--ease-spring);
+}
+
+.profile-segmented__btn {
+  transition:
+    background var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-spring);
+}
+
+.profile-popover__action {
+  transition:
+    background var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.views-menu__trigger {
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+/* A press answers back: a small settle, never a jump. */
+.button:active:not(:disabled),
+.quiet-action:active:not(:disabled),
+.icon-button:active:not(:disabled),
+.banner__action:active,
+.banner__dismiss:active,
+.chip:active,
+.profile-segmented__btn:active,
+.profile-popover__action:active:not(:disabled),
+.views-menu__trigger:active {
+  transform: translateY(1px) scale(0.97);
+}
+
+/* The send button launches on hover and squishes on press. */
+.composer__send {
+  transition:
+    opacity var(--motion-fast) ease,
+    transform var(--motion-base) var(--ease-spring),
+    box-shadow var(--motion-base) var(--ease-out);
+}
+
+.composer__send > svg {
+  transition: transform var(--motion-base) var(--ease-spring);
+}
+
+.composer__send:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.05);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.3),
+    0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.composer__send:hover:not(:disabled) > svg {
+  transform: translateY(-1px);
+}
+
+.composer__send:active:not(:disabled) {
+  transform: translateY(0) scale(0.88);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+/* A copied action gets a green check that pops and settles. */
+.quiet-action[data-copied="true"] svg {
+  animation: check-pop var(--motion-base) var(--ease-spring);
+}
+
+/* A success banner stamps its check medallion in. */
+.banner__mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--green) 18%, transparent);
+  color: var(--green);
+  animation: banner-mark-pop var(--motion-base) var(--ease-spring);
+}
+
+.banner:has(.banner__mark) .banner__text {
+  flex: 1;
+}
+
+/* A busy dot breathes twice, then rests; a ready dot arrives with a pop. */
+.status-dot.is-busy {
+  animation: status-dot-breathe var(--motion-loop) var(--ease-in-out) 2;
+}
+
+.status-dot.is-ready {
+  animation: status-dot-pop var(--motion-base) var(--ease-spring);
+}
+
+/* The workbench rail: icons lift on hover and counts pop when they change. */
+.rail__chip:hover,
+.rail__chip.is-open {
+  transform: translateY(-1px);
+}
+
+.rail__chip:active {
+  transform: translateY(1px) scale(0.96);
+}
+
+.rail__icon {
+  transition:
+    transform var(--motion-base) var(--ease-spring),
+    opacity var(--motion-fast) ease;
+}
+
+.rail__chip:hover .rail__icon,
+.rail__chip.is-open .rail__icon {
+  opacity: 1;
+  transform: translateY(-1px) scale(1.1);
+}
+
+.rail__count {
+  animation: rail-count-pop var(--motion-base) var(--ease-spring);
+}
+
+/* The opportunity matrix point grows under the pointer and pops when chosen. */
+.matrix-node {
+  transition:
+    transform var(--motion-base) var(--ease-spring),
+    background var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease;
+}
+
+.matrix-node--selected {
+  transform: translate(-50%, -50%) scale(1.08);
+  animation: matrix-node-pop var(--motion-base) var(--ease-spring);
+}
+
+.matrix-node:hover,
+.matrix-node:focus-visible {
+  transform: translate(-50%, -50%) scale(1.12);
+}
+
+/* A chosen segment pill lifts with a spring. */
+.profile-segmented__btn:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.profile-segmented__btn:active {
+  transform: scale(0.94);
+}
+
+.profile-segmented__btn[aria-pressed="true"] {
+  animation: segmented-pop var(--motion-base) var(--ease-spring);
+}
+
+@keyframes check-pop {
+  0% { transform: scale(0.6) rotate(-12deg); }
+  60% { transform: scale(1.18) rotate(4deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes banner-mark-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  65% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes status-dot-breathe {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 3px rgba(139, 140, 248, 0.16); }
+  50% { transform: scale(1.35); box-shadow: 0 0 0 6px rgba(139, 140, 248, 0.05); }
+}
+
+@keyframes status-dot-pop {
+  0% { transform: scale(0.4); }
+  65% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+
+@keyframes rail-count-pop {
+  0% { transform: scale(0.82); }
+  60% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+
+@keyframes matrix-node-pop {
+  0% { transform: translate(-50%, -50%) scale(1); }
+  55% { transform: translate(-50%, -50%) scale(1.2); }
+  100% { transform: translate(-50%, -50%) scale(1.08); }
+}
+
+@keyframes segmented-pop {
+  0% { transform: scale(0.95); }
+  60% { transform: scale(1.03); }
+  100% { transform: scale(1); }
+}

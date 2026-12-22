@@ -558,13 +558,27 @@ describe("formatMemberMean", () => {
 
 describe("segmentBasisLine", () => {
   it("calls an inferred group a candidate, not a researched market", () => {
-    expect(segmentBasisLine(true)).toBe(
+    expect(segmentBasisLine("job_step_inference", true)).toBe(
       "Candidate segment — grouped by the job it serves, not by researched people.",
     );
   });
 
-  it("claims only that the people were named when they were", () => {
-    expect(segmentBasisLine(false)).toBe("People named from your evidence.");
+  it("never calls a supplied group researched before its outcomes are evidenced", () => {
+    // A `people` string the user typed is not evidence; the old line claimed it
+    // came from their evidence, which the store cannot know.
+    expect(segmentBasisLine("job_step_inference", false)).toBe(
+      "Candidate segment — the people are named by you, but not every outcome is backed by evidence yet.",
+    );
+  });
+
+  it("reads an absent basis as the candidate default", () => {
+    expect(segmentBasisLine(undefined, true)).toMatch(/^Candidate segment/);
+  });
+
+  it("says supported by evidence only for the researched basis", () => {
+    expect(segmentBasisLine("research_evidence", false)).toBe(
+      "Supported by evidence: every outcome in this group has a stored evidence record.",
+    );
   });
 });
 
@@ -758,5 +772,57 @@ describe("confidenceWeightedInputs", () => {
   it("ignores inherited Object.prototype keys and falls back to claimed", () => {
     expect(confidenceWeightedInputs(8, 4, "constructor")).toEqual({ importance: 4, satisfaction: 2 });
     expect(confidenceWeightedInputs(8, 4, "toString")).toEqual({ importance: 4, satisfaction: 2 });
+  });
+});
+
+describe("explainOpportunityScore mirrors the core algebra (#499)", () => {
+  it("explains the underserved regime with the core's keys", async () => {
+    const { explainOpportunityScore } = await import("./odi");
+    const explained = explainOpportunityScore(8.6, 4.9);
+    expect(explained.gap).toBeCloseTo(3.7, 4);
+    expect(explained.score).toBeCloseTo(12.3, 4);
+    expect(explained.threshold).toBe(10);
+    expect(explained.underserved).toBe(true);
+    expect(explained.min_score).toBe(1);
+    expect(explained.max_score).toBe(19);
+  });
+
+  it("reports absent inputs instead of inventing zeros", async () => {
+    const { explainOpportunityScore } = await import("./odi");
+    const explained = explainOpportunityScore(null, 4.9);
+    expect(explained.gap).toBeNull();
+    expect(explained.score).toBeNull();
+    expect(explained.underserved).toBe(false);
+  });
+
+  it("gives the served regime a zero gap and the importance as the score", async () => {
+    const { explainOpportunityScore } = await import("./odi");
+    const explained = explainOpportunityScore(8, 9);
+    expect(explained.gap).toBe(0);
+    expect(explained.score).toBe(8);
+    expect(explained.underserved).toBe(false);
+  });
+
+  it("computes both threshold crossings", async () => {
+    const { importanceForThreshold, satisfactionAtThreshold } = await import("./odi");
+    expect(satisfactionAtThreshold(8.6)).toBeCloseTo(7.2, 4);
+    expect(importanceForThreshold(4.9)).toBeCloseTo(7.45, 4);
+  });
+
+  it("puts the crossing at the threshold once satisfaction is above it", async () => {
+    const { importanceForThreshold, opportunityScore } = await import("./odi");
+    // Satisfaction 12 already serves the outcome: the score is the importance,
+    // so it crosses 10 at importance 10 — not at the gap-regime midpoint 11.
+    expect(importanceForThreshold(12)).toBe(10);
+    expect(opportunityScore(9.9, 12)).toBeLessThanOrEqual(10);
+    expect(opportunityScore(10.1, 12)).toBeGreaterThan(10);
+  });
+
+  it("classifies underserved from the unrounded score before rounding", async () => {
+    const { explainOpportunityScore } = await import("./odi");
+    // 2 * 7.50001 - 5 = 10.00002 -> rounds to 10 at 4dp, but unrounded is > 10.
+    const explained = explainOpportunityScore(7.50001, 5);
+    expect(explained.score).toBe(10);
+    expect(explained.underserved).toBe(true);
   });
 });
