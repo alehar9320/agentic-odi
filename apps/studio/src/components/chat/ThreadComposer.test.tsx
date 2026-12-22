@@ -689,3 +689,27 @@ describe("ThreadComposer visual state", () => {
   });
 });
 
+describe("ThreadComposer Element shell", () => {
+  it("renders the composer shell and actions from the vendored Element", () => {
+    renderComposer();
+
+    const shell = document.querySelector("[data-slot='composer-bar']");
+    expect(shell).not.toBeNull();
+    expect(shell).toHaveClass("composer__shell");
+    expect(shell).toHaveAttribute("data-tour", "composer");
+
+    const actions = document.querySelector("[data-slot='composer-actions']");
+    expect(actions).not.toBeNull();
+    expect(actions).toHaveClass("composer__actions");
+    expect(actions?.querySelector('button[aria-label="Send message"]')).not.toBeNull();
+  });
+
+  it("keeps the visual state on the Element shell", () => {
+    renderComposer();
+    expect(document.querySelector("[data-slot='composer-bar']")).toHaveAttribute(
+      "data-state",
+      "idle",
+    );
+  });
+});
+

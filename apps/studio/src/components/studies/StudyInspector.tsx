@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { asStudioError, fetchSignals, fetchStudies } from "../../api/studioApi";
+import { asStudioError, fetchSignals, fetchStudies, fetchStudyUsage } from "../../api/studioApi";
 import { formatOpportunityScore } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
-import type { Evidence, Outcome, Signal, StudioError, Study } from "../../types";
+import type {
+  Evidence,
+  Outcome,
+  Signal,
+  Study,
+  StudyUsage,
+  StudyUsageReport,
+  StudioError,
+} from "../../types";
 import { FailurePanel } from "../FailurePanel";
 import { StudyComparison } from "./StudyComparison";
 
@@ -37,6 +45,16 @@ function formatDate(value: string | null | undefined): string {
     return "Not recorded";
   }
   return new Date(time).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
+}
+
+/** A token count the record carries, or an explicit "Not recorded". */
+function formatTokens(value: number | null): string {
+  return value === null ? "Not recorded" : value.toLocaleString("en-US");
+}
+
+/** A measured duration, or an explicit "Not recorded". */
+function formatDuration(value: number | null): string {
+  return value === null ? "Not recorded" : `${value} ms`;
 }
 
 /**
@@ -192,12 +210,18 @@ function StudyDetail({
   evidence,
   signals,
   signalsError,
+  usage,
+  usageError,
+  onAsk,
 }: {
   study: Study;
   outcomes: Outcome[];
   evidence: Evidence[];
   signals: Signal[];
   signalsError: StudioError | null;
+  usage: StudyUsageReport | null;
+  usageError: StudioError | null;
+  onAsk: (study: Study) => void;
 }) {
   const studyOutcomes = useMemo(
     () => outcomes.filter((outcome) => outcome.study_id && outcome.study_id === study.id),
@@ -236,17 +260,90 @@ function StudyDetail({
         signals={signals}
         error={signalsError}
       />
+      <div className="study-detail__actions">
+        <button type="button" className="chip" onClick={() => onAsk(study)}>
+          Ask about this study
+        </button>
+      </div>
+      <StudyUsagePanel report={usage} error={usageError} />
+    </section>
+  );
+}
+
+/**
+ * A wave's recorded model runs and their totals.
+ *
+ * A run the provider did not report usage for is absent from the records, and
+ * a total is `null` when any run lacks a token half: "Not recorded" is never
+ * silently turned into zero.
+ */
+function StudyUsagePanel({
+  report,
+  error,
+}: {
+  report: StudyUsageReport | null;
+  error: StudioError | null;
+}) {
+  return (
+    <section className="study-usage" aria-label="Model usage for this study">
+      <h3 className="study-usage__title">Model usage</h3>
+      {error ? <p className="empty-note">Usage could not be read.</p> : null}
+      {!error && !report ? <p className="empty-note">Loading usage…</p> : null}
+      {!error && report && report.records.length === 0 ? (
+        <p className="empty-note">Not recorded for this wave yet.</p>
+      ) : null}
+      {!error && report && report.records.length > 0 ? (
+        <>
+          <dl className="study-usage__totals">
+            <div>
+              <dt>Runs</dt>
+              <dd>{report.totals.runs}</dd>
+            </div>
+            <div>
+              <dt>Input tokens</dt>
+              <dd>{formatTokens(report.totals.input_tokens)}</dd>
+            </div>
+            <div>
+              <dt>Output tokens</dt>
+              <dd>{formatTokens(report.totals.output_tokens)}</dd>
+            </div>
+          </dl>
+          {!report.totals.complete ? (
+            <p className="empty-note">
+              Totals are hidden until every run reports both token counts.
+            </p>
+          ) : null}
+          <ul className="study-usage__list">
+            {report.records.map((run: StudyUsage) => (
+              <li key={run.id} className="study-usage__item">
+                <span className="study-usage__model">{run.model}</span>
+                <span className="study-usage__provider">{run.provider}</span>
+                <span className="study-usage__tokens">
+                  {formatTokens(run.input_tokens)} in · {formatTokens(run.output_tokens)} out
+                </span>
+                <span className="study-usage__duration">{formatDuration(run.duration_ms)}</span>
+                <time className="study-usage__time" dateTime={run.created_at}>
+                  {formatDate(run.created_at)}
+                </time>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </section>
   );
 }
 
 export function StudyInspector() {
-  const { canvasState, settings } = useStudio();
+  const { canvasState, settings, ask } = useStudio();
   const [studies, setStudies] = useState<Study[]>([]);
   const [studiesError, setStudiesError] = useState<StudioError | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [signals, setSignals] = useState<Signal[]>([]);
   const [signalsError, setSignalsError] = useState<StudioError | null>(null);
+  const [usage, setUsage] = useState<StudyUsageReport | null>(null);
+  const [usageFor, setUsageFor] = useState<string | null>(null);
+  const [usageError, setUsageError] = useState<StudioError | null>(null);
   const [mode, setMode] = useState<"inspect" | "compare">("inspect");
 
   useEffect(() => {
@@ -292,7 +389,41 @@ export function StudyInspector() {
   const outcomes = useMemo(() => canvasState.data?.outcomes ?? [], [canvasState.data]);
   const evidence = useMemo(() => canvasState.data?.evidence ?? [], [canvasState.data]);
 
+  // One selected study for the detail and its usage: an explicit choice wins,
+  // otherwise the first opened wave is shown and measured.
   const selected = studies.find((study) => study.id === selectedId) ?? studies[0] ?? null;
+  const selectedIdValue = selected?.id ?? null;
+  // Nothing is selected (or the list is empty), or the report belongs to
+  // another wave: show no usage rather than the previous study's.
+  const visibleUsage = usageFor === selectedIdValue ? usage : null;
+  const visibleUsageError = usageFor === selectedIdValue ? usageError : null;
+
+  useEffect(() => {
+    if (!selectedIdValue) {
+      return;
+    }
+    let cancelled = false;
+    fetchStudyUsage(settings.mcp_url, selectedIdValue)
+      .then((report) => {
+        if (!cancelled) {
+          setUsage(report);
+          setUsageFor(selectedIdValue);
+          setUsageError(null);
+        }
+      })
+      .catch((error: unknown) => {
+        // A failed usage read never erases the records the store does hold;
+        // it says the usage half could not be read and keeps the inspector.
+        if (!cancelled) {
+          setUsage(null);
+          setUsageFor(selectedIdValue);
+          setUsageError(asStudioError(error));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.mcp_url, selectedIdValue]);
 
   return (
     <div className="stack study-inspector" role="region" aria-label="Study inspector">
@@ -350,6 +481,9 @@ export function StudyInspector() {
           evidence={evidence}
           signals={signals}
           signalsError={signalsError}
+          usage={visibleUsage}
+          usageError={visibleUsageError}
+          onAsk={(study) => ask(`Ask about this study: ${study.name}`, study.id)}
         />
       ) : null}
     </div>
