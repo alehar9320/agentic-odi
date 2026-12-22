@@ -1,4 +1,6 @@
 import { render, screen, fireEvent, within, act } from "@testing-library/react";
+
+import { searchOutcomes } from "../../api/studioApi";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -12,6 +14,7 @@ import type { CanvasState, Thesis } from "../../types";
 import { OpportunityLandscape, OpportunityPlot, plotX, plotY } from "./OpportunityLandscape";
 
 vi.mock("../../api/studioApi", () => ({
+  searchOutcomes: vi.fn(),
   fetchOutcomeHistory: vi.fn().mockResolvedValue([]),
   fetchOutcomeInterval: vi.fn().mockResolvedValue({ outcome_id: "", band: null }),
   fetchOutcomeAlternatives: vi.fn().mockResolvedValue([]),
@@ -75,10 +78,10 @@ vi.mock("../../state/StudioContext", () => ({
   useStudio: () => harness.state,
 }));
 
-function renderWith(outcomes: unknown[]) {
+function renderWith(outcomes: unknown[], source: "seed" | "browser" | "mcp" = "seed") {
   harness.state.canvasState = {
     kind: "ready",
-    data: { ...mockCanvasData, outcomes },
+    data: { ...mockCanvasData, outcomes, source },
   } as unknown as CanvasState;
 }
 
@@ -172,7 +175,7 @@ describe("OpportunityLandscape Data Visualization", () => {
     render(<OpportunityLandscape />);
 
     expect(screen.getByPlaceholderText(/Search outcomes/i)).toBeDisabled();
-    expect(screen.getByLabelText(/Show Underserved Only/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Score band/i)).toBeDisabled();
   });
 
   it("selects an outcome from a keyboard-focused table row", () => {
@@ -212,13 +215,11 @@ describe("OpportunityLandscape Data Visualization", () => {
     fireEvent.keyDown(row, { key: " " });
     expect(row).toHaveAttribute("aria-selected", "false");
   });
-  it("toggles underserved filter checkbox", () => {
+  it("offers a score band instead of the underserved checkbox", () => {
     render(<OpportunityLandscape />);
-    const checkbox = screen.getByLabelText(/Show Underserved Only/i);
-    expect(checkbox).not.toBeChecked();
-
-    fireEvent.click(checkbox);
-    expect(checkbox).toBeChecked();
+    const band = screen.getByLabelText(/Score band/i);
+    expect(screen.queryByLabelText(/Show Underserved Only/i)).toBeNull();
+    expect(band).toBeInTheDocument();
   });
 
   it("counts the sources behind each outcome from the evidence list, not a stored counter", () => {
@@ -1319,7 +1320,7 @@ describe("OpportunityLandscape review fixes", () => {
       satisfaction: 2,
       opportunity_score: 16 - i * 0.01,
     }));
-    renderWith(many);
+    renderWith(many, "browser");
 
     const { container } = render(<OpportunityLandscape />);
     expect(container.querySelectorAll(".matrix-node")).toHaveLength(200);
@@ -1372,7 +1373,7 @@ describe("OpportunityLandscape review fixes", () => {
     renderWith([
       { id: "O-A", statement: "Alpha workflow", importance: 9, satisfaction: 2, opportunity_score: 16 },
       { id: "O-B", statement: "Beta workflow", importance: 8, satisfaction: 3, opportunity_score: 13 },
-    ]);
+    ], "browser");
 
     const { container } = render(<OpportunityLandscape />);
     const eyebrow = () => container.querySelector(".landscape-detail__eyebrow")?.textContent;
@@ -1533,5 +1534,387 @@ describe("OpportunityLandscape score explanation trigger (#499)", () => {
 
     expect(screen.queryByRole("button", { name: /Explain score/i })).toBeNull();
     expect(screen.getByText("16.0")).toBeInTheDocument();
+  });
+});
+
+describe("OpportunityLandscape store-backed narrowing (#680)", () => {
+  const searchMock = vi.mocked(searchOutcomes);
+  const serverItem = {
+    id: "O-900",
+    statement: "Minimize the server-side statement",
+    importance: 9,
+    satisfaction: 2,
+    opportunity_score: 16,
+  };
+  const facets = { stage: { Define: 2 }, theme: {}, confidence: { scored: 1, unscored: 0 } };
+
+  function renderLive() {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: { ...mockCanvasData, source: "mcp" },
+    } as unknown as CanvasState;
+    return render(<OpportunityLandscape />);
+  }
+
+  beforeEach(() => {
+    searchMock.mockReset();
+    searchMock.mockResolvedValue({ items: [serverItem], total: 1, facets });
+    harness.state.canvasState = { kind: "ready", data: mockCanvasData } as unknown as CanvasState;
+    harness.state.focusedSubject = null;
+  });
+
+  it("says a demonstration board cannot be narrowed and never asks the store", async () => {
+    render(<OpportunityLandscape />);
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+
+    expect(
+      await screen.findByText(/demonstration board cannot be narrowed/i),
+    ).toBeInTheDocument();
+    expect(searchMock).not.toHaveBeenCalled();
+  });
+
+  it("issues the search text to the store and draws the server answer", async () => {
+    renderLive();
+    fireEvent.change(screen.getByPlaceholderText(/Search outcomes/i), {
+      target: { value: "server-side" },
+    });
+
+    expect((await screen.findAllByText(/server-side statement/i)).length).toBeGreaterThan(0);
+    expect(searchMock).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "server-side" }),
+      expect.any(String),
+    );
+  });
+
+  it("sends the underserved band as min_score=10", async () => {
+    renderLive();
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+
+    expect((await screen.findAllByText(/server-side statement/i)).length).toBeGreaterThan(0);
+    expect(searchMock).toHaveBeenCalledWith(
+      expect.objectContaining({ minScore: 10 }),
+      expect.any(String),
+    );
+  });
+
+  it("shows the server failure panel and retries the same query", async () => {
+    searchMock
+      .mockRejectedValueOnce(new Error("sidecar down"))
+      .mockResolvedValue({ items: [serverItem], total: 1, facets });
+    renderLive();
+    fireEvent.change(screen.getByPlaceholderText(/Search outcomes/i), {
+      target: { value: "server-side" },
+    });
+
+    expect(await screen.findByText(/could not be completed/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+
+    expect((await screen.findAllByText(/server-side statement/i)).length).toBeGreaterThan(0);
+    expect(searchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("pages from the store total", async () => {
+    searchMock.mockResolvedValue({ items: [serverItem], total: 120, facets });
+    renderLive();
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+
+    expect(await screen.findByText(/Page 1 of 3/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Next page/i }));
+
+    await vi.waitFor(() =>
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ offset: 50 }),
+        expect.any(String),
+      ),
+    );
+  });
+
+  it("narrows by a stage facet supplied by the sidecar", async () => {
+    renderLive();
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+
+    const facet = await screen.findByRole("button", { name: /Define \(2\)/ });
+    // The stage row's All count is the stage dimension's own total (2), not the
+    // confidence facet's total (1) — each facet row counts with its own filter
+    // removed, so the two rows legitimately differ.
+    expect(screen.getByRole("button", { name: "All (2)" })).toBeInTheDocument();
+    fireEvent.click(facet);
+
+    await vi.waitFor(() =>
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ stage: "Define" }),
+        expect.any(String),
+      ),
+    );
+  });
+
+  it("keeps narrowing active during a warm canvas refresh without falling back to local rows", async () => {
+    const unscoredServerItem = {
+      id: "O-UNSCORED",
+      statement: "Unscored server outcome",
+      importance: null,
+      satisfaction: null,
+      opportunity_score: null,
+    };
+    searchMock.mockResolvedValue({
+      items: [unscoredServerItem],
+      total: 1,
+      facets: { stage: {}, stage_total: 1, theme: {}, confidence: { scored: 0, unscored: 1 } },
+    });
+
+    const liveData = { ...mockCanvasData, source: "mcp" as const };
+    harness.state.canvasState = { kind: "ready", data: liveData } as unknown as CanvasState;
+    const { rerender } = render(<OpportunityLandscape />);
+
+    fireEvent.change(screen.getByLabelText(/Score recorded/i), {
+      target: { value: "unscored" },
+    });
+    expect((await screen.findAllByText(/Unscored server outcome/i)).length).toBeGreaterThan(0);
+
+    // Warm refresh sets kind="loading" while retaining the cached canvas data.
+    harness.state.canvasState = { kind: "loading", data: liveData } as unknown as CanvasState;
+    rerender(<OpportunityLandscape />);
+
+    expect(screen.getAllByText(/Unscored server outcome/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Minimize time spent syncing secrets/i)).toBeNull();
+  });
+
+  it("prefers the fresh search result over a stale canvas snapshot when selecting an outcome", async () => {
+    const staleCanvasItem = {
+      id: "O-101",
+      statement: "Minimize time spent syncing secrets",
+      importance: 6,
+      satisfaction: 3,
+      opportunity_score: 9,
+    };
+    const freshServerItem = {
+      id: "O-101",
+      statement: "Minimize time spent syncing secrets",
+      importance: 9,
+      satisfaction: 2,
+      opportunity_score: 16,
+    };
+    searchMock.mockResolvedValue({ items: [freshServerItem], total: 1, facets });
+    harness.state.canvasState = {
+      kind: "ready",
+      data: { ...mockCanvasData, outcomes: [staleCanvasItem], source: "mcp" },
+    } as unknown as CanvasState;
+
+    const { container } = render(<OpportunityLandscape />);
+    fireEvent.change(screen.getByPlaceholderText(/Search outcomes/i), {
+      target: { value: "syncing" },
+    });
+
+    const node = await screen.findByRole("button", { name: /^O-101,/ });
+    fireEvent.click(node);
+
+    expect(container.querySelector(".landscape-detail")).toHaveTextContent("16.0");
+    expect(container.querySelector(".landscape-detail")).not.toHaveTextContent("9.0");
+  });
+
+  it("includes unstaged outcomes in the stage All button using stage_total", async () => {
+    const unstagedItem = {
+      id: "O-UNSTAGED",
+      statement: "Unstaged outcome without step",
+      importance: 9,
+      satisfaction: 2,
+      opportunity_score: 16,
+    };
+    searchMock.mockResolvedValue({
+      items: [unstagedItem],
+      total: 1,
+      facets: {
+        stage: { define: 0 },
+        stage_total: 2,
+        theme: {},
+        confidence: { scored: 1, unscored: 0 },
+      },
+    });
+    renderLive();
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+
+    expect(await screen.findByRole("button", { name: "All (2)" })).toBeInTheDocument();
+  });
+
+  it("refreshes the store search when refreshed canvas data arrives after a warm refresh", async () => {
+    const initialData = { ...mockCanvasData, source: "mcp" as const };
+    const refreshedData = {
+      ...initialData,
+      outcomes: [initialData.outcomes[1]],
+    };
+    const deletedItem = {
+      id: "O-DEL",
+      statement: "Outcome slated for removal",
+      importance: 9,
+      satisfaction: 2,
+      opportunity_score: 16,
+    };
+    const keptItem = {
+      id: "O-KEEP",
+      statement: "Outcome kept after refresh",
+      importance: 8,
+      satisfaction: 3,
+      opportunity_score: 13,
+    };
+
+    searchMock
+      .mockResolvedValueOnce({ items: [deletedItem, keptItem], total: 2, facets })
+      .mockResolvedValueOnce({ items: [keptItem], total: 1, facets });
+
+    harness.state.canvasState = { kind: "ready", data: initialData } as unknown as CanvasState;
+    const { rerender } = render(<OpportunityLandscape />);
+
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+    expect((await screen.findAllByText(/Outcome slated for removal/i)).length).toBeGreaterThan(0);
+    expect(searchMock).toHaveBeenCalledTimes(1);
+
+    // Warm refresh enters loading with the previous canvas reference: retain the
+    // matching page and do not issue a premature extra search.
+    harness.state.canvasState = { kind: "loading", data: initialData } as unknown as CanvasState;
+    rerender(<OpportunityLandscape />);
+    expect(screen.getAllByText(/Outcome slated for removal/i).length).toBeGreaterThan(0);
+    expect(searchMock).toHaveBeenCalledTimes(1);
+
+    // When the refresh completes with new canvas data, re-query the store.
+    harness.state.canvasState = { kind: "ready", data: refreshedData } as unknown as CanvasState;
+    rerender(<OpportunityLandscape />);
+
+    await vi.waitFor(() => expect(searchMock).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() =>
+      expect(screen.queryByText(/Outcome slated for removal/i)).toBeNull(),
+    );
+    expect(screen.getAllByText(/Outcome kept after refresh/i).length).toBeGreaterThan(0);
+  });
+
+  it("includes score 10 in the local 10+ score band on browser boards", () => {
+    renderWith(
+      [
+        {
+          id: "O-EXACT-10",
+          statement: "Boundary score ten outcome",
+          importance: 6,
+          satisfaction: 2,
+          opportunity_score: 10,
+        },
+        {
+          id: "O-BELOW-10",
+          statement: "Served outcome below ten",
+          importance: 8,
+          satisfaction: 7,
+          opportunity_score: 9,
+        },
+      ],
+      "browser",
+    );
+
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+
+    expect(searchMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/Boundary score ten outcome/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Served outcome below ten/i)).toBeNull();
+  });
+
+  it("applies the recorded-score filter locally on browser boards", () => {
+    renderWith(
+      [
+        {
+          id: "O-SCORED",
+          statement: "Recorded ratings outcome",
+          importance: 9,
+          satisfaction: 2,
+          opportunity_score: 16,
+        },
+        {
+          id: "O-UNSCORED",
+          statement: "Missing ratings outcome",
+          importance: null,
+          satisfaction: null,
+          opportunity_score: null,
+        },
+      ],
+      "browser",
+    );
+
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByRole("button", { name: "Cards" }));
+    fireEvent.change(screen.getByLabelText(/Score recorded/i), {
+      target: { value: "unscored" },
+    });
+
+    expect(searchMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/Missing ratings outcome/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Recorded ratings outcome/i)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(/Score recorded/i), {
+      target: { value: "scored" },
+    });
+    expect(screen.getByText(/Recorded ratings outcome/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Missing ratings outcome/i)).toBeNull();
+  });
+
+  it("exposes stage filter pills on an unnarrowed live board before any other filter is active", async () => {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        jobs: [{ id: "JOB-1", name: "Deploy Service" }],
+        steps: [
+          { id: "STEP-DEF", job_id: "JOB-1", name: "Define goals", order: 1, stage: "define" },
+          { id: "STEP-EXE", job_id: "JOB-1", name: "Execute deploy", order: 2, stage: "execute" },
+        ],
+        outcomes: [
+          {
+            id: "O-101",
+            job_id: "JOB-1",
+            step_id: "STEP-DEF",
+            statement: "Minimize time to define deploy criteria",
+            importance: 9,
+            satisfaction: 2,
+            opportunity_score: 16,
+          },
+          {
+            id: "O-102",
+            job_id: "JOB-1",
+            step_id: null,
+            statement: "Minimize risk of configuration drift",
+            importance: 8,
+            satisfaction: 7,
+            opportunity_score: 9,
+          },
+        ],
+        source: "mcp",
+      },
+    } as unknown as CanvasState;
+
+    render(<OpportunityLandscape />);
+
+    expect(screen.getByRole("button", { name: "All (2)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "define (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "execute (0)" })).toBeInTheDocument();
+    expect(searchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "define (1)" }));
+
+    await vi.waitFor(() =>
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ stage: "define" }),
+        expect.any(String),
+      ),
+    );
   });
 });
