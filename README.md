@@ -91,7 +91,10 @@ service.
 - **One artifact you can hand over.** A read-only link opens a single artifact
   and its evidence on its own page — no rail, no composer, no way into the rest
   of the workspace — and states when the link expires. The link is a capability,
-  not a copy of the database.
+  not a copy of the database. With no sidecar, **Share** encodes a read-only
+  landscape snapshot into the URL fragment (`/shared#s=…`) — which browsers
+  never send to a server — or downloads a self-contained HTML file when a
+  landscape outgrows a link.
 - **A check on whether onboarding works.** Five counters — launch, first message,
   first outcome, first score, return session — appended to the same local event
   log and read back by `agentic-odi stats`. The numbers never leave the machine,
