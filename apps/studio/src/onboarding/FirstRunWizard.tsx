@@ -5,7 +5,7 @@ import { useOnboarding } from "./context";
 import { STEPS, goalById, type GoalId } from "./content";
 import { LAST_STEP_INDEX, stepAt } from "./machine";
 import { LandScene } from "./LandScene";
-import { planSampleRemoval, removeSampleRecords, sampleRecordsIn } from "./sampleCleanup";
+import { planSampleRemovalForCanvas, removeSampleRecords, sampleRecordsIn } from "./sampleCleanup";
 import { sampleRecordsForTour } from "../lib/sampleLoop";
 import {
   GoalStep,
@@ -229,7 +229,8 @@ export function FirstRunWizard() {
     try {
       // Remove the records the tour made, whether they live only in the
       // rendered sample or reached a canvas a build wrote them to.
-      const records = planSampleRemoval(
+      const records = planSampleRemovalForCanvas(
+        canvasState.data,
         sampleRecordsForTour(),
         sampleRecordsIn(canvasState.data),
       );

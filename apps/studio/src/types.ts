@@ -14,6 +14,7 @@ export interface Step {
   job_id?: string;
   name?: string;
   order?: number;
+  stage?: string | null;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
 }
@@ -48,6 +49,8 @@ export interface OutcomeAlignment {
 export interface Outcome {
   id?: string;
   job_id?: string;
+  /** The step the outcome was measured under, when the server links one. */
+  step_id?: string | null;
   statement?: string;
   /** The study wave this outcome was measured in, or null for a row predating studies. */
   study_id?: string | null;
