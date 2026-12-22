@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   fetchExistingSolution,
@@ -12,14 +12,16 @@ import {
   formatAdvances,
   formatBandProvenance,
   formatOpportunityScore,
+  formatSample,
   hasScore,
   isUnderserved,
+  nAdvisory,
   opportunityPill,
   scoreConfidence,
 } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
 import type { ExistingSolution, Evidence, Outcome, OutcomeAlternative, OutcomeInterval } from "../../types";
-import { CopyIcon } from "../icons";
+import { CheckIcon, CopyIcon } from "../icons";
 import { DetailBlock } from "../workspace/DetailBlock";
 import { ScorePopover } from "./ScorePopover";
 
@@ -53,6 +55,27 @@ export function OutcomeCard({
   const [evidence, setEvidence] = useState<Evidence[] | null>(null);
   const [evidenceError, setEvidenceError] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const statement = outcome.statement ?? "Untitled outcome";
+  // The copy button keeps its confirmation in place for a beat: a green check
+  // that pops in, so the action feels answered before the toast fades. Bind it
+  // to the copied statement so a late clipboard resolution or prop update
+  // cannot mark a newer statement as copied.
+  const [copiedStatement, setCopiedStatement] = useState<string | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statementRef = useRef(statement);
+  const copied = copiedStatement !== null && copiedStatement === statement;
+
+  useEffect(() => {
+    statementRef.current = statement;
+  }, [statement]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimer.current !== null) {
+        clearTimeout(copiedTimer.current);
+      }
+    };
+  }, []);
   // The score panel is the one place the arithmetic and its two inputs are seen
   // together, so the card opens it rather than growing a second edit surface.
   const [scorePopoverOpen, setScorePopoverOpen] = useState(startEditing);
@@ -151,9 +174,9 @@ export function OutcomeCard({
       : null;
 
   const opp = outcome.opportunity_score;
-  const statement = outcome.statement ?? "Untitled outcome";
   const scored = hasScore(opp);
   const underserved = scored && isUnderserved(opp);
+  const advisory = scored ? nAdvisory(outcome) : null;
   const pill = scored
     ? opportunityPill(opp)
     : { label: "Not scored — no ratings recorded", variant: "blue" };
@@ -190,7 +213,9 @@ export function OutcomeCard({
     >
       <header className="card__head">
         {detail ? (
-          <span className="card__id">{outcomeId}</span>
+          <span className="card__id" title={outcomeId}>
+            {outcomeId}
+          </span>
         ) : null}
         <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
         {showConfidence && (
@@ -224,19 +249,22 @@ export function OutcomeCard({
         Satisfaction <b>{outcome.satisfaction ?? "—"}</b>
         <span aria-hidden="true"> · </span>
         Opportunity <b>{formatOpportunityScore(opp)}</b>
+        {scored ? (
+          <>
+            <span aria-hidden="true"> · </span>
+            Sample: <b>{formatSample(outcome)}</b>
+          </>
+        ) : null}
       </p>
 
-      <p className="card__advances">{formatAdvances(outcome)}</p>
-      <DetailBlock eyebrow="Impact">
-        <p className="card__meta">
-          Importance <b>{outcome.importance ?? "—"}</b>
-          <span aria-hidden="true"> · </span>
-          Satisfaction <b>{outcome.satisfaction ?? "—"}</b>
-          <span aria-hidden="true"> · </span>
-          Opportunity <b>{formatOpportunityScore(opp)}</b>
+      {advisory ? (
+        <p className="card__meta card__advisory" data-testid="outcome-advisory">
+          <span className="landscape-table__advisory">n&lt;{advisory.threshold}</span>{" "}
+          <span>{advisory.message}</span>
         </p>
+      ) : null}
 
-      </DetailBlock>
+      <p className="card__advances">{formatAdvances(outcome)}</p>
 
       {latestNote ? (
         <p className="card__meta" data-testid="outcome-note">
@@ -339,18 +367,33 @@ export function OutcomeCard({
           className="quiet-action"
           aria-label="Copy outcome statement"
           title="Copy the statement"
+          data-copied={copied ? "true" : undefined}
           onClick={() => {
             if (!navigator.clipboard) {
               pushToast("error", "Could not copy the statement.");
               return;
             }
+            const targetStatement = statement;
             void navigator.clipboard
-              .writeText(statement)
-              .then(() => pushToast("success", "Copied"))
+              .writeText(targetStatement)
+              .then(() => {
+                pushToast("success", "Copied");
+                if (statementRef.current !== targetStatement) {
+                  return;
+                }
+                setCopiedStatement(targetStatement);
+                if (copiedTimer.current !== null) {
+                  clearTimeout(copiedTimer.current);
+                }
+                copiedTimer.current = setTimeout(() => {
+                  copiedTimer.current = null;
+                  setCopiedStatement(null);
+                }, 1800);
+              })
               .catch(() => pushToast("error", "Could not copy the statement."));
           }}
         >
-          <CopyIcon size={14} /> Copy
+          {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />} Copy
         </button>
         <button
           type="button"

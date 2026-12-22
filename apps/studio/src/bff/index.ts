@@ -67,21 +67,28 @@ export class StudioBff {
     return storageFacts(this.store);
   }
 
-  private async enqueue(input: QueuedWriteInput): Promise<OutboxRecord> {
-    const record: OutboxRecord = {
+  private buildOutboxRecord(
+    input: QueuedWriteInput,
+    dependsOn: string[] = [],
+  ): OutboxRecord {
+    return {
       id: newId(),
       kind: input.kind,
       entity: input.entity,
       local_id: input.local_id,
       server_id: null,
       payload: input.payload,
-      depends_on: [],
+      depends_on: dependsOn,
       state: "pending",
       attempts: 0,
       last_error: null,
       created_at: nowIso(),
       acknowledged_at: null,
     };
+  }
+
+  private async enqueue(input: QueuedWriteInput): Promise<OutboxRecord> {
+    const record = this.buildOutboxRecord(input);
     await this.store.enqueueOutbox(record);
     return record;
   }
@@ -234,6 +241,63 @@ export class StudioBff {
       payload: {},
     });
     return result;
+  }
+
+  async promoteEvidence(
+    evidenceId: string,
+    payload: {
+      target: "job" | "outcome";
+      job_id?: string;
+      statement?: string;
+      name?: string;
+      importance?: number;
+      satisfaction?: number;
+      force?: boolean;
+    },
+  ): Promise<{ ok: boolean; result: Job | Outcome }> {
+    return this.data.promoteEvidence(evidenceId, payload, async (tx, change) => {
+      if (change.target === "job") {
+        await tx.enqueueOutbox(
+          this.buildOutboxRecord({
+            kind: "create",
+            entity: "job",
+            local_id: change.job.id,
+            payload: { name: change.job.name, description: change.job.description },
+          }),
+        );
+        return;
+      }
+      const dependsOn: string[] = [];
+      if (change.created) {
+        const outcomeRecord = this.buildOutboxRecord({
+          kind: "create",
+          entity: "outcome",
+          local_id: change.outcome.id ?? null,
+          payload: {
+            job_id: change.outcome.job_id,
+            statement: change.outcome.statement,
+            importance: change.outcome.importance,
+            satisfaction: change.outcome.satisfaction,
+            step_id: change.step_id,
+          },
+        });
+        await tx.enqueueOutbox(outcomeRecord);
+        dependsOn.push(outcomeRecord.id);
+      }
+      if (change.evidence_linked) {
+        await tx.enqueueOutbox(
+          this.buildOutboxRecord(
+            {
+              kind: "update",
+              entity: "evidence",
+              local_id: change.evidence_id,
+              payload: { outcome_id: change.outcome.id },
+            },
+            dependsOn,
+          ),
+        );
+      }
+    });
   }
 
   /**
