@@ -4851,12 +4851,25 @@ whether the evidence changed or the estimate did.\
             },
             "Segment": {
                 "$defs": {
+                    "SegmentBasis": {
+                        "description": """\
+What a segment rests on (#475): a shared job step, or linked evidence.
+
+``job_step_inference`` means outcomes were grouped by the step they
+attach to — a hypothesis to investigate, not an observed market.
+``research_evidence`` means every outcome in the group is supported
+by a stored Evidence row and the people were supplied, not derived.\
+""",
+                        "enum": ["job_step_inference", "research_evidence"],
+                        "title": "SegmentBasis",
+                        "type": "string",
+                    },
                     "SegmentVerdict": {
                         "description": "Stage 5's verdict on a group of people, computed from their outcomes.",
                         "enum": ["appropriately_served", "overserved", "underserved"],
                         "title": "SegmentVerdict",
                         "type": "string",
-                    }
+                    },
                 },
                 "description": """\
 A group of people plus the functional job they are trying to do.
@@ -4867,6 +4880,11 @@ an outcome in the group has no score, because a segment cannot be classified
 from partial evidence. No demographic attribute appears here by design.\
 """,
                 "properties": {
+                    "basis": {
+                        "$ref": "#/$defs/SegmentBasis",
+                        "default": "job_step_inference",
+                        "description": "What the group rests on (#475): evidence-linked outcomes, or a job-step pattern that is a hypothesis until researched",
+                    },
                     "computed_at_event_id": {
                         "anyOf": [{"type": "integer"}, {"type": "null"}],
                         "default": None,
@@ -5009,12 +5027,25 @@ from partial evidence. No demographic attribute appears here by design.\
             },
             "Strategy": {
                 "$defs": {
+                    "SegmentBasis": {
+                        "description": """\
+What a segment rests on (#475): a shared job step, or linked evidence.
+
+``job_step_inference`` means outcomes were grouped by the step they
+attach to — a hypothesis to investigate, not an observed market.
+``research_evidence`` means every outcome in the group is supported
+by a stored Evidence row and the people were supplied, not derived.\
+""",
+                        "enum": ["job_step_inference", "research_evidence"],
+                        "title": "SegmentBasis",
+                        "type": "string",
+                    },
                     "StrategyKind": {
                         "description": "Stage 6's three strategic paths.",
                         "enum": ["differentiated", "disruptive", "new_market"],
                         "title": "StrategyKind",
                         "type": "string",
-                    }
+                    },
                 },
                 "description": """\
 One recommended innovation path, with the paths it beat recorded.
@@ -5023,6 +5054,11 @@ A strategy without its rejections is a conclusion, not a recommendation, so
 ``rejected`` carries one entry for every kind that was not chosen.\
 """,
                 "properties": {
+                    "basis": {
+                        "$ref": "#/$defs/SegmentBasis",
+                        "default": "job_step_inference",
+                        "description": "The chosen segment's basis (#475); inference for an orphan-driven bet",
+                    },
                     "bets": {
                         "description": "The proposed moves",
                         "items": {"type": "string"},

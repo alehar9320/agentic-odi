@@ -1,4 +1,11 @@
-import type { Evidence, ExistingSolution, Outcome, OutcomeAlternativeLink, OutcomeInterval } from "../types";
+import type {
+  Evidence,
+  ExistingSolution,
+  Outcome,
+  OutcomeAlternativeLink,
+  OutcomeInterval,
+  SegmentBasis,
+} from "../types";
 export interface PillDescriptor {
   label: string;
   variant: "amber" | "green" | "blue";
@@ -354,14 +361,22 @@ export function formatMemberMean(summary: MemberScoreSummary): string {
 }
 
 /**
- * The one line a segment shows about where its people came from. An inferred
- * group is a candidate, not a researched market, and the board says so rather
- * than letting the two read alike.
+ * The one line a segment shows about what it rests on (#475). Core derives
+ * `basis`; this only reads it, so the card and the board never word the same
+ * fact twice. A supplied `people` string alone is still a candidate: naming
+ * the group does not evidence its outcomes, and the old line that said
+ * "People named from your evidence" claimed exactly that.
  */
-export function segmentBasisLine(peopleInferred: boolean): string {
+export function segmentBasisLine(
+  basis: SegmentBasis | undefined,
+  peopleInferred: boolean,
+): string {
+  if (basis === "research_evidence") {
+    return "Supported by evidence: every outcome in this group has a stored evidence record.";
+  }
   return peopleInferred
     ? "Candidate segment — grouped by the job it serves, not by researched people."
-    : "People named from your evidence.";
+    : "Candidate segment — the people are named by you, but not every outcome is backed by evidence yet.";
 }
 
 /**
