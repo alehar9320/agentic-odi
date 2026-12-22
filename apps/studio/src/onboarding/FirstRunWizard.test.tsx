@@ -194,6 +194,20 @@ describe("FirstRunWizard", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("opens the context conversation from the starter-problem goal (#1392)", async () => {
+    renderWizard();
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /Explore a starter problem/ }));
+    fireEvent.click(continueButton());
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
+
+    await waitFor(() => expect(studio.openSetup).toHaveBeenCalledTimes(1));
+    expect(studio.sendMessage).not.toHaveBeenCalled();
+    expect(studio.openPanel).not.toHaveBeenCalled();
+  });
+
   it("highlights the scored sample outcome in the plot", () => {
     renderWizard();
     walkToLand();
@@ -459,5 +473,88 @@ describe("FirstRunWizard", () => {
     await waitFor(() =>
       expect(stored()).toMatchObject({ status: "active", step: 0, goal: null }),
     );
+  });
+});
+
+describe("the starter-problem goal (#1392)", () => {
+  it("offers a goal that opens the setup conversation", async () => {
+    const { GOALS, STEPS, goalById } = await import("./content");
+
+    const goal = goalById("try-reference");
+    expect(goal).not.toBeNull();
+    expect(goal?.destination).toEqual({ kind: "setup" });
+    expect(GOALS.map((option) => option.id)).toContain("try-reference");
+
+    // The extra starting point must not cost a wizard step: existing progress
+    // guarantees are pinned to four.
+    expect(STEPS).toHaveLength(4);
+  });
+});
+
+describe("onboarding readiness lead reads the capability sentence (#517)", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    studio.checkConnections.mockReset();
+    studio.checkConnections.mockResolvedValue({
+      sidecarReachable: true,
+      mcpReachable: true,
+      llmHealthy: true,
+    });
+  });
+
+  it("stays neutral while the model probe is pending or unknown and updates on completion", () => {
+    studio.llmHealth = { healthy: null, message: "" };
+    const { rerender } = renderWizard();
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
+    fireEvent.click(continueButton());
+
+    expect(screen.getByText(/Checking whether a model can answer/i)).toBeInTheDocument();
+    expect(screen.queryByText(/A model is connected/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No model endpoint is reachable/i)).not.toBeInTheDocument();
+
+    studio.llmHealth = { healthy: true, message: "ok" };
+    rerender(
+      <OnboardingProvider enabled>
+        <FirstRunWizard />
+        <TourOpener />
+      </OnboardingProvider>,
+    );
+    expect(screen.getByText(/A model is connected/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Checking whether a model can answer/i)).not.toBeInTheDocument();
+
+    studio.llmHealth = { healthy: false, message: "Connection refused" };
+    rerender(
+      <OnboardingProvider enabled>
+        <FirstRunWizard />
+        <TourOpener />
+      </OnboardingProvider>,
+    );
+    expect(screen.getByText(/No model endpoint is reachable/i)).toBeInTheDocument();
+    expect(screen.queryByText(/A model is connected/i)).not.toBeInTheDocument();
+  });
+
+  it("does not claim the model is unreachable when it answers", async () => {
+    studio.llmHealth = { healthy: true, message: "ok" };
+    renderWizard();
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
+    fireEvent.click(continueButton());
+
+    expect(screen.getByText(/A model is connected/i)).toBeInTheDocument();
+    expect(screen.queryByText(/No model endpoint is reachable/i)).not.toBeInTheDocument();
+  });
+
+  it("states the block in the shared sentence when the model is not reachable", async () => {
+    studio.llmHealth = { healthy: false, message: "Connection refused" };
+    renderWizard();
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
+    fireEvent.click(continueButton());
+
+    expect(screen.getByText(/No model endpoint is reachable/i)).toBeInTheDocument();
   });
 });

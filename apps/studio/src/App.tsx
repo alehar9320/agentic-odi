@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -17,16 +17,21 @@ const CustomizePage = lazy(() =>
 );
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LeftDrawer } from "./components/layout/LeftDrawer";
+import { MobileBottomNav } from "./components/layout/MobileBottomNav";
 import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
 import { SearchBox } from "./components/search/SearchBox";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
+const WorkspaceStage = lazy(() =>
+  import("./components/workspace/WorkspaceStage").then((m) => ({ default: m.WorkspaceStage })),
+);
 import { dialogOpen, focusComposer, startComposerCommand } from "./lib/composerFocus";
 import { homeTitle, threadTitle, unreadPrefix } from "./lib/brand";
 import { isEditableTarget } from "./lib/commands";
-import { sharedTokenFromPath } from "./lib/share";
+import { sharedSnapshotFromLocation, sharedTokenFromPath } from "./lib/share";
 import { useMediaQuery } from "./lib/useMediaQuery";
+import { SHELL_MOBILE_QUERY } from "./lib/breakpoints";
 import { isTauri } from "./bridge/desktopBridge";
 import { FirstRunWizard, OnboardingProvider } from "./onboarding";
 import { useOnboarding } from "./onboarding/context";
@@ -38,7 +43,6 @@ import { UpdateProvider } from "./updater";
 import { initInstall } from "./install";
 
 const LEFT_DRAWER_STORAGE_KEY = "studio.layout.leftDrawerOpen";
-const MOBILE_DRAWER_QUERY = "(max-width: 1023px)";
 
 function readDesktopLeftDrawerPref(): boolean {
   if (typeof window === "undefined") {
@@ -60,9 +64,13 @@ function readDesktopLeftDrawerPref(): boolean {
  */
 function StudioShell() {
   const {
-    activePanel,
+    stageView,
+    closeStageView,
     openPanel,
-    closePanel,
+    detail,
+    openDetail,
+    closeDetail,
+    setupOpen,
     closeSetup,
     customizeOpen,
     closeCustomize,
@@ -84,12 +92,12 @@ function StudioShell() {
   const [showChangelog, setShowChangelog] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  const isMobile = useMediaQuery(MOBILE_DRAWER_QUERY);
+  const isMobile = useMediaQuery(SHELL_MOBILE_QUERY);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(() => {
     if (
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
-      window.matchMedia(MOBILE_DRAWER_QUERY).matches
+      window.matchMedia(SHELL_MOBILE_QUERY).matches
     ) {
       return false;
     }
@@ -97,8 +105,10 @@ function StudioShell() {
   });
   const [prevMobile, setPrevMobile] = useState(isMobile);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
-  const [prevPanel, setPrevPanel] = useState<WorkspacePanelId | null>(activePanel);
-  const [lastPanel, setLastPanel] = useState<WorkspacePanelId | null>(activePanel);
+  const detailPanel = detail?.panel ?? null;
+  const [prevDetailPanel, setPrevDetailPanel] = useState<WorkspacePanelId | null>(detailPanel);
+  const [lastDetailPanel, setLastDetailPanel] = useState<WorkspacePanelId | null>(detailPanel);
+  const [prevStageView, setPrevStageView] = useState<WorkspacePanelId | null>(stageView);
   const leftToggleRef = useRef<HTMLButtonElement>(null);
   const focusLeftToggleOnCloseRef = useRef(false);
   const prevMobileRef = useRef(isMobile);
@@ -108,10 +118,10 @@ function StudioShell() {
     setLeftDrawerOpen(isMobile ? false : readDesktopLeftDrawerPref());
   }
 
-  if (activePanel !== prevPanel) {
-    setPrevPanel(activePanel);
-    if (activePanel) {
-      setLastPanel(activePanel);
+  if (detailPanel !== prevDetailPanel) {
+    setPrevDetailPanel(detailPanel);
+    if (detailPanel) {
+      setLastDetailPanel(detailPanel);
       setRightDrawerOpen(false);
       if (isMobile) {
         setLeftDrawerOpen(false);
@@ -119,7 +129,14 @@ function StudioShell() {
     }
   }
 
-  const isRightDrawerOpen = activePanel !== null || rightDrawerOpen;
+  if (stageView !== prevStageView) {
+    setPrevStageView(stageView);
+    if (stageView && isMobile) {
+      setLeftDrawerOpen(false);
+    }
+  }
+
+  const isRightDrawerOpen = detail !== null || rightDrawerOpen;
 
   // The tab says where you are: the thread's own name when a thread is open, the
   // product at home, and a `(3) ` when signals are waiting. The name is what the
@@ -155,9 +172,9 @@ function StudioShell() {
   }, [leftDrawerOpen, isMobile]);
 
   const closeRightDrawer = useCallback(() => {
-    closePanel();
+    closeDetail();
     setRightDrawerOpen(false);
-  }, [closePanel]);
+  }, [closeDetail]);
 
   function toggleLeftDrawer() {
     const next = !leftDrawerOpen;
@@ -183,8 +200,8 @@ function StudioShell() {
     if (isMobile) {
       setLeftDrawerOpen(false);
     }
-    if (lastPanel) {
-      openPanel(lastPanel);
+    if (lastDetailPanel) {
+      openDetail(lastDetailPanel);
     } else {
       setRightDrawerOpen(true);
     }
@@ -194,14 +211,27 @@ function StudioShell() {
     // Home closes what is open; `newThread` starts the new one, so the brand
     // action calls both and this half stays the surface-closing half.
     closeRightDrawer();
+    closeStageView();
     closeSetup();
     closeCustomize();
     navigateTo({ name: "home" }, true);
   }
 
+  // The bottom nav's Home is the drawer's Home: it leaves for a fresh thread.
+  // While a reply streams the drawer owns the "stop it?" ask, so Home opens it.
+  function homeFromNav() {
+    if (streaming) {
+      setLeftDrawerOpen(true);
+      return;
+    }
+    goHome();
+    newThread();
+  }
+
   function newThread(options?: { stop?: boolean }) {
     startNewThread(options);
     closeRightDrawer();
+    closeStageView();
     closeSetup();
     closeCustomize();
     navigateTo({ name: "home" }, true);
@@ -248,8 +278,12 @@ function StudioShell() {
           stopStreaming();
           return;
         }
-        if (activePanel || rightDrawerOpen) {
+        if (detail || rightDrawerOpen) {
           closeRightDrawer();
+          return;
+        }
+        if (stageView) {
+          closeStageView();
           return;
         }
         // Nothing is open, so Escape does the one thing it can: it takes you
@@ -259,7 +293,7 @@ function StudioShell() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activePanel, rightDrawerOpen, closeRightDrawer, streaming, stopStreaming]);
+  }, [detail, rightDrawerOpen, closeRightDrawer, stageView, closeStageView, streaming, stopStreaming]);
 
   // Capture the install prompt as early as possible so the browser's
   // beforeinstallprompt event is not missed before Settings is opened.
@@ -350,12 +384,14 @@ function StudioShell() {
         onAction={onAction}
         onIntent={onIntent}
       />
-      <div className="shell">
+      <div className={`shell${isMobile ? " shell--mobile" : ""}`}>
         <LeftDrawer
           open={leftDrawerOpen}
           isMobile={isMobile}
           onClose={closeLeftDrawerFromDrawer}
           onHome={goHome}
+          onOpen={toggleLeftDrawer}
+          toggleRef={leftToggleRef}
           onNew={newThread}
           onThreadSwitch={() => setRightDrawerOpen(false)}
           onChangelog={() => setShowChangelog(true)}
@@ -366,7 +402,6 @@ function StudioShell() {
             rightDrawerOpen={isRightDrawerOpen}
             isMobile={isMobile}
             leftToggleRef={leftToggleRef}
-            onHome={goHome}
             onToggleLeftDrawer={toggleLeftDrawer}
             onToggleRightDrawer={toggleRightDrawer}
           />
@@ -377,6 +412,10 @@ function StudioShell() {
                   {customizeOpen ? (
                     <Suspense fallback={null}>
                       <CustomizePage />
+                    </Suspense>
+                  ) : stageView ? (
+                    <Suspense fallback={null}>
+                      <WorkspaceStage panelId={stageView} />
                     </Suspense>
                   ) : (
                     <ChatStage onClearWorkspace={closeRightDrawer} />
@@ -391,6 +430,24 @@ function StudioShell() {
             </div>
           </main>
         </div>
+        <MobileBottomNav
+          isMobile={isMobile}
+          homeActive={
+            stageView === null &&
+            messages.length === 0 &&
+            !streaming &&
+            !setupOpen &&
+            !customizeOpen &&
+            detail === null
+          }
+          recordsActive={stageView === "records"}
+          focusActive={stageView === "landscape"}
+          moreExpanded={leftDrawerOpen}
+          onHome={homeFromNav}
+          onRecords={() => openPanel("records")}
+          onFocus={() => openPanel("landscape")}
+          onMore={toggleLeftDrawer}
+        />
       </div>
       <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
@@ -422,6 +479,18 @@ export default function App() {
   // config — so it is decided before any provider mounts.
   const sharedToken =
     typeof window === "undefined" ? null : sharedTokenFromPath(window.location.pathname);
+  // A snapshot rides in the fragment, so it renders from the link alone: no
+  // token, no API call, and nothing the reader's browser asks a server for.
+  const sharedSnapshot =
+    typeof window === "undefined" ? null : sharedSnapshotFromLocation(window.location);
+
+  if (sharedSnapshot) {
+    return (
+      <ErrorBoundary>
+        <SharedArtifact snapshot={sharedSnapshot} />
+      </ErrorBoundary>
+    );
+  }
 
   if (sharedToken) {
     return (

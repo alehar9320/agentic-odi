@@ -5,11 +5,11 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
 } from "react";
 
 import {
   ThreadListItemByIndexProvider,
-  ThreadListItemPrimitive,
   ThreadListPrimitive,
   useAuiState,
 } from "@assistant-ui/react";
@@ -17,6 +17,7 @@ import {
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { ThreadListSidebarItem } from "../../vendor/components/assistant/threadlist-sidebar";
 import { LOCAL_MODE_LABEL, PRODUCT_NAME, versionLabel } from "../../lib/brand";
 import { conversationToMarkdown, downloadMarkdown, exportFilename } from "../../lib/export";
 import { isEndpointConfiguredForSettings, endpointReachability, isPrivateHost } from "../../lib/modelEndpoint";
@@ -56,6 +57,10 @@ export interface LeftDrawerProps {
   onNew: (options?: { stop?: boolean }) => void;
   onThreadSwitch?: () => void;
   onChangelog: () => void;
+  /** Expands the collapsed desktop rail. */
+  onOpen?: () => void;
+  /** The rail's expand toggle; the shell returns focus here after collapsing. */
+  toggleRef?: RefObject<HTMLButtonElement | null>;
 }
 
 const DEFAULT_PROBE_RETRY = { state: "closed" as const, retryInMs: 0 };
@@ -76,6 +81,8 @@ export function LeftDrawer({
   onNew,
   onThreadSwitch,
   onChangelog,
+  onOpen,
+  toggleRef,
 }: LeftDrawerProps) {
   const {
     conversationId,
@@ -91,6 +98,8 @@ export function LeftDrawer({
     unreadSignalCount,
     openPanel,
     activePanel,
+    detail = null,
+    closeStageView,
     customizeOpen,
     setupOpen,
     brief,
@@ -127,6 +136,7 @@ export function LeftDrawer({
   const reduceMotion = useReducedMotion();
   const [askOpen, setAskOpen] = useState(false);
   const askRef = useRef<HTMLDivElement>(null);
+  const homeRef = useRef<HTMLButtonElement>(null);
   const keepWritingRef = useRef<HTMLButtonElement>(null);
   const activeHistoryRef = useRef<HTMLButtonElement>(null);
   const newThreadRef = useRef<HTMLButtonElement>(null);
@@ -138,7 +148,7 @@ export function LeftDrawer({
   const [prevScope, setPrevScope] = useState({ open, streaming });
   if (prevScope.open !== open || prevScope.streaming !== streaming) {
     setPrevScope({ open, streaming });
-    if ((!open || !streaming) && askOpen) {
+    if ((prevScope.open !== open || !streaming) && askOpen) {
       setAskOpen(false);
     }
     if (!open && prevScope.open) {
@@ -159,7 +169,12 @@ export function LeftDrawer({
   // leave: the plus is the documented way out of the first-run setup, and a
   // disabled control there would strand the person in it.
   const nothingToLeave =
-    messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
+    messages.length === 0 &&
+    !streaming &&
+    !setupOpen &&
+    !customizeOpen &&
+    activePanel === null &&
+    detail === null;
 
   const isOnHome = nothingToLeave;
 
@@ -239,7 +254,7 @@ export function LeftDrawer({
     // ask is not the same as cancelling the reply still streaming behind it.
     event.stopPropagation();
     setAskOpen(false);
-    newThreadRef.current?.focus();
+    (open ? newThreadRef : homeRef).current?.focus();
   }
 
   function beginDelete(id: string) {
@@ -404,23 +419,60 @@ export function LeftDrawer({
       ? `v${update.currentVersion}`
       : null;
 
+  const askDialog = askOpen ? (
+    <div className="bar__new-ask" role="dialog" aria-label="Stop the reply and start a new thread?">
+      <p>A reply is still coming. Stop it and start a new thread?</p>
+      <button
+        type="button"
+        ref={keepWritingRef}
+        className="bar__new-choice"
+        onClick={() => {
+          setAskOpen(false);
+          (open ? newThreadRef : homeRef).current?.focus();
+        }}
+      >
+        Keep writing
+      </button>
+      <button
+        type="button"
+        className="bar__new-choice bar__new-choice--stop"
+        onClick={() => {
+          setAskOpen(false);
+          onNew({ stop: true });
+          onHome();
+          onThreadSwitch?.();
+          if (isMobile) {
+            onClose();
+          }
+        }}
+      >
+        Stop and start
+      </button>
+    </div>
+  ) : null;
+
+  const homeButton = (
+    <button
+      type="button"
+      ref={homeRef}
+      className={`brand brand--home${isOnHome ? " is-active" : ""}`}
+      onClick={goHome}
+      aria-label={`${PRODUCT_NAME}, go to home`}
+      aria-current={isOnHome ? "page" : undefined}
+      aria-haspopup={streaming ? "dialog" : undefined}
+      aria-expanded={streaming ? askOpen : undefined}
+      title="Home"
+    >
+      <span className="brand__mark" aria-hidden="true">
+        <HomeIcon size={18} filled={isOnHome} />
+      </span>
+    </button>
+  );
+
   const drawerContent = (
     <>
       <div className="drawer__head">
-        <button
-          type="button"
-          className={`brand brand--home${isOnHome ? " is-active" : ""}`}
-          onClick={goHome}
-          aria-label={`${PRODUCT_NAME}, go to home`}
-          aria-current={isOnHome ? "page" : undefined}
-          aria-haspopup={streaming ? "dialog" : undefined}
-          aria-expanded={streaming ? askOpen : undefined}
-          title="Home"
-        >
-          <span className="brand__mark" aria-hidden="true">
-            <HomeIcon size={18} filled={isOnHome} />
-          </span>
-        </button>
+        {homeButton}
 
         <button
           type="button"
@@ -467,37 +519,7 @@ export function LeftDrawer({
             </span>
           )}
 
-          {askOpen && (
-            <div className="bar__new-ask" role="dialog" aria-label="Stop the reply and start a new thread?">
-              <p>A reply is still coming. Stop it and start a new thread?</p>
-              <button
-                type="button"
-                ref={keepWritingRef}
-                className="bar__new-choice"
-                onClick={() => {
-                  setAskOpen(false);
-                  newThreadRef.current?.focus();
-                }}
-              >
-                Keep writing
-              </button>
-              <button
-                type="button"
-                className="bar__new-choice bar__new-choice--stop"
-                onClick={() => {
-                  setAskOpen(false);
-                  onNew({ stop: true });
-                  onHome();
-                  onThreadSwitch?.();
-                  if (isMobile) {
-                    onClose();
-                  }
-                }}
-              >
-                Stop and start
-              </button>
-            </div>
-          )}
+          {askDialog}
         </div>
 
         <button
@@ -583,60 +605,61 @@ export function LeftDrawer({
                             />
                           ) : index !== undefined ? (
                             <ThreadListItemByIndexProvider index={index} archived={false}>
-                              <ThreadListItemPrimitive.Root className="drawer__thread-item">
-                                <ThreadListItemPrimitive.Trigger
-                                  ref={current ? activeHistoryRef : undefined}
-                                  type="button"
-                                  className="bar__menu-item bar__history-item drawer__thread-trigger"
-                                  aria-current={current ? "true" : undefined}
-                                  onClick={() => {
-                                    closeSetup?.();
-                                    closeCustomize?.();
-                                    onThreadSwitch?.();
-                                    if (isMobile) {
-                                      onClose();
-                                    }
-                                  }}
-                                >
-                                  <span className="bar__history-title">
-                                    <ThreadListItemPrimitive.Title fallback="New conversation" />
-                                  </span>
-                                  {/* A thread with no turns has nothing to count, so
-                                      it says nothing rather than "0 turns". */}
-                                  {conversation.turn_count > 0 ? (
-                                    <span className="bar__history-meta">
+
+                              <ThreadListSidebarItem
+                                title={label}
+                                // A thread with no turns has nothing to count, so
+                                // it says nothing rather than "0 turns".
+                                meta={
+                                  conversation.turn_count > 0 ? (
+                                    <>
                                       <time dateTime={conversation.updated_at}>
                                         {formatRelativeTime(conversation.updated_at)}
-                                      </time>{" "}
-                                      · {conversation.turn_count}{" "}
-                                      {conversation.turn_count === 1 ? "turn" : "turns"}
-                                    </span>
-                                  ) : null}
-                                </ThreadListItemPrimitive.Trigger>
-                              </ThreadListItemPrimitive.Root>
+                                      </time>
+                                      {` · ${conversation.turn_count} ${
+                                        conversation.turn_count === 1 ? "turn" : "turns"
+                                      }`}
+                                    </>
+                                  ) : null
+                                }
+                                current={current}
+                                triggerRef={current ? activeHistoryRef : undefined}
+                                onSelect={() => {
+                                  closeSetup?.();
+                                  closeCustomize?.();
+                                  closeStageView?.();
+                                  onThreadSwitch?.();
+                                  if (isMobile) {
+                                    onClose();
+                                  }
+                                }}
+                                actions={
+                                  !renaming && !confirming ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="bar__history-rename-open"
+                                        aria-label={`Rename ${label}`}
+                                        title={`Rename ${label}`}
+                                        onClick={() => beginRename(conversation.id, conversation.title)}
+                                      >
+                                        <PencilIcon size={14} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="bar__history-delete"
+                                        aria-label={`Delete ${label}`}
+                                        title={`Delete ${label}`}
+                                        onClick={() => beginDelete(conversation.id)}
+                                      >
+                                        <TrashIcon size={14} />
+                                      </button>
+                                    </>
+                                  ) : null
+                                }
+                              />
+
                             </ThreadListItemByIndexProvider>
-                          ) : null}
-                          {!renaming && !confirming ? (
-                            <div className="drawer__row-actions">
-                              <button
-                                type="button"
-                                className="bar__history-rename-open"
-                                aria-label={`Rename ${label}`}
-                                title={`Rename ${label}`}
-                                onClick={() => beginRename(conversation.id, conversation.title)}
-                              >
-                                <PencilIcon size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                className="bar__history-delete"
-                                aria-label={`Delete ${label}`}
-                                title={`Delete ${label}`}
-                                onClick={() => beginDelete(conversation.id)}
-                              >
-                                <TrashIcon size={14} />
-                              </button>
-                            </div>
                           ) : null}
                           {confirming ? (
                             <div
@@ -869,7 +892,33 @@ export function LeftDrawer({
   }
 
   if (!open) {
-    return null;
+    // Collapsed desktop is a slim rail, not nothing: Home and the expand toggle
+    // keep one place, so Home never moves when the drawer opens.
+    return (
+      <aside
+        id="studio-left-drawer"
+        className="drawer drawer--rail"
+        role="complementary"
+        aria-label="Studio navigation"
+      >
+        <div className="drawer__rail-item bar__new-wrap" ref={askRef} onKeyDown={onAskKeyDown}>
+          {homeButton}
+          {askDialog}
+        </div>
+        <button
+          ref={toggleRef}
+          type="button"
+          className="icon-button"
+          data-tour="nav-toggle"
+          aria-label="Show navigation"
+          aria-expanded={false}
+          title="Show navigation"
+          onClick={onOpen}
+        >
+          <PanelLeftIcon size={17} />
+        </button>
+      </aside>
+    );
   }
 
   return (
