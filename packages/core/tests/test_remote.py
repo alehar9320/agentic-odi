@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from types import SimpleNamespace
 
 from agentic_odi_core.errors import (
@@ -183,9 +184,7 @@ def test_error_envelope_maps_each_failure_kind_to_a_code() -> None:
             StoreCorrupt("/tmp/odi.db", ["database disk image is malformed"]),
             {
                 "code": "store_corrupt",
-                "message": (
-                    "Your database failed its integrity check: /tmp/odi.db (1 problem found)"
-                ),
+                "message": "The database failed its integrity check.",
                 "suggestion": (
                     "Restore a backup, then restart. The damaged file was left untouched."
                 ),
@@ -205,6 +204,38 @@ def test_error_envelope_maps_each_failure_kind_to_a_code() -> None:
 
     for exc, expected in cases:
         assert error_envelope(exc) == expected, type(exc).__name__
+
+
+def test_store_corrupt_envelope_redacts_detail_and_logs_cause(caplog) -> None:
+    path = "/tmp/private/odi.db"
+    problem = "database disk image is malformed"
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.remote"):
+        envelope = error_envelope(StoreCorrupt(path, [problem]))
+
+    assert envelope["code"] == "store_corrupt"
+    assert envelope["message"] == "The database failed its integrity check."
+    assert envelope["suggestion"] == suggestion_for_code(StudioErrorCode.STORE_CORRUPT)
+    assert envelope["retryable"] is False
+    rendered = json.dumps(envelope)
+    assert path not in rendered
+    assert problem not in rendered
+    assert path in caplog.text
+    assert problem in caplog.text
+
+
+def test_parse_store_corrupt_envelope_keeps_existing_code_and_suggestion() -> None:
+    envelope = error_envelope(
+        StoreCorrupt("/tmp/private/odi.db", ["database disk image is malformed"])
+    )
+
+    problem = parse_tool_result(
+        json.dumps({"error": envelope, "message": f"Error: {envelope['message']}"})
+    )
+
+    assert problem is not None
+    assert problem.code is StudioErrorCode.STORE_CORRUPT
+    assert problem.suggestion == suggestion_for_code(StudioErrorCode.STORE_CORRUPT)
+    assert problem.retryable is False
 
 
 def test_error_envelope_never_invents_a_code_for_an_unfamiliar_error() -> None:

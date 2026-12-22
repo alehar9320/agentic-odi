@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from enum import Enum
 from typing import Any
@@ -20,6 +21,8 @@ from agentic_odi_core.errors import (
     ValidationError,
 )
 from agentic_odi_core.services import ValueOutOfRangeError
+
+log = logging.getLogger(__name__)
 
 
 class StudioErrorCode(str, Enum):
@@ -237,11 +240,24 @@ def error_envelope(exc: BaseException) -> dict[str, Any]:
     handler never has to choose a code and a caller never has to read English
     to get one back. ``message`` is the exception's own sentence — it is the
     human half of the pair and carries no meaning a client should depend on.
+
+    ``StoreCorrupt`` is special-cased: its raw sentence names the database
+    path and integrity-check problems, so that detail stays in the server log
+    while the wire carries the code's fixed message.
     """
     code = code_for_error(exc)
+    if isinstance(exc, StoreCorrupt):
+        log.warning(
+            "store corrupt; wire response redacted: %s (problems: %s)",
+            exc,
+            "; ".join(exc.problems) or "none reported",
+        )
+        message = message_for_code(code)
+    else:
+        message = str(exc)
     return {
         "code": code.value,
-        "message": str(exc),
+        "message": message,
         "suggestion": suggestion_for_code(code),
         "retryable": retryable_for_code(code),
     }

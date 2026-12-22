@@ -49,6 +49,7 @@ from agentic_odi_core import (
     ServiceImportTarget,
     Step,
     StepNotFoundError,
+    StoreCorrupt,
     StudyNotFoundError,
     Theme,
     ToolName,
@@ -67,7 +68,7 @@ from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.funnel import count_reset, read_counts
 from agentic_odi_core.models import V2MOM as CoreV2MOM
 from agentic_odi_core.recovery import snapshot_database
-from agentic_odi_core.remote import StudioError, StudioErrorCode
+from agentic_odi_core.remote import StudioError, StudioErrorCode, error_envelope
 from agentic_odi_core.services import ObservationNotFoundError as CoreObservationNotFound
 from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
@@ -269,6 +270,15 @@ def _outcome_field(message: str) -> str | None:
 
 def _as_http_error(exc: Exception) -> StudioHTTPError:
     """Translate domain errors into typed HTTP responses without leaking 500s."""
+    if isinstance(exc, StoreCorrupt):
+        envelope = error_envelope(exc)
+        return StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.STORE_CORRUPT,
+                message=envelope["message"],
+                suggestion=envelope["suggestion"],
+            )
+        )
     if isinstance(exc, ValidationError):
         return StudioHTTPError(
             StudioError(code=StudioErrorCode.VALIDATION, message=_first_validation_error(exc)),
