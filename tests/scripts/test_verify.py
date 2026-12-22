@@ -57,15 +57,90 @@ def test_map_files_to_targets_agent_docs_are_mapped():
 def test_get_changed_files_includes_untracked_files(monkeypatch):
     # A brand-new file its author has not `git add`ed yet is still a touched
     # file: the gate must select checks for it, not report a clean diff.
+    calls = []
 
     def fake_run(cmd, capture_output=None, text=None, check=False, **_kwargs):
+        calls.append(cmd)
         if "ls-files" in cmd:
-            return SimpleNamespace(returncode=0, stdout="new.py\na.py\n")
+            return SimpleNamespace(returncode=0, stdout="new.py\0a.py\0café.py\0")
         return SimpleNamespace(returncode=0, stdout="a.py\n")
 
     monkeypatch.setattr(verify.subprocess, "run", fake_run)
 
-    assert verify.get_changed_files() == ["a.py", "new.py"]
+    assert verify.get_changed_files() == ["a.py", "café.py", "new.py"]
+    ls_cmd = next(cmd for cmd in calls if "ls-files" in cmd)
+    assert ls_cmd == ["git", "ls-files", "-z", "--others", "--exclude-standard"]
+
+
+@pytest.mark.parametrize("failure", ["nonzero", "exception"])
+def test_get_changed_files_reports_untracked_enumeration_failure(monkeypatch, failure):
+    def fake_run(cmd, capture_output=None, text=None, check=False, **_kwargs):
+        if "ls-files" in cmd:
+            if failure == "nonzero":
+                return SimpleNamespace(returncode=1, stdout="", stderr="fatal: index file corrupt")
+            raise OSError("git unavailable")
+        return SimpleNamespace(returncode=0, stdout="a.py\n")
+
+    monkeypatch.setattr(verify.subprocess, "run", fake_run)
+
+    with pytest.raises(ValueError, match="cannot list untracked files"):
+        verify.get_changed_files()
+
+
+def test_get_changed_files_returns_empty_for_clean_diff(monkeypatch):
+    def fake_run(cmd, capture_output=None, text=None, check=False, **_kwargs):
+        return SimpleNamespace(returncode=0, stdout="")
+
+    monkeypatch.setattr(verify.subprocess, "run", fake_run)
+
+    assert verify.get_changed_files() == []
+
+
+def test_get_changed_files_rejects_pending_tracked_changes_on_empty_diff(monkeypatch):
+    # An untracked file must not turn an empty committed diff into a pass while
+    # a tracked edit is pending outside the comparison.
+    def fake_run(cmd, capture_output=None, text=None, check=False, **_kwargs):
+        if "ls-files" in cmd:
+            return SimpleNamespace(returncode=0, stdout="new.py\0")
+        if cmd == ["git", "diff", "--name-only", "HEAD"]:
+            return SimpleNamespace(returncode=0, stdout="apps/studio/src/App.tsx\n")
+        return SimpleNamespace(returncode=0, stdout="")
+
+    monkeypatch.setattr(verify.subprocess, "run", fake_run)
+
+    with pytest.raises(ValueError, match="tracked changes outside the committed diff"):
+        verify.get_changed_files()
+
+
+def test_get_changed_files_ignores_ignored_junk_and_keeps_non_ascii_names(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (
+        ["init", "-q"],
+        ["config", "user.email", "t@t"],
+        ["config", "user.name", "t"],
+    ):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    (repo / "tracked.py").write_text("x = 1\n")
+    (repo / ".gitignore").write_text(".qoder/\nbuild/\n")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "init"], cwd=repo, check=True, capture_output=True)
+    (repo / "tracked.py").write_text("x = 2\n")
+    subprocess.run(["git", "commit", "-qam", "change"], cwd=repo, check=True, capture_output=True)
+    (repo / ".qoder").mkdir()
+    (repo / ".qoder" / "junk.py").write_text("junk\n")
+    (repo / "build").mkdir()
+    (repo / "build" / "out.py").write_text("junk\n")
+    (repo / "apps" / "cli").mkdir(parents=True)
+    (repo / "apps" / "cli" / "new.py").write_text("new\n")
+    (repo / "café.py").write_text("unicode\n")
+    monkeypatch.chdir(repo)
+
+    assert verify.get_changed_files("HEAD~1", "HEAD") == [
+        "apps/cli/new.py",
+        "café.py",
+        "tracked.py",
+    ]
 
 
 def test_main_rejects_combined_tier_flags(monkeypatch):
@@ -78,6 +153,16 @@ def test_main_rejects_combined_tier_flags(monkeypatch):
 
     assert excinfo.value.code == 2
     assert called == []
+
+
+def test_main_reports_selection_failure(monkeypatch, capsys):
+    def fail(*_args):
+        raise ValueError("cannot list untracked files: fatal: index file corrupt")
+
+    monkeypatch.setattr(verify, "verify_changed", fail)
+
+    assert verify.main(["--changed"]) == 1
+    assert "cannot list untracked files: fatal: index file corrupt" in capsys.readouterr().out
 
 
 def test_map_files_to_targets_release_surface_files_are_mapped():

@@ -240,31 +240,60 @@ def _untracked_files() -> list[str]:
     `git diff` cannot see them, so a brand-new file its author has not
     `git add`ed yet would select no checks at all. Listing them keeps the
     selection honest for exactly the state an agent is most likely in.
+
+    NUL-delimited output keeps non-ASCII names intact. A failed listing raises
+    rather than looking like a clean untracked set.
     """
     try:
         result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
-            ["git", "ls-files", "--others", "--exclude-standard"],
+            ["git", "ls-files", "-z", "--others", "--exclude-standard"],
             capture_output=True,
             text=True,
             check=False,
             timeout=BUDGET_CEILING_SECONDS,
         )
-    except (subprocess.SubprocessError, OSError):
-        return []
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise ValueError(f"cannot list untracked files: {exc}") from exc
     if result.returncode != 0:
-        return []
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        suffix = f": {detail[0]}" if detail else ""
+        raise ValueError(f"cannot list untracked files{suffix}")
+    return [f for f in result.stdout.split("\0") if f]
+
+
+def _tracked_worktree_changes() -> list[str]:
+    """Tracked files with uncommitted changes relative to HEAD.
+
+    The gate compares committed refs. If that comparison is empty but a tracked
+    file is also modified, an untracked file must not turn the run into a pass
+    that never saw the pending tracked edit; refuse instead.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "diff", "--name-only", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise ValueError(f"cannot list pending tracked changes: {exc}") from exc
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        suffix = f": {detail[0]}" if detail else ""
+        raise ValueError(f"cannot list pending tracked changes{suffix}")
     return [f.strip() for f in result.stdout.splitlines() if f.strip()]
 
 
 def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str]:
-    """Files changed between ``base`` and ``head`` (three-dot/merge-base diff).
+    """Files changed between ``base`` and ``head`` (three-dot/merge-base diff),
+    plus non-ignored untracked files.
 
     Fails loud: an unresolvable ref or a failed diff raises ``ValueError``
     naming the ref. There is no fallback file set — silently verifying
     unstaged working-tree changes instead of the branch diff would turn
-    unverified work into a pass (see module docstring). On a successful diff,
-    non-ignored untracked files are added on top so a brand-new file its author
-    has not ``git add``ed yet still selects checks.
+    unverified work into a pass (see module docstring). When the committed
+    diff is empty, pending edits to tracked files also refuse the run so an
+    untracked file cannot turn an incomplete selection into a pass.
     """
     for ref in (base, head):
         try:
@@ -296,6 +325,12 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
         suffix = f": {detail[0]}" if detail else ""
         raise ValueError(f"cannot diff {base!r}...{head!r}{suffix}")
     files = [f.strip() for f in result.stdout.splitlines() if f.strip()]
+    if not files:
+        pending = _tracked_worktree_changes()
+        if pending:
+            raise ValueError(
+                "working tree has tracked changes outside the committed diff: " + ", ".join(pending)
+            )
     return sorted(set(files) | set(_untracked_files()))
 
 
@@ -768,9 +803,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.changed:
-        return verify_changed(args.base, args.head)
+        try:
+            return verify_changed(args.base, args.head)
+        except ValueError as exc:
+            print(f"ERROR: {exc}")
+            return 1
     elif args.default:
-        return verify_default(args.base, args.head)
+        try:
+            return verify_default(args.base, args.head)
+        except ValueError as exc:
+            print(f"ERROR: {exc}")
+            return 1
     elif args.full:
         return verify_full()
     else:
