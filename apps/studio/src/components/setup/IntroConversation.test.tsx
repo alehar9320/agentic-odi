@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOCAL_BOARD_NOTE } from "../../lib/canvasProvenance";
 import { INTRO_DRAFT_KEY } from "../../lib/intro";
+import { featuredStarterReferences, moreStarterReferences } from "../../lib/starterReferences";
 import { IntroConversation } from "./IntroConversation";
 
 const harness = vi.hoisted(() => ({
@@ -444,6 +445,114 @@ describe("IntroConversation", () => {
     expect(harness.state.saveBrief).toHaveBeenCalledWith(
       expect.objectContaining({ job_id: "JOB-1" }),
     );
+  });
+
+  it("offers three featured starter references before the first question", () => {
+    render(<IntroConversation />);
+
+    for (const reference of featuredStarterReferences()) {
+      expect(screen.getByText(reference.title)).toBeInTheDocument();
+    }
+    for (const reference of moreStarterReferences()) {
+      expect(screen.queryByText(reference.title)).toBeNull();
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: /show 3 more alternatives/i }));
+
+    for (const reference of moreStarterReferences()) {
+      expect(screen.getByText(reference.title)).toBeInTheDocument();
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: /show fewer/i }));
+
+    for (const reference of moreStarterReferences()) {
+      expect(screen.queryByText(reference.title)).toBeNull();
+    }
+
+    expect(
+      screen.getByText("What are you working on, and what's your part in it?"),
+    ).toBeInTheDocument();
+  });
+
+  it("returns to the standard questions when the picker is dismissed", () => {
+    render(<IntroConversation />);
+
+    fireEvent.click(screen.getByRole("button", { name: /i'll enter my own context/i }));
+
+    expect(screen.queryByText("The $15-an-Hour Expert")).toBeNull();
+    expect(
+      screen.getByText("What are you working on, and what's your part in it?"),
+    ).toBeInTheDocument();
+    expect(composer()).toHaveFocus();
+  });
+
+  it("pre-fills the summary from a chosen reference and saves it with that reference", async () => {
+    render(<IntroConversation />);
+
+    const [first] = featuredStarterReferences();
+    fireEvent.click(screen.getByText(first.title));
+
+    expect(screen.getByRole("heading", { name: "Does this look like you?" })).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent(first.title);
+    for (const value of Object.values(first.introAnswers)) {
+      expect(screen.getByText(value)).toBeInTheDocument();
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Looks like me" }));
+
+    await waitFor(() => expect(harness.state.saveBrief).toHaveBeenCalledTimes(1));
+    expect(harness.state.createJob).not.toHaveBeenCalled();
+    expect(harness.state.saveBrief).toHaveBeenCalledWith(
+      expect.objectContaining({
+        job_id: `${first.id}-JOB`,
+        target_user: expect.stringContaining("newly hired rep"),
+        starter_reference: expect.objectContaining({
+          id: first.id,
+          title: first.title,
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        }),
+      }),
+    );
+    expect(window.localStorage.getItem(INTRO_DRAFT_KEY)).toBeNull();
+  });
+
+  it("never shows the picker when editing an existing brief", () => {
+    harness.state.brief = {
+      product_name: "Deploy tool",
+      target_user: CUSTOMER,
+      job_statement: WIN,
+      core_problem: FRICTION,
+      role: ROLE,
+      evidence_at_hand: [EVIDENCE],
+    };
+    render(<IntroConversation />);
+
+    expect(screen.getByRole("heading", { name: "Does this look like you?" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /show 3 more alternatives/i })).toBeNull();
+  });
+
+  it("does not show the picker when a starter reference is already recorded", () => {
+    window.localStorage.setItem(
+      INTRO_DRAFT_KEY,
+      JSON.stringify({
+        turn: 0,
+        answers: {},
+        quotes: {},
+        starter_reference: {
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      }),
+    );
+    render(<IntroConversation />);
+
+    expect(screen.getByRole("note")).toHaveTextContent("The $15-an-Hour Expert");
+    expect(screen.queryByRole("button", { name: /show 3 more alternatives/i })).toBeNull();
   });
 
   it("preserves updateJob for an existing non-starter user job on the live canvas", async () => {

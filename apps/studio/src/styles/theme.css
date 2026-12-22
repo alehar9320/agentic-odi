@@ -1275,6 +1275,16 @@ a {
   gap: 10px;
 }
 
+.intro__starters {
+  margin: 0;
+}
+
+.intro__starters-lead {
+  margin: 0 0 8px;
+  color: var(--faint);
+  font-size: 0.78rem;
+}
+
 .intro__reference {
   margin: 0 0 10px;
   padding: 8px 10px;
