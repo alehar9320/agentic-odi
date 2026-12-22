@@ -65,6 +65,21 @@ function load<T>(file: string): T {
 const byText = <T,>(key: (value: T) => string) => (a: T, b: T) =>
   key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0;
 
+function resolveOptionalLink(
+  mapping: ReadonlyMap<string | undefined, string | undefined>,
+  id: string | null | undefined,
+  label: string,
+): string | null {
+  if (id === null || id === undefined) {
+    return null;
+  }
+  const name = mapping.get(id);
+  if (name === undefined) {
+    throw new Error(`Dangling ${label} link: ${id}`);
+  }
+  return name;
+}
+
 async function snapshot(service: LocalDataService): Promise<Snapshot> {
   const canvas = await service.fetchCanvas();
   const jobName = new Map(canvas.jobs.map((job) => [job.id, job.name]));
@@ -76,14 +91,14 @@ async function snapshot(service: LocalDataService): Promise<Snapshot> {
       .sort(byText((job) => job.name)),
     steps: (canvas.steps ?? [])
       .map((step) => ({
-        job: jobName.get(step.job_id ?? "") ?? null,
+        job: resolveOptionalLink(jobName, step.job_id, "step.job_id"),
         name: step.name ?? "",
         order: step.order ?? 0,
       }))
       .sort(byText((step) => `${step.job}\u0000${step.name}`)),
     outcomes: (canvas.outcomes ?? [])
       .map((outcome) => ({
-        job: jobName.get(outcome.job_id ?? "") ?? null,
+        job: resolveOptionalLink(jobName, outcome.job_id, "outcome.job_id"),
         statement: outcome.statement ?? "",
         importance: outcome.importance ?? null,
         satisfaction: outcome.satisfaction ?? null,
@@ -94,9 +109,9 @@ async function snapshot(service: LocalDataService): Promise<Snapshot> {
       .map((item) => ({
         name: item.name ?? "",
         content: item.content ?? "",
-        job: item.job_id ? jobName.get(item.job_id) ?? null : null,
-        outcome: item.outcome_id ? outcomeStatement.get(item.outcome_id) ?? null : null,
-        step: item.step_id ? stepName.get(item.step_id) ?? null : null,
+        job: resolveOptionalLink(jobName, item.job_id, "evidence.job_id"),
+        outcome: resolveOptionalLink(outcomeStatement, item.outcome_id, "evidence.outcome_id"),
+        step: resolveOptionalLink(stepName, item.step_id, "evidence.step_id"),
       }))
       .sort(byText((item) => item.name)),
   };
@@ -132,6 +147,7 @@ async function replay(scenario: Scenario): Promise<Snapshot[]> {
           statement: operation.statement ?? "",
           importance: operation.importance ?? null,
           satisfaction: operation.satisfaction ?? null,
+          ...(operation.step ? { step_id: required(steps, operation.step, "step") } : {}),
         });
         outcomes.set(operation.statement ?? "", outcome.id ?? "");
         break;
@@ -187,5 +203,23 @@ describe("the local write path", () => {
     const scenario = load<Scenario>("local-path.json");
     const expected = load<Snapshot[]>("local-path.expected.json");
     await expect(replay(scenario)).resolves.toEqual(expected);
+  });
+
+  it("rejects dangling foreign keys instead of normalizing them to null", async () => {
+    const store = new MemoryLocalStore();
+    const service = new LocalDataService(store);
+    await store.putEvidence({
+      id: "ev-dangling",
+      name: "Orphan quote",
+      content: "Missing outcome",
+      job_id: null,
+      step_id: null,
+      outcome_id: "missing-outcome-id",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+    });
+
+    await expect(snapshot(service)).rejects.toThrow(/Dangling evidence\.outcome_id link/);
   });
 });

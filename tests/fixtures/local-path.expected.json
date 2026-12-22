@@ -245,5 +245,234 @@
         "step": null
       }
     ]
+  },
+  {
+    "jobs": [
+      {
+        "name": "Triage a bug",
+        "description": "Isolate the failing step"
+      }
+    ],
+    "steps": [],
+    "outcomes": [],
+    "evidence": [
+      {
+        "name": "Quote A",
+        "content": "It takes hours to know what broke.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      },
+      {
+        "name": "Quote B",
+        "content": "Nobody owns the checklist.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      }
+    ]
+  },
+  {
+    "jobs": [
+      {
+        "name": "Triage a bug",
+        "description": "Isolate the failing step"
+      }
+    ],
+    "steps": [],
+    "outcomes": [
+      {
+        "job": "Triage a bug",
+        "statement": "Minimize the time it takes to confirm a defect when an incident arrives",
+        "importance": 8.0,
+        "satisfaction": 5.0,
+        "opportunity_score": 11.0
+      }
+    ],
+    "evidence": [
+      {
+        "name": "Quote A",
+        "content": "It takes hours to know what broke.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      },
+      {
+        "name": "Quote B",
+        "content": "Nobody owns the checklist.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      }
+    ]
+  },
+  {
+    "jobs": [
+      {
+        "name": "Triage a bug",
+        "description": "Isolate the failing step"
+      }
+    ],
+    "steps": [
+      {
+        "job": "Triage a bug",
+        "name": "Reproduce the failure",
+        "order": 1
+      }
+    ],
+    "outcomes": [
+      {
+        "job": "Triage a bug",
+        "statement": "Minimize the time it takes to confirm a defect when an incident arrives",
+        "importance": 8.0,
+        "satisfaction": 5.0,
+        "opportunity_score": 11.0
+      }
+    ],
+    "evidence": [
+      {
+        "name": "Quote A",
+        "content": "It takes hours to know what broke.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      },
+      {
+        "name": "Quote B",
+        "content": "Nobody owns the checklist.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      }
+    ]
+  },
+  {
+    "jobs": [
+      {
+        "name": "Triage a bug",
+        "description": "Isolate the failing step"
+      }
+    ],
+    "steps": [
+      {
+        "job": "Triage a bug",
+        "name": "Reproduce the failure",
+        "order": 1
+      }
+    ],
+    "outcomes": [
+      {
+        "job": "Triage a bug",
+        "statement": "Minimize the time it takes to confirm a defect when an incident arrives",
+        "importance": 8.0,
+        "satisfaction": 5.0,
+        "opportunity_score": 11.0
+      },
+      {
+        "job": "Triage a bug",
+        "statement": "Minimize the time it takes to isolate a defect while triaging failures",
+        "importance": 7.0,
+        "satisfaction": 3.0,
+        "opportunity_score": 11.0
+      }
+    ],
+    "evidence": [
+      {
+        "name": "Quote A",
+        "content": "It takes hours to know what broke.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      },
+      {
+        "name": "Quote B",
+        "content": "Nobody owns the checklist.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      }
+    ]
+  },
+  {
+    "jobs": [
+      {
+        "name": "Triage a bug",
+        "description": "Isolate the failing step"
+      }
+    ],
+    "steps": [
+      {
+        "job": "Triage a bug",
+        "name": "Reproduce the failure",
+        "order": 1
+      }
+    ],
+    "outcomes": [
+      {
+        "job": "Triage a bug",
+        "statement": "Minimize the time it takes to confirm a defect when an incident arrives",
+        "importance": 8.0,
+        "satisfaction": 5.0,
+        "opportunity_score": 11.0
+      },
+      {
+        "job": "Triage a bug",
+        "statement": "Minimize the time it takes to isolate a defect while triaging failures",
+        "importance": 7.0,
+        "satisfaction": 3.0,
+        "opportunity_score": 11.0
+      }
+    ],
+    "evidence": [
+      {
+        "name": "Quote A",
+        "content": "It takes hours to know what broke.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      },
+      {
+        "name": "Quote B",
+        "content": "Nobody owns the checklist.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      },
+      {
+        "name": "Quote C",
+        "content": "Logs are scattered across three services.",
+        "job": "Triage a bug",
+        "outcome": "Minimize the time it takes to isolate a defect while triaging failures",
+        "step": "Reproduce the failure"
+      }
+    ]
+  },
+  {
+    "jobs": [],
+    "steps": [],
+    "outcomes": [],
+    "evidence": [
+      {
+        "name": "Quote A",
+        "content": "It takes hours to know what broke.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      },
+      {
+        "name": "Quote B",
+        "content": "Nobody owns the checklist.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      },
+      {
+        "name": "Quote C",
+        "content": "Logs are scattered across three services.",
+        "job": null,
+        "outcome": null,
+        "step": null
+      }
+    ]
   }
 ]

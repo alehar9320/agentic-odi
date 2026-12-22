@@ -25,6 +25,14 @@ SCENARIO = FIXTURE_DIR / "local-path.json"
 EXPECTED = FIXTURE_DIR / "local-path.expected.json"
 
 
+def _resolve(mapping: dict[str, str], record_id: str | None, label: str) -> str | None:
+    if record_id is None:
+        return None
+    if record_id not in mapping:
+        raise AssertionError(f"dangling {label} link: {record_id!r}")
+    return mapping[record_id]
+
+
 def _snapshot(repo: InMemoryRepository) -> dict[str, Any]:
     """The canvas as both implementations can agree on it, without ids."""
     jobs = repo.list_jobs()
@@ -52,9 +60,9 @@ def _snapshot(repo: InMemoryRepository) -> dict[str, Any]:
         {
             "name": item.name,
             "content": item.content,
-            "job": job_name.get(item.job_id) if item.job_id else None,
-            "outcome": outcome_statement.get(item.outcome_id) if item.outcome_id else None,
-            "step": step_name.get(item.step_id) if item.step_id else None,
+            "job": _resolve(job_name, item.job_id, "evidence.job_id"),
+            "outcome": _resolve(outcome_statement, item.outcome_id, "evidence.outcome_id"),
+            "step": _resolve(step_name, item.step_id, "evidence.step_id"),
         }
         for item in repo.list_evidence()
     ]
@@ -87,6 +95,7 @@ def _replay(scenario: dict[str, Any]) -> list[dict[str, Any]]:
                 operation["statement"],
                 importance=operation["importance"],
                 satisfaction=operation["satisfaction"],
+                step_id=steps[operation["step"]] if "step" in operation else None,
             )
             outcomes[operation["statement"]] = outcome.id
         elif kind == "addStep":
@@ -131,3 +140,26 @@ def test_the_browser_local_write_path_matches_the_python_service(
         EXPECTED.write_text(json.dumps(actual, indent=2) + "\n", encoding="utf-8")
     expected = json.loads(EXPECTED.read_text(encoding="utf-8"))
     assert actual == expected
+
+
+def test_snapshot_rejects_dangling_evidence_links() -> None:
+    repo = InMemoryRepository()
+    service = ODIService(repo)
+    job = service.add_job("Ship a hotfix")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time it takes to resolve a hotfix when a patch ships",
+        importance=8.0,
+        satisfaction=4.0,
+    )
+    service.add_evidence(
+        source_name="Interview",
+        source_kind="interview",
+        name="Quote A",
+        content="Takes hours.",
+        job_id=job.id,
+        outcome_id=outcome.id,
+    )
+    repo.outcomes.pop(outcome.id)
+    with pytest.raises(AssertionError, match="dangling evidence.outcome_id link"):
+        _snapshot(repo)

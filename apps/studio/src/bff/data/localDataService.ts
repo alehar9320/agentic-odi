@@ -419,8 +419,7 @@ export class LocalDataService {
     const outcomes = await this.store.listOutcomes();
     for (const outcome of outcomes) {
       if (outcome.step_id === stepId) {
-        await this.store.deleteScoreSnapshots(outcome.id);
-        await this.store.deleteOutcome(outcome.id);
+        await this.deleteOutcome(outcome.id);
       }
     }
     await this.store.deleteStep(stepId);
@@ -432,11 +431,13 @@ export class LocalDataService {
     matches: (item: StoredEvidence) => boolean,
     updates: Pick<StoredEvidence, "job_id" | "step_id" | "outcome_id">,
   ): Promise<void> {
-    for (const item of await this.store.listEvidence()) {
-      if (matches(item)) {
-        await this.store.putEvidence({ ...item, ...updates, updated_at: nowIso() });
+    await this.store.writeTransaction(async (tx) => {
+      for (const item of await tx.listEvidence()) {
+        if (matches(item)) {
+          await tx.putEvidence({ ...item, ...updates, updated_at: nowIso() });
+        }
       }
-    }
+    });
   }
 
   async addOutcome(input: {

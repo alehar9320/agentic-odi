@@ -50,6 +50,44 @@
     {
       "op": "deleteJob",
       "job": "Ship a hotfix"
+    },
+    {
+      "op": "createJob",
+      "name": "Triage a bug",
+      "description": "Isolate the failing step"
+    },
+    {
+      "op": "addOutcome",
+      "job": "Triage a bug",
+      "statement": "Minimize the time it takes to confirm a defect when an incident arrives",
+      "importance": 8.0,
+      "satisfaction": 5.0
+    },
+    {
+      "op": "addStep",
+      "job": "Triage a bug",
+      "name": "Reproduce the failure",
+      "order": 1
+    },
+    {
+      "op": "addOutcome",
+      "job": "Triage a bug",
+      "step": "Reproduce the failure",
+      "statement": "Minimize the time it takes to isolate a defect while triaging failures",
+      "importance": 7.0,
+      "satisfaction": 3.0
+    },
+    {
+      "op": "addEvidence",
+      "job": "Triage a bug",
+      "step": "Reproduce the failure",
+      "outcome": "Minimize the time it takes to isolate a defect while triaging failures",
+      "name": "Quote C",
+      "content": "Logs are scattered across three services."
+    },
+    {
+      "op": "deleteJob",
+      "job": "Triage a bug"
     }
   ]
 }
