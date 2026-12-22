@@ -1315,7 +1315,7 @@ and `2` means doctor could not run. Failed HTTP probes report `HTTP <code>: <det
 using the response's error message or a short excerpt of the body. Credentials
 are never printed: the values of `AGENTIC_ODI_API_KEY` and the studio token are
 redacted, and URL userinfo is stripped. Doctor reads the shared sidecar token
-(load-only) and sends it only to loopback probes.
+(load-only) and sends it only to loopback `/api` probes.
 
 ## Updates
 

@@ -616,9 +616,27 @@ def test_http_helpers_attach_the_studio_token_when_present(monkeypatch, tmp_path
 
     monkeypatch.setattr(doctor.httpx, "get", fake_get)
 
-    assert doctor._get("http://127.0.0.1:8100/health", 0.05) == (True, {"ok": True})
+    assert doctor._get("http://127.0.0.1:8100/api/config", 0.05) == (True, {"ok": True})
     assert seen["headers"] == {"Authorization": "Bearer tok123"}
+    assert seen["follow_redirects"] is False
     assert seen["timeout"] == 0.05
+
+
+def test_http_helpers_do_not_attach_the_studio_token_to_health_probe(monkeypatch, tmp_path):
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    seen: dict[str, object] = {}
+
+    def fake_get(url, timeout=None, **kwargs):
+        seen.update(kwargs)
+        return _Response({"status": "ok"})
+
+    monkeypatch.setattr(doctor.httpx, "get", fake_get)
+
+    assert doctor._get("http://127.0.0.1:8100/health", 0.05) == (True, {"status": "ok"})
+    assert "Authorization" not in seen.get("headers", {})
+    assert seen["follow_redirects"] is False
 
 
 def test_http_helpers_attach_the_studio_token_to_post(monkeypatch, tmp_path):
@@ -638,6 +656,7 @@ def test_http_helpers_attach_the_studio_token_to_post(monkeypatch, tmp_path):
         {"healthy": True},
     )
     assert seen["headers"] == {"Authorization": "Bearer tok123"}
+    assert seen["follow_redirects"] is False
 
 
 def test_http_helpers_send_no_authorization_without_a_token_file(monkeypatch, tmp_path):
@@ -650,7 +669,7 @@ def test_http_helpers_send_no_authorization_without_a_token_file(monkeypatch, tm
 
     monkeypatch.setattr(doctor.httpx, "get", fake_get)
 
-    assert doctor._get("http://127.0.0.1:8100/health", 0.01) == (True, {"ok": True})
+    assert doctor._get("http://127.0.0.1:8100/api/config", 0.01) == (True, {"ok": True})
     assert "Authorization" not in seen.get("headers", {})
 
 
@@ -666,7 +685,7 @@ def test_http_helpers_send_no_authorization_to_a_non_loopback_url(monkeypatch, t
 
     monkeypatch.setattr(doctor.httpx, "get", fake_get)
 
-    assert doctor._get("https://example.com/health", 0.01) == (True, {"ok": True})
+    assert doctor._get("https://example.com/api/config", 0.01) == (True, {"ok": True})
     assert "Authorization" not in seen.get("headers", {})
 
 
@@ -682,8 +701,21 @@ def test_http_helpers_treat_an_undecodable_token_file_as_absent(monkeypatch, tmp
 
     monkeypatch.setattr(doctor.httpx, "get", fake_get)
 
-    assert doctor._get("http://127.0.0.1:8100/health", 0.01) == (True, {"ok": True})
+    assert doctor._get("http://127.0.0.1:8100/api/config", 0.01) == (True, {"ok": True})
     assert "Authorization" not in seen.get("headers", {})
+
+
+def test_http_helpers_treat_redirects_as_failure(monkeypatch):
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None, **kw: _Response(None, text="redirect", status_code=307),
+    )
+
+    ok, payload = doctor._get("http://127.0.0.1:8100/api/config", 0.01)
+
+    assert ok is False
+    assert payload == "HTTP 307: redirect"
 
 
 def test_http_helpers_surface_an_http_error_status(monkeypatch, tmp_path):
