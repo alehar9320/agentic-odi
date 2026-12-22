@@ -326,4 +326,11 @@ describe("the mobile breakpoint contract (#578)", () => {
     expect(themeCss).toContain(".mobile-bottom-nav__item {");
     expect(themeCss).toContain("min-height: 44px");
   });
+
+  it("resets right: auto on the rail stop-and-start confirmation so it sizes to its content", () => {
+    const railAskBlock = readBlock(".drawer__rail-item .bar__new-ask");
+    expect(railAskBlock).toContain("left: 100%;");
+    expect(railAskBlock).toContain("right: auto;");
+  });
 });
+

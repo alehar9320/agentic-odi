@@ -69,6 +69,7 @@ function StudioShell() {
     detail,
     openDetail,
     closeDetail,
+    setupOpen,
     closeSetup,
     customizeOpen,
     closeCustomize,
@@ -433,6 +434,7 @@ function StudioShell() {
             stageView === null &&
             messages.length === 0 &&
             !streaming &&
+            !setupOpen &&
             !customizeOpen &&
             detail === null
           }

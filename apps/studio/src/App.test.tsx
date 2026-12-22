@@ -1273,4 +1273,44 @@ describe("three-pane shell drawers", () => {
     expect(document.getElementById("studio-workspace-stage")).toBeNull();
     expect(screen.getByRole("textbox", { name: /message the studio/i })).toBeInTheDocument();
   });
+
+  it("excludes setupOpen from mobile Home active state, matching the drawer", async () => {
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: (query: string) => ({
+        matches: query.includes("1023px"),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    });
+    try {
+      render(<App />);
+
+      const nav = await screen.findByRole("navigation", { name: "Primary" });
+      const homeBtn = within(nav).getByRole("button", { name: "Home" });
+      expect(homeBtn).toHaveAttribute("aria-current", "page");
+
+      fireEvent.click(within(nav).getByRole("button", { name: "More" }));
+      const drawer = await screen.findByRole("dialog", { name: "Studio navigation" });
+      fireEvent.click(within(drawer).getByRole("button", { name: /edit context/i }));
+
+      await waitFor(() => {
+        expect(homeBtn).not.toHaveAttribute("aria-current", "page");
+      });
+      expect(homeBtn).not.toHaveClass("is-active");
+
+      fireEvent.click(homeBtn);
+      await waitFor(() => {
+        expect(homeBtn).toHaveAttribute("aria-current", "page");
+      });
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        value: originalMatchMedia,
+      });
+    }
+  });
 });
+
