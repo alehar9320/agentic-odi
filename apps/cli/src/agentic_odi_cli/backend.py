@@ -2197,6 +2197,7 @@ class MCPBackend(Backend):
 
 def _call_mcp(tool: str, args: dict[str, Any], mcp_url: str, timeout: float) -> str:
     from fastmcp import Client
+    from fastmcp.client.transports import StreamableHttpTransport
 
     from agentic_odi_cli import flags
 
@@ -2204,7 +2205,12 @@ def _call_mcp(tool: str, args: dict[str, Any], mcp_url: str, timeout: float) -> 
         typer.echo(f"[debug] MCP call: {tool} args={args}", err=True)
 
     async def _run() -> str:
-        async with Client(mcp_url, timeout=timeout, init_timeout=timeout) as client:
+        # The MCP HTTP endpoint gates on the per-install sidecar token
+        # (#704); it is only sent to loopback origins, never off-machine.
+        from agentic_odi_core.sidecar_token import sidecar_auth_headers
+
+        transport = StreamableHttpTransport(mcp_url, headers=sidecar_auth_headers(mcp_url))
+        async with Client(transport, timeout=timeout, init_timeout=timeout) as client:
             result = await client.call_tool(tool, args)
             return result.content[0].text  # type: ignore[index]
 

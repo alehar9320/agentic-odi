@@ -12,7 +12,6 @@ import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
-from pathlib import Path
 from typing import Any
 
 import uvicorn
@@ -91,6 +90,7 @@ from agentic_odi_core import (
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
+from agentic_odi_core.sidecar_token import issue_sidecar_token, load_sidecar_token
 from agentic_odi_core.similarity import token_overlap
 from fastapi.responses import JSONResponse
 from fastmcp import Context, FastMCP
@@ -99,78 +99,22 @@ from fastmcp.server.middleware import Middleware
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-TOKEN_PATH_ENV = "AGENTIC_ODI_STUDIO_TOKEN"  # nosec B105 - env var name, not a secret
-
 log = logging.getLogger(__name__)
-
-
-def _token_path() -> Path:
-    env = os.getenv(TOKEN_PATH_ENV)
-    if env:
-        return Path(env)
-    return Path.home() / ".config" / "agentic-odi" / "studio-token"
 
 
 def _configured_token() -> str:
     """The token a studio has already minted, or "" when none has been.
 
     ``_studio_token`` issues one; this only reports, so starting the server is
-    not itself the act of turning the gate on.
+    not itself the act of turning the gate on. The loader lives in core
+    (#704) so server, sidecar, and CLI share one token file.
     """
-    path = _token_path()
-    if path.is_file():
-        return path.read_text(encoding="utf-8").strip()
-    return ""
-
-
-# Mirrors ``TOKEN_FILE_MODE``/``TOKEN_DIR_MODE`` in the studio-api sidecar
-# (``studio/paths.py``): the token file is the sidecar's bearer credential, so
-# it must not be group- or world-readable on a shared machine. This module
-# cannot import that app, so the convention is restated here.
-_TOKEN_FILE_MODE = 0o600
-_TOKEN_DIR_MODE = 0o700
-
-
-def _tighten_token(path: Path) -> None:
-    """Tighten a token file and its directory in place, silently.
-
-    A refused chmod (managed profile, non-POSIX platform) must never be
-    fatal: the token still works, it is merely no more exposed than before.
-    """
-    for target, mode in ((path, _TOKEN_FILE_MODE), (path.parent, _TOKEN_DIR_MODE)):
-        try:
-            os.chmod(target, mode)
-        except OSError:
-            pass
+    return load_sidecar_token() or ""
 
 
 def _studio_token() -> str:
     """Issue (or return) the per-install sidecar token shared with the sidecar."""
-    path = _token_path()
-    if path.is_file():
-        existing = path.read_text(encoding="utf-8").strip()
-        if existing:
-            _tighten_token(path)
-            return existing
-    token = os.urandom(24).hex()
-    path.parent.mkdir(parents=True, exist_ok=True, mode=_TOKEN_DIR_MODE)
-    # Create with an explicit mode rather than relying on the process umask,
-    # so the token is never world- or group-readable, even briefly.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _TOKEN_FILE_MODE)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(token)
-    except BaseException:
-        try:
-            path.unlink()
-        except OSError:
-            pass
-        log.warning("Failed to write the sidecar token file; removing the partial token.")
-        raise
-    # Covers a pre-existing loose (e.g. empty) file, whose mode ``os.open``
-    # does not change, and an already-existing loose directory.
-    _tighten_token(path)
-    return token
+    return issue_sidecar_token()
 
 
 class _AuthMiddleware:
