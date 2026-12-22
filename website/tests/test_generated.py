@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from pathlib import Path
 
 import build_site
 import extract
@@ -143,6 +144,64 @@ def test_build_emits_a_search_index(tmp_path):
         assert isinstance(entry["url"], str)
         assert not entry["url"].startswith("http")
         assert "excerpt" in entry
+
+
+def test_build_refuses_nonempty_unmarked_out_dir(tmp_path):
+    out = tmp_path / "site-out"
+    (out / "sub").mkdir(parents=True)
+    sentinel = out / "sub" / "important.txt"
+    sentinel.write_text("IMPORTANT\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="refusing"):
+        build_site.build(out)
+
+    assert sentinel.read_text(encoding="utf-8") == "IMPORTANT\n"
+
+
+def test_build_refuses_protected_out_dirs(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_site, "_render_site", lambda: {"index.html": b"<!doctype html>"})
+
+    for protected in (
+        Path("/"),
+        Path.home(),
+        build_site.ROOT,
+        build_site.ROOT.parent,
+        build_site.SITE,
+        build_site.SITE / "templates",
+    ):
+        with pytest.raises(ValueError, match="refusing"):
+            build_site.build(protected)
+
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    monkeypatch.chdir(sub)
+    with pytest.raises(ValueError, match="refusing"):
+        build_site.build(sub)
+    with pytest.raises(ValueError, match="refusing"):
+        build_site.build(tmp_path)
+
+    not_a_dir = tmp_path / "file.txt"
+    not_a_dir.write_text("keep\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="not a directory"):
+        build_site.build(not_a_dir)
+    assert not_a_dir.read_text(encoding="utf-8") == "keep\n"
+
+
+def test_build_allows_empty_and_marked_rebuilds(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_site, "_render_site", lambda: {"index.html": b"<!doctype html>"})
+
+    empty_out = tmp_path / "empty-out"
+    empty_out.mkdir()
+    build_site.build(empty_out)
+    assert (empty_out / build_site.BUILD_MARKER).is_file()
+
+    # Rebuilding over a marked directory succeeds, removes stale files, and passes --check.
+    stale = empty_out / "stale.html"
+    stale.write_text("stale", encoding="utf-8")
+    build_site.build(empty_out)
+    assert not stale.exists()
+    assert (empty_out / build_site.BUILD_MARKER).is_file()
+    build_site.build(empty_out, check=True)
 
 
 @pytest.mark.parametrize(
