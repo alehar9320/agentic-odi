@@ -11881,10 +11881,6 @@ html.theme-light .landscape__view[aria-pressed="true"] {
   transform: translateY(1px) scale(0.97);
 }
 
-.rail__chip:active {
-  transform: translateY(1px) scale(0.96);
-}
-
 /* The send button launches on hover and squishes on press. */
 .composer__send {
   transition:
@@ -11948,6 +11944,10 @@ html.theme-light .landscape__view[aria-pressed="true"] {
 .rail__chip:hover,
 .rail__chip.is-open {
   transform: translateY(-1px);
+}
+
+.rail__chip:active {
+  transform: translateY(1px) scale(0.96);
 }
 
 .rail__icon {

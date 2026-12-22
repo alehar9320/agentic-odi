@@ -125,6 +125,11 @@ describe("micro-delight motion", () => {
       /\.icon-button:active:not\(:disabled\)[^{]*\{[^}]*transform:\s*translateY\(1px\)\s*scale\(0\.97\)/s,
     );
     expect(themeCss).toMatch(/\.rail__chip:active\s*\{[^}]*transform:\s*translateY\(1px\)\s*scale\(0\.96\)/s);
+    const hoverRuleIndex = themeCss.lastIndexOf(
+      ".rail__chip:hover,\n.rail__chip.is-open {\n  transform: translateY(-1px);",
+    );
+    expect(hoverRuleIndex).toBeGreaterThan(-1);
+    expect(themeCss.lastIndexOf(".rail__chip:active {")).toBeGreaterThan(hoverRuleIndex);
   });
 
   it("lets the send button launch on hover and squish on press", () => {
