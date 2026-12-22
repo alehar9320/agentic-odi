@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 
 from agentic_odi_connectors.catalog import AREA_LABELS, PRESETS, ConnectorPreset
 from agentic_odi_connectors.http import MAX_RESPONSE_BYTES
-from agentic_odi_connectors.models import ConnectorConfig
+from agentic_odi_connectors.models import ConnectorConfig, validate_http_url
 
 OFFICIAL_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/servers"
 DOCKER_HUB_NAMESPACE_URL = "https://hub.docker.com/v2/repositories/mcp/"
@@ -113,12 +113,15 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         headers: Any,
         newurl: str,
     ) -> urllib.request.Request | None:
-        if urllib.parse.urlsplit(newurl).scheme.lower() not in ("http", "https"):
+        try:
+            validate_http_url(newurl)
+        except ValueError:
             return None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _read_bounded(stream: Any, url: str) -> bytes:
+    """Read at most one byte past the cap from a sync response stream."""
     payload = stream.read(MAX_RESPONSE_BYTES + 1)
     if len(payload) > MAX_RESPONSE_BYTES:
         raise MarketplaceUnavailable(
@@ -130,8 +133,10 @@ def _read_bounded(stream: Any, url: str) -> bytes:
 def _default_fetcher(url: str, timeout: float) -> FetchResult:
     # Listing URLs arrive from a remote registry, so a hostile or intercepted
     # response could point at file:// and turn a fetch into a local file read.
-    if urllib.parse.urlparse(url).scheme not in {"http", "https"}:
-        raise MarketplaceUnavailable(f"Refusing to fetch a non-HTTP listing URL: {url}")
+    try:
+        validate_http_url(url)
+    except ValueError as exc:
+        raise MarketplaceUnavailable(f"Refusing to fetch a non-HTTP listing URL: {url}") from exc
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
     opener = urllib.request.build_opener(_SafeRedirectHandler())
     try:

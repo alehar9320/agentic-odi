@@ -383,14 +383,25 @@ def test_redirect_handler_refuses_non_http_targets() -> None:
         )
         is not None
     )
+    assert (
+        handler.redirect_request(request, None, 302, "Found", headers, "https://cdn.example/other")
+        is not None
+    )
+    # urllib resolves a relative Location against the request URL before
+    # calling redirect_request, so a relative redirect arrives absolute here.
+    relative = urllib.parse.urljoin(request.full_url, "/other")
+    assert handler.redirect_request(request, None, 302, "Found", headers, relative) is not None
+    assert handler.redirect_request(request, None, 302, "Found", headers, "https://") is None
 
 
 class _FakeResponse:
     def __init__(self, payload: bytes, status: int = 200) -> None:
         self._payload = payload
         self.status = status
+        self.read_sizes: list[int] = []
 
     def read(self, size: int = -1) -> bytes:
+        self.read_sizes.append(size)
         return self._payload[:size] if size >= 0 else self._payload
 
     def __enter__(self) -> _FakeResponse:
@@ -431,6 +442,29 @@ def test_default_fetcher_refuses_an_oversized_response(monkeypatch) -> None:
 
     with pytest.raises(MarketplaceUnavailable, match="exceeds"):
         _default_fetcher("https://registry.example/v0/servers", timeout=1.0)
+
+
+def test_default_fetcher_reads_at_most_one_byte_past_the_cap(monkeypatch) -> None:
+    monkeypatch.setattr("agentic_odi_connectors.marketplace.MAX_RESPONSE_BYTES", 8)
+    response = _FakeResponse(b"x" * 100)
+    _install_fake_opener(monkeypatch, response=response)
+
+    with pytest.raises(MarketplaceUnavailable, match="exceeds"):
+        _default_fetcher("https://registry.example/v0/servers", timeout=1.0)
+
+    assert response.read_sizes == [9]
+
+
+def test_default_fetcher_accepts_a_body_at_the_cap(monkeypatch) -> None:
+    monkeypatch.setattr("agentic_odi_connectors.marketplace.MAX_RESPONSE_BYTES", 8)
+    response = _FakeResponse(b"12345678")
+    _install_fake_opener(monkeypatch, response=response)
+
+    assert _default_fetcher("https://registry.example/v0/servers", timeout=1.0) == (
+        200,
+        b"12345678",
+    )
+    assert response.read_sizes == [9]
 
 
 def test_default_fetcher_refuses_an_oversized_error_body(monkeypatch) -> None:
