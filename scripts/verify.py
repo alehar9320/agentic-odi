@@ -169,7 +169,7 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
     """
     for ref in (base, head):
         try:
-            resolved = subprocess.run(
+            resolved = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
                 ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
                 capture_output=True,
                 text=True,
