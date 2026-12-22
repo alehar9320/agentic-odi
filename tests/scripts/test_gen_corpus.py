@@ -172,3 +172,14 @@ def test_gen_corpus_accepts_a_zero_byte_placeholder(tmp_path) -> None:
 
     assert gen_corpus.main(["--out", str(db_path), "--jobs", "1", "--outcomes", "1"]) == 0
     assert _job_ids(str(db_path)) == ["JOB-0000"]
+
+
+def test_gen_corpus_refuses_an_unreadable_store_without_modifying_it(tmp_path) -> None:
+    bad_path = tmp_path / "not-a-store.db"
+    raw = b"not a sqlite database"
+    bad_path.write_bytes(raw)
+
+    with pytest.raises(SystemExit, match="could not be read as a store"):
+        gen_corpus.main(["--out", str(bad_path), "--jobs", "1", "--outcomes", "1"])
+
+    assert bad_path.read_bytes() == raw

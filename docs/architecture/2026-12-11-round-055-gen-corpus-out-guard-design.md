@@ -49,21 +49,22 @@ cleanup cost is manual store surgery.
 Refuse non-fresh targets; explicit `--force` overrides:
 
 1. **Freshness guard in `main()`**: before writing, if `--out` exists
-   and is non-empty, open it read-compatibly and check for existing
-   events (`store.get_stream()` non-empty — any prior repository write,
-   corpus or user). If any exist and `--force` was not passed, refuse:
-   print/SystemExit naming the path and the remedy (choose a fresh
-   `--out`, or pass `--force` to intentionally regenerate into it).
-   A zero-byte placeholder file counts as fresh (SQLite treats it as a
-   new database); a missing path is fresh as today.
+   and is non-empty, open it with SQLite's read-only URI mode
+   (`file:...?mode=ro`) and check directly whether an `events` table
+   exists and holds any row (any prior repository write, corpus or
+   user), refusing if the file cannot be read as SQLite. If any event
+   exists (or the file is unreadable as a store) and `--force` was not
+   passed, refuse: `SystemExit` naming the path and the remedy (choose
+   a fresh `--out`, or pass `--force` to intentionally regenerate into
+   it). A zero-byte placeholder file counts as fresh (SQLite treats it
+   as a new database); a missing path is fresh as today.
 2. **`--force` flag**: documented override for intentional regeneration
    into an existing store (e.g. rebuilding a scratch corpus DB). With
    `--force`, behavior is exactly today's.
-3. The guard runs before `build_corpus` writes anything and before the
-   write repository is opened for appending, so a refusal leaves the
-   target byte-identical (the probe open is read-only in effect:
-   existing IntentStore boot may checkpoint/migrate headers as any open
-   does, but appends no corpus events).
+3. The guard runs before `build_corpus` writes anything and before
+   `SQLiteRepository` / `IntentStore` is opened, so a refusal never
+   creates tables, checkpoints WAL headers, or runs legacy outcome
+   backfills — leaving the target byte-identical.
 
 Per-record append atomicity (a crash mid-loop leaving a partial corpus
 in a *fresh* store) is unchanged and out of scope: the partial file is
@@ -82,8 +83,10 @@ direction (no silent compounding), manual deletion recovers.
 - Round 39's website `--out` guard principle (refuse dangerous/unmarked
   targets; message names the remedy) adapted from directory trees to
   store freshness — same script-tooling family, same refusal shape.
-- `IntentStore.get_stream()` existence check via the repository's own
-  store handle — no new query surface, no raw sqlite poking.
+- The `mode=ro` SQLite URI probe pattern from
+  `apps/cli/src/agentic_odi_cli/doctor.py` — avoids opening
+  `SQLiteRepository` / `IntentStore` (which run schema migrations and
+  legacy backfills on open) so a refused probe stays strictly read-only.
 - Existing gen-corpus invocation patterns (`--out` required) retained;
   `--force` is additive.
 - No new dependency; provenance n/a.
