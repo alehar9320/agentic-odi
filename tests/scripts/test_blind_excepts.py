@@ -4,11 +4,11 @@ Ruff's ``BLE`` rules are enabled, so a ``# noqa: BLE001`` is a deliberate
 suppression — but nothing required the handler to *record* what it caught. A
 ``except Exception: return None`` is a failure the person never sees.
 
-This gate walks every module under ``apps/`` and ``packages/`` with ``ast`` and
-requires each handler that catches ``Exception`` (or ``BaseException``, or
-nothing at all) to either log inside its body or appear in ``ALLOWED`` with a
-reason. The list is a baseline, not a licence: it is capped, and an entry whose
-handler no longer exists fails, so it can only shrink.
+This gate walks every module under ``apps/``, ``packages/`` and ``scripts/``
+with ``ast`` and requires each handler that catches ``Exception`` (or
+``BaseException``, or nothing at all) to either log inside its body or appear in
+``ALLOWED`` with a reason. The list is a baseline, not a licence: it is capped,
+and an entry whose handler no longer exists fails, so it can only shrink.
 
 The shape mirrors ``apps/studio/src/styles/colors.test.ts`` — the same capped
 allow-list and stale-entry failure, in the language of the Python tree. Only
@@ -33,7 +33,7 @@ LOG_LEVELS = frozenset({"warning", "error", "exception", "info", "debug"})
 SKIP_DIRS = frozenset({".venv", "node_modules", "__pycache__", ".worktrees"})
 
 #: The roots the gate reads, relative to the repository.
-SCAN_ROOTS = ("apps", "packages")
+SCAN_ROOTS = ("apps", "packages", "scripts")
 
 #: Above this the baseline is a dumping ground rather than a record.
 ALLOWED_CAP = 83
@@ -142,13 +142,26 @@ def _log_level(handler: ast.ExceptHandler) -> str | None:
     return None
 
 
+#: The names that make a handler catch everything.
+BROAD_NAMES = frozenset({"Exception", "BaseException"})
+
+
 def _is_broad(handler: ast.ExceptHandler) -> bool:
-    """Whether the handler catches everything, rather than a named type."""
+    """Whether the handler catches everything, rather than a named type.
+
+    A tuple swallows everything the moment one of its members is broad, so
+    ``except (ValueError, Exception):`` counts. Without this, wrapping a broad
+    name in a tuple was enough to leave the gate.
+    """
     caught = handler.type
     if caught is None:
         return True
     if isinstance(caught, ast.Name):
-        return caught.id in {"Exception", "BaseException"}
+        return caught.id in BROAD_NAMES
+    if isinstance(caught, ast.Tuple):
+        return any(
+            isinstance(element, ast.Name) and element.id in BROAD_NAMES for element in caught.elts
+        )
     return False
 
 
@@ -166,7 +179,7 @@ def _modules() -> list[Path]:
     found: list[Path] = []
     for root in SCAN_ROOTS:
         for path in (REPO_ROOT / root).rglob("*.py"):
-            if SKIP_DIRS.isdisjoint(path.parts):
+            if SKIP_DIRS.isdisjoint(path.relative_to(REPO_ROOT).parts):
                 found.append(path)
     return sorted(found)
 
@@ -292,6 +305,19 @@ def test_accepts_a_handler_that_logs() -> None:
 
 def test_leaves_a_narrow_handler_alone() -> None:
     module = ast.parse("try:\n    x = 1\nexcept ValueError:\n    return None\n")
+    handler = next(n for n in ast.walk(module) if isinstance(n, ast.ExceptHandler))
+    assert not _is_broad(handler)
+
+
+def test_flags_a_broad_name_hidden_in_a_tuple() -> None:
+    module = ast.parse("try:\n    x = 1\nexcept (ValueError, Exception):\n    return None\n")
+    handler = next(n for n in ast.walk(module) if isinstance(n, ast.ExceptHandler))
+    assert _is_broad(handler)
+    assert _log_level(handler) is None
+
+
+def test_leaves_a_narrow_tuple_alone() -> None:
+    module = ast.parse("try:\n    x = 1\nexcept (ValueError, OSError):\n    return None\n")
     handler = next(n for n in ast.walk(module) if isinstance(n, ast.ExceptHandler))
     assert not _is_broad(handler)
 
