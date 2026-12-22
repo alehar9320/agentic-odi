@@ -9,11 +9,11 @@ BIN_DIR="${AGENTIC_ODI_BIN_DIR:-${XDG_BIN_HOME:-${HOME}/.local/bin}}"
 BASE_URL_DEFAULT="https://github.com/alehar9320/agentic-odi/releases"
 API_BASE_DEFAULT="https://api.github.com/repos/alehar9320/agentic-odi"
 
-# Pinned updater pubkey (minisign base64 line). Must match
-# apps/studio/src-tauri/tauri.conf.json plugins.updater.pubkey;
-# scripts/tests/install_e2e.sh and tests/scripts/test_installer_signature_pins.py
-# assert the equality. The CLI updater does not verify signatures yet, so it
-# holds no second copy of the key to drift from this one.
+# Pinned updater pubkey: the minisign public-key line, decoded from the
+# base64-wrapped key file in apps/studio/src-tauri/tauri.conf.json
+# plugins.updater.pubkey. It is embedded here, never fetched or overridden at
+# install time; scripts/tests/install_e2e.sh and
+# tests/scripts/test_installer_signature_pins.py assert the equality.
 UPDATE_PUBKEY="RWRkysDP8OfRuHp1s4+h23VFsa/hrj48dNCX3PduOW1xVVNQewjjVZL7"
 
 # The download directory must outlive main() so the EXIT trap can clean it up
@@ -59,25 +59,45 @@ resolve_version() {
 # exists. Transitional semantics until signing is published for every
 # release (see docs/installation.md): a present signature must verify with
 # the pinned key — missing verifier or bad signature fails closed — while
-# an absent signature warns and falls back to checksum-only verification,
-# unless AGENTIC_ODI_REQUIRE_SIGNATURE=1 demands a signature outright.
+# an absent signature (HTTP 404/410) warns and falls back to checksum-only
+# verification, unless AGENTIC_ODI_REQUIRE_SIGNATURE=1 demands a signature
+# outright. Any other fetch failure fails closed instead of looking absent.
 verify_checksums_signature() {
   local dl_base="$1" checksums="$2" tmpdir="$3"
   local sig_name="checksums.txt.minisig"
-  if ! curl -fsSL "${dl_base}/${sig_name}" -o "${tmpdir}/${sig_name}" 2>/dev/null; then
-    if [[ "${AGENTIC_ODI_REQUIRE_SIGNATURE:-}" == "1" ]]; then
-      echo "No ${sig_name} published for this release; refusing to install unsigned (AGENTIC_ODI_REQUIRE_SIGNATURE=1)" >&2
+  local sig_path="${tmpdir}/${sig_name}"
+  local http_code
+  rm -f "$sig_path"
+  if ! http_code="$(curl -sSL -o "$sig_path" -w '%{http_code}' "${dl_base}/${sig_name}" 2>/dev/null)"; then
+    echo "Could not fetch ${sig_name}; refusing to continue without checking its signature" >&2
+    exit 1
+  fi
+  case "$http_code" in
+    200) ;;
+    404|410)
+      rm -f "$sig_path"
+      if [[ "${AGENTIC_ODI_REQUIRE_SIGNATURE:-}" == "1" ]]; then
+        echo "No ${sig_name} published for this release; refusing to install unsigned (AGENTIC_ODI_REQUIRE_SIGNATURE=1)" >&2
+        exit 1
+      fi
+      echo "Warning: no ${sig_name} published for this release; verifying checksum only (pre-signing release)" >&2
+      return
+      ;;
+    *)
+      echo "Unexpected HTTP ${http_code} fetching ${sig_name}; refusing to continue without checking its signature" >&2
       exit 1
-    fi
-    echo "Warning: no ${sig_name} published for this release; verifying checksum only (pre-signing release)" >&2
-    return
+      ;;
+  esac
+  if [[ -z "${UPDATE_PUBKEY:-}" ]]; then
+    echo "No pinned updater public key in installer; refusing to verify ${sig_name}" >&2
+    exit 1
   fi
   local minisign_bin="${AGENTIC_ODI_MINISIGN:-minisign}"
   if ! command -v "$minisign_bin" >/dev/null 2>&1; then
     echo "Signature present but minisign not found (looked for: ${minisign_bin}); refusing to install unverified. Install minisign or set AGENTIC_ODI_MINISIGN." >&2
     exit 1
   fi
-  if ! "$minisign_bin" -V -P "$UPDATE_PUBKEY" -m "$checksums" -x "${tmpdir}/${sig_name}" >/dev/null 2>&1; then
+  if ! "$minisign_bin" -V -P "$UPDATE_PUBKEY" -m "$checksums" -x "$sig_path" >/dev/null 2>&1; then
     echo "Signature verification failed for checksums.txt" >&2
     exit 1
   fi

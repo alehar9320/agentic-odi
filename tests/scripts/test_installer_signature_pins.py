@@ -48,3 +48,6 @@ def test_the_installer_pubkey_equals_the_tauri_updater_pin() -> None:
         if line.strip() and not line.startswith("untrusted comment")
     ]
     assert key_lines == [pinned]
+    decoded_key = base64.b64decode(pinned)
+    assert len(decoded_key) == 42
+    assert decoded_key[:2] in (b"Ed", b"ED")

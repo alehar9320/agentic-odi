@@ -23,13 +23,15 @@ iex (Invoke-WebRequest -Uri https://github.com/alehar9320/agentic-odi/releases/l
 
 Both installers verify the download against `checksums.txt`. `install.sh`
 also verifies `checksums.txt.minisig` against the pinned updater pubkey
-whenever a signature is published — a bad signature or a missing `minisign`
-binary fails the install closed; releases published before signing existed
-install with a warning, unless `AGENTIC_ODI_REQUIRE_SIGNATURE=1` demands a
-signature. (`install.ps1` does not verify signatures yet.) The installer places
-the binary under `~/.local/share/agentic-odi/versions/<version>/`, creates a
-`current` symlink, and symlinks `odi`, `odipm`, `odi-cli`, and `agentic-odi` into
-`~/.local/bin/`.
+(the minisign key from `tauri.conf.json`) whenever a signature is published:
+a bad or malformed signature, an unreachable signature file, or a missing
+`minisign` binary fails the install closed. Releases published before signing
+existed (no signature file: HTTP 404/410) install with a warning, unless
+`AGENTIC_ODI_REQUIRE_SIGNATURE=1` demands a signature. Set
+`AGENTIC_ODI_MINISIGN` to use a `minisign` binary outside `PATH`. (`install.ps1`
+does not verify signatures yet.) The installer places the binary under
+`~/.local/share/agentic-odi/versions/<version>/`, creates a `current` symlink,
+and symlinks `odi`, `odipm`, `odi-cli`, and `agentic-odi` into `~/.local/bin/`.
 
 If `~/.local/bin` is not on your PATH, add it (e.g.,
 `export PATH="$HOME/.local/bin:$PATH"`). On Windows, the PowerShell installer
