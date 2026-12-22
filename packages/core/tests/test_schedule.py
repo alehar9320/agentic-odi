@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from agentic_odi_core.schedule import (
@@ -169,7 +169,20 @@ def test_feb_29_schedule_survives_a_non_leap_century():
     assert result == _utc(2104, 2, 29, 0, 0)
 
 
-@pytest.mark.parametrize("expression", ["0 0 31 2 *", "0 0 31 4 *"])
+@pytest.mark.parametrize("expression", ["0 0 30 2 *", "0 0 31 2 *", "0 0 31 4 *"])
 def test_impossible_date_still_raises(expression):
     with pytest.raises(ValueError, match="no upcoming run"):
         compute_next_run(expression, now=_utc(2026, 3, 1, 0, 0))
+
+
+def test_star_step_dow_field_follows_vixie_star_rule():
+    # Jan 12, 2026 is Monday (cron dow 1, not in */2 = {0,2,4,6}), so AND skips
+    # Jan 12 and hits Feb 12 (Thursday, dow 4).
+    assert compute_next_run("0 0 12 * */2", now=_utc(2026, 1, 1, 0, 0)) == _utc(2026, 2, 12, 0, 0)
+
+
+def test_cron_converts_non_utc_now_before_stepping():
+    est = timezone(timedelta(hours=-5))
+    now_est = datetime(2026, 1, 1, 23, 30, tzinfo=est)  # 2026-01-02 04:30 UTC
+    assert compute_next_run("0 5 * * *", now=now_est) == _utc(2026, 1, 2, 5, 0)
+    assert compute_next_run("0 0 * * *", now=now_est) == _utc(2026, 1, 3, 0, 0)
