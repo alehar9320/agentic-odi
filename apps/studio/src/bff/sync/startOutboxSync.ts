@@ -7,6 +7,8 @@ export interface StartOutboxSyncOptions {
   target: SyncTarget;
   /** How often to probe for a reachable target. */
   intervalMs?: number;
+  /** Max time to wait for a single `isReady()` or `send()` call before aborting. */
+  callTimeoutMs?: number;
 }
 
 export interface OutboxSyncHandle {
@@ -16,6 +18,26 @@ export interface OutboxSyncHandle {
 }
 
 export const DEFAULT_SYNC_INTERVAL_MS = 30_000;
+export const DEFAULT_SYNC_CALL_TIMEOUT_MS = 15_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    (timer as { unref?: () => void }).unref?.();
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 /**
  * Drain the outbox once the target becomes reachable, and again on every poll
@@ -23,9 +45,12 @@ export const DEFAULT_SYNC_INTERVAL_MS = 30_000;
  *
  * Draining is safe to repeat: `drainOutbox` takes the cross-tab guard, and each
  * record carries its id as an idempotency key, so a record that already reached
- * the target is never applied twice. Overlapping ticks share one run.
+ * the target is never applied twice. Overlapping ticks share one run, and every
+ * target call is bounded by a deadline so a stalled socket cannot pin the
+ * guard or hold the lease forever.
  */
 export function startOutboxSync(options: StartOutboxSyncOptions): OutboxSyncHandle {
+  const callTimeoutMs = options.callTimeoutMs ?? DEFAULT_SYNC_CALL_TIMEOUT_MS;
   let running: Promise<number> | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -35,12 +60,22 @@ export function startOutboxSync(options: StartOutboxSyncOptions): OutboxSyncHand
     }
     running = (async () => {
       try {
-        if (!(await options.target.isReady())) {
+        const ready = await withTimeout(
+          Promise.resolve(options.target.isReady()),
+          callTimeoutMs,
+          "outbox sync probe",
+        );
+        if (!ready) {
           return 0;
         }
         const outcome = await drainOutbox({
           store: options.store,
-          send: (record) => options.target.send(record),
+          send: (record) =>
+            withTimeout(
+              Promise.resolve(options.target.send(record)),
+              callTimeoutMs,
+              `outbox send ${record.entity} ${record.id}`,
+            ),
         });
         return outcome.sent;
       } finally {
@@ -50,13 +85,19 @@ export function startOutboxSync(options: StartOutboxSyncOptions): OutboxSyncHand
     return running;
   }
 
-  timer = setInterval(() => {
+  const trigger = () => {
     void flush().catch(() => undefined);
-  }, options.intervalMs ?? DEFAULT_SYNC_INTERVAL_MS);
+  };
+
+  timer = setInterval(trigger, options.intervalMs ?? DEFAULT_SYNC_INTERVAL_MS);
   // A background poll must never keep a test process (or a closing tab) alive.
   (timer as { unref?: () => void }).unref?.();
 
-  void flush().catch(() => undefined);
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("online", trigger);
+  }
+
+  trigger();
 
   return {
     flush,
@@ -64,6 +105,9 @@ export function startOutboxSync(options: StartOutboxSyncOptions): OutboxSyncHand
       if (timer) {
         clearInterval(timer);
         timer = null;
+      }
+      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+        window.removeEventListener("online", trigger);
       }
     },
   };

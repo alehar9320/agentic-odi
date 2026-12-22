@@ -1,5 +1,5 @@
 import { newId, nowIso } from "./id";
-import type { LocalStore, OutboxRecord } from "./store/types";
+import type { LocalStore, OutboxEntity, OutboxRecord } from "./store/types";
 
 /**
  * The outbox is shared by every tab in the origin, so two tabs that both drain
@@ -21,7 +21,13 @@ export const DEFAULT_LEASE_TTL_MS = 15_000;
  */
 export const DEFAULT_MAX_ATTEMPTS = 5;
 
-export type DrainSend = (record: OutboxRecord) => Promise<void> | void;
+export interface DrainSendResult {
+  serverId?: string | null;
+}
+
+export type DrainSend = (
+  record: OutboxRecord,
+) => Promise<void | DrainSendResult> | void | DrainSendResult;
 
 export interface DrainOptions {
   store: LocalStore;
@@ -122,10 +128,103 @@ function errorText(error: unknown): string {
   return (text || "send failed").slice(0, 500);
 }
 
+function entityKey(entity: OutboxEntity, localId: string): string {
+  return `${entity}:${localId}`;
+}
+
+function payloadObject(payload: unknown): Record<string, unknown> | null {
+  return payload && typeof payload === "object" && !Array.isArray(payload)
+    ? (payload as Record<string, unknown>)
+    : null;
+}
+
+const PARENT_REFS: ReadonlyArray<readonly [key: string, entity: OutboxEntity]> = [
+  ["job_id", "job"],
+  ["step_id", "step"],
+  ["outcome_id", "outcome"],
+];
+
+function hasUnackedTargetOrParent(
+  record: OutboxRecord,
+  unackedCreates: Map<string, string>,
+  recordIndexById: Map<string, number>,
+): boolean {
+  const myIndex = recordIndexById.get(record.id) ?? 0;
+  if (record.kind !== "create" && record.local_id) {
+    const createId = unackedCreates.get(entityKey(record.entity, record.local_id));
+    if (createId && (recordIndexById.get(createId) ?? Number.MAX_SAFE_INTEGER) < myIndex) {
+      return true;
+    }
+  }
+  const payload = payloadObject(record.payload);
+  if (!payload) {
+    return false;
+  }
+  for (const [field, entity] of PARENT_REFS) {
+    const refId = payload[field];
+    if (typeof refId !== "string" || !refId) {
+      continue;
+    }
+    const createId = unackedCreates.get(entityKey(entity, refId));
+    if (createId && (recordIndexById.get(createId) ?? Number.MAX_SAFE_INTEGER) < myIndex) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveRecordForSend(
+  record: OutboxRecord,
+  serverIds: Map<string, string>,
+): OutboxRecord {
+  const resolvedServerId =
+    record.server_id ??
+    (record.local_id ? (serverIds.get(entityKey(record.entity, record.local_id)) ?? null) : null);
+  const payload = payloadObject(record.payload);
+  if (!payload) {
+    return resolvedServerId === record.server_id
+      ? record
+      : { ...record, server_id: resolvedServerId };
+  }
+  let nextPayload: Record<string, unknown> | null = null;
+  for (const [field, entity] of PARENT_REFS) {
+    const refId = payload[field];
+    if (typeof refId !== "string" || !refId) {
+      continue;
+    }
+    const mapped = serverIds.get(entityKey(entity, refId));
+    if (mapped && mapped !== refId) {
+      nextPayload ??= { ...payload };
+      nextPayload[field] = mapped;
+    }
+  }
+  if (resolvedServerId === record.server_id && !nextPayload) {
+    return record;
+  }
+  return {
+    ...record,
+    server_id: resolvedServerId,
+    payload: nextPayload ?? record.payload,
+  };
+}
+
 async function drainPending(options: DrainOptions): Promise<{ sent: number; failed: number }> {
   const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const records = await options.store.listOutbox();
   const byId = new Map(records.map((record) => [record.id, record]));
+  const recordIndexById = new Map(records.map((record, index) => [record.id, index]));
+  const serverIds = new Map<string, string>();
+  const unackedCreates = new Map<string, string>();
+
+  for (const record of records) {
+    if (record.local_id && record.server_id) {
+      serverIds.set(entityKey(record.entity, record.local_id), record.server_id);
+    }
+    if (record.kind === "create" && record.local_id && record.state !== "acknowledged") {
+      unackedCreates.set(entityKey(record.entity, record.local_id), record.id);
+    }
+  }
+
   let sent = 0;
   let failed = 0;
   for (const record of records) {
@@ -135,23 +234,34 @@ async function drainPending(options: DrainOptions): Promise<{ sent: number; fail
     // A dependent whose dependency is in this drain but not yet acknowledged
     // waits: sending it now could orphan it on the server. It burns no
     // attempt and stays pending for a later drain.
-    const blocked = record.depends_on.some((dependencyId) => {
+    const blockedByDependsOn = record.depends_on.some((dependencyId) => {
       const dependency = byId.get(dependencyId);
       return dependency !== undefined && dependency.state !== "acknowledged";
     });
-    if (blocked) {
+    if (blockedByDependsOn || hasUnackedTargetOrParent(record, unackedCreates, recordIndexById)) {
       continue;
     }
+    const dispatched = resolveRecordForSend(record, serverIds);
     let updated: OutboxRecord;
     try {
-      await options.send(record);
+      const sendResult = await options.send(dispatched);
+      const returnedServerId =
+        sendResult && typeof sendResult === "object" ? sendResult.serverId : undefined;
+      const serverId = returnedServerId ?? dispatched.server_id ?? null;
       updated = {
         ...record,
+        server_id: serverId,
         state: "acknowledged",
         attempts: record.attempts + 1,
         last_error: null,
         acknowledged_at: nowIso(),
       };
+      if (record.kind === "create" && record.local_id) {
+        unackedCreates.delete(entityKey(record.entity, record.local_id));
+        if (serverId) {
+          serverIds.set(entityKey(record.entity, record.local_id), serverId);
+        }
+      }
       sent += 1;
     } catch (error) {
       // Failure is per-record, never terminal for the run: persist the

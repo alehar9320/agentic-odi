@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MemoryLocalStore } from "../store/memoryStore";
 import type { OutboxRecord } from "../store/types";
@@ -33,6 +33,10 @@ function target(ready: boolean): SyncTarget & { sent: string[] } {
     },
   };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("startOutboxSync", () => {
   it("sends nothing while the target is unreachable", async () => {
@@ -80,6 +84,68 @@ describe("startOutboxSync", () => {
       expect(first).toBe(1);
       expect(second).toBe(1);
       expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      handle.stop();
+    }
+  });
+
+  it("releases the running guard when isReady stalls past callTimeoutMs", async () => {
+    vi.useFakeTimers();
+    const store = new MemoryLocalStore();
+    await store.enqueueOutbox(record("a"));
+    let ready = false;
+    const isReady = vi.fn(() => (ready ? Promise.resolve(true) : new Promise<boolean>(() => undefined)));
+    const send = vi.fn(async () => undefined);
+    const handle = startOutboxSync({
+      store,
+      target: { id: "sidecar", isReady, send },
+      intervalMs: 1_000_000,
+      callTimeoutMs: 50,
+    });
+
+    try {
+      const firstFlush = handle.flush();
+      const caught = firstFlush.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(60);
+      const err = await caught;
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toContain("timed out");
+
+      // Subsequent flush starts a fresh run instead of returning the stalled promise.
+      ready = true;
+      await expect(handle.flush()).resolves.toBe(1);
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      handle.stop();
+    }
+  });
+
+  it("times out a stalled send, keeps the record pending, and allows a later flush", async () => {
+    vi.useFakeTimers();
+    const store = new MemoryLocalStore();
+    await store.enqueueOutbox(record("a"));
+    let stall = true;
+    const send = vi.fn(() => (stall ? new Promise<void>(() => undefined) : Promise.resolve()));
+    const handle = startOutboxSync({
+      store,
+      target: { id: "sidecar", isReady: async () => true, send },
+      intervalMs: 1_000_000,
+      callTimeoutMs: 50,
+    });
+
+    try {
+      const firstFlush = handle.flush();
+      await vi.advanceTimersByTimeAsync(60);
+      await expect(firstFlush).resolves.toBe(0);
+
+      const pending = await store.getOutbox("a");
+      expect(pending?.state).toBe("pending");
+      expect(pending?.attempts).toBe(1);
+      expect(pending?.last_error).toContain("timed out");
+
+      stall = false;
+      await expect(handle.flush()).resolves.toBe(1);
+      expect((await store.getOutbox("a"))?.state).toBe("acknowledged");
     } finally {
       handle.stop();
     }

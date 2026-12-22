@@ -372,4 +372,157 @@ describe("drainOutbox failure accounting", () => {
     expect(stored?.state).toBe("conflict");
     expect(stored?.last_error).toBe("duplicate");
   });
+
+  it("persists server_id from creates and translates local ids in later updates, children, and drains", async () => {
+    const store = new MemoryLocalStore();
+    await store.enqueueOutbox(
+      record({
+        id: "r-job",
+        kind: "create",
+        entity: "job",
+        local_id: "j-local",
+        payload: { name: "Job" },
+        created_at: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    await store.enqueueOutbox(
+      record({
+        id: "r-step",
+        kind: "create",
+        entity: "step",
+        local_id: "s-local",
+        payload: { job_id: "j-local", name: "Step", order: 1 },
+        created_at: "2026-01-01T00:00:01.000Z",
+      }),
+    );
+    await store.enqueueOutbox(
+      record({
+        id: "r-out",
+        kind: "create",
+        entity: "outcome",
+        local_id: "o-local",
+        payload: { job_id: "j-local", step_id: "s-local", statement: "Minimize wait" },
+        created_at: "2026-01-01T00:00:02.000Z",
+      }),
+    );
+    await store.enqueueOutbox(
+      record({
+        id: "r-ev",
+        kind: "create",
+        entity: "evidence",
+        local_id: "e-local",
+        payload: { job_id: "j-local", step_id: "s-local", outcome_id: "o-local", name: "Quote" },
+        created_at: "2026-01-01T00:00:03.000Z",
+      }),
+    );
+    await store.enqueueOutbox(
+      record({
+        id: "r-ev-link",
+        kind: "update",
+        entity: "evidence",
+        local_id: "e-local",
+        payload: { outcome_id: "o-local" },
+        created_at: "2026-01-01T00:00:04.000Z",
+      }),
+    );
+
+    const seen: OutboxRecord[] = [];
+    const serverByRecord: Record<string, string> = {
+      "r-job": "j-server",
+      "r-step": "s-server",
+      "r-out": "o-server",
+      "r-ev": "e-server",
+    };
+    await drainOutbox({
+      store,
+      send: (entry) => {
+        seen.push(entry);
+        return serverByRecord[entry.id] ? { serverId: serverByRecord[entry.id] } : undefined;
+      },
+    });
+
+    expect(seen.map((item) => item.id)).toEqual(["r-job", "r-step", "r-out", "r-ev", "r-ev-link"]);
+    expect(seen[1].payload).toEqual({ job_id: "j-server", name: "Step", order: 1 });
+    expect(seen[2].payload).toEqual({
+      job_id: "j-server",
+      step_id: "s-server",
+      statement: "Minimize wait",
+    });
+    expect(seen[3].payload).toEqual({
+      job_id: "j-server",
+      step_id: "s-server",
+      outcome_id: "o-server",
+      name: "Quote",
+    });
+    expect(seen[4].server_id).toBe("e-server");
+    expect(seen[4].payload).toEqual({ outcome_id: "o-server" });
+    expect((await store.getOutbox("r-job"))?.server_id).toBe("j-server");
+
+    // A later drain for a subsequent edit still translates local_id -> server_id.
+    await store.enqueueOutbox(
+      record({
+        id: "r-job-patch",
+        kind: "update",
+        entity: "job",
+        local_id: "j-local",
+        payload: { name: "Renamed" },
+        created_at: "2026-01-01T00:00:05.000Z",
+      }),
+    );
+    await drainOutbox({
+      store,
+      send: (entry) => {
+        seen.push(entry);
+      },
+    });
+    expect(seen[5].id).toBe("r-job-patch");
+    expect(seen[5].server_id).toBe("j-server");
+  });
+
+  it("holds child and update records when an earlier create of their target or parent failed", async () => {
+    const store = new MemoryLocalStore();
+    await store.enqueueOutbox(
+      record({
+        id: "r-job",
+        kind: "create",
+        entity: "job",
+        local_id: "j-local",
+        payload: { name: "Job" },
+        created_at: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    await store.enqueueOutbox(
+      record({
+        id: "r-job-upd",
+        kind: "update",
+        entity: "job",
+        local_id: "j-local",
+        payload: { name: "Edited" },
+        created_at: "2026-01-01T00:00:01.000Z",
+      }),
+    );
+    await store.enqueueOutbox(
+      record({
+        id: "r-out",
+        kind: "create",
+        entity: "outcome",
+        local_id: "o-local",
+        payload: { job_id: "j-local", statement: "Minimize wait" },
+        created_at: "2026-01-01T00:00:02.000Z",
+      }),
+    );
+
+    const attempted: string[] = [];
+    await drainOutbox({
+      store,
+      send: (entry) => {
+        attempted.push(entry.id);
+        throw new Error("503 down");
+      },
+    });
+
+    expect(attempted).toEqual(["r-job"]);
+    expect((await store.getOutbox("r-job-upd"))?.attempts).toBe(0);
+    expect((await store.getOutbox("r-out"))?.attempts).toBe(0);
+  });
 });

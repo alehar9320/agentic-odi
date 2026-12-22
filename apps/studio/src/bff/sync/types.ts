@@ -8,15 +8,20 @@ import type { OutboxRecord } from "../store/types";
  * implementation; a hosted, authenticated API plugs into the same interface
  * later, so the drain never learns which one it is talking to.
  */
+export interface SyncSendResult {
+  serverId?: string | null;
+}
+
 export interface SyncTarget {
   readonly id: "sidecar" | "remote";
   /** True when the target can accept records right now. */
   isReady(): Promise<boolean>;
   /**
-   * Deliver one record. Resolves when the target accepted it; throws on a
-   * retryable failure so the drain keeps the record pending for a later run.
+   * Deliver one record. Resolves when the target accepted it (optionally
+   * returning the server-assigned id for a `create`); throws on a retryable
+   * failure so the drain keeps the record pending for a later run.
    */
-  send(record: OutboxRecord): Promise<void>;
+  send(record: OutboxRecord): Promise<void | SyncSendResult>;
 }
 
 /**

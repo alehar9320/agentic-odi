@@ -365,7 +365,7 @@ def create_app(
     # Added before auth so auth stays outermost: a replayed write still passes
     # auth, then answers from the stored response instead of reaching the
     # router a second time (#1293).
-    app.add_middleware(IdempotencyMiddleware)
+    app.add_middleware(IdempotencyMiddleware, store=resolved_memory)
     app.add_middleware(_AuthMiddleware, token=app.state.studio_token)
     app.state.boot_error = _boot_failure_error(boot_error) if boot_error else None
     app.state.db_integrity = "corrupt" if boot_error else getattr(repo, "integrity", "unknown")
