@@ -156,6 +156,20 @@ def test_feb_29_schedule_is_found_years_ahead():
     assert result == _utc(2028, 2, 29, 0, 0)
 
 
-def test_impossible_date_still_raises():
-    with pytest.raises(ValueError):
-        compute_next_run("0 0 31 2 *", now=_utc(2026, 3, 1, 0, 0))
+def test_star_step_day_field_follows_vixie_star_rule():
+    # Vixie treats a field beginning with ``*`` (even ``*/2``) as a star field
+    # and ANDs the two day fields; an explicit range does not start with ``*``
+    # and therefore ORs.
+    assert compute_next_run("0 0 */2 * 1", now=_utc(2026, 1, 1, 0, 0)) == _utc(2026, 1, 5, 0, 0)
+    assert compute_next_run("0 0 1-31/2 * 1", now=_utc(2026, 1, 1, 0, 0)) == _utc(2026, 1, 3, 0, 0)
+
+
+def test_feb_29_schedule_survives_a_non_leap_century():
+    result = compute_next_run("0 0 29 2 *", now=_utc(2096, 3, 1, 0, 0))
+    assert result == _utc(2104, 2, 29, 0, 0)
+
+
+@pytest.mark.parametrize("expression", ["0 0 31 2 *", "0 0 31 4 *"])
+def test_impossible_date_still_raises(expression):
+    with pytest.raises(ValueError, match="no upcoming run"):
+        compute_next_run(expression, now=_utc(2026, 3, 1, 0, 0))

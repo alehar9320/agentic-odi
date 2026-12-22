@@ -65,34 +65,30 @@ def _parse_cron(
     dom = _parse_field(fields[2], 1, 31)
     month = _parse_field(fields[3], 1, 12)
     dow = _parse_field(fields[4], 0, 6)
-    # Standard cron day rule key: a day field is "restricted" when it is not
-    # the bare wildcard (``*/2`` counts as restricted, as in Vixie cron).
-    dom_restricted = fields[2] != "*"
-    dow_restricted = fields[4] != "*"
-    return minute, hour, dom, month, dow, dom_restricted, dow_restricted
+    # Vixie cron sets DOM_STAR/DOW_STAR from the field's first character, so
+    # ``*/2`` is a star field even though it selects only some days.
+    dom_star = fields[2].startswith("*")
+    dow_star = fields[4].startswith("*")
+    return minute, hour, dom, month, dow, dom_star, dow_star
 
 
 def _day_matches(day: datetime, parsed) -> bool:
     """Month + day-rule match for one calendar day.
 
-    When both day fields are restricted, standard cron fires when *either*
-    matches (OR); when only one is restricted, that one decides; when
-    neither is, every day in a matching month fires.
+    Vixie cron ORs the day fields when neither starts with ``*``; if either
+    starts with ``*`` (including ``*/2``), it ANDs them. A bare ``*`` matches
+    every value, so only the other field restricts that AND.
     """
-    _minute, _hour, dom, month, dow, dom_restricted, dow_restricted = parsed
+    _minute, _hour, dom, month, dow, dom_star, dow_star = parsed
     if day.month not in month:
         return False
     # python weekday: Monday=0..Sunday=6; cron dow: Sunday=0
     cron_dow = (day.weekday() + 1) % 7
     dom_match = day.day in dom
     dow_match = cron_dow in dow
-    if dom_restricted and dow_restricted:
-        return dom_match or dow_match
-    if dom_restricted:
-        return dom_match
-    if dow_restricted:
-        return dow_match
-    return True
+    if dom_star or dow_star:
+        return dom_match and dow_match
+    return dom_match or dow_match
 
 
 def _parse_relative(expr: str) -> timedelta:
