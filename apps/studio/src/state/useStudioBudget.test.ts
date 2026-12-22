@@ -1,3 +1,4 @@
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -81,158 +82,248 @@ interface Offender {
   keys: string[];
 }
 
-/**
- * Blank out comments while keeping every line and offset where it was, so a
- * comment that names `useStudio()` is not mistaken for a call to it.
- */
-function stripComments(source: string): string {
-  let result = "";
-  let quote: string | null = null;
-  for (let index = 0; index < source.length; index += 1) {
-    const character = source[index];
-    const next = source[index + 1];
-    if (quote !== null) {
-      result += character;
-      if (character === "\\") {
-        result += next ?? "";
-        index += 1;
-      } else if (character === quote) {
-        quote = null;
-      }
-      continue;
+function enclosingScope(decl: ts.VariableDeclaration): ts.Node {
+  const declList = decl.parent;
+  const isVar = ts.isVariableDeclarationList(declList) && (declList.flags & ts.NodeFlags.BlockScoped) === 0;
+  let current: ts.Node | undefined = decl.parent;
+  while (current) {
+    if (ts.isSourceFile(current)) {
+      return current;
     }
-    if (character === '"' || character === "'" || character === "`") {
-      quote = character;
-      result += character;
-      continue;
+    if (!isVar && (ts.isBlock(current) || ts.isCaseBlock(current))) {
+      return current;
     }
-    if (character === "/" && next === "/") {
-      let cursor = index;
-      while (cursor < source.length && source[cursor] !== "\n") {
-        result += " ";
-        cursor += 1;
-      }
-      index = cursor - 1;
-      continue;
+    if (isVar && ts.isFunctionLike(current)) {
+      return current;
     }
-    if (character === "/" && next === "*") {
-      result += "  ";
-      let cursor = index + 2;
-      while (
-        cursor < source.length &&
-        !(source[cursor] === "*" && source[cursor + 1] === "/")
-      ) {
-        result += source[cursor] === "\n" ? "\n" : " ";
-        cursor += 1;
-      }
-      if (cursor < source.length) {
-        result += "  ";
-        cursor += 2;
-      }
-      index = cursor - 1;
-      continue;
-    }
-    result += character;
+    current = current.parent;
   }
-  return result;
+  return decl.getSourceFile();
 }
 
-/**
- * The keys a `useStudio()` call destructures, or `null` when the call is not a
- * destructure (`const studio = useStudio()`). The destructure can span lines,
- * so the brace is matched by counting, not by looking at the line above.
- */
-function destructuredKeys(source: string, callStart: number): string[] | null {
-  const before = source.slice(0, callStart);
-  const close = before.lastIndexOf("}");
-  if (close === -1) {
-    return null;
+function bindingPatternDeclares(pattern: ts.BindingName, name: string): boolean {
+  if (ts.isIdentifier(pattern)) {
+    return pattern.text === name;
   }
-  if (!/^\s*=\s*$/.test(before.slice(close + 1))) {
-    return null;
-  }
-  let depth = 0;
-  for (let index = close; index >= 0; index -= 1) {
-    if (before[index] === "}") {
-      depth += 1;
-    } else if (before[index] === "{") {
-      depth -= 1;
-      if (depth === 0) {
-        return before
-          .slice(index + 1, close)
-          .split(",")
-          .map((part) => part.split(":")[0].split("=")[0].trim())
-          .filter((key) => key.length > 0);
-      }
-    }
-  }
-  return null;
-}
-
-/**
- * The canvas keys read through a named binding (`const studio = useStudio()`),
- * following property reads on that binding in the rest of the file.
- */
-function bindingCanvasKeys(afterCall: string, binding: string): string[] {
-  const propertyRead = new RegExp(
-    `(?<![\\w$.])${binding}\\s*(?:\\?\\.|\\.)\\s*([A-Za-z_$][\\w$]*)`,
-    "g",
+  return pattern.elements.some((element) =>
+    ts.isOmittedExpression(element) ? false : bindingPatternDeclares(element.name, name),
   );
-  const keys = new Set<string>();
-  for (const match of afterCall.matchAll(propertyRead)) {
-    if (CANVAS_KEYS.has(match[1])) {
-      keys.add(match[1]);
+}
+
+function scopeShadowsBinding(node: ts.Node, name: string): boolean {
+  if (ts.isFunctionLike(node)) {
+    if (node.parameters.some((param) => bindingPatternDeclares(param.name, name))) {
+      return true;
     }
   }
-  return [...keys].sort();
+  if (ts.isBlock(node)) {
+    for (const statement of node.statements) {
+      if (
+        ts.isVariableStatement(statement) &&
+        statement.declarationList.declarations.some((decl) => bindingPatternDeclares(decl.name, name))
+      ) {
+        return true;
+      }
+      if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isIdentifierReference(id: ts.Identifier): boolean {
+  const parent = id.parent;
+  if (ts.isPropertyAccessExpression(parent) && parent.name === id) {
+    return false;
+  }
+  if (ts.isPropertyAssignment(parent) && parent.name === id) {
+    return false;
+  }
+  if (ts.isShorthandPropertyAssignment(parent)) {
+    return true;
+  }
+  if (ts.isBindingElement(parent) && (parent.propertyName === id || parent.name === id)) {
+    return false;
+  }
+  if (ts.isVariableDeclaration(parent) && parent.name === id) {
+    return false;
+  }
+  if (ts.isParameter(parent) && parent.name === id) {
+    return false;
+  }
+  if (ts.isFunctionLike(parent) && parent.name === id) {
+    return false;
+  }
+  if (ts.isTypeNode(parent) || ts.isImportSpecifier(parent) || ts.isImportClause(parent)) {
+    return false;
+  }
+  return true;
+}
+
+function offendersForSource(file: string, rawSource: string): Offender[] {
+  const found: Offender[] = [];
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sourceFile = ts.createSourceFile(file, rawSource, ts.ScriptTarget.Latest, true, kind);
+
+  const inspectBindingPattern = (
+    pattern: ts.ObjectBindingPattern,
+    canvasKeys: Set<string>,
+  ): boolean => {
+    let unclassified = false;
+    for (const element of pattern.elements) {
+      if (element.dotDotDotToken) {
+        unclassified = true;
+        continue;
+      }
+      let key: string;
+      if (element.propertyName) {
+        if (ts.isIdentifier(element.propertyName) || ts.isStringLiteralLike(element.propertyName)) {
+          key = element.propertyName.text;
+        } else {
+          unclassified = true;
+          continue;
+        }
+      } else if (ts.isIdentifier(element.name)) {
+        key = element.name.text;
+      } else {
+        unclassified = true;
+        continue;
+      }
+      if (CANVAS_KEYS.has(key)) {
+        canvasKeys.add(key);
+      }
+    }
+    return unclassified;
+  };
+
+  const inspectBindingReads = (
+    bindingName: string,
+    scopeNode: ts.Node,
+    declNode: ts.VariableDeclaration,
+    canvasKeys: Set<string>,
+    visitedDecls: Set<ts.VariableDeclaration>,
+  ): boolean => {
+    if (visitedDecls.has(declNode)) {
+      return false;
+    }
+    visitedDecls.add(declNode);
+    let unclassified = false;
+
+    const visit = (node: ts.Node): void => {
+      if (node !== scopeNode && (ts.isBlock(node) || ts.isFunctionLike(node))) {
+        if (scopeShadowsBinding(node, bindingName)) {
+          return;
+        }
+      }
+      if (ts.isIdentifier(node) && node.text === bindingName && isIdentifierReference(node)) {
+        const parent = node.parent;
+        if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+          if (CANVAS_KEYS.has(parent.name.text)) {
+            canvasKeys.add(parent.name.text);
+          }
+        } else if (ts.isElementAccessExpression(parent) && parent.expression === node) {
+          if (ts.isStringLiteralLike(parent.argumentExpression)) {
+            if (CANVAS_KEYS.has(parent.argumentExpression.text)) {
+              canvasKeys.add(parent.argumentExpression.text);
+            }
+          } else {
+            unclassified = true;
+          }
+        } else if (ts.isVariableDeclaration(parent) && parent.initializer === node) {
+          if (ts.isObjectBindingPattern(parent.name)) {
+            if (inspectBindingPattern(parent.name, canvasKeys)) {
+              unclassified = true;
+            }
+          } else if (ts.isIdentifier(parent.name)) {
+            if (
+              inspectBindingReads(
+                parent.name.text,
+                enclosingScope(parent),
+                parent,
+                canvasKeys,
+                visitedDecls,
+              )
+            ) {
+              unclassified = true;
+            }
+          } else {
+            unclassified = true;
+          }
+        } else {
+          unclassified = true;
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+
+    ts.forEachChild(scopeNode, visit);
+    return unclassified;
+  };
+
+  const walk = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "useStudio"
+    ) {
+      const canvasKeys = new Set<string>();
+      let unclassified = false;
+      const parent = node.parent;
+
+      if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
+        if (CANVAS_KEYS.has(parent.name.text)) {
+          canvasKeys.add(parent.name.text);
+        }
+      } else if (ts.isElementAccessExpression(parent) && parent.expression === node) {
+        if (ts.isStringLiteralLike(parent.argumentExpression)) {
+          if (CANVAS_KEYS.has(parent.argumentExpression.text)) {
+            canvasKeys.add(parent.argumentExpression.text);
+          }
+        } else {
+          unclassified = true;
+        }
+      } else if (ts.isVariableDeclaration(parent) && parent.initializer === node) {
+        if (ts.isObjectBindingPattern(parent.name)) {
+          unclassified = inspectBindingPattern(parent.name, canvasKeys);
+        } else if (ts.isIdentifier(parent.name)) {
+          unclassified = inspectBindingReads(
+            parent.name.text,
+            enclosingScope(parent),
+            parent,
+            canvasKeys,
+            new Set(),
+          );
+        } else {
+          unclassified = true;
+        }
+      } else {
+        unclassified = true;
+      }
+
+      if (unclassified || canvasKeys.size > 0) {
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        found.push({
+          file: file.replace(/^\//, ""),
+          line,
+          keys: unclassified ? ["<unclassified>"] : [...canvasKeys].sort(),
+        });
+      }
+    }
+    ts.forEachChild(node, walk);
+  };
+
+  ts.forEachChild(sourceFile, walk);
+  return found;
 }
 
 function offenders(): Offender[] {
   const found: Offender[] = [];
   for (const [file, rawSource] of Object.entries(SOURCES)) {
-    if (file.includes(".test.")) {
+    if (file.includes(".test.") || file.startsWith("/src/test/")) {
       continue;
     }
-    const source = stripComments(rawSource);
-    for (const match of source.matchAll(/useStudio\(\)/g)) {
-      const before = source.slice(0, match.index);
-      if (/\bfunction\s+$/.test(before)) {
-        continue;
-      }
-      const callEnd = match.index + "useStudio()".length;
-      const after = source.slice(callEnd);
-      const keys = destructuredKeys(source, match.index);
-      let canvasKeys: string[] = [];
-      let unclassified = false;
-      if (keys !== null) {
-        canvasKeys = keys.filter((key) => CANVAS_KEYS.has(key));
-      } else {
-        // `useStudio().canvas` reads the key straight off the returned object.
-        const direct = /^\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)/.exec(after);
-        if (direct !== null) {
-          if (CANVAS_KEYS.has(direct[1])) {
-            canvasKeys = [direct[1]];
-          }
-        } else {
-          // `const studio = useStudio()` reads keys through the binding.
-          const assignment = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*$/.exec(before);
-          if (assignment !== null) {
-            canvasKeys = bindingCanvasKeys(after, assignment[1]);
-          } else {
-            // An unclassified call cannot be proven canvas-free.
-            unclassified = true;
-          }
-        }
-      }
-      if (unclassified || canvasKeys.length > 0) {
-        const line = source.slice(0, match.index).split("\n").length;
-        found.push({
-          file: file.replace(/^\//, ""),
-          line,
-          keys: unclassified ? ["<unclassified>"] : canvasKeys.sort(),
-        });
-      }
-    }
+    found.push(...offendersForSource(file, rawSource));
   }
   return found;
 }
@@ -251,5 +342,55 @@ describe("the useStudio composite budget", () => {
     const stale = [...REMAINING].filter((file) => !reading.has(file));
 
     expect(stale, "migrated files must leave the budget").toEqual([]);
+  });
+
+  it("ignores string literals and comments while catching template interpolations and binding variants", () => {
+    expect(
+      offendersForSource(
+        "/src/sample.tsx",
+        `
+          const hint = "useStudio()";
+          // useStudio().canvas
+          /* const { canvas } = useStudio(); */
+          export function ShellOnly() {
+            const { ask } = useStudio();
+            const studio = useStudio();
+            studio.ask("ok");
+            studio["openPanel"]("landscape");
+            return hint;
+          }
+        `,
+      ),
+    ).toEqual([]);
+
+    expect(
+      offendersForSource(
+        "/src/template.ts",
+        "export const msg = `count=${useStudio().canvas?.jobs.length}`;",
+      ),
+    ).toEqual([{ file: "src/template.ts", line: 1, keys: ["canvas"] }]);
+
+    expect(
+      offendersForSource(
+        "/src/variants.ts",
+        `
+          export function readVariants() {
+            const { canvas: board } = useStudio();
+            const studio = useStudio();
+            const { canvas } = studio;
+            const other = studio["refreshCanvas"];
+            const dynStudio = useStudio();
+            const dyn = dynStudio[key];
+            const { ...rest } = useStudio();
+            return [board, canvas, other, dyn, rest];
+          }
+        `,
+      ),
+    ).toEqual([
+      { file: "src/variants.ts", line: 3, keys: ["canvas"] },
+      { file: "src/variants.ts", line: 4, keys: ["canvas", "refreshCanvas"] },
+      { file: "src/variants.ts", line: 7, keys: ["<unclassified>"] },
+      { file: "src/variants.ts", line: 9, keys: ["<unclassified>"] },
+    ]);
   });
 });

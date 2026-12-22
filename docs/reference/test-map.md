@@ -275,7 +275,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | — |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |
 | `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | — |
-| `apps/studio/src/components/chat/Hero.test.tsx` | — |
+| `apps/studio/src/components/chat/Hero.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/LocalIntelligenceStatus.test.tsx` | — |
 | `apps/studio/src/components/chat/Markdown.test.tsx` | CommonMark keeps the fenced block's own trailing newline. |
 | `apps/studio/src/components/chat/ModelPicker.test.tsx` | The state rides aria-selected; the visible mark is a glyph so the menu |
