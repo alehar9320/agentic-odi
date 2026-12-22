@@ -54,7 +54,7 @@ export function TextPart() {
  * sentence the agent could not ground keeps its place and says so.
  */
 export function ClaimText({ content, claims }: { content: string; claims: Claim[] }) {
-  const { canvas, closePanel, focusEvidence } = useStudio();
+  const { canvas, closeDetail, focusEvidence } = useStudio();
   const seeded = canvas?.source === "seed";
   const blocks = useMemo(() => buildClaimBlocks(content, claims), [content, claims]);
   const ordinals = useMemo(() => {
@@ -133,7 +133,7 @@ export function ClaimText({ content, claims }: { content: string; claims: Claim[
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Escape") {
-                    closePanel();
+                    closeDetail();
                   }
                 }}
               >

@@ -45,6 +45,16 @@ describe("FailurePanel copy details", () => {
     expect(screen.queryByRole("button", { name: "Copy details" })).toBeNull();
   });
 
+  it("says the copy failed when the clipboard refuses", async () => {
+    writeText.mockRejectedValue(new Error("denied"));
+    render(<FailurePanel error={{ ...baseError, detail: "ECONNREFUSED 127.0.0.1:8100" }} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy details" }));
+
+    expect(await screen.findByRole("button", { name: "Copy failed" })).toBeInTheDocument();
+    expect(screen.queryByText("Copied")).toBeNull();
+  });
+
   it("includes only the parts the error actually carries", async () => {
     render(<FailurePanel error={{ ...baseError, request_id: "req-9" }} />);
 

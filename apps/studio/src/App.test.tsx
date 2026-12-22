@@ -104,6 +104,7 @@ vi.mock("./api/studioApi", () => ({
   updateObservation: vi.fn(),
   deleteObservation: vi.fn(async () => ({ ok: true })),
   clearMemory: vi.fn(async () => ({ ok: true })),
+  cancelChatStream: vi.fn(async () => undefined),
   streamChat: vi.fn(
     async (
       _request: unknown,
@@ -216,7 +217,8 @@ describe("studio shell", () => {
     expect(
       await screen.findByRole("heading", { name: /where to focus/i }),
     ).toBeInTheDocument();
-    // The conversation keeps the stage: the composer never leaves.
+    // Docking side-by-side keeps the conversation and composer on screen.
+    fireEvent.click(screen.getByRole("button", { name: /open side-by-side/i }));
     expect(screen.getByRole("textbox", { name: /message the studio/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /close workspace view/i }));
@@ -240,7 +242,8 @@ describe("studio shell", () => {
     expect(
       await screen.findByRole("heading", { name: /where to focus/i }),
     ).toBeInTheDocument();
-    // The lens makes room; it never hides what the user was reading.
+    fireEvent.click(screen.getByRole("button", { name: /open side-by-side/i }));
+    // Docking side-by-side keeps what the user was reading on screen.
     expect(screen.getByText("Where do I start?")).toBeInTheDocument();
     expect(screen.getByText("job")).toBeInTheDocument();
   });
@@ -443,6 +446,7 @@ describe("studio shell", () => {
     expect(
       await screen.findByRole("heading", { name: /where to focus/i }),
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /open side-by-side/i }));
 
     fireEvent.keyDown(window, { key: "Escape" });
 
@@ -714,7 +718,7 @@ describe("first run", () => {
       await screen.findByRole("heading", { name: /where to focus/i }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /close workspace view/i }));
+    fireEvent.click(screen.getByRole("button", { name: /back to conversation/i }));
 
     // Closing the surface returns to the home stage, not back into setup.
     expect(
@@ -1024,7 +1028,13 @@ describe("composer shortcuts (#692)", () => {
   it("closes an open lens on Escape without also moving the caret", async () => {
     render(<App />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /^where to focus, \d/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show details panel" }));
+    const rightDrawer = await waitFor(() => {
+      const el = document.getElementById("studio-right-drawer");
+      if (!el) throw new Error("right drawer not mounted");
+      return el;
+    });
+    fireEvent.click(within(rightDrawer).getByRole("button", { name: /where to focus/i }));
     expect(
       await screen.findByRole("heading", { name: /where to focus/i }),
     ).toBeInTheDocument();
@@ -1148,7 +1158,9 @@ describe("three-pane shell drawers", () => {
     window.localStorage.removeItem("studio.layout.leftDrawerOpen");
     render(<App />);
 
-    expect(screen.queryByRole("complementary", { name: "Studio navigation" })).toBeNull();
+    // Collapsed desktop is the rail: Home stays put, the navigation body is gone.
+    expect(screen.getByRole("button", { name: /go to home/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start a new thread" })).toBeNull();
 
     const showNav = await screen.findByRole("button", { name: "Show navigation" });
     expect(showNav).toHaveAttribute("aria-expanded", "false");
@@ -1163,7 +1175,8 @@ describe("three-pane shell drawers", () => {
     const hideNav = screen.getByRole("button", { name: "Hide navigation" });
     fireEvent.click(hideNav);
 
-    expect(screen.queryByRole("complementary", { name: "Studio navigation" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start a new thread" })).toBeNull();
+    expect(screen.getByRole("button", { name: /go to home/i })).toBeInTheDocument();
     expect(window.localStorage.getItem("studio.layout.leftDrawerOpen")).toBe("false");
     expect(screen.getByRole("button", { name: "Show navigation" })).toHaveFocus();
   });
@@ -1210,4 +1223,94 @@ describe("three-pane shell drawers", () => {
       await screen.findByRole("heading", { name: /where to focus/i }),
     ).toBeInTheDocument();
   });
+
+  it("opens primary workspace views in center stage and supports side-by-side docking", async () => {
+    render(<App />);
+
+    const chip = await screen.findByRole("button", { name: /where to focus, 1 opportunity/i });
+    fireEvent.click(chip);
+
+    // Opens in center stage, not the right-hand drawer.
+    expect(document.getElementById("studio-workspace-stage")).toBeInTheDocument();
+    expect(document.getElementById("studio-right-drawer")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /message the studio/i })).toBeNull();
+
+    // Side-by-side moves it to the right drawer and restores the conversation.
+    fireEvent.click(screen.getByRole("button", { name: /open side-by-side/i }));
+    expect(document.getElementById("studio-workspace-stage")).toBeNull();
+    expect(document.getElementById("studio-right-drawer")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /message the studio/i })).toBeInTheDocument();
+
+    // Open in center stage promotes it back from the right drawer.
+    fireEvent.click(screen.getByRole("button", { name: /open in center stage/i }));
+    expect(document.getElementById("studio-workspace-stage")).toBeInTheDocument();
+    expect(document.getElementById("studio-right-drawer")).toBeNull();
+
+    // Back to conversation closes center stage.
+    fireEvent.click(screen.getByRole("button", { name: /back to conversation/i }));
+    expect(document.getElementById("studio-workspace-stage")).toBeNull();
+    expect(screen.getByRole("textbox", { name: /message the studio/i })).toBeInTheDocument();
+  });
+
+  it("closes right drawer before center stage on Escape when both are open", async () => {
+    render(<App />);
+
+    const chip = await screen.findByRole("button", { name: /where to focus, 1 opportunity/i });
+    fireEvent.click(chip);
+    expect(document.getElementById("studio-workspace-stage")).toBeInTheDocument();
+
+    // Open empty Details panel beside center stage.
+    fireEvent.click(screen.getByRole("button", { name: "Show details panel" }));
+    expect(document.getElementById("studio-right-drawer")).toBeInTheDocument();
+
+    // First Escape closes only the right drawer.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.getElementById("studio-right-drawer")).toBeNull();
+    expect(document.getElementById("studio-workspace-stage")).toBeInTheDocument();
+
+    // Second Escape closes center stage and returns to conversation.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.getElementById("studio-workspace-stage")).toBeNull();
+    expect(screen.getByRole("textbox", { name: /message the studio/i })).toBeInTheDocument();
+  });
+
+  it("excludes setupOpen from mobile Home active state, matching the drawer", async () => {
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: (query: string) => ({
+        matches: query.includes("1023px"),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    });
+    try {
+      render(<App />);
+
+      const nav = await screen.findByRole("navigation", { name: "Primary" });
+      const homeBtn = within(nav).getByRole("button", { name: "Home" });
+      expect(homeBtn).toHaveAttribute("aria-current", "page");
+
+      fireEvent.click(within(nav).getByRole("button", { name: "More" }));
+      const drawer = await screen.findByRole("dialog", { name: "Studio navigation" });
+      fireEvent.click(within(drawer).getByRole("button", { name: /edit context/i }));
+
+      await waitFor(() => {
+        expect(homeBtn).not.toHaveAttribute("aria-current", "page");
+      });
+      expect(homeBtn).not.toHaveClass("is-active");
+
+      fireEvent.click(homeBtn);
+      await waitFor(() => {
+        expect(homeBtn).toHaveAttribute("aria-current", "page");
+      });
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        value: originalMatchMedia,
+      });
+    }
+  });
 });
+

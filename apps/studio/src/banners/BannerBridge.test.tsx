@@ -9,7 +9,6 @@ const studio = vi.hoisted(() => ({
   llmHealth: { healthy: true as boolean | null, message: "" },
   streaming: false,
   storageFull: false,
-  dismissSidecarNotice: vi.fn(),
   dismissToast: vi.fn(),
   recheckConnections: vi.fn(),
   openSetup: vi.fn(),
