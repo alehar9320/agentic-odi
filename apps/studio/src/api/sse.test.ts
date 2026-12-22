@@ -1,3 +1,6 @@
+/**
+ * The SSE reader: split chunks, CRLF/CR lines, multi-line data, comments, id/retry tracking, [DONE], the end() flush, and the 1 MiB guard.
+ */
 import { describe, expect, it } from "vitest";
 
 import { createSseParser } from "./sse";
