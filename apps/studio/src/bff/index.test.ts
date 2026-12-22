@@ -120,24 +120,73 @@ describe("StudioBff workspace export/import", () => {
     expect(snapshot.observations).toEqual([]);
     expect(snapshot.conversations).toEqual([]);
     expect(snapshot.turns).toEqual([]);
+    expect(snapshot.alternatives).toEqual([]);
+    expect(snapshot.alternative_links).toEqual([]);
   });
 
-  it("round-trips canvas data through export and import", async () => {
+  it("round-trips canvas data and alternatives through export and import", async () => {
     const bff = makeBff();
     const job = await bff.data.createJob({ name: "Job A" });
     await bff.data.createJob({ name: "Job B" });
     await bff.data.addStep({ job_id: job.id, name: "Step", order: 0 });
+    const outcome = await bff.data.addOutcome({
+      job_id: job.id,
+      statement: "Minimize the time to rotate deployment secrets",
+      importance: 8,
+      satisfaction: 3,
+    });
+    const alternative = await bff.alternatives.add({
+      job_id: job.id,
+      name: "Renewal spreadsheet",
+      kind: "manual",
+      notes: "Rebuilt every week",
+      source_kind: "customer",
+    });
+    await bff.alternatives.link(outcome.id!, {
+      alternative_id: alternative.id!,
+      adequacy: 3,
+      usage_n: 5,
+      note: "Painful but familiar",
+    });
 
     const json = await bff.exportWorkspace();
     const snapshot = JSON.parse(json);
     expect(snapshot.jobs).toHaveLength(2);
     expect(snapshot.steps).toHaveLength(1);
+    expect(snapshot.alternatives).toHaveLength(1);
+    expect(snapshot.alternative_links).toHaveLength(1);
 
     const fresh = makeBff();
     await fresh.importWorkspace(json);
     const canvas = await fresh.data.fetchCanvas();
     expect(canvas.jobs.map((j) => j.name).sort()).toEqual(["Job A", "Job B"]);
     expect(canvas.steps).toHaveLength(1);
+    expect(await fresh.alternatives.list(job.id)).toMatchObject([
+      { name: "Renewal spreadsheet", kind: "manual", source_kind: "customer" },
+    ]);
+    expect(await fresh.alternatives.existingSolution(outcome.id!)).toBe("yes");
+    expect(await fresh.alternatives.outcomeAlternatives(outcome.id!)).toMatchObject([
+      {
+        alternative: { name: "Renewal spreadsheet" },
+        link: { adequacy: 3, usage_n: 5, note: "Painful but familiar" },
+      },
+    ]);
+  });
+
+  it("imports a legacy v1 snapshot that has no alternatives fields", async () => {
+    const bff = makeBff();
+    await bff.importWorkspace(
+      JSON.stringify({
+        version: 1,
+        jobs: [],
+        steps: [],
+        outcomes: [],
+        observations: [],
+        conversations: [],
+        turns: [],
+      }),
+    );
+    expect(await bff.alternatives.list()).toEqual([]);
   });
 
   it("rejects invalid JSON on import", async () => {

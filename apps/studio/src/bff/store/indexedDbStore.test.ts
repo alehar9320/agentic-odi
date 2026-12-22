@@ -252,6 +252,33 @@ describe("IndexedDbLocalStore", () => {
       note: null,
       score_method: "estimate",
     });
+    await first.putAlternative({
+      id: "alt-1",
+      job_id: "j-1",
+      name: "Manual spreadsheet",
+      kind: "manual",
+      notes: "Rebuilt weekly",
+      source_kind: "customer",
+      workspace_id: "local",
+      created_by: "local",
+      updated_by: "local",
+      seq: 3,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    await first.putAlternativeLink({
+      outcome_id: "o-1",
+      alternative_id: "alt-1",
+      adequacy: 4,
+      usage_n: 3,
+      note: "Error prone",
+      workspace_id: "local",
+      created_by: "local",
+      updated_by: "local",
+      seq: 4,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
     await first.appendTurn({
       conversation_id: "c-1",
       role: "user",
@@ -277,6 +304,10 @@ describe("IndexedDbLocalStore", () => {
     expect(tree.messages.map((m) => m.message_id)).toEqual(["m-1"]);
     const history = await second.listScoreSnapshots("o-1");
     expect(history.map((snapshot) => snapshot.id)).toEqual(["s-1"]);
+    const alternatives = await second.listAlternatives("j-1");
+    expect(alternatives.map((alternative) => alternative.name)).toEqual(["Manual spreadsheet"]);
+    const links = await second.listAlternativeLinks("o-1");
+    expect(links.map((link) => [link.alternative_id, link.adequacy])).toEqual([["alt-1", 4]]);
     second.close();
   });
 
