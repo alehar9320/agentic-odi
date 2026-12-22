@@ -269,10 +269,19 @@ def test_imported_packages_finds_require_and_template_literal_imports() -> None:
         "a.ts": (
             'import pad from "left-pad";\n'
             'const x = require("gpl-evil");\n'
+            "const s = require('single-req');\n"
             "const y = await import(`backtick-pkg`);\n"
+            "const z = require(`backtick-req`);\n"
+            "// comment: import `prose-pkg` should not match without parens\n"
         )
     }
-    assert imported_packages(sources) == {"left-pad", "gpl-evil", "backtick-pkg"}
+    assert imported_packages(sources) == {
+        "left-pad",
+        "gpl-evil",
+        "single-req",
+        "backtick-pkg",
+        "backtick-req",
+    }
 
 
 def test_a_documented_import_in_a_readme_is_not_a_dependency() -> None:
