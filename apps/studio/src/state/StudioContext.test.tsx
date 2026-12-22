@@ -4292,4 +4292,114 @@ describe("StudioContext starter canvases (#1393)", () => {
     expect(result.current.canvas?.outcomes.some((o) => o.id === deletedOutcomeId)).toBe(false);
     expect(result.current.canvas?.jobs[0].name).toBe("Kept across refresh");
   });
+
+  it("clearMemory erases brief, conversations, theses, and starter canvas without touching a live canvas", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({
+            jobs: [],
+            steps: [],
+            outcomes: [],
+            evidence: [],
+            source: "browser",
+            provenance: { kind: "empty", reason: "local_store_empty", generated_at: "2027-01-01T00:00:00.000Z" },
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.messages.length).toBeGreaterThan(0));
+    await waitFor(() => expect(result.current.conversations.length).toBeGreaterThan(0));
+    await waitFor(() => expect(result.current.memory.length).toBeGreaterThan(0));
+
+    act(() => {
+      result.current.saveBrief({
+        product_name: "SecretProduct",
+        target_user: "New rep",
+        job_statement: "Turn an ordinary worker into an expert with AI.",
+        core_problem: "Credentials are the bottleneck",
+        job_id: "REF-yc-rfs-hourly-expert-JOB",
+        starter_reference: {
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      });
+      result.current.saveThesis({
+        outcome_id: "O-1",
+        statement: "Saved thesis",
+        rationale: "Why",
+        importance: 8,
+        satisfaction: 3,
+        opportunity_score: 13,
+      });
+    });
+
+    expect(result.current.brief?.product_name).toBe("SecretProduct");
+    expect(result.current.theses).toHaveLength(1);
+    expect(localStorage.getItem("studio.brief")).not.toBeNull();
+    expect(localStorage.getItem("studio.theses")).not.toBeNull();
+    expect(isSimulatedCanvas(result.current.canvas)).toBe(true);
+
+    await act(async () => {
+      await result.current.clearMemory();
+    });
+
+    expect(result.current.memory).toEqual([]);
+    expect(result.current.conversations).toEqual([]);
+    expect(result.current.conversationId).toBeNull();
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.brief).toBeNull();
+    expect(result.current.theses).toEqual([]);
+    expect(localStorage.getItem("studio.brief")).toBeNull();
+    expect(localStorage.getItem("studio.theses")).toBeNull();
+    await waitFor(() => expect(result.current.canvas?.source).toBe("browser"));
+    expect(result.current.canvas?.jobs).toEqual([]);
+  });
+
+  it("clearMemory preserves a live canvas holding user-created jobs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({
+            jobs: [{ id: "JOB-USER-1", name: "My real job" }],
+            steps: [],
+            outcomes: [],
+            evidence: [],
+            source: "mcp",
+            provenance: { kind: "live", reason: "mcp", generated_at: "2027-01-01T00:00:00.000Z" },
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas?.jobs).toHaveLength(1));
+
+    act(() => {
+      result.current.saveBrief({
+        product_name: "SecretProduct",
+        target_user: "User",
+        job_statement: "My job",
+        core_problem: "My problem",
+      });
+    });
+
+    await act(async () => {
+      await result.current.clearMemory();
+    });
+
+    expect(result.current.brief).toBeNull();
+    expect(result.current.canvas?.jobs.map((j) => j.id)).toEqual(["JOB-USER-1"]);
+  });
 });
