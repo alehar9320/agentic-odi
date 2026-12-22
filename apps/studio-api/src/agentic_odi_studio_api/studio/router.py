@@ -911,11 +911,19 @@ async def get_steps(
             result = await call_mcp_tool(target, ToolName.GET_JOB_MAP.value, {"job_id": job_id})
             return {"ok": True, "result": _json_or_raw(result)}
         jobs = _json_or_raw(await call_mcp_tool(target, ToolName.GET_JOBS.value, {}))
-        steps: list[Any] = []
-        for job in jobs if isinstance(jobs, list) else []:
-            job_steps = _json_or_raw(
-                await call_mcp_tool(target, ToolName.GET_JOB_MAP.value, {"job_id": job["id"]})
+        job_list = jobs if isinstance(jobs, list) else []
+        # One session per job via call_mcp_tool, fetched concurrently (#1421);
+        # gather preserves job order in the merged steps.
+        fetched = await asyncio.gather(
+            *(
+                call_mcp_tool(target, ToolName.GET_JOB_MAP.value, {"job_id": job["id"]})
+                for job in job_list
+                if isinstance(job, dict) and job.get("id")
             )
+        )
+        steps: list[Any] = []
+        for raw_steps in fetched:
+            job_steps = _json_or_raw(raw_steps)
             if isinstance(job_steps, list):
                 steps.extend(job_steps)
         return {"ok": True, "result": steps}

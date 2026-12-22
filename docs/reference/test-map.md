@@ -510,6 +510,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_repository.py` | Tests for the in-memory Repository implementation. |
 | `packages/core/tests/test_repository_factory.py` | — |
 | `packages/core/tests/test_repository_health.py` | Repository health reflects whether the store can be queried. |
+| `packages/core/tests/test_repository_parity.py` | InMemory and SQLite repositories must not diverge (#1420). |
 | `packages/core/tests/test_review.py` | Pin the decision review contract (C8/ALH-39). |
 | `packages/core/tests/test_review_summary.py` | The review summary names every state it saw, and the render keeps them apart. |
 | `packages/core/tests/test_roadmap.py` | Pin the roadmap derivation (C7, ALH-38) and its markdown render (C7.2). |
