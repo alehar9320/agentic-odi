@@ -18,7 +18,12 @@ import {
 } from "../../lib/commands";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
-import type { WorkspacePanelId } from "../../types";
+import {
+  planSampleRemoval,
+  removeSampleRecords,
+  starterRecordsIn,
+} from "../../onboarding/sampleCleanup";
+import type { StudioBrief, WorkspacePanelId } from "../../types";
 import { IntroConversation } from "../setup/IntroConversation";
 import { SetupConversation } from "../setup/SetupConversation";
 import { BlockedReasonNote } from "../BlockedReasonNote";
@@ -93,6 +98,42 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
   );
 }
 
+/**
+ * Reference-mode strip shown when the inquiry began from a starter reference.
+ * Names the source so the person always knows they are in reference mode, and
+ * offers one-click paths to switch references or start fresh with their own
+ * context. Only rendered when `brief?.starter_reference` is set.
+ */
+function StarterReferenceStrip({
+  starterReference,
+  onTryAnother,
+  onStartOwn,
+}: {
+  starterReference: NonNullable<StudioBrief["starter_reference"]>;
+  onTryAnother: () => void;
+  onStartOwn: () => void;
+}) {
+  return (
+    <div className="mainstage__starter-reference" role="region" aria-label="Starter reference">
+      <span className="mainstage__provenance">Starter reference</span>
+      <a
+        href={starterReference.source_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mainstage__starter-link"
+      >
+        {starterReference.title}
+      </a>
+      <button type="button" className="quiet-action" onClick={onTryAnother}>
+        Try another reference
+      </button>
+      <button type="button" className="quiet-action" onClick={onStartOwn}>
+        Start with my own context
+      </button>
+    </div>
+  );
+}
+
 export function ChatStage({
   onClearWorkspace,
 }: {
@@ -116,6 +157,11 @@ export function ChatStage({
     llmHealth,
     hostPolicyReason,
     importInterview,
+    deleteEvidence,
+    deleteOutcome,
+    deleteStep,
+    deleteJob,
+    saveBrief,
   } = useStudio();
   const aui = useAui();
   // Guards a double-run: a second `/interview` while the first is in flight
@@ -313,6 +359,33 @@ export function ChatStage({
     <BlockedReasonNote capability="endpoint-model" />
   ) : null;
 
+  // Starter-reference strip handlers, only relevant when the brief came from
+  // a starter reference (#1394).
+  const showStarterStrip = Boolean(brief?.starter_reference);
+  const onTryAnotherReference = () => {
+    openSetup();
+  };
+  const onStartOwnContext = async () => {
+    if (!brief) {
+      return;
+    }
+    // Remove only starter-reference and sample records; user records survive.
+    const records = starterRecordsIn(canvas);
+    if (records.length) {
+      try {
+        await removeSampleRecords(
+          planSampleRemoval(records),
+          { deleteEvidence, deleteOutcome, deleteStep, deleteJob },
+        );
+      } catch {
+        // A failed cleanup must not trap the person; continue to own context.
+      }
+    }
+    // Clear the starter-reference marker so the strip no longer shows.
+    saveBrief({ ...brief, starter_reference: undefined });
+    openSetup();
+  };
+
   const auraBackdrop = (
     <div className="chat__aura" aria-hidden="true">
       <div className="chat__aura-orb chat__aura-orb--indigo" />
@@ -390,6 +463,13 @@ export function ChatStage({
               </button>
             </div>
           </header>
+          {showStarterStrip && brief?.starter_reference && (
+            <StarterReferenceStrip
+              starterReference={brief.starter_reference}
+              onTryAnother={onTryAnotherReference}
+              onStartOwn={onStartOwnContext}
+            />
+          )}
           {searchOpen ? (
             <ConversationSearchBar
               onClose={() => {

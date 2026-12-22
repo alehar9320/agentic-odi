@@ -45,6 +45,7 @@ import {
   SuggestionPills,
   paletteOpenFor,
 } from "./composerParts";
+import { ComposerActions, ComposerBar } from "../../vendor/components/assistant/composer";
 import { DraftRestoreBanner } from "./DraftRestoreBanner";
 import { QueueLane } from "./QueueLane";
 import { ModelPicker } from "./ModelPicker";
@@ -392,7 +393,7 @@ function ComposerBody({
           ✕
         </ComposerPrimitive.QuoteDismiss>
       </ComposerPrimitive.Quote>
-      <div
+      <ComposerBar
         className="composer__shell"
         data-tour="composer"
         data-streaming={running ? "true" : undefined}
@@ -454,7 +455,7 @@ function ComposerBody({
             }}
           />
         </div>
-        <div className="composer__actions">
+        <ComposerActions className="composer__actions">
           {/* No microphone where recognition is unavailable, and no second
               voice system: this is the documented dictation seam. */}
           {dictationSupported() ? (
@@ -504,8 +505,8 @@ function ComposerBody({
               <ArrowUpIcon size={18} />
             </ComposerPrimitive.Send>
           )}
-        </div>
-      </div>
+        </ComposerActions>
+      </ComposerBar>
       <ComposerHint
         minimal={messages.length === 0 && text.trim() === ""}
         trailing={<ModelPicker />}

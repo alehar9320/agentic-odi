@@ -58,6 +58,12 @@ export const DESKTOP_SHORTCUTS: readonly DesktopShortcut[] = [
     keys: ["Mod", "K"],
   },
   {
+    id: "search",
+    label: "Search everything",
+    category: "Navigation",
+    keys: ["Mod", "Shift", "F"],
+  },
+  {
     id: "toggle-left",
     label: "Toggle navigation sidebar",
     category: "Navigation",
@@ -86,6 +92,12 @@ export const DESKTOP_SHORTCUTS: readonly DesktopShortcut[] = [
     label: "Show keyboard shortcuts",
     category: "Navigation",
     keys: ["Mod", "/"],
+  },
+  {
+    id: "shortcuts-outside-field",
+    label: "Show keyboard shortcuts (outside a field)",
+    category: "Navigation",
+    keys: ["?"],
   },
   // Conversation
   {

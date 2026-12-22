@@ -470,11 +470,11 @@ describe("WorkspacePanel as a mobile sheet", () => {
 
     // Next panel (landscape -> brief)
     fireEvent.keyDown(window, { key: "]", ctrlKey: true });
-    expect(studio.openPanel).toHaveBeenCalledWith("brief");
+    expect(studio.openDetail).toHaveBeenCalledWith("brief");
 
     // Previous panel (landscape -> catchup)
     fireEvent.keyDown(window, { key: "[", ctrlKey: true });
-    expect(studio.openPanel).toHaveBeenCalledWith("catchup");
+    expect(studio.openDetail).toHaveBeenCalledWith("catchup");
   });
 
   it("ignores Ctrl+] when focus is inside an editable input", () => {
@@ -489,7 +489,7 @@ describe("WorkspacePanel as a mobile sheet", () => {
     input.focus();
 
     fireEvent.keyDown(input, { key: "]", ctrlKey: true });
-    expect(studio.openPanel).not.toHaveBeenCalled();
+    expect(studio.openDetail).not.toHaveBeenCalled();
   });
 });
 

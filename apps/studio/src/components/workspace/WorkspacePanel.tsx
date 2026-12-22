@@ -279,7 +279,6 @@ export function WorkspacePanel({
     closeDetail,
     promoteDetailToStage,
     closeStageView,
-    openPanel,
     sendMessage,
     streaming = false,
     canvas,
@@ -365,11 +364,11 @@ export function WorkspacePanel({
       const delta = event.key === "]" ? 1 : -1;
       const next = WORKSPACE_PANELS[(currentIndex + delta + WORKSPACE_PANELS.length) % WORKSPACE_PANELS.length];
       event.preventDefault();
-      openPanel(next.id);
+      openDetail(next.id);
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [panel, openPanel]);
+  }, [panel, openDetail]);
 
   // The header says where you are: the conversation this lens belongs to, and
   // the sibling lenses with the count each one holds (#324).

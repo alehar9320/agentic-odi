@@ -8,6 +8,7 @@ from agentic_odi_cli import paths, profile
 
 def _isolate(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.delenv("AGENTIC_ODI_BASELINE_FILE", raising=False)
 
 
@@ -52,6 +53,57 @@ def test_save_and_load_baseline(monkeypatch, tmp_path):
     assert loaded.source == "url"
     assert loaded.product_name == "Acme"
     assert loaded.product_url == "https://acme.com"
+
+
+def test_load_baseline_migrates_legacy_baseline(monkeypatch, tmp_path):
+    """Reading finds a legacy ``~/agentic-odi/baseline.json`` instead of ignoring it.
+
+    The migration runs before the first read so a profile configured with the old
+    CLI is still available to commands (and to the setup wizard's defaults).
+    """
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+
+    legacy = tmp_path / "agentic-odi" / profile.BASELINE_FILE_NAME
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text('{"product_name": "Legacy"}')
+
+    current = tmp_path / ".config" / "agentic-odi" / profile.BASELINE_FILE_NAME
+    assert not current.exists()
+
+    loaded = profile.load_baseline()
+
+    assert loaded is not None
+    assert loaded.product_name == "Legacy"
+    assert not legacy.exists(), "legacy baseline should have been moved, not copied"
+    assert current.exists()
+
+
+def test_save_baseline_migrates_legacy_baseline(monkeypatch, tmp_path):
+    """The legacy ``~/agentic-odi/baseline.json`` is carried into the shared dir.
+
+    On the first save with an empty current location, the legacy baseline is moved
+    (not copied) to ``~/.config/agentic-odi/baseline.json`` so a configured
+    profile is not silently abandoned. A save never clobbers a newer profile because
+    the move only runs when the current location is empty.
+    """
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+
+    legacy = tmp_path / "agentic-odi" / profile.BASELINE_FILE_NAME
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text('{"product_name": "Legacy"}')
+
+    current = tmp_path / ".config" / "agentic-odi" / profile.BASELINE_FILE_NAME
+    assert not current.exists()
+
+    saved = profile.save_baseline(profile.Baseline(product_name="Next"))
+
+    assert not legacy.exists(), "legacy baseline should have been moved, not left behind"
+    assert saved == current
+    assert profile.load_baseline().product_name == "Next"
 
 
 def test_load_baseline_returns_none_without_a_file(monkeypatch, tmp_path):
@@ -118,9 +170,12 @@ def test_an_unreadable_file_names_permissions_not_parsing(monkeypatch, tmp_path)
         assert str(target) in message
         assert "parse" not in message.lower()
     else:  # pragma: no cover - unreadable file must raise
+        if sys.platform == "win32" or os.geteuid() == 0:
+            pytest.skip("Cannot test unreadable file as root or on Windows")
         raise AssertionError("expected ProfileFileError")
     finally:
-        target.chmod(0o600)
+        if sys.platform != "win32" and os.geteuid() != 0:
+            target.chmod(0o600)
 
 
 def test_malformed_json_names_the_line_and_column(monkeypatch, tmp_path):
@@ -479,3 +534,26 @@ def test_config_dir_is_absolute_when_home_is_unset(monkeypatch, tmp_path):
     monkeypatch.setattr(paths.Path, "home", classmethod(lambda cls: tmp_path))
 
     assert profile.config_dir().is_absolute()
+
+
+def test_profile_and_paths_agree_on_one_config_directory(monkeypatch, tmp_path):
+    """The CLI's config directory and paths.config_dir() resolve to one place.
+
+    Guard against the CLI and paths modules diverging again: both must point at
+    ``~/.config/agentic-odi`` (or XDG_CONFIG_HOME) so a profile saved from the
+    CLI is the profile the Studio finds.
+    """
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert profile.config_dir() == paths.config_dir()
+
+
+def test_profile_and_paths_agree_with_xdg_config_home(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    assert profile.config_dir() == paths.config_dir() == tmp_path / "cfg" / "agentic-odi"
+
+
+def test_profile_and_paths_agree_on_windows(monkeypatch, tmp_path):
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+    assert profile.config_dir() == paths.config_dir() == tmp_path / "roaming" / "agentic-odi"

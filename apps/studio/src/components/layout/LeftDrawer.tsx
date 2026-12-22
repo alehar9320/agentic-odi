@@ -9,7 +9,6 @@ import {
 
 import {
   ThreadListItemByIndexProvider,
-  ThreadListItemPrimitive,
   ThreadListPrimitive,
   useAuiState,
 } from "@assistant-ui/react";
@@ -17,6 +16,7 @@ import {
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { ThreadListSidebarItem } from "../../vendor/components/assistant/threadlist-sidebar";
 import { LOCAL_MODE_LABEL, PRODUCT_NAME, versionLabel } from "../../lib/brand";
 import { conversationToMarkdown, downloadMarkdown, exportFilename } from "../../lib/export";
 import { isEndpointConfiguredForSettings, endpointReachability, isPrivateHost } from "../../lib/modelEndpoint";
@@ -635,59 +635,54 @@ export function LeftDrawer({
                             />
                           ) : index !== undefined ? (
                             <ThreadListItemByIndexProvider index={index} archived={false}>
-                              <ThreadListItemPrimitive.Root className="drawer__thread-item">
-                                <ThreadListItemPrimitive.Trigger
-                                  ref={current ? activeHistoryRef : undefined}
-                                  type="button"
-                                  className="bar__menu-item bar__history-item drawer__thread-trigger"
-                                  aria-current={current ? "true" : undefined}
-                                  onClick={() => {
-                                    closeSetup?.();
-                                    closeCustomize?.();
-                                    closeStageView?.();
-                                    onThreadSwitch?.();
-                                    if (isMobile) {
-                                      onClose();
-                                    }
-                                  }}
-                                >
-                                  <span className="bar__history-title">
-                                    <ThreadListItemPrimitive.Title fallback="New conversation" />
-                                  </span>
-                                  {/* A thread with no turns has nothing to count, so
-                                      it says nothing rather than "0 turns". */}
-                                  {conversation.turn_count > 0 ? (
-                                    <span className="bar__history-meta">
-                                      {formatRelativeTime(conversation.updated_at)} ·{" "}
-                                      {conversation.turn_count}{" "}
-                                      {conversation.turn_count === 1 ? "turn" : "turns"}
-                                    </span>
-                                  ) : null}
-                                </ThreadListItemPrimitive.Trigger>
-                              </ThreadListItemPrimitive.Root>
+                              <ThreadListSidebarItem
+                                title={label}
+                                // A thread with no turns has nothing to count, so
+                                // it says nothing rather than "0 turns".
+                                meta={
+                                  conversation.turn_count > 0
+                                    ? `${formatRelativeTime(conversation.updated_at)} · ${
+                                        conversation.turn_count
+                                      } ${conversation.turn_count === 1 ? "turn" : "turns"}`
+                                    : null
+                                }
+                                current={current}
+                                triggerRef={current ? activeHistoryRef : undefined}
+                                onSelect={() => {
+                                  closeSetup?.();
+                                  closeCustomize?.();
+                                  closeStageView?.();
+                                  onThreadSwitch?.();
+                                  if (isMobile) {
+                                    onClose();
+                                  }
+                                }}
+                                actions={
+                                  !renaming && !confirming ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="bar__history-rename-open"
+                                        aria-label={`Rename ${label}`}
+                                        title={`Rename ${label}`}
+                                        onClick={() => beginRename(conversation.id, conversation.title)}
+                                      >
+                                        <PencilIcon size={14} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="bar__history-delete"
+                                        aria-label={`Delete ${label}`}
+                                        title={`Delete ${label}`}
+                                        onClick={() => beginDelete(conversation.id)}
+                                      >
+                                        <TrashIcon size={14} />
+                                      </button>
+                                    </>
+                                  ) : null
+                                }
+                              />
                             </ThreadListItemByIndexProvider>
-                          ) : null}
-                          {!renaming && !confirming ? (
-                            <div className="drawer__row-actions">
-                              <button
-                                type="button"
-                                className="bar__history-rename-open"
-                                aria-label={`Rename ${label}`}
-                                title={`Rename ${label}`}
-                                onClick={() => beginRename(conversation.id, conversation.title)}
-                              >
-                                <PencilIcon size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                className="bar__history-delete"
-                                aria-label={`Delete ${label}`}
-                                title={`Delete ${label}`}
-                                onClick={() => beginDelete(conversation.id)}
-                              >
-                                <TrashIcon size={14} />
-                              </button>
-                            </div>
                           ) : null}
                           {confirming ? (
                             <div

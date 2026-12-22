@@ -1267,6 +1267,27 @@ describe("three-pane shell drawers", () => {
     expect(await screen.findByRole("button", { name: "Hide navigation" })).toBeInTheDocument();
   });
 
+  it("restores an open right-region detail after focus mode", async () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show details panel" }));
+    const details = await screen.findByRole("complementary", { name: "Details" });
+    fireEvent.click(within(details).getByRole("button", { name: /where to focus/i }));
+    expect(
+      await screen.findByRole("heading", { name: /where to focus/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: /where to focus/i })).toBeNull();
+    });
+
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true, shiftKey: true });
+    expect(
+      await screen.findByRole("heading", { name: /where to focus/i }),
+    ).toBeInTheDocument();
+  });
+
   it("updates document.title with active lens label when a panel is open", async () => {
     render(<App />);
 

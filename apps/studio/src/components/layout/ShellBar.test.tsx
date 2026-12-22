@@ -161,8 +161,9 @@ describe("ShellBar", () => {
       />,
     );
 
-    const paletteBtn = screen.getByRole("button", { name: "Open command palette" });
+    const paletteBtn = screen.getByRole("button", { name: /open command palette/i });
     expect(paletteBtn).toBeInTheDocument();
+    expect(paletteBtn).toHaveAttribute("aria-keyshortcuts", "Control+K Meta+K");
     fireEvent.click(paletteBtn);
     expect(onOpenPalette).toHaveBeenCalledOnce();
   });
@@ -209,7 +210,7 @@ describe("ShellBar", () => {
       />,
     );
 
-    expect(screen.queryByRole("button", { name: "Open command palette" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /open command palette/i })).toBeNull();
   });
 
   it("displays shortcut hints in button titles", () => {
@@ -236,7 +237,7 @@ describe("ShellBar", () => {
     const rightToggle = screen.getByRole("button", { name: "Show details panel" });
     expect(rightToggle.getAttribute("title")).toContain("(");
 
-    const paletteBtn = screen.getByRole("button", { name: "Open command palette" });
+    const paletteBtn = screen.getByRole("button", { name: /open command palette/i });
     expect(paletteBtn.getAttribute("title")).toContain("(");
   });
 });

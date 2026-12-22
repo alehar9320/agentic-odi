@@ -23,6 +23,8 @@ const stubContext = {
   openConversation: vi.fn(),
   closeCustomize: vi.fn(),
   closeSetup: vi.fn(),
+  closeStageView: vi.fn(),
+  pushToast: vi.fn(),
   openPanel: vi.fn(),
   dismissConnectorSuggestion: vi.fn(),
   refreshConnectors: vi.fn().mockResolvedValue(undefined),
@@ -44,10 +46,11 @@ describe("GlobalCommandPalette", () => {
     expect(screen.getByText("Conversations")).toBeInTheDocument();
   });
 
-  it("selecting conversation calls openConversation(id), closeCustomize(), and onClose()", () => {
-    const openConversation = vi.fn();
+  it("selecting conversation closes overlays and opens the conversation", () => {
+    const openConversation = vi.fn(async () => undefined);
     const closeCustomize = vi.fn();
     const closeSetup = vi.fn();
+    const closeStageView = vi.fn();
     const onClose = vi.fn();
 
     vi.mocked(useStudio).mockReturnValue({
@@ -55,6 +58,7 @@ describe("GlobalCommandPalette", () => {
       openConversation,
       closeCustomize,
       closeSetup,
+      closeStageView,
     });
 
     render(<GlobalCommandPalette open={true} onClose={onClose} />);
@@ -68,6 +72,7 @@ describe("GlobalCommandPalette", () => {
     expect(openConversation).toHaveBeenCalledWith("conv-1");
     expect(closeCustomize).toHaveBeenCalled();
     expect(closeSetup).toHaveBeenCalled();
+    expect(closeStageView).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
   });
 });

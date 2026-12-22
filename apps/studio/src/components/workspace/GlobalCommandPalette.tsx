@@ -55,7 +55,15 @@ export function GlobalCommandPalette({
  * resets the query, the highlight, and the recents for the next open.
  */
 function PaletteBody({ onClose }: { onClose: () => void }) {
-  const { openPanel, closeCustomize, conversations = [], openConversation, closeSetup } = useStudio();
+  const {
+    openPanel,
+    closeCustomize,
+    closeStageView,
+    conversations = [],
+    openConversation,
+    closeSetup,
+    pushToast,
+  } = useStudio();
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [recents, setRecents] = useState(() => readPaletteRecents());
@@ -101,7 +109,12 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     } else if (item.destination.kind === "conversation") {
       closeCustomize();
       closeSetup?.();
-      void openConversation?.(item.destination.id);
+      closeStageView();
+      if (openConversation) {
+        void openConversation(item.destination.id).catch(() =>
+          pushToast?.("error", "I couldn't open that conversation."),
+        );
+      }
     } else {
       const command: StudioCommand | undefined = STUDIO_COMMANDS.find(
         (entry) => entry.id === item.id,

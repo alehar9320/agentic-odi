@@ -57,6 +57,7 @@ export function ShellBar({
               aria-label="Show navigation"
               aria-expanded={leftDrawerOpen}
               aria-controls={leftDrawerOpen ? "studio-left-drawer" : undefined}
+              aria-keyshortcuts="Control+B Meta+B"
               title={`Show navigation (${shortcutHint("toggle-left")})`}
               onClick={onToggleLeftDrawer}
             >
@@ -83,7 +84,8 @@ export function ShellBar({
           <button
             type="button"
             className="bar__palette-trigger"
-            aria-label="Open command palette"
+            aria-label="Jump to… — open command palette"
+            aria-keyshortcuts="Control+K Meta+K"
             title={`Command palette (${shortcutHint("palette")})`}
             onClick={onOpenPalette}
           >
@@ -114,6 +116,7 @@ export function ShellBar({
           aria-label={rightDrawerOpen ? "Hide details panel" : "Show details panel"}
           aria-expanded={rightDrawerOpen}
           aria-controls={rightDrawerOpen ? "studio-right-drawer" : undefined}
+          aria-keyshortcuts="Control+. Meta+."
           title={`${rightDrawerOpen ? "Hide details" : "Show details"} (${shortcutHint("toggle-right")})`}
           onClick={onToggleRightDrawer}
         >

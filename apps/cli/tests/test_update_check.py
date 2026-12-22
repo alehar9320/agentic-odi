@@ -36,11 +36,53 @@ def test_auto_update_enabled_matrix(monkeypatch):
     assert update.auto_update_enabled(no_update=True) is False
     monkeypatch.setenv("AGENTIC_ODI_NO_UPDATE", "1")
     assert update.auto_update_enabled(no_update=False) is False
+    monkeypatch.setenv("AGENTIC_ODI_NO_UPDATE", "0")
+    assert update.auto_update_enabled(no_update=False) is True
 
 
 def test_maybe_auto_update_disabled_is_noop(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTIC_ODI_INSTALL_DIR", str(tmp_path / "install"))
     assert update.maybe_auto_update(no_update=True, now=1000.0) is None
+
+
+def test_a_malformed_no_update_is_never_read_as_disabled(monkeypatch):
+    from agentic_odi_core.errors import ConfigurationError
+
+    monkeypatch.setenv("AGENTIC_ODI_NO_UPDATE", "maybe")
+
+    with pytest.raises(ConfigurationError) as exc_info:
+        update.maybe_auto_update(no_update=False, now=1000.0)
+
+    assert "AGENTIC_ODI_NO_UPDATE" in str(exc_info.value)
+
+
+def test_the_startup_check_reports_a_malformed_no_update(monkeypatch, caplog):
+    from agentic_odi_cli import cli
+
+    monkeypatch.setenv("AGENTIC_ODI_NO_UPDATE", "maybe")
+
+    with caplog.at_level("WARNING"):
+        cli._startup_auto_update(no_update=False)
+
+    assert "AGENTIC_ODI_NO_UPDATE" in caplog.text
+
+
+def test_the_startup_check_treats_zero_as_updates_enabled(monkeypatch, tmp_path, caplog):
+    from agentic_odi_cli import cli
+
+    checked: list[str] = []
+    monkeypatch.setenv("AGENTIC_ODI_NO_UPDATE", "0")
+    monkeypatch.setattr(update.paths, "install_root", lambda: tmp_path)
+    monkeypatch.setattr(update.paths, "is_frozen", lambda: True)
+    monkeypatch.setattr(update.paths, "is_writable_dir", lambda _p: True)
+    monkeypatch.setattr(update.paths, "state_file", lambda: tmp_path / "update.json")
+    monkeypatch.setattr(update, "latest_release", lambda current: checked.append(current) or None)
+
+    with caplog.at_level("WARNING"):
+        cli._startup_auto_update(no_update=False)
+
+    assert len(checked) == 1
+    assert caplog.text == ""
 
 
 def test_download_writes_and_verifies(tmp_path):

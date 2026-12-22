@@ -14,12 +14,12 @@ import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 
 import { isCommandDraft, STUDIO_COMMANDS } from "../../lib/commands";
 import { groupPaletteItems, type PaletteItem } from "../../lib/palette";
+import { shortcutHint } from "../../lib/shortcuts";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
 import { LocalIntelligenceStatus } from "./LocalIntelligenceStatus";
 import { detectPlatform, shortcutLabels } from "../../updater/platform";
-import { shortcutHint } from "../../lib/shortcuts";
-import { BoltIcon, CaptureIcon, SparkIcon } from "../icons";
+import { BoltIcon, CaptureIcon, CompassIcon, SparkIcon } from "../icons";
 
 const PILL_ICONS: ReactNode[] = [
   <SparkIcon size={15} key="spark" />,
@@ -31,9 +31,14 @@ const PILL_ICONS: ReactNode[] = [
  * The runtime's suggestions, pinned to the composer so they stay reachable
  * once the thread starts. What is offered here and what the thread knows are
  * the same store, so they cannot drift apart.
+ *
+ * Each starter is a card with one action: the button itself. The artifact line
+ * is the outcome the person can expect, kept visible so the row sells evidence
+ * rather than labels. The panel opener sits beneath the grid as a text link so
+ * it cannot be mistaken for a fourth starter.
  */
 export function SuggestionPills() {
-  const { messages } = useStudio();
+  const { messages, openPanel } = useStudio();
   const suggestions = useAuiState((state) => state.thread.suggestions);
 
   if (messages.length > 0 || suggestions.length === 0) {
@@ -41,32 +46,49 @@ export function SuggestionPills() {
   }
 
   return (
-    <ul
-      className="composer__starters"
-      role="list"
-      aria-label="Suggested next steps"
-      data-tour="starters"
-    >
-      {suggestions.map((suggestion, index) => {
-        const preview = (suggestion as { artifact?: string }).artifact;
-        return (
-          <li key={`suggestion-${index}`}>
-            <ThreadPrimitive.Suggestion
-              className="suggestion suggestion--pill"
-              prompt={suggestion.prompt}
-              title={preview}
-              send
-            >
-              {PILL_ICONS[index % PILL_ICONS.length]}
-              <span className="suggestion__title">
-                {suggestion.title ?? suggestion.prompt}
-              </span>
-              {preview && <span className="sr-only">Example: {preview}</span>}
-            </ThreadPrimitive.Suggestion>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul
+        className="composer__starters"
+        role="list"
+        aria-label="Suggested next steps"
+        data-tour="starters"
+      >
+        {suggestions.map((suggestion, index) => {
+          const preview = (suggestion as { artifact?: string }).artifact;
+          return (
+            <li key={`suggestion-${index}`}>
+              <ThreadPrimitive.Suggestion
+                className="suggestion suggestion--card"
+                prompt={suggestion.prompt}
+                send
+              >
+                {PILL_ICONS[index % PILL_ICONS.length]}
+                <span className="suggestion__copy">
+                  <span className="suggestion__title">
+                    {suggestion.title ?? suggestion.prompt}
+                  </span>
+                  {preview && (
+                    <span className="suggestion__description">
+                      Example: {preview}
+                    </span>
+                  )}
+                </span>
+              </ThreadPrimitive.Suggestion>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="composer__starters-aside">
+        <button
+          type="button"
+          className="composer__starter--link"
+          onClick={() => openPanel("landscape")}
+        >
+          <CompassIcon size={14} />
+          Review the opportunity landscape
+        </button>
+      </div>
+    </>
   );
 }
 

@@ -104,3 +104,25 @@
   border-bottom: 1px solid var(--line);
   background: var(--bg-raised);
 }
+
+/* The starter-reference strip sits below the bar, quiet and compact,
+   naming the source so the person never mistakes reference data for their own. */
+.mainstage__starter-reference {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-hover);
+  font-size: var(--text-sm);
+}
+
+.mainstage__starter-link {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mainstage__starter-link:hover {
+  color: var(--amber);
+}
