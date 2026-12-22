@@ -2081,6 +2081,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/studies/{study_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Study Usage
+         * @description The recorded model runs for one wave, and their totals.
+         *
+         *     Same records under both backends. A run the provider did not report usage
+         *     for is absent, so a missing total means "not recorded" — never zero.
+         */
+        get: operations["get_study_usage_api_studies__study_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/themes": {
         parameters: {
             query?: never;
@@ -2583,6 +2606,8 @@ export interface components {
              * @default auto
              */
             routing_mode: string;
+            /** Study Id */
+            study_id?: string | null;
             ui_catalog?: components["schemas"]["UiCatalogRequest"] | null;
         };
         /**
@@ -3820,6 +3845,87 @@ export interface components {
              */
             target_user: string;
             v2mom?: components["schemas"]["V2MOM"] | null;
+        };
+        /**
+         * StudyUsage
+         * @description One completed model run recorded against a study wave.
+         *
+         *     Every field the provider did not report stays ``None`` and renders as
+         *     "Not recorded": nothing is inferred and no cost is computed. Usage is
+         *     append-only, and a turn carries one record per ``turn_id`` so a retry of
+         *     the same stream cannot double-count it.
+         */
+        StudyUsage: {
+            /**
+             * Created At
+             * Format: date-time
+             * @description When the record was written
+             */
+            created_at?: string;
+            /**
+             * Duration Ms
+             * @description Measured wall-clock time for the run, in milliseconds
+             */
+            duration_ms?: number | null;
+            /** Id */
+            id?: string;
+            /**
+             * Input Tokens
+             * @description Prompt tokens the provider reported, if any
+             */
+            input_tokens?: number | null;
+            /**
+             * Model
+             * @description The model identifier the provider reported
+             */
+            model: string;
+            /**
+             * Output Tokens
+             * @description Completion tokens the provider reported, if any
+             */
+            output_tokens?: number | null;
+            /**
+             * Provider
+             * @description The endpoint family the run used; never guessed from a key
+             * @default unknown
+             */
+            provider: string;
+            /**
+             * Study Id
+             * @description The wave this run measured
+             */
+            study_id: string;
+            /**
+             * Turn Id
+             * @description The assistant turn this run belongs to; one record per turn
+             */
+            turn_id?: string | null;
+        };
+        /**
+         * StudyUsageReportResponse
+         * @description A wave's recorded model runs, and the totals over them.
+         */
+        StudyUsageReportResponse: {
+            /** Records */
+            records: components["schemas"]["StudyUsage"][];
+            totals: components["schemas"]["StudyUsageTotalsResponse"];
+        };
+        /**
+         * StudyUsageTotalsResponse
+         * @description Totals across a wave's runs.
+         *
+         *     ``None`` for a token half means not recorded, never zero: a total is only
+         *     reported when every recorded run carries that half.
+         */
+        StudyUsageTotalsResponse: {
+            /** Complete */
+            complete: boolean;
+            /** Input Tokens */
+            input_tokens?: number | null;
+            /** Output Tokens */
+            output_tokens?: number | null;
+            /** Runs */
+            runs: number;
         };
         /**
          * Theme
@@ -8525,6 +8631,39 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_study_usage_api_studies__study_id__usage_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyUsageReportResponse"];
                 };
             };
             /** @description Validation Error */

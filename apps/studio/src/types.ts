@@ -240,6 +240,32 @@ export interface Study {
   method_notes?: string | null;
 }
 
+/** One recorded model run against a wave. A missing half is `null`, never 0. */
+export interface StudyUsage {
+  id: string;
+  study_id: string;
+  model: string;
+  provider: string;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  duration_ms: number | null;
+  turn_id: string | null;
+  created_at: string;
+}
+
+/** Totals that are only reported when every run carries both token halves. */
+export interface StudyUsageTotals {
+  runs: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  complete: boolean;
+}
+
+export interface StudyUsageReport {
+  records: StudyUsage[];
+  totals: StudyUsageTotals;
+}
+
 export type StrategyKind = "differentiated" | "disruptive" | "new_market";
 export interface RejectedPath {
   kind: StrategyKind;
@@ -529,6 +555,14 @@ export interface V2Mom {
   measures?: string[];
 }
 
+export interface StarterReferenceMeta {
+  id: string;
+  title: string;
+  source_label: string;
+  source_url: string;
+  batch: string;
+}
+
 export interface StudioBrief {
   product_name: string;
   product_url?: string;
@@ -542,6 +576,10 @@ export interface StudioBrief {
   /** What they already have to work from: calls, tickets, threads. */
   evidence_at_hand?: string[];
   job_id?: string;
+  /** When the brief was started from a starter reference, its provenance —
+   * shown in a reference-mode strip so the person always knows they are in
+   * reference mode. */
+  starter_reference?: StarterReferenceMeta;
   v2mom?: V2Mom;
 }
 
@@ -652,6 +690,8 @@ export interface ChatStreamRequest {
   assistant_id?: string | null;
   /** The record the person has selected, as a pointer and nothing more. */
   focus?: FocusPointer | null;
+  /** The wave this turn works on, when started from a study inspector. */
+  study_id?: string | null;
 }
 
 /** One turn in a persisted conversation, as the branch tree exposes it. */

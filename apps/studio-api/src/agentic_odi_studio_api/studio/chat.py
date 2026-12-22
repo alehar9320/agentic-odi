@@ -22,9 +22,19 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from typing import Any
+from urllib.parse import urlparse
 
 import openai
-from agentic_odi_core import Brief, ModelRouter, ModelTier, ODIService, Outcome, RoutingMode
+from agentic_odi_core import (
+    Brief,
+    ModelRouter,
+    ModelTier,
+    OdiError,
+    ODIService,
+    Outcome,
+    RoutingMode,
+    StudyNotFoundError,
+)
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect, ToolSpec
 from agentic_odi_core.funnel import FIRST_MESSAGE, count_milestone
 from agentic_odi_core.remote import (
@@ -103,6 +113,58 @@ def _usage_from(chunk: Any) -> tuple[int | None, int | None, int | None]:
 
 def _records_usage(base_url: str) -> bool:
     return base_url not in _USAGE_UNSUPPORTED
+
+
+def _provider_from_base_url(base_url: str) -> str:
+    """The endpoint family a run used, read from its URL — never a key."""
+    try:
+        return urlparse(base_url).hostname or "unknown"
+    except ValueError:
+        return "unknown"
+
+
+def _record_study_usage(
+    *,
+    service: ODIService,
+    request: ChatRequest,
+    prompt_tokens: int | None,
+    completion_tokens: int | None,
+    duration_ms: int,
+    turn_id: str,
+) -> None:
+    """Record one completed turn against the wave it worked on.
+
+    A provider that reported no token counts writes nothing: a run with
+    nothing measured is not a zero. A wave that lives only in a remote MCP
+    server is not this sidecar's store, so it is left there rather than
+    duplicated here.
+    """
+    study_id = request.study_id
+    if study_id is None:
+        return
+    try:
+        service.record_study_usage(
+            study_id,
+            model=request.model,
+            provider=_provider_from_base_url(request.base_url),
+            input_tokens=prompt_tokens,
+            output_tokens=completion_tokens,
+            duration_ms=duration_ms,
+            turn_id=turn_id,
+        )
+    except StudyNotFoundError:
+        # The wave is not in this store (a remote MCP target); there is no
+        # local row to attribute the run to, and nothing invented to say so.
+        return
+    except OdiError as exc:
+        # The answer itself succeeded; a ledger that refuses to write must not
+        # fail it, but it must not fail silently either.
+        log.warning(
+            "failed to record study usage for study=%s turn=%s: %s",
+            study_id,
+            turn_id,
+            type(exc).__name__,
+        )
 
 
 def is_mutating_tool(name: str) -> bool:
@@ -1354,6 +1416,19 @@ async def stream_chat(
             completion_tokens=usage["completion_tokens"],
             total_tokens=usage["total_tokens"],
         )
+        if outcome != "failed" and local_service is not None:
+            # The ledger is written once, after a terminal frame, and never
+            # for a failed turn: the answer is what happened, the tokens are
+            # what it cost. A retried stream carries the same assistant id,
+            # so the service returns the first record instead of doubling it.
+            _record_study_usage(
+                service=local_service,
+                request=request,
+                prompt_tokens=usage["prompt_tokens"],
+                completion_tokens=usage["completion_tokens"],
+                duration_ms=int((time.monotonic() - started) * 1000),
+                turn_id=request.assistant_id or rid,
+            )
         if outcome != "failed":
             # A turn that reached an ending is the first message of this
             # workspace's funnel. A partial or rounds-exhausted turn still

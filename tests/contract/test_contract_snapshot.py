@@ -1298,6 +1298,12 @@ async def test_live_registry_snapshot() -> None:
                 },
                 "type": "object",
             },
+            "list_study_usage": {
+                "additionalProperties": False,
+                "properties": {"study_id": {"type": "string"}},
+                "required": ["study_id"],
+                "type": "object",
+            },
             "list_theme_rollups": {
                 "additionalProperties": False,
                 "properties": {
@@ -2837,6 +2843,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "A list of Studies. Empty until a study has been opened.",
                 "stage": None,
                 "summary": "List the studies opened for a Job.",
+            },
+            "list_study_usage": {
+                "arguments": ["study_id"],
+                "effect": "read",
+                "required": ["study_id"],
+                "returns": "The wave's recorded runs and their totals. Empty when no run reported usage; a missing total means not recorded, never zero.",
+                "stage": None,
+                "summary": "List the recorded model runs for one study wave, with their totals.",
             },
             "list_theme_rollups": {
                 "arguments": ["job_id"],
@@ -5121,6 +5135,68 @@ and only if the study is closed.\
                 },
                 "required": ["job_id", "name", "wave"],
                 "title": "Study",
+                "type": "object",
+            },
+            "StudyUsage": {
+                "description": """\
+One completed model run recorded against a study wave.
+
+Every field the provider did not report stays ``None`` and renders as
+"Not recorded": nothing is inferred and no cost is computed. Usage is
+append-only, and a turn carries one record per ``turn_id`` so a retry of
+the same stream cannot double-count it.\
+""",
+                "properties": {
+                    "created_at": {
+                        "description": "When the record was written",
+                        "format": "date-time",
+                        "title": "Created At",
+                        "type": "string",
+                    },
+                    "duration_ms": {
+                        "anyOf": [{"minimum": 0, "type": "integer"}, {"type": "null"}],
+                        "default": None,
+                        "description": "Measured wall-clock time for the run, in milliseconds",
+                        "title": "Duration Ms",
+                    },
+                    "id": {"title": "Id", "type": "string"},
+                    "input_tokens": {
+                        "anyOf": [{"minimum": 0, "type": "integer"}, {"type": "null"}],
+                        "default": None,
+                        "description": "Prompt tokens the provider reported, if any",
+                        "title": "Input Tokens",
+                    },
+                    "model": {
+                        "description": "The model identifier the provider reported",
+                        "title": "Model",
+                        "type": "string",
+                    },
+                    "output_tokens": {
+                        "anyOf": [{"minimum": 0, "type": "integer"}, {"type": "null"}],
+                        "default": None,
+                        "description": "Completion tokens the provider reported, if any",
+                        "title": "Output Tokens",
+                    },
+                    "provider": {
+                        "default": "unknown",
+                        "description": "The endpoint family the run used; never guessed from a key",
+                        "title": "Provider",
+                        "type": "string",
+                    },
+                    "study_id": {
+                        "description": "The wave this run measured",
+                        "title": "Study Id",
+                        "type": "string",
+                    },
+                    "turn_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "The assistant turn this run belongs to; one record per turn",
+                        "title": "Turn Id",
+                    },
+                },
+                "required": ["model", "study_id"],
+                "title": "StudyUsage",
                 "type": "object",
             },
             "SurveyInputSet": {
