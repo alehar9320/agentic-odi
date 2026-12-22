@@ -3,6 +3,7 @@ import { nowIso } from "../id";
 import { StorageWriteGuard } from "./storageFull";
 import {
   MAX_CONVERSATION_TITLE,
+  assertWorkspaceSnapshotShape,
   byCreated,
   bySeq,
   type DrainLease,
@@ -414,7 +415,16 @@ export class MemoryLocalStore implements LocalStore {
   async listTurns(conversationId: string): Promise<StoredTurn[]> {
     return this.turns
       .filter((turn) => turn.conversation_id === conversationId)
-      .sort((left, right) => left.id.localeCompare(right.id));
+      .sort((left, right) => {
+        // IndexedDB auto-increment turn ids are numbers; memory-created ids
+        // are strings. Imported snapshots can carry either.
+        const leftId: unknown = left.id;
+        const rightId: unknown = right.id;
+        if (typeof leftId === "number" && typeof rightId === "number") {
+          return leftId - rightId;
+        }
+        return String(leftId).localeCompare(String(rightId));
+      });
   }
 
   async countTurns(conversationId: string): Promise<number> {
@@ -520,59 +530,75 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
+    // Validate first, then build every replacement collection before
+    // touching the live ones: a malformed snapshot throws while the
+    // current workspace is still fully intact.
+    assertWorkspaceSnapshotShape(snapshot);
     return this.write(async () => {
-      this.jobs.clear();
-      for (const job of snapshot.jobs) {
-        this.jobs.set(job.id, job);
-      }
-      this.steps.clear();
-      for (const step of snapshot.steps) {
-        this.steps.set(step.id, step);
-      }
-      this.outcomes.clear();
-      for (const outcome of snapshot.outcomes) {
-        this.outcomes.set(outcome.id, outcome);
-      }
-      this.evidence.clear();
-      for (const record of snapshot.evidence ?? []) {
-        this.evidence.set(record.id, record);
-      }
-      this.observations.clear();
-      for (const observation of snapshot.observations) {
-        this.observations.set(observation.id, observation);
-      }
-      this.conversations.clear();
-      for (const conversation of snapshot.conversations) {
-        this.conversations.set(conversation.id, conversation);
-      }
-      this.turns.length = 0;
-      this.turns.push(...snapshot.turns);
-      this.scoreSnapshots.clear();
-      for (const scoreSnapshot of snapshot.score_snapshots ?? []) {
-        this.scoreSnapshots.set(scoreSnapshot.id, scoreSnapshot);
-      }
-      this.alternatives.clear();
-      for (const alternative of snapshot.alternatives ?? []) {
-        this.alternatives.set(alternative.id, alternative);
-      }
-      this.alternativeLinks.clear();
-      for (const link of snapshot.alternative_links ?? []) {
-        this.alternativeLinks.set(`${link.outcome_id}\u0000${link.alternative_id}`, link);
-      }
-      // A snapshot carries no queued intents, so importing drops them, matching
-      // the IndexedDB store's clearAll-then-restore.
-      this.outbox.clear();
-      this.lease = null;
-      this.seq = Math.max(
+      const jobs = new Map(snapshot.jobs.map((job) => [job.id, job]));
+      const steps = new Map(snapshot.steps.map((step) => [step.id, step]));
+      const outcomes = new Map(snapshot.outcomes.map((outcome) => [outcome.id, outcome]));
+      const evidence = new Map(
+        (snapshot.evidence ?? []).map((record) => [record.id, record]),
+      );
+      const observations = new Map(
+        snapshot.observations.map((observation) => [observation.id, observation]),
+      );
+      const conversations = new Map(
+        snapshot.conversations.map((conversation) => [conversation.id, conversation]),
+      );
+      const turns = [...snapshot.turns];
+      const scoreSnapshots = new Map(
+        (snapshot.score_snapshots ?? []).map((scoreSnapshot) => [scoreSnapshot.id, scoreSnapshot]),
+      );
+      const alternatives = new Map(
+        (snapshot.alternatives ?? []).map((alternative) => [alternative.id, alternative]),
+      );
+      const alternativeLinks = new Map(
+        (snapshot.alternative_links ?? []).map((link) => [
+          `${link.outcome_id}\u0000${link.alternative_id}`,
+          link,
+        ]),
+      );
+      const seq = Math.max(
         0,
         ...snapshot.jobs.map((job) => job.seq),
         ...snapshot.steps.map((step) => step.seq),
         ...snapshot.outcomes.map((outcome) => outcome.seq),
+        ...(snapshot.evidence ?? []).map((record) => record.seq),
         ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) => scoreSnapshot.seq),
         ...(snapshot.alternatives ?? []).map((alternative) => alternative.seq),
         ...(snapshot.alternative_links ?? []).map((link) => link.seq),
       );
-      this.turnId = Math.max(0, ...snapshot.turns.map((turn) => Number(turn.id) || 0));
+      const turnId = Math.max(0, ...snapshot.turns.map((turn) => Number(turn.id) || 0));
+
+      // Swap contents only after every replacement has been built.
+      this.jobs.clear();
+      for (const [id, job] of jobs) this.jobs.set(id, job);
+      this.steps.clear();
+      for (const [id, step] of steps) this.steps.set(id, step);
+      this.outcomes.clear();
+      for (const [id, outcome] of outcomes) this.outcomes.set(id, outcome);
+      this.evidence.clear();
+      for (const [id, record] of evidence) this.evidence.set(id, record);
+      this.observations.clear();
+      for (const [id, observation] of observations) this.observations.set(id, observation);
+      this.conversations.clear();
+      for (const [id, conversation] of conversations) this.conversations.set(id, conversation);
+      this.turns.length = 0;
+      this.turns.push(...turns);
+      this.scoreSnapshots.clear();
+      for (const [id, scoreSnapshot] of scoreSnapshots) this.scoreSnapshots.set(id, scoreSnapshot);
+      this.alternatives.clear();
+      for (const [id, alternative] of alternatives) this.alternatives.set(id, alternative);
+      this.alternativeLinks.clear();
+      for (const [key, link] of alternativeLinks) this.alternativeLinks.set(key, link);
+      // A snapshot carries no queued intents, so importing drops them, matching
+      // the IndexedDB store's restore.
+      this.outbox.clear();
+      this.lease = null;
+      this.seq = seq;
+      this.turnId = turnId;
     });
   }
 

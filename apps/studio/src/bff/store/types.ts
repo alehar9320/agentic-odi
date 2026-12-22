@@ -174,7 +174,8 @@ export interface WorkspaceSnapshot {
   jobs: StoredJob[];
   steps: StoredStep[];
   outcomes: StoredOutcome[];
-  evidence: StoredEvidence[];
+  /** Optional so historical version-1 exports that predate evidence still import. */
+  evidence?: StoredEvidence[];
   observations: Observation[];
   conversations: StoredConversation[];
   turns: StoredTurn[];
@@ -183,6 +184,104 @@ export interface WorkspaceSnapshot {
   /** Alternatives and their adequacy links. Optional so older exports import. */
   alternatives?: StoredAlternative[];
   alternative_links?: StoredAlternativeLink[];
+}
+
+const REQUIRED_SNAPSHOT_ARRAYS = [
+  "jobs",
+  "steps",
+  "outcomes",
+  "observations",
+  "conversations",
+  "turns",
+] as const;
+
+const OPTIONAL_SNAPSHOT_ARRAYS = [
+  "evidence",
+  "score_snapshots",
+  "alternatives",
+  "alternative_links",
+] as const;
+
+/** Collections whose records carry the storage `seq` the restore derives counters from. */
+const SEQ_SNAPSHOT_ARRAYS = [
+  "jobs",
+  "steps",
+  "outcomes",
+  "evidence",
+  "score_snapshots",
+  "alternatives",
+  "alternative_links",
+] as const;
+
+function isSnapshotRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Fail loudly unless ``snapshot`` has the shape `restore` consumes: every
+ * required collection present as an array (evidence, score_snapshots,
+ * alternatives, and alternative_links may be absent for historical exports,
+ * but when present must be arrays), every record an object carrying its
+ * keyPath id (numeric ids allowed only for turns, whose IndexedDB key is
+ * numeric/auto-increment; alternative_links carries compound
+ * `[outcome_id, alternative_id]`), and a finite `seq` on seq-bearing records.
+ * Callers must run this *before* touching the store, so a malformed file can
+ * never wipe a good workspace on its way to throwing.
+ */
+export function assertWorkspaceSnapshotShape(snapshot: WorkspaceSnapshot): void {
+  if (!isSnapshotRecord(snapshot)) {
+    throw new TypeError("workspace snapshot: expected an object");
+  }
+  const shape = snapshot as unknown as Record<string, unknown>;
+  for (const field of REQUIRED_SNAPSHOT_ARRAYS) {
+    if (!Array.isArray(shape[field])) {
+      throw new TypeError(`workspace snapshot: ${field} must be an array`);
+    }
+  }
+  for (const field of OPTIONAL_SNAPSHOT_ARRAYS) {
+    if (shape[field] !== undefined && !Array.isArray(shape[field])) {
+      throw new TypeError(`workspace snapshot: ${field} must be an array`);
+    }
+  }
+  for (const field of [...REQUIRED_SNAPSHOT_ARRAYS, ...OPTIONAL_SNAPSHOT_ARRAYS] as const) {
+    const records = shape[field] as unknown[] | undefined;
+    if (!records) continue;
+    for (const record of records) {
+      if (!isSnapshotRecord(record)) {
+        throw new TypeError(`workspace snapshot: ${field} record must be an object`);
+      }
+      if (field === "alternative_links") {
+        if (
+          typeof record.outcome_id !== "string" ||
+          record.outcome_id.length === 0 ||
+          typeof record.alternative_id !== "string" ||
+          record.alternative_id.length === 0
+        ) {
+          throw new TypeError(
+            "workspace snapshot: alternative_links record must carry string outcome_id and alternative_id",
+          );
+        }
+      } else {
+        const id = record.id;
+        const idOk =
+          field === "turns"
+            ? (typeof id === "string" && id.length > 0) ||
+              (typeof id === "number" && Number.isFinite(id))
+            : typeof id === "string" && id.length > 0;
+        if (!idOk) {
+          throw new TypeError(
+            `workspace snapshot: ${field} record must carry a ${field === "turns" ? "string or numeric" : "string"} id`,
+          );
+        }
+      }
+      if (
+        (SEQ_SNAPSHOT_ARRAYS as readonly string[]).includes(field) &&
+        (typeof record.seq !== "number" || !Number.isFinite(record.seq))
+      ) {
+        throw new TypeError(`workspace snapshot: ${field} record must carry a numeric seq`);
+      }
+    }
+  }
 }
 
 /**

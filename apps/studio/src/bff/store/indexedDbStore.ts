@@ -14,6 +14,7 @@ import {
 } from "./migrations";
 import {
   MAX_CONVERSATION_TITLE,
+  assertWorkspaceSnapshotShape,
   byCreated,
   bySeq,
   type DrainLease,
@@ -659,6 +660,33 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
+    // Validate before touching anything, then clear+put in ONE transaction:
+    // a malformed snapshot (or a failing put) aborts the transaction and
+    // the previous workspace survives, instead of a committed clearAll
+    // followed by a throw.
+    assertWorkspaceSnapshotShape(snapshot);
+    // `put` throws synchronously for a value IndexedDB cannot clone, and that
+    // throw on its own does not abort the transaction the queued clears are
+    // part of. Check cloneability before the transaction opens, so the clears
+    // never run for a snapshot that cannot be stored. `structuredClone` is in
+    // the Vite baseline (Safari 16.4+) and Node's test runtime; an older
+    // WebView skips the pre-flight and relies on the explicit abort below.
+    if (typeof structuredClone === "function") {
+      for (const records of [
+        snapshot.jobs,
+        snapshot.steps,
+        snapshot.outcomes,
+        snapshot.evidence ?? [],
+        snapshot.observations,
+        snapshot.conversations,
+        snapshot.turns,
+        snapshot.score_snapshots ?? [],
+        snapshot.alternatives ?? [],
+        snapshot.alternative_links ?? [],
+      ]) {
+        for (const record of records) structuredClone(record);
+      }
+    }
     return this.write(async () => {
       const activeConversationId = await this.getPreference("active_conversation_id");
       // Clear and refill in one transaction: clearing first in its own
@@ -739,6 +767,16 @@ export class IndexedDbLocalStore implements LocalStore {
       } catch (error) {
         failed = true;
         failure = error;
+        // A synchronous throw from put itself (a value IndexedDB cannot clone)
+        // does not abort the transaction, so the clears already queued would
+        // commit and still wipe the workspace. Abort explicitly and let the old
+        // rows stand. A failed request has already aborted it, so abort() can
+        // throw InvalidStateError; the old rows stand either way.
+        try {
+          tx.abort();
+        } catch {
+          // Already aborted by a failed request.
+        }
       }
       await done.catch(() => undefined);
       if (failed) {
