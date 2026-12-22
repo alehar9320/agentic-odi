@@ -75,6 +75,19 @@ def test_clearing_memory_clears_feedback() -> None:
     assert client.get("/api/feedback/summary").json() == {"positive": 0, "negative": 0}
 
 
+def test_deleting_a_conversation_deletes_its_feedback() -> None:
+    client = _client()
+    conversation_id = _conversation(client)
+    client.post(
+        "/api/feedback",
+        json={"conversation_id": conversation_id, "message_id": "m-2", "type": "negative"},
+    )
+    assert client.get("/api/feedback/summary").json()["negative"] == 1
+
+    assert client.delete(f"/api/conversations/{conversation_id}").status_code == 200
+    assert client.get("/api/feedback/summary").json() == {"positive": 0, "negative": 0}
+
+
 def test_a_comment_is_stored_and_capped() -> None:
     memory = StudioMemory(":memory:")
     client = TestClient(create_app(repo=InMemoryRepository(), memory=memory))

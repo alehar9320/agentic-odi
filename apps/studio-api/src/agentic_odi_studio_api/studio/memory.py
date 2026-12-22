@@ -440,6 +440,17 @@ CREATE TABLE IF NOT EXISTS message_feedback (
 );
 
 CREATE INDEX IF NOT EXISTS feedback_by_created ON message_feedback(created_at);
+
+CREATE TABLE IF NOT EXISTS idempotency_receipts (
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    status_code INTEGER NOT NULL,
+    body BLOB NOT NULL,
+    headers TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (method, path, idempotency_key)
+);
 """
 
 
@@ -1296,6 +1307,15 @@ class StudioMemory:
             self._connection.execute("DELETE FROM theses")
             self._connection.execute("DELETE FROM message_feedback")
             self._connection.execute("DELETE FROM conversations")
+            # Forget everything means everything: the standing brief (else
+            # re-injected into chat context) and every share link (else a
+            # forgotten workspace stays reachable by token) go too.
+            self._connection.execute("DELETE FROM brief")
+            self._connection.execute("DELETE FROM shares")
+            self._connection.execute(
+                "DELETE FROM studio_preferences WHERE key = ?",
+                ("active_conversation_id",),
+            )
 
     # -- message feedback --------------------------------------------------
 
@@ -1491,6 +1511,46 @@ class StudioMemory:
             "Suggested items are your working guesses and may be wrong.\n" + "\n".join(lines)
         )
         return block[:MAX_CONTEXT_CHARS]
+
+    # -- idempotency receipts -----------------------------------------------
+
+    def get_idempotency_receipt(
+        self, method: str, path: str, key: str
+    ) -> tuple[int, bytes, dict[str, str]] | None:
+        """Return a stored successful response for ``(method, path, key)``, if any."""
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT status_code, body, headers FROM idempotency_receipts "
+                "WHERE method = ? AND path = ? AND idempotency_key = ?",
+                (method, path, key),
+            ).fetchone()
+            if row is None:
+                return None
+            raw_headers = json.loads(row["headers"])
+            headers = (
+                {str(k): str(v) for k, v in raw_headers.items()}
+                if isinstance(raw_headers, dict)
+                else {}
+            )
+            return int(row["status_code"]), bytes(row["body"]), headers
+
+    def put_idempotency_receipt(
+        self,
+        method: str,
+        path: str,
+        key: str,
+        status_code: int,
+        body: bytes,
+        headers: dict[str, str],
+    ) -> None:
+        """Persist a successful response so retries replay it across restarts."""
+        with self._lock, self._connection:
+            self._connection.execute(
+                "INSERT OR IGNORE INTO idempotency_receipts "
+                "(method, path, idempotency_key, status_code, body, headers, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (method, path, key, status_code, body, json.dumps(headers), _now()),
+            )
 
     # -- row mapping -------------------------------------------------------
 

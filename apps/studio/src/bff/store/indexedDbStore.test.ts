@@ -11,6 +11,8 @@ import {
   DB_VERSION,
   IDENTITY_BACKFILL_KEY,
   IDENTITY_STORES,
+  migrationSteps,
+  type StudioDb,
 } from "./migrations";
 import { MemoryLocalStore } from "./memoryStore";
 import type { LocalStore, StoredJob, StoredOutcome, StoredStep, StoredTurn } from "./types";
@@ -252,6 +254,33 @@ describe("IndexedDbLocalStore", () => {
       note: null,
       score_method: "estimate",
     });
+    await first.putAlternative({
+      id: "alt-1",
+      job_id: "j-1",
+      name: "Manual spreadsheet",
+      kind: "manual",
+      notes: "Rebuilt weekly",
+      source_kind: "customer",
+      workspace_id: "local",
+      created_by: "local",
+      updated_by: "local",
+      seq: 3,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    await first.putAlternativeLink({
+      outcome_id: "o-1",
+      alternative_id: "alt-1",
+      adequacy: 4,
+      usage_n: 3,
+      note: "Error prone",
+      workspace_id: "local",
+      created_by: "local",
+      updated_by: "local",
+      seq: 4,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
     await first.appendTurn({
       conversation_id: "c-1",
       role: "user",
@@ -288,6 +317,10 @@ describe("IndexedDbLocalStore", () => {
     // A restore clears the store first, so the rating has to travel in the
     // snapshot or the round trip would delete it.
     expect((await second.listFeedback()).map((entry) => entry.id)).toEqual(["f-1"]);
+    const alternatives = await second.listAlternatives("j-1");
+    expect(alternatives.map((alternative) => alternative.name)).toEqual(["Manual spreadsheet"]);
+    const links = await second.listAlternativeLinks("o-1");
+    expect(links.map((link) => [link.alternative_id, link.adequacy])).toEqual([["alt-1", 4]]);
     second.close();
   });
 
@@ -332,12 +365,228 @@ describe("IndexedDbLocalStore", () => {
 
     await expect(store.restore(incoming)).rejects.toBeInstanceOf(StorageFullError);
     put.mockRestore();
-    //: The abort is settled on the task queue, after the rejection is seen.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
+    //: restore waits for the abort transaction to settle before it rejects, so
+    //: the read below sees the rolled-back rows without a timer to guess at it.
     const jobs = await store.listJobs();
     expect(jobs.map((job) => job.id)).toEqual(["j-keep"]);
     store.close();
+  });
+
+  it("rejects a malformed snapshot on restore and keeps existing rows", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "keep-1",
+      name: "Keep me",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+
+    await expect(store.restore({ version: 1 } as never)).rejects.toThrow(/snapshot/i);
+
+    const jobs = await store.listJobs();
+    expect(jobs.map((j) => j.id)).toEqual(["keep-1"]);
+    store.close();
+  });
+
+  it("restore is atomic when a later record is invalid", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "keep-1",
+      name: "Keep me",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    const bad = {
+      ...(await store.snapshot()),
+      outcomes: [{ statement: "no id here" }],
+    } as never;
+
+    await expect(store.restore(bad)).rejects.toThrow(/snapshot/i);
+
+    const jobs = await store.listJobs();
+    expect(jobs.map((j) => j.id)).toEqual(["keep-1"]);
+    store.close();
+  });
+
+  it("restore rolls back when a record cannot be stored", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "keep-1",
+      name: "Keep me",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    // A function survives the shape validator, but IndexedDB cannot clone it,
+    // so the restore must refuse the snapshot before any clear runs.
+    const unclonable = {
+      ...(await store.snapshot()),
+      jobs: [{ id: "new-1", name: "New", description: "", seq: 2, fn: () => 1 }],
+    } as never;
+
+    await expect(store.restore(unclonable)).rejects.toThrow();
+
+    const jobs = await store.listJobs();
+    expect(jobs.map((j) => j.id)).toEqual(["keep-1"]);
+    store.close();
+  });
+
+  it("aborts a restore when put throws synchronously without aborting itself", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "keep-1",
+      name: "Keep me",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    await store.setPreference("active_conversation_id", "c-keep");
+    const incoming = {
+      ...(await store.snapshot()),
+      jobs: [
+        {
+          id: "new-1",
+          name: "New",
+          description: "",
+          seq: 2,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    };
+    const put = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementation(function (this: IDBObjectStore) {
+        throw new DOMException("synchronous put failure", "DataCloneError");
+      });
+    try {
+      await expect(store.restore(incoming)).rejects.toThrow(/synchronous put failure/);
+    } finally {
+      put.mockRestore();
+    }
+
+    expect((await store.listJobs()).map((j) => j.id)).toEqual(["keep-1"]);
+    expect(await store.getPreference("active_conversation_id")).toBe("c-keep");
+    store.close();
+  });
+
+  it("restores an older snapshot that omitted evidence", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "keep-1",
+      name: "Keep me",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    const snapshot = await store.snapshot();
+    delete snapshot.evidence;
+    delete snapshot.alternatives;
+    delete snapshot.alternative_links;
+
+    await store.restore(snapshot);
+
+    expect((await store.listJobs()).map((j) => j.id)).toEqual(["keep-1"]);
+    expect(await store.listEvidence()).toEqual([]);
+    expect(await store.listAlternatives()).toEqual([]);
+    expect(await store.listAlternativeLinks()).toEqual([]);
+    store.close();
+  });
+
+  it("rejects malformed or unclonable alternatives and alternative_links without wiping rows", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "keep-1",
+      name: "Keep me",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    await store.putAlternative({
+      id: "alt-keep",
+      job_id: "keep-1",
+      name: "Existing alternative",
+      kind: "manual",
+      notes: null,
+      source_kind: "customer",
+      seq: 2,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    await store.putAlternativeLink({
+      outcome_id: "o-keep",
+      alternative_id: "alt-keep",
+      adequacy: 4,
+      usage_n: null,
+      note: null,
+      seq: 3,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+
+    const base = await store.snapshot();
+    await expect(
+      store.restore({
+        ...base,
+        alternative_links: [{ outcome_id: "o-1", adequacy: 3, seq: 1 }],
+      } as never),
+    ).rejects.toThrow(/alternative_links/);
+
+    await expect(
+      store.restore({
+        ...base,
+        alternatives: [{ ...base.alternatives![0], fn: () => 1 }],
+      } as never),
+    ).rejects.toThrow();
+
+    expect((await store.listJobs()).map((j) => j.id)).toEqual(["keep-1"]);
+    expect((await store.listAlternatives()).map((a) => a.id)).toEqual(["alt-keep"]);
+    expect((await store.listAlternativeLinks()).map((l) => l.alternative_id)).toEqual(["alt-keep"]);
+    store.close();
+  });
+
+  it("lists turns with numeric IndexedDB ids in the memory store", async () => {
+    const store = new MemoryLocalStore();
+    await store.restore({
+      version: 1,
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      observations: [],
+      conversations: [conversation("c-1", "2026-01-01T00:00:00Z")],
+      turns: [
+        {
+          id: 2,
+          conversation_id: "c-1",
+          role: "user",
+          content: "two",
+          created_at: "2026-01-01T00:00:00Z",
+          message_id: "m-2",
+          parent_id: null,
+        },
+        {
+          id: 10,
+          conversation_id: "c-1",
+          role: "user",
+          content: "ten",
+          created_at: "2026-01-01T00:00:01Z",
+          message_id: "m-10",
+          parent_id: null,
+        },
+      ],
+    } as never);
+
+    const turns = await store.listTurns("c-1");
+    expect(turns.map((turn) => turn.id)).toEqual([2, 10]);
   });
 
   it("migrates a seeded v1 database to the current version with every row and the schema intact", async () => {
@@ -387,6 +636,60 @@ describe("IndexedDbLocalStore", () => {
     fresh.close();
     expect(migrated).toEqual(await schemaOf(DB_NAME, DB_VERSION));
     expect(migrated).toEqual(expectedSchema());
+  });
+
+  it("upgrades a v7 database to v8 and keeps alternatives while adding feedback", async () => {
+    const legacy = await openDB<StudioDb>(DB_NAME, 7, {
+      upgrade(database, oldVersion, newVersion) {
+        for (const step of migrationSteps(oldVersion, newVersion ?? 7)) {
+          step(database);
+        }
+      },
+    });
+    await legacy.put("alternatives", {
+      id: "alt-1",
+      job_id: "j-1",
+      name: "Manual spreadsheet",
+      kind: "manual",
+      notes: null,
+      source_kind: "customer",
+      workspace_id: "local",
+      created_by: "local",
+      updated_by: "local",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    await legacy.put("alternative_links", {
+      outcome_id: "o-1",
+      alternative_id: "alt-1",
+      adequacy: 4,
+      usage_n: null,
+      note: null,
+      workspace_id: "local",
+      created_by: "local",
+      updated_by: "local",
+      seq: 2,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    legacy.close();
+
+    const store = await makeStore();
+    expect((await store.listAlternatives("j-1")).map((row) => row.id)).toEqual(["alt-1"]);
+    expect((await store.listAlternativeLinks("o-1")).map((row) => row.alternative_id)).toEqual([
+      "alt-1",
+    ]);
+    await store.putFeedback({
+      id: "f-1",
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+    expect((await store.listFeedback()).map((row) => row.id)).toEqual(["f-1"]);
+    store.close();
   });
 
   it("closes the old connection and flags a reload when another tab upgrades", async () => {
@@ -629,6 +932,18 @@ async function rowsOf(name: string, version: number) {
 /** The current schema written out, so the migrated shape is asserted, not assumed. */
 function expectedSchema() {
   return [
+    {
+      store: "alternative_links",
+      keyPath: ["outcome_id", "alternative_id"],
+      autoIncrement: false,
+      indexes: ["by-alternative", "by-outcome", "by-seq"],
+    },
+    {
+      store: "alternatives",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-job", "by-seq"],
+    },
     {
       store: "conversations",
       keyPath: "id",

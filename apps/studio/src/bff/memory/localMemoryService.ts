@@ -258,6 +258,9 @@ export class LocalMemoryService {
     const conversations = await this.store.listConversations();
     for (const conversation of conversations) {
       await this.store.clearTurns(conversation.id);
+      // The row itself (title = first user message) must go too, matching
+      // the server-side clear, or the thread list survives "forget everything".
+      await this.store.deleteConversation(conversation.id);
     }
     // Forget everything clears the ratings too: a verdict belongs to the reply
     // it was left on, and `docs/living-studio.md` promises this button clears
@@ -265,6 +268,7 @@ export class LocalMemoryService {
     for (const feedback of await this.store.listFeedback()) {
       await this.store.deleteFeedback(feedback.id);
     }
+    await this.store.setPreference("active_conversation_id", null);
     return { ok: true };
   }
 

@@ -57,6 +57,7 @@ import type {
   Study,
   FeedbackSummary,
   MessageFeedback,
+  StudyUsageReport,
   Theme,
 } from "../types";
 import { createSseParser, type RawSseEvent } from "./sse";
@@ -661,6 +662,43 @@ export function updateOutcome(
   );
 }
 
+export interface OutcomeSearchParams {
+  text?: string;
+  stage?: string;
+  confidence?: string;
+  minScore?: number;
+  jobId?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface OutcomeSearchResult {
+  items: Outcome[];
+  total: number;
+  facets: {
+    stage: Record<string, number>;
+    stage_total?: number;
+    theme: Record<string, number>;
+    confidence: Record<string, number>;
+  };
+}
+
+/** Narrow the outcome library at the store (#680), not the loaded page. */
+export function searchOutcomes(
+  params: OutcomeSearchParams,
+  mcpUrl: string,
+): Promise<OutcomeSearchResult> {
+  const query = new URLSearchParams({ mcp_url: mcpUrl });
+  if (params.text) query.set("text", params.text);
+  if (params.stage) query.set("stage", params.stage);
+  if (params.confidence) query.set("confidence", params.confidence);
+  if (params.minScore !== undefined) query.set("min_score", String(params.minScore));
+  if (params.jobId) query.set("job_id", params.jobId);
+  if (params.limit !== undefined) query.set("limit", String(params.limit));
+  if (params.offset) query.set("offset", String(params.offset));
+  return getJson<OutcomeSearchResult>(`/api/outcomes/search?${query.toString()}`);
+}
+
 export function fetchOutcomeHistory(
   outcomeId: string,
   mcpUrl: string,
@@ -713,9 +751,13 @@ export function fetchOutcomeInputs(
 
 /** Fetch the alternatives recorded for a job (M2-07). */
 export function fetchAlternatives(jobId: string, mcpUrl: string): Promise<Alternative[]> {
-  return getJson<{ result: Alternative[] }>(
-    `/api/alternatives?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: Alternative[] }>(
+        `/api/alternatives?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.list(jobId),
+  );
 }
 
 /** Record what a customer uses today for one job (M2-07). */
@@ -723,18 +765,29 @@ export function addAlternative(
   input: { job_id: string; name: string; kind: string; notes?: string; source_kind?: string },
   mcpUrl: string,
 ): Promise<Alternative> {
-  return postJson<{ result: Alternative }>("/api/alternatives", {
-    ...input,
-    mcp_url: mcpUrl,
-  }).then((body) => body.result);
+  return queuedWrite(
+    () =>
+      postJson<{ result: Alternative }>("/api/alternatives", {
+        ...input,
+        mcp_url: mcpUrl,
+      }).then((body) => body.result),
+    (bff) => bff.alternatives.add(input),
+  );
 }
 
 export function deleteAlternative(
   alternativeId: string,
   mcpUrl: string,
 ): Promise<{ ok: boolean }> {
-  return deleteJson<{ ok: boolean }>(
-    `/api/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return queuedWrite(
+    () =>
+      deleteJson<{ ok: boolean }>(
+        `/api/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ),
+    async (bff) => {
+      await bff.alternatives.remove(alternativeId);
+      return { ok: true };
+    },
   );
 }
 
@@ -744,10 +797,14 @@ export function linkAlternative(
   input: { alternative_id: string; adequacy: number; usage_n?: number; note?: string },
   mcpUrl: string,
 ): Promise<AlternativeLink> {
-  return postJson<{ result: AlternativeLink }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives`,
-    { ...input, mcp_url: mcpUrl },
-  ).then((body) => body.result);
+  return queuedWrite(
+    () =>
+      postJson<{ result: AlternativeLink }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives`,
+        { ...input, mcp_url: mcpUrl },
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.link(outcomeId, input),
+  );
 }
 
 export function unlinkAlternative(
@@ -755,8 +812,15 @@ export function unlinkAlternative(
   alternativeId: string,
   mcpUrl: string,
 ): Promise<{ ok: boolean }> {
-  return deleteJson<{ ok: boolean }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return queuedWrite(
+    () =>
+      deleteJson<{ ok: boolean }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ),
+    async (bff) => {
+      await bff.alternatives.unlink(outcomeId, alternativeId);
+      return { ok: true };
+    },
   );
 }
 
@@ -765,9 +829,13 @@ export function fetchOutcomeAlternatives(
   outcomeId: string,
   mcpUrl: string,
 ): Promise<OutcomeAlternative[]> {
-  return getJson<{ result: OutcomeAlternative[] }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: OutcomeAlternative[] }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.outcomeAlternatives(outcomeId),
+  );
 }
 
 /** Whether an existing solution is recorded for an outcome (M2-07). */
@@ -775,9 +843,13 @@ export function fetchExistingSolution(
   outcomeId: string,
   mcpUrl: string,
 ): Promise<ExistingSolution> {
-  return getJson<{ result: { outcome_id: string; existing_solution: ExistingSolution } }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/existing-solution?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result.existing_solution);
+  return withLocal(
+    () =>
+      getJson<{ result: { outcome_id: string; existing_solution: ExistingSolution } }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/existing-solution?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result.existing_solution),
+    (bff) => bff.alternatives.existingSolution(outcomeId),
+  );
 }
 
 /** Every recorded alternative for one job, with its outcome and link (M2-07.2). */
@@ -785,9 +857,13 @@ export function fetchAlternativeLinks(
   jobId: string,
   mcpUrl: string,
 ): Promise<OutcomeAlternativeLink[]> {
-  return getJson<{ result: OutcomeAlternativeLink[] }>(
-    `/api/alternative-links?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: OutcomeAlternativeLink[] }>(
+        `/api/alternative-links?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.links(jobId),
+  );
 }
 
 export function deleteOutcome(outcomeId: string, mcpUrl: string): Promise<{ deleted: string }> {
@@ -845,8 +921,15 @@ export function fetchOutcomeEvidence(
   mcpUrl?: string,
 ): Promise<{ ok: boolean; result: Evidence[] }> {
   const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
-  return getJson<{ ok: boolean; result: Evidence[] }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/evidence${query}`,
+  return withLocal(
+    () =>
+      getJson<{ ok: boolean; result: Evidence[] }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/evidence${query}`,
+      ),
+    async (bff) => ({
+      ok: true,
+      result: await bff.data.listOutcomeEvidence(outcomeId),
+    }),
   );
 }
 
@@ -932,6 +1015,123 @@ export async function streamChat(
     await bff.chat.stream(request, onEvent, signal);
     return;
   }
+
+  // One parser per HTTP attempt: `resumeLoop` creates a fresh parser before
+  // every GET so a partial frame from a dropped connection is never merged into
+  // the next replay, and `drain` uses a fresh TextDecoder per HTTP response so
+  // partial UTF-8 bytes from a dropped socket never corrupt the next stream (#344).
+  let parser = createSseParser();
+  let sawTerminal = false;
+  const emit = (event: RawSseEvent) => {
+    if (event.event === "message" || event.event === "error") {
+      sawTerminal = true;
+    }
+    onEvent(event);
+  };
+  const resumable = () =>
+    Boolean(request.assistant_id) && (parser.lastEventId !== null || parser.retryMs !== null);
+  const flushEnd = () => {
+    for (const event of parser.end()) {
+      emit(event);
+    }
+  };
+  const drain = async (body: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder();
+    const reader = body.getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      for (const event of parser.push(decoder.decode(value, { stream: true }))) {
+        emit(event);
+      }
+    }
+    // Flush a split multi-byte character still held by the decoder; the
+    // parser itself stays open in case this stream must be resumed.
+    for (const event of parser.push(decoder.decode())) {
+      emit(event);
+    }
+  };
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      signal?.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+    });
+  const abortedError = () => {
+    const error = new Error("Aborted");
+    error.name = "AbortError";
+    return error;
+  };
+  const resumeLoop = async (): Promise<void> => {
+    const resumeId = request.assistant_id ?? "";
+    let resumeFrom = parser.lastEventId;
+    const retryDelay = parser.retryMs ?? 1500;
+    let failures = 0;
+    for (;;) {
+      if (signal?.aborted) {
+        throw abortedError();
+      }
+      await sleep(retryDelay);
+      if (signal?.aborted) {
+        throw abortedError();
+      }
+      parser = createSseParser();
+      try {
+        const response = await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(resumeId)}`), {
+          headers: {
+            Accept: "text/event-stream",
+            ...(resumeFrom ? { "Last-Event-ID": resumeFrom } : {}),
+            ...authHeaders(),
+          },
+          signal,
+        });
+        if (!response.ok || !response.body) {
+          throw await studioError(response);
+        }
+        ensureApiPayload(response);
+        await drain(response.body);
+        if (sawTerminal) {
+          flushEnd();
+          return;
+        }
+        // A resume GET that closes before a terminal frame was still cut short;
+        // advance the cursor to the last complete frame and keep retrying.
+        resumeFrom = parser.lastEventId ?? resumeFrom;
+        failures += 1;
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") {
+          throw error;
+        }
+        resumeFrom = parser.lastEventId ?? resumeFrom;
+        failures += 1;
+      }
+      if (failures >= 3) {
+        emit({
+          event: "error",
+          data: {
+            error: {
+              code: "internal",
+              message: "That reply could not be resumed.",
+              suggestion: "Ask again — your question is still here.",
+              retryable: true,
+              request_id: null,
+            },
+            request_id: "",
+          },
+        });
+        return;
+      }
+    }
+  };
+
   try {
     const response = await fetch(apiUrl("/api/chat"), {
       method: "POST",
@@ -977,19 +1177,14 @@ export async function streamChat(
 
     ensureApiPayload(response);
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    const parser = createSseParser();
-
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) {
-        break;
-      }
-      for (const event of parser.push(decoder.decode(value, { stream: true }))) {
-        onEvent(event);
-      }
+    await drain(response.body);
+    if (!sawTerminal && resumable()) {
+      // The socket closed cleanly but no terminal frame arrived: resume
+      // rather than report a turn that may still be running (#344).
+      await resumeLoop();
+      return;
     }
+    flushEnd();
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
       throw error;
@@ -997,8 +1192,38 @@ export async function streamChat(
     if (!isTransportFailure(error)) {
       throw error;
     }
+    if (sawTerminal) {
+      flushEnd();
+      return;
+    }
+    if (resumable()) {
+      // The sidecar turn is resumable; starting a second answer in the
+      // browser BFF would give the person two replies to one question.
+      await resumeLoop();
+      return;
+    }
     const bff = await getStudioBff();
     await bff.chat.stream(request, onEvent, signal);
+  }
+}
+
+/**
+ * Tell the sidecar to cancel a running resumable turn after an explicit user Stop.
+ * Never called on passive socket drops so stream resumption stays intact (#344).
+ */
+export async function cancelChatStream(assistantId: string): Promise<void> {
+  if (!assistantId || workerHasNoSidecar) {
+    return;
+  }
+  try {
+    await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(assistantId)}/cancel`), {
+      method: "POST",
+      headers: { ...authHeaders() },
+      keepalive: true,
+    });
+  } catch {
+    // Client reader was already aborted; best-effort stop avoids surfacing a
+    // secondary error when the sidecar itself is unreachable.
   }
 }
 /**
@@ -1053,6 +1278,17 @@ export async function fetchStudies(mcpUrl: string, jobId?: string): Promise<Stud
     params.set("job_id", jobId);
   }
   return getJson<Study[]>(`/api/studies?${params.toString()}`);
+}
+
+/** The recorded model runs for one wave, or an empty report when none. */
+export async function fetchStudyUsage(
+  mcpUrl: string,
+  studyId: string,
+): Promise<StudyUsageReport> {
+  const params = new URLSearchParams({ mcp_url: mcpUrl });
+  return getJson<StudyUsageReport>(
+    `/api/studies/${encodeURIComponent(studyId)}/usage?${params.toString()}`,
+  );
 }
 
 export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme[]> {
@@ -1158,11 +1394,18 @@ export function deleteObservation(observationId: string): Promise<{ ok: boolean 
   );
 }
 
-export function clearMemory(): Promise<{ ok: boolean }> {
-  return withLocal(
+export async function clearMemory(): Promise<{ ok: boolean }> {
+  const result = await withLocal(
     () => deleteJson<{ ok: boolean }>("/api/memory"),
     async (bff) => bff.memory.clearMemory(),
   );
+  try {
+    globalThis.localStorage?.removeItem(LOCAL_BRIEF_KEY);
+    globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+  } catch {
+    /* best-effort cleanup */
+  }
+  return result;
 }
 
 /** Every thread the PM can reopen, most recently touched first. */
@@ -1251,6 +1494,9 @@ function toBrief(stored: StoredBrief): StudioBrief {
   }
   if (stored.job_id !== undefined) {
     brief.job_id = stored.job_id;
+  }
+  if (stored.starter_reference !== undefined) {
+    brief.starter_reference = stored.starter_reference;
   }
   return brief;
 }
@@ -1406,8 +1652,43 @@ export async function resolveApproval(
         `/api/approvals/${encodeURIComponent(approvalId)}`,
         { approved, reason },
       ),
-    async () => ({ ok: true, id: approvalId }),
+    async (bff) => bff.chat.resolveApproval(approvalId, approved, reason),
   );
+}
+
+function isNewerFeedback(candidate: MessageFeedback, current: MessageFeedback): boolean {
+  const candidateTime = Date.parse(candidate.created_at);
+  const currentTime = Date.parse(current.created_at);
+  if (Number.isFinite(candidateTime) && Number.isFinite(currentTime)) {
+    return candidateTime > currentTime;
+  }
+  return candidate.created_at > current.created_at;
+}
+
+/** Keep one browser mirror row per reply so an outage never loses a verdict. */
+async function mirrorFeedbackLocally(feedback: MessageFeedback): Promise<void> {
+  try {
+    const bff = await getStudioBff();
+    const rows = (await bff.store.listFeedback()).filter(
+      (row) => row.message_id === feedback.message_id,
+    );
+    const id = rows[0]?.id ?? `feedback-${feedback.message_id}`;
+    for (const duplicate of rows.slice(1)) {
+      await bff.store.deleteFeedback(duplicate.id);
+    }
+    await bff.store.putFeedback({ ...feedback, id });
+  } catch (error) {
+    recordStudioError(asStudioError(error), "/api/feedback");
+  }
+}
+
+function writeFeedbackToSidecar(feedback: MessageFeedback): Promise<MessageFeedback> {
+  return postJson<{ feedback: MessageFeedback }>("/api/feedback", {
+    conversation_id: feedback.conversation_id,
+    message_id: feedback.message_id,
+    type: feedback.type,
+    comment: feedback.comment,
+  }).then((body) => body.feedback);
 }
 
 /** Store one verdict on one reply. A later verdict on the same reply replaces it. */
@@ -1419,22 +1700,75 @@ export async function recordFeedback(payload: {
 }): Promise<MessageFeedback> {
   return withLocal(
     () =>
-      postJson<{ feedback: MessageFeedback }>("/api/feedback", payload).then(
-        (body) => body.feedback,
-      ),
+      postJson<{ feedback: MessageFeedback }>("/api/feedback", payload).then(async (body) => {
+        await mirrorFeedbackLocally(body.feedback);
+        return body.feedback;
+      }),
     async (bff) => bff.memory.recordFeedback(payload),
   );
 }
 
-/** The stored verdicts for one conversation, newest first. */
+/**
+ * The stored verdicts for one conversation, newest first. A sidecar answer is
+ * mirrored locally; a browser-only verdict is replayed to a returning sidecar.
+ */
 export async function listFeedback(conversationId: string): Promise<MessageFeedback[]> {
-  return withLocal(
-    () =>
-      getJson<{ feedback: MessageFeedback[] }>(
-        `/api/conversations/${encodeURIComponent(conversationId)}/feedback`,
-      ).then((body) => body.feedback),
-    async (bff) => bff.memory.listFeedback(conversationId),
-  );
+  let sidecarRows: MessageFeedback[] | null = null;
+  try {
+    sidecarRows = await getJson<{ feedback: MessageFeedback[] }>(
+      `/api/conversations/${encodeURIComponent(conversationId)}/feedback`,
+    ).then((body) => body.feedback);
+  } catch (error) {
+    if (!isTransportFailure(error)) {
+      throw error;
+    }
+  }
+  let localRows: MessageFeedback[] = [];
+  let localError: unknown;
+  try {
+    const bff = await getStudioBff();
+    localRows = await bff.memory.listFeedback(conversationId);
+  } catch (error) {
+    localError = error;
+    recordStudioError(asStudioError(error), "/api/feedback");
+  }
+  if (sidecarRows === null) {
+    if (localError) {
+      throw localError;
+    }
+    return localRows;
+  }
+  const merged = new Map<string, MessageFeedback>();
+  for (const row of sidecarRows) {
+    merged.set(row.message_id, row);
+  }
+  const localByMessage = new Map<string, MessageFeedback>();
+  for (const row of localRows) {
+    const existing = localByMessage.get(row.message_id);
+    if (!existing || isNewerFeedback(row, existing)) {
+      localByMessage.set(row.message_id, row);
+    }
+  }
+  for (const row of localByMessage.values()) {
+    const sidecarRow = merged.get(row.message_id);
+    if (!sidecarRow || isNewerFeedback(row, sidecarRow)) {
+      try {
+        merged.set(row.message_id, await writeFeedbackToSidecar(row));
+      } catch (error) {
+        if (!isTransportFailure(error)) {
+          throw error;
+        }
+        merged.set(row.message_id, row);
+      }
+    }
+  }
+  const rows = [...merged.values()];
+  await Promise.all(rows.map((row) => mirrorFeedbackLocally(row)));
+  return rows.sort((left, right) => {
+    if (isNewerFeedback(left, right)) return -1;
+    if (isNewerFeedback(right, left)) return 1;
+    return 0;
+  });
 }
 
 /** Counts by verdict for the current month, computed from stored rows only. */
@@ -1531,12 +1865,17 @@ export function promoteEvidence(
     name?: string;
     importance?: number;
     satisfaction?: number;
+    force?: boolean;
     mcp_url: string;
   },
-): Promise<{ ok: boolean }> {
-  return postJson<{ ok: boolean }>(
-    `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
-    payload,
+): Promise<{ ok: boolean; result: Job | Outcome }> {
+  return queuedWrite(
+    () =>
+      postJson<{ ok: boolean; result: Job | Outcome }>(
+        `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
+        payload,
+      ),
+    (bff) => bff.promoteEvidence(evidenceId, payload),
   );
 }
 

@@ -1,19 +1,74 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchActiveConversationId, fetchBrief, fetchCanvas, fetchMemory, fetchModels, fetchOutcomeHistory, fetchOutcomeInterval, healthLlm, isTransportFailure, listConversations, renameConversation, saveBrief, setActiveConversationId, streamChat } from "./studioApi";
+import {
+  StudioApiError,
+  addAlternative,
+  addEvidence,
+  addOutcome,
+  addStep,
+  clearMemory,
+  createJob,
+  deleteAlternative,
+  deleteConversation,
+  deleteEvidence,
+  fetchActiveConversationId,
+  fetchAlternativeLinks,
+  fetchAlternatives,
+  fetchBrief,
+  fetchCanvas,
+  fetchExistingSolution,
+  fetchMemory,
+  fetchModels,
+  fetchOutcomeAlternatives,
+  fetchOutcomeEvidence,
+  fetchOutcomeHistory,
+  fetchOutcomeInterval,
+  healthLlm,
+  isTransportFailure,
+  linkAlternative,
+  listConversations,
+  listFeedback,
+  recordFeedback,
+  promoteEvidence,
+  renameConversation,
+  saveBrief,
+  setActiveConversationId,
+  streamChat,
+  unlinkAlternative,
+} from "./studioApi";
 import type { OutboxRecord } from "../bff/store/types";
 
 const outbox: OutboxRecord[] = [];
 
 const bff = {
-  data: { fetchCanvas: vi.fn(), listScoreHistory: vi.fn() },
+  data: { fetchCanvas: vi.fn(), listScoreHistory: vi.fn(), listOutcomeEvidence: vi.fn() },
+  alternatives: {
+    list: vi.fn(),
+    add: vi.fn(),
+    remove: vi.fn(),
+    link: vi.fn(),
+    unlink: vi.fn(),
+    outcomeAlternatives: vi.fn(),
+    existingSolution: vi.fn(),
+    links: vi.fn(),
+  },
   memory: {
     listObservations: vi.fn(),
     listConversations: vi.fn(),
     renameConversation: vi.fn(),
     deleteConversation: vi.fn(),
+    clearMemory: vi.fn(async () => ({ ok: true })),
+    listFeedback: vi.fn(),
+    recordFeedback: vi.fn(),
+    feedbackSummary: vi.fn(),
   },
-  store: { getPreference: vi.fn(), setPreference: vi.fn() },
+  store: {
+    getPreference: vi.fn(),
+    setPreference: vi.fn(),
+    listFeedback: vi.fn(),
+    putFeedback: vi.fn(),
+    deleteFeedback: vi.fn(),
+  },
   chat: { stream: vi.fn() },
   createJob: vi.fn(),
   addStep: vi.fn(),
@@ -22,6 +77,7 @@ const bff = {
   deleteOutcome: vi.fn(),
   addEvidence: vi.fn(),
   deleteEvidence: vi.fn(),
+  promoteEvidence: vi.fn(),
   listOutbox: vi.fn(async () => outbox),
 };
 
@@ -75,18 +131,34 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({})));
   vi.mocked(bff.data.fetchCanvas).mockReset();
   vi.mocked(bff.data.listScoreHistory).mockReset();
+  vi.mocked(bff.data.listOutcomeEvidence).mockReset();
+  vi.mocked(bff.alternatives.list).mockReset();
+  vi.mocked(bff.alternatives.add).mockReset();
+  vi.mocked(bff.alternatives.remove).mockReset();
+  vi.mocked(bff.alternatives.link).mockReset();
+  vi.mocked(bff.alternatives.unlink).mockReset();
+  vi.mocked(bff.alternatives.outcomeAlternatives).mockReset();
+  vi.mocked(bff.alternatives.existingSolution).mockReset();
+  vi.mocked(bff.alternatives.links).mockReset();
   vi.mocked(bff.memory.listObservations).mockReset();
   vi.mocked(bff.memory.listConversations).mockReset();
   vi.mocked(bff.memory.renameConversation).mockReset();
   vi.mocked(bff.memory.deleteConversation).mockReset();
+  vi.mocked(bff.memory.listFeedback).mockReset();
+  vi.mocked(bff.memory.recordFeedback).mockReset();
+  vi.mocked(bff.memory.feedbackSummary).mockReset();
   vi.mocked(bff.store.getPreference).mockReset();
   vi.mocked(bff.store.setPreference).mockReset();
+  vi.mocked(bff.store.listFeedback).mockReset();
+  vi.mocked(bff.store.putFeedback).mockReset();
+  vi.mocked(bff.store.deleteFeedback).mockReset();
   vi.mocked(bff.chat.stream).mockReset();
   vi.mocked(bff.createJob).mockReset();
   vi.mocked(bff.addStep).mockReset();
   vi.mocked(bff.addOutcome).mockReset();
   vi.mocked(bff.addEvidence).mockReset();
   vi.mocked(bff.deleteEvidence).mockReset();
+  vi.mocked(bff.promoteEvidence).mockReset();
 });
 
 describe("active conversation preference fallback", () => {
@@ -720,6 +792,10 @@ describe("local brief and direct model probes", () => {
     expect(saved).toEqual(brief);
     const loaded = await fetchBrief();
     expect(loaded).toEqual(brief);
+
+    await clearMemory();
+    expect(bff.memory.clearMemory).toHaveBeenCalledTimes(1);
+    expect(await fetchBrief()).toBeNull();
   });
 
   it("probes a public model endpoint directly when the sidecar is unreachable", async () => {
@@ -816,5 +892,233 @@ describe("local brief and direct model probes", () => {
         model: "gpt-4o-mini",
       }),
     ).rejects.toThrow(TypeError);
+  });
+});
+
+describe("promoteEvidence and fetchOutcomeEvidence fallback", () => {
+  it("routes promoteEvidence fallback through StudioBff so outbox writes are queued", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(offlineResponse());
+    vi.mocked(bff.promoteEvidence).mockResolvedValueOnce({
+      ok: true,
+      result: {
+        id: "o-local",
+        job_id: "j-1",
+        statement: "Local outcome",
+        importance: 8,
+        satisfaction: 3,
+        opportunity_score: 13,
+      },
+    });
+
+    const response = await promoteEvidence("e-1", {
+      target: "outcome",
+      job_id: "j-1",
+      importance: 8,
+      satisfaction: 3,
+      mcp_url: "http://mcp",
+    });
+
+    expect(bff.promoteEvidence).toHaveBeenCalledWith("e-1", {
+      target: "outcome",
+      job_id: "j-1",
+      importance: 8,
+      satisfaction: 3,
+      mcp_url: "http://mcp",
+    });
+    expect(response).toMatchObject({ ok: true, pending: true });
+  });
+
+  it("does not fall back on a sidecar 422 during promoteEvidence", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({ error: { code: "validation", message: "bad", retryable: false } }, 422),
+    );
+
+    await expect(
+      promoteEvidence("e-1", {
+        target: "outcome",
+        job_id: "j-1",
+        importance: 8,
+        satisfaction: 3,
+        mcp_url: "http://mcp",
+      }),
+    ).rejects.toThrow();
+    expect(bff.promoteEvidence).not.toHaveBeenCalled();
+  });
+
+  it("falls back to local evidence for fetchOutcomeEvidence when the sidecar is unreachable", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(offlineResponse());
+    vi.mocked(bff.data.listOutcomeEvidence).mockResolvedValueOnce([
+      {
+        id: "e-1",
+        name: "Note",
+        content: "Rotating secrets takes forever.",
+        outcome_id: "o-1",
+      },
+    ]);
+
+    const response = await fetchOutcomeEvidence("o-1", "http://mcp");
+
+    expect(bff.data.listOutcomeEvidence).toHaveBeenCalledWith("o-1");
+    expect(response.ok).toBe(true);
+    expect(response.result).toHaveLength(1);
+    expect(response.result[0].id).toBe("e-1");
+  });
+
+  it("preserves sidecar application errors in fetchOutcomeEvidence", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({ error: { code: "not_found", message: "missing", retryable: false } }, 404),
+    );
+
+    await expect(fetchOutcomeEvidence("o-missing", "http://mcp")).rejects.toThrow();
+    expect(bff.data.listOutcomeEvidence).not.toHaveBeenCalled();
+  });
+});
+
+describe("alternatives local fallback", () => {
+  it("reads alternatives, outcome pairs, existing solution, and job links locally when offline", async () => {
+    vi.mocked(fetch).mockResolvedValue(offlineResponse());
+    const alt = {
+      id: "a-1",
+      job_id: "j-1",
+      name: "Renewal spreadsheet",
+      kind: "manual" as const,
+      notes: null,
+      source_kind: "manual",
+    };
+    const link = {
+      outcome_id: "o-1",
+      alternative_id: "a-1",
+      adequacy: 3,
+      usage_n: 5,
+      note: "Manual",
+    };
+    vi.mocked(bff.alternatives.list).mockResolvedValueOnce([alt]);
+    vi.mocked(bff.alternatives.outcomeAlternatives).mockResolvedValueOnce([
+      { alternative: alt, link },
+    ]);
+    vi.mocked(bff.alternatives.existingSolution).mockResolvedValueOnce("yes");
+    vi.mocked(bff.alternatives.links).mockResolvedValueOnce([
+      { outcome_id: "o-1", alternative: alt, link },
+    ]);
+
+    expect(await fetchAlternatives("j-1", "http://mcp")).toEqual([alt]);
+    expect(await fetchOutcomeAlternatives("o-1", "http://mcp")).toEqual([
+      { alternative: alt, link },
+    ]);
+    expect(await fetchExistingSolution("o-1", "http://mcp")).toBe("yes");
+    expect(await fetchAlternativeLinks("j-1", "http://mcp")).toEqual([
+      { outcome_id: "o-1", alternative: alt, link },
+    ]);
+  });
+
+  it("writes alternatives and links locally marked pending when offline", async () => {
+    vi.mocked(fetch).mockResolvedValue(offlineResponse());
+    vi.mocked(bff.alternatives.add).mockResolvedValueOnce({
+      id: "a-1",
+      job_id: "j-1",
+      name: "Renewal spreadsheet",
+      kind: "manual",
+      notes: null,
+      source_kind: "manual",
+    });
+    vi.mocked(bff.alternatives.link).mockResolvedValueOnce({
+      outcome_id: "o-1",
+      alternative_id: "a-1",
+      adequacy: 4,
+      usage_n: null,
+      note: null,
+    });
+    vi.mocked(bff.alternatives.unlink).mockResolvedValueOnce(undefined);
+    vi.mocked(bff.alternatives.remove).mockResolvedValueOnce(undefined);
+
+    expect(
+      await addAlternative({ job_id: "j-1", name: "Renewal spreadsheet", kind: "manual" }, "http://mcp"),
+    ).toMatchObject({ id: "a-1", pending: true });
+    expect(
+      await linkAlternative("o-1", { alternative_id: "a-1", adequacy: 4 }, "http://mcp"),
+    ).toMatchObject({ alternative_id: "a-1", pending: true });
+    expect(await unlinkAlternative("o-1", "a-1", "http://mcp")).toEqual({
+      ok: true,
+      pending: true,
+    });
+    expect(await deleteAlternative("a-1", "http://mcp")).toEqual({
+      ok: true,
+      pending: true,
+    });
+  });
+
+  it("does not fall back for sidecar application errors on alternatives", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({ error: { code: "validation", message: "bad", retryable: false } }, 422),
+    );
+
+    await expect(
+      addAlternative({ job_id: "j-1", name: "", kind: "manual" }, "http://mcp"),
+    ).rejects.toThrow();
+    expect(bff.alternatives.add).not.toHaveBeenCalled();
+  });
+});
+
+describe("feedback mirror and reconciliation", () => {
+  const saved = {
+    id: "server-1",
+    conversation_id: "c-1",
+    message_id: "m-1",
+    type: "positive" as const,
+    comment: null,
+    created_at: "2026-01-02T00:00:00Z",
+  };
+  const local = {
+    ...saved,
+    id: "feedback-m-1",
+    type: "negative" as const,
+    created_at: "2026-01-01T00:00:00Z",
+  };
+
+  it("mirrors a sidecar verdict locally so a reload can restore it", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ feedback: saved }));
+    vi.mocked(bff.store.listFeedback).mockResolvedValueOnce([]);
+
+    await expect(
+      recordFeedback({
+        conversation_id: "c-1",
+        message_id: "m-1",
+        type: "positive",
+      }),
+    ).resolves.toEqual(saved);
+    expect(bff.store.putFeedback).toHaveBeenCalledWith({ ...saved, id: "feedback-m-1" });
+  });
+
+  it("replays a browser-only verdict to the sidecar when it returns", async () => {
+    const replayed = { ...saved, conversation_id: "c-1", message_id: "m-1", type: "negative" as const };
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({ feedback: [] }))
+      .mockResolvedValueOnce(jsonResponse({ feedback: replayed }));
+    vi.mocked(bff.memory.listFeedback).mockResolvedValueOnce([local]);
+    vi.mocked(bff.store.listFeedback).mockResolvedValueOnce([local]);
+
+    await expect(listFeedback("c-1")).resolves.toEqual([replayed]);
+    expect(fetch).toHaveBeenLastCalledWith(
+      expect.stringContaining("/api/feedback"),
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(bff.store.putFeedback).toHaveBeenCalledWith({ ...replayed, id: "feedback-m-1" });
+  });
+
+  it("mirrors a sidecar verdict during a list and keeps one local row", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ feedback: [saved] }));
+    vi.mocked(bff.memory.listFeedback).mockResolvedValueOnce([]);
+    vi.mocked(bff.store.listFeedback).mockResolvedValueOnce([]);
+
+    await expect(listFeedback("c-1")).resolves.toEqual([saved]);
+    expect(bff.store.putFeedback).toHaveBeenCalledWith({ ...saved, id: "feedback-m-1" });
+  });
+
+  it("returns the browser-only verdict when the sidecar is unreachable", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(offlineResponse());
+    vi.mocked(bff.memory.listFeedback).mockResolvedValueOnce([local]);
+
+    await expect(listFeedback("c-1")).resolves.toEqual([local]);
+    expect(bff.store.putFeedback).not.toHaveBeenCalled();
   });
 });

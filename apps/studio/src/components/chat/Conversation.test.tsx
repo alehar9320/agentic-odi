@@ -121,7 +121,10 @@ describe("Conversation", () => {
       },
     ]);
 
-    expect(screen.getByRole("button", { name: "Rated helpful" })).toBeInTheDocument();
+    const helpful = screen.getByRole("button", { name: "Rated helpful" });
+    expect(helpful).toBeInTheDocument();
+    expect(helpful).toHaveAttribute("data-submitted", "true");
+    expect(helpful).toHaveAttribute("aria-pressed", "true");
     expect(
       screen.getByRole("button", { name: "Rate this answer not helpful" }),
     ).toBeInTheDocument();

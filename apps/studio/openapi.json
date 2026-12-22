@@ -955,6 +955,17 @@
             "title": "Routing Mode",
             "type": "string"
           },
+          "study_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Study Id"
+          },
           "ui_catalog": {
             "anyOf": [
               {
@@ -972,6 +983,29 @@
           "mcp_url"
         ],
         "title": "ChatRequest",
+        "type": "object"
+      },
+      "ChatStreamCancelResponse": {
+        "properties": {
+          "assistant_id": {
+            "title": "Assistant Id",
+            "type": "string"
+          },
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "boolean"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "assistant_id",
+          "cancelled"
+        ],
+        "title": "ChatStreamCancelResponse",
         "type": "object"
       },
       "ChooseStrategyRequest": {
@@ -1560,6 +1594,161 @@
         ],
         "title": "Direction",
         "type": "string"
+      },
+      "Evidence": {
+        "description": "A captured research record linked (optionally) to ODI artifacts.",
+        "properties": {
+          "confidence": {
+            "default": "claimed",
+            "description": "Whether the record was confirmed by the person (verified) or asserted without confirmation (claimed)",
+            "enum": [
+              "verified",
+              "claimed"
+            ],
+            "title": "Confidence",
+            "type": "string"
+          },
+          "content": {
+            "description": "Normalized text content of the record",
+            "title": "Content",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "impact": {
+            "default": "medium",
+            "description": "How much this evidence moves the outcome score; mirrors JPD's insights impact rating",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Impact",
+            "type": "string"
+          },
+          "item_type": {
+            "default": "manual",
+            "description": "Normalized record kind produced by the connector",
+            "enum": [
+              "catalog",
+              "resource",
+              "tool_result",
+              "manual",
+              "note"
+            ],
+            "title": "Item Type",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Job this evidence supports",
+            "title": "Job Id"
+          },
+          "name": {
+            "description": "Short human-readable label for the record",
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "default": "user",
+            "description": "Where this row came from",
+            "enum": [
+              "user",
+              "demo",
+              "sample",
+              "imported"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "outcome_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Desired Outcome this evidence supports",
+            "title": "Outcome Id"
+          },
+          "raw": {
+            "additionalProperties": true,
+            "description": "Original record payload",
+            "title": "Raw",
+            "type": "object"
+          },
+          "source_kind": {
+            "description": "Connector kind, e.g. mcp, rest, webhook, manual — or demo for a fixture",
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "source_name": {
+            "description": "Connector or person that produced the record",
+            "title": "Source Name",
+            "type": "string"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Job-map Step this evidence supports",
+            "title": "Step Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "External URL/link to the signal/evidence in the source system",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "source_name",
+          "source_kind",
+          "name",
+          "content"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
+      "EvidenceUpdateResponse": {
+        "description": "Typed response for ``PATCH /api/evidence/{evidence_id}``.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "$ref": "#/components/schemas/Evidence"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "EvidenceUpdateResponse",
+        "type": "object"
       },
       "FeedbackListResponse": {
         "properties": {
@@ -3767,6 +3956,156 @@
         "title": "StudioBrief",
         "type": "object"
       },
+      "StudyUsage": {
+        "description": "One completed model run recorded against a study wave.\n\nEvery field the provider did not report stays ``None`` and renders as\n\"Not recorded\": nothing is inferred and no cost is computed. Usage is\nappend-only, and a turn carries one record per ``turn_id`` so a retry of\nthe same stream cannot double-count it.",
+        "properties": {
+          "created_at": {
+            "description": "When the record was written",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Measured wall-clock time for the run, in milliseconds",
+            "title": "Duration Ms"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Prompt tokens the provider reported, if any",
+            "title": "Input Tokens"
+          },
+          "model": {
+            "description": "The model identifier the provider reported",
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Completion tokens the provider reported, if any",
+            "title": "Output Tokens"
+          },
+          "provider": {
+            "default": "unknown",
+            "description": "The endpoint family the run used; never guessed from a key",
+            "title": "Provider",
+            "type": "string"
+          },
+          "study_id": {
+            "description": "The wave this run measured",
+            "title": "Study Id",
+            "type": "string"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The assistant turn this run belongs to; one record per turn",
+            "title": "Turn Id"
+          }
+        },
+        "required": [
+          "study_id",
+          "model"
+        ],
+        "title": "StudyUsage",
+        "type": "object"
+      },
+      "StudyUsageReportResponse": {
+        "description": "A wave's recorded model runs, and the totals over them.",
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/StudyUsage"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/StudyUsageTotalsResponse"
+          }
+        },
+        "required": [
+          "records",
+          "totals"
+        ],
+        "title": "StudyUsageReportResponse",
+        "type": "object"
+      },
+      "StudyUsageTotalsResponse": {
+        "description": "Totals across a wave's runs.\n\n``None`` for a token half means not recorded, never zero: a total is only\nreported when every recorded run carries that half.",
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "complete"
+        ],
+        "title": "StudyUsageTotalsResponse",
+        "type": "object"
+      },
       "Theme": {
         "description": "A named branch of the outcome library — one level of a shallow tree.\n\nA theme groups outcomes by what they are about, so a library of 150 stays\nnavigable. The tree is two levels at most: a theme either stands alone or\nhangs under one parent, and a child of a child is refused. The parent\nitself lives in the store, so \"same scope, one level deep\" is the service's\ncheck; the model owns the one cycle it can see from inside a single row — a\ntheme cannot be its own parent.",
         "properties": {
@@ -4225,6 +4564,51 @@
           }
         },
         "title": "UpdateCustomerOutcomeRequest",
+        "type": "object"
+      },
+      "UpdateEvidenceRequest": {
+        "description": "Update an evidence record's links (e.g. outcome_id after offline promotion).",
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "outcome_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Id"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          }
+        },
+        "title": "UpdateEvidenceRequest",
         "type": "object"
       },
       "UpdateJobRequest": {
@@ -5592,6 +5976,84 @@
         "summary": "Post Chat"
       }
     },
+    "/api/chat/streams/{assistant_id}": {
+      "get": {
+        "description": "Replay a turn's missed frames, then tail it to its terminal frame.",
+        "operationId": "get_chat_stream_api_chat_streams__assistant_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Chat Stream"
+      }
+    },
+    "/api/chat/streams/{assistant_id}/cancel": {
+      "post": {
+        "description": "Cancel a running turn when the user deliberately chooses Stop.",
+        "operationId": "cancel_chat_stream_api_chat_streams__assistant_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatStreamCancelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Chat Stream"
+      }
+    },
     "/api/compare": {
       "get": {
         "description": "Align two or three outcomes on shared axes, one row per metric.\n\nThe ids are taken explicitly and in order, so the surface cannot compare a\ndifferent set than the one the user saw. A missing metric renders the\nliteral ``not measured``; a real recorded ``0`` stays ``0``.",
@@ -6946,6 +7408,54 @@
           }
         },
         "summary": "Get Evidence"
+      },
+      "patch": {
+        "description": "Update an evidence record's links (e.g. ``outcome_id`` after offline promotion).",
+        "operationId": "patch_evidence_api_evidence__evidence_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "title": "Evidence Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEvidenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceUpdateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Evidence"
       }
     },
     "/api/evidence/{evidence_id}/promote": {
@@ -11237,6 +11747,62 @@
           }
         },
         "summary": "Get Studies"
+      }
+    },
+    "/api/studies/{study_id}/usage": {
+      "get": {
+        "description": "The recorded model runs for one wave, and their totals.\n\nSame records under both backends. A run the provider did not report usage\nfor is absent, so a missing total means \"not recorded\" — never zero.",
+        "operationId": "get_study_usage_api_studies__study_id__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mcp_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mcp Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyUsageReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Study Usage"
       }
     },
     "/api/themes": {

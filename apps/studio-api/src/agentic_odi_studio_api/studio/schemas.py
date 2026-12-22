@@ -10,10 +10,12 @@ from agentic_odi_core.models import (
     MAX_VALUE_SOURCE,
     BetStatus,
     DecisionConfidence,
+    Evidence,
     Interview,
     JobStage,
     ScoreMethod,
     StrategyKind,
+    StudyUsage,
     ValueBasis,
     ValueUnit,
 )
@@ -486,6 +488,10 @@ class ChatRequest(BaseModel):
     assistant_id: str | None = None
     #: The record the person has selected on screen, if any.
     focus: FocusRef | None = None
+    #: The wave this turn works on, when the person started it from a study.
+    #: Its usage is recorded against that wave; an omitted turn is attributed
+    #: to none.
+    study_id: str | None = None
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -496,6 +502,12 @@ class ApprovalDecisionRequest(BaseModel):
 class ApprovalDecisionResponse(BaseModel):
     ok: bool
     id: str
+
+
+class ChatStreamCancelResponse(BaseModel):
+    ok: bool = True
+    assistant_id: str
+    cancelled: bool
 
 
 class AddConnectorRequest(BaseModel):
@@ -765,6 +777,22 @@ class AddEvidenceRequest(BaseModel):
     mcp_url: str = ""
 
 
+class UpdateEvidenceRequest(BaseModel):
+    """Update an evidence record's links (e.g. outcome_id after offline promotion)."""
+
+    job_id: str | None = None
+    step_id: str | None = None
+    outcome_id: str | None = None
+    mcp_url: str = ""
+
+
+class EvidenceUpdateResponse(BaseModel):
+    """Typed response for ``PATCH /api/evidence/{evidence_id}``."""
+
+    ok: bool = True
+    result: Evidence
+
+
 class PromoteEvidenceRequest(BaseModel):
     """Turn a captured record into a Job or a Desired Outcome."""
 
@@ -1004,3 +1032,23 @@ class FeedbackSummaryResponse(BaseModel):
 
     positive: int = 0
     negative: int = 0
+
+
+class StudyUsageTotalsResponse(BaseModel):
+    """Totals across a wave's runs.
+
+    ``None`` for a token half means not recorded, never zero: a total is only
+    reported when every recorded run carries that half.
+    """
+
+    runs: int
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    complete: bool
+
+
+class StudyUsageReportResponse(BaseModel):
+    """A wave's recorded model runs, and the totals over them."""
+
+    records: list[StudyUsage]
+    totals: StudyUsageTotalsResponse

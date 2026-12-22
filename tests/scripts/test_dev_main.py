@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import signal
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,7 @@ class _FakeProcess:
 
 def _quiet_main(monkeypatch) -> None:
     monkeypatch.setattr(run, "is_port_in_use", lambda port: False)
+    monkeypatch.setattr(run, "wait_for_port", lambda *args, **kwargs: None)
     monkeypatch.setattr(run.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(run.signal, "signal", lambda signum, handler: None)
 
@@ -109,19 +111,26 @@ def test_main_reports_an_unexpected_exit_and_stops_both(monkeypatch, capsys, exi
     assert studio.terminated is True
 
 
-def test_main_waits_while_both_processes_are_running(monkeypatch) -> None:
-    sleeps: list[float] = []
+def test_main_waits_for_each_port_before_starting_the_next_service(monkeypatch) -> None:
+    waits: list[int] = []
+    started: list[str] = []
     monkeypatch.setattr(run, "is_port_in_use", lambda port: False)
-    monkeypatch.setattr(run.time, "sleep", sleeps.append)
+    monkeypatch.setattr(run, "wait_for_port", lambda port, **kw: waits.append(port))
+    monkeypatch.setattr(run.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(run.signal, "signal", lambda signum, handler: None)
-    monkeypatch.setattr(run, "start_server", lambda: _FakeProcess([None, 0]))
-    monkeypatch.setattr(run, "start_studio", lambda: _FakeProcess([None, None]))
+    monkeypatch.setattr(
+        run, "start_server", lambda: started.append("server") or _FakeProcess([None, 0])
+    )
+    monkeypatch.setattr(
+        run, "start_studio", lambda: started.append("studio") or _FakeProcess([None, None])
+    )
     monkeypatch.setattr(run, "SPA_DIST", Path("/nonexistent/studio/dist"))
 
     with pytest.raises(SystemExit):
         run.main()
 
-    assert sleeps == [2, 1]
+    assert waits == [run.MCP_PORT, run.STUDIO_PORT]
+    assert started == ["server", "studio"]
 
 
 def test_main_kills_processes_that_ignore_termination(monkeypatch, capsys) -> None:
@@ -148,24 +157,71 @@ def test_main_reports_startup_errors(monkeypatch, capsys) -> None:
 
     monkeypatch.setattr(run, "start_server", _boom)
 
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as exc_info:
         run.main()
 
     output = capsys.readouterr().out
+    assert exc_info.value.code == 1
     assert "Error: boom" in output
+    assert "All processes stopped." in output
+
+
+def test_main_exits_nonzero_when_readiness_fails(monkeypatch, capsys) -> None:
+    _quiet_main(monkeypatch)
+
+    def _never_ready(*args, **kwargs) -> None:
+        raise TimeoutError("Port 8000 did not become ready within 30s.")
+
+    monkeypatch.setattr(run, "wait_for_port", _never_ready)
+    monkeypatch.setattr(run, "start_server", lambda: _FakeProcess())
+
+    with pytest.raises(SystemExit) as exc_info:
+        run.main()
+
+    output = capsys.readouterr().out
+    assert exc_info.value.code == 1
+    assert "did not become ready" in output
     assert "All processes stopped." in output
 
 
 def test_main_installs_signal_handlers(monkeypatch) -> None:
     seen: list[int] = []
+    installed: list[Callable[..., None]] = []
+
+    def _capture(signum, handler) -> None:
+        seen.append(signum)
+        installed.append(handler)
+
     monkeypatch.setattr(run, "is_port_in_use", lambda port: False)
-    monkeypatch.setattr(run.time, "sleep", lambda seconds: None)
-    monkeypatch.setattr(run.signal, "signal", lambda signum, handler: seen.append(signum))
-    monkeypatch.setattr(run, "start_server", lambda: _FakeProcess([0]))
-    monkeypatch.setattr(run, "start_studio", lambda: _FakeProcess([None]))
+    monkeypatch.setattr(run, "wait_for_port", lambda *args, **kwargs: None)
+    monkeypatch.setattr(run.signal, "signal", _capture)
+    monkeypatch.setattr(run, "start_server", lambda: _FakeProcess())
+    monkeypatch.setattr(run, "start_studio", lambda: _FakeProcess())
     monkeypatch.setattr(run, "SPA_DIST", Path("/nonexistent/studio/dist"))
 
-    with pytest.raises(SystemExit):
+    def _interrupt(_seconds: float) -> None:
+        installed[0](signal.SIGINT, None)
+
+    monkeypatch.setattr(run.time, "sleep", _interrupt)
+
+    with pytest.raises(SystemExit) as exc_info:
         run.main()
 
     assert seen == [signal.SIGINT, signal.SIGTERM]
+    assert exc_info.value.code == 0
+
+
+def test_main_exits_nonzero_when_port_busy(monkeypatch, capsys) -> None:
+    _quiet_main(monkeypatch)
+
+    def _busy():
+        print(f"Error: Port {run.MCP_PORT} is already in use.")
+        run.sys.exit(1)
+
+    monkeypatch.setattr(run, "start_server", _busy)
+
+    with pytest.raises(SystemExit) as exc_info:
+        run.main()
+
+    assert exc_info.value.code == 1
+    assert "All processes stopped." in capsys.readouterr().out

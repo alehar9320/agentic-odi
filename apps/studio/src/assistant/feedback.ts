@@ -11,8 +11,7 @@
 
 import type { FeedbackAdapter, ThreadMessage } from "@assistant-ui/react";
 
-import { listFeedback, recordFeedback } from "../api/studioApi";
-import type { MessageFeedback } from "../types";
+import { recordFeedback } from "../api/studioApi";
 
 export interface FeedbackDeps {
   /** The thread the rated reply belongs to, or null before one exists. */
@@ -62,13 +61,4 @@ export function createFeedbackAdapter(deps: FeedbackDeps): FeedbackAdapter {
       pending.set(key, next);
     },
   };
-}
-
-/** The stored verdicts for one conversation, so a reload restores them. */
-export async function loadFeedback(conversationId: string): Promise<MessageFeedback[]> {
-  try {
-    return await listFeedback(conversationId);
-  } catch {
-    return [];
-  }
 }
