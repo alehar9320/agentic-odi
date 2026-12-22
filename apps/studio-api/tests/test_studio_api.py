@@ -933,3 +933,27 @@ def test_clear_memory_removes_conversations_and_observations() -> None:
         "turns": [],
     }
     assert client.get("/api/memory/observations").json()["observations"] == []
+
+
+def test_clear_memory_forgets_the_shared_brief_and_active_conversation() -> None:
+    client = _client()
+    brief = {
+        "product_name": "SecretProduct",
+        "target_user": "SecretUser",
+        "job_statement": "SecretJob",
+        "core_problem": "SecretProblem",
+    }
+    assert client.put("/api/brief", json=brief).status_code == 200
+    conversation_id = client.post("/api/conversations").json()["conversation"]["id"]
+    assert (
+        client.put(
+            "/api/session/conversation", json={"conversation_id": conversation_id}
+        ).status_code
+        == 200
+    )
+    assert client.get("/api/brief").json()["brief"]["product_name"] == "SecretProduct"
+
+    assert client.delete("/api/memory").status_code == 200
+
+    assert client.get("/api/brief").json() == {"brief": None}
+    assert client.get("/api/session/conversation").json() == {"conversation_id": None}

@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "fake-indexeddb/auto";
 
 import { CONVERSATION_KEY, SESSION_KEY, SESSION_SCHEMA_VERSION } from "../lib/session";
+import { INTRO_DRAFT_KEY, LEGACY_DRAFT_KEY, LEGACY_STEP_KEY } from "../lib/intro";
+import { STUDIO_DRAFTS_KEY } from "../assistant/draftPersistence";
 import { queuedUserMessage } from "../assistant/queue";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
 import { getStudioBff } from "../bff/index";
@@ -4342,6 +4344,17 @@ describe("StudioContext starter canvases (#1393)", () => {
       });
     });
 
+    localStorage.setItem(
+      STUDIO_DRAFTS_KEY,
+      JSON.stringify({ new: { text: "unsent secret", savedAt: new Date().toISOString() } }),
+    );
+    localStorage.setItem(
+      INTRO_DRAFT_KEY,
+      JSON.stringify({ turn: 0, answers: { role: "Secret role" }, quotes: {} }),
+    );
+    localStorage.setItem(LEGACY_DRAFT_KEY, JSON.stringify({ product_name: "SecretProduct" }));
+    localStorage.setItem(LEGACY_STEP_KEY, "2");
+
     expect(result.current.brief?.product_name).toBe("SecretProduct");
     expect(result.current.theses).toHaveLength(1);
     expect(localStorage.getItem("studio.brief")).not.toBeNull();
@@ -4360,6 +4373,10 @@ describe("StudioContext starter canvases (#1393)", () => {
     expect(result.current.theses).toEqual([]);
     expect(localStorage.getItem("studio.brief")).toBeNull();
     expect(localStorage.getItem("studio.theses")).toBeNull();
+    expect(localStorage.getItem(STUDIO_DRAFTS_KEY)).toBeNull();
+    expect(localStorage.getItem(INTRO_DRAFT_KEY)).toBeNull();
+    expect(localStorage.getItem(LEGACY_DRAFT_KEY)).toBeNull();
+    expect(localStorage.getItem(LEGACY_STEP_KEY)).toBeNull();
     await waitFor(() => expect(result.current.canvas?.source).toBe("browser"));
     expect(result.current.canvas?.jobs).toEqual([]);
   });

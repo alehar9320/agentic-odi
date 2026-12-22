@@ -758,4 +758,71 @@ describe("IndexedDbLocalStore persistence ask (#519)", () => {
       restore();
     }
   });
+
+  it("clears remembered content in one transaction and keeps canvas, outbox, and other preferences", async () => {
+    const store = await makeStore();
+    await store.putJob(job);
+    await store.enqueueOutbox({
+      id: "rec-keep",
+      kind: "create",
+      entity: "job",
+      local_id: "local-1",
+      server_id: null,
+      payload: { name: "Keep me" },
+      depends_on: [],
+      state: "pending",
+      attempts: 0,
+      last_error: null,
+      created_at: "2026-01-01T00:00:00Z",
+      acknowledged_at: null,
+    });
+    await store.setPreference("active_conversation_id", "c-1");
+    await store.setPreference("other_preference", "keep");
+    await store.putConversation({
+      id: "c-1",
+      title: "Secret thread",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      head_id: null,
+    });
+    await store.appendTurn({
+      conversation_id: "c-1",
+      role: "user",
+      content: "Secret message",
+      created_at: "2026-01-01T00:00:00Z",
+      message_id: "m-1",
+      parent_id: null,
+    });
+    await store.putObservation({
+      id: "o-1",
+      kind: "career",
+      category: "career",
+      text: "Secret observation",
+      status: "confirmed",
+      data: {},
+      confidence: 0.9,
+      source_turn: null,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    await store.putInterviewDraft({
+      id: "d-1",
+      jobId: "j-1",
+      answers: { role: "PM" },
+      index: 1,
+      updatedAt: "2026-01-01T00:00:00Z",
+    });
+
+    await store.clearMemory();
+
+    expect(await store.listObservations()).toEqual([]);
+    expect(await store.listConversations()).toEqual([]);
+    expect(await store.listTurns("c-1")).toEqual([]);
+    expect(await store.listInterviewDrafts()).toEqual([]);
+    expect(await store.getPreference("active_conversation_id")).toBeNull();
+    expect(await store.getPreference("other_preference")).toBe("keep");
+    expect(await store.listJobs()).toHaveLength(1);
+    expect(await store.listOutbox()).toHaveLength(1);
+    store.close();
+  });
 });

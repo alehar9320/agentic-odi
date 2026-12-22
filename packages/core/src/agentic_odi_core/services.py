@@ -3465,6 +3465,10 @@ class ODIService:
     def get_brief(self) -> Brief | None:
         return self.repo.get_brief()
 
+    def delete_brief(self) -> bool:
+        """Forget the standing brief without touching the rest of the store."""
+        return self.repo.delete_brief()
+
     def schedule_work(
         self,
         name: str,

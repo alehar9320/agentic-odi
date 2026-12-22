@@ -242,6 +242,12 @@ export interface LocalStore {
   clearTurns(conversationId: string): Promise<void>;
   /** Remove a conversation and its turns together, as one unit. */
   deleteConversation(id: string): Promise<void>;
+  /**
+   * Erase remembered content in one transaction: observations, conversations,
+   * their turns, interview drafts, and the active conversation preference.
+   * Canvas records, outbox entries, and other meta keys stay untouched.
+   */
+  clearMemory(): Promise<void>;
   conversationTree(conversationId: string): Promise<{
     conversation: StoredConversation;
     messages: StoredTurn[];

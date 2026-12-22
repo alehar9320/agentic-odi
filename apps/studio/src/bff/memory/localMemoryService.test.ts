@@ -335,6 +335,7 @@ describe("LocalMemoryService conversations", () => {
     await expect(memory.deleteConversation(doomed.id)).resolves.toEqual({ ok: true });
 
     expect(await memory.getConversation(doomed.id)).toBeUndefined();
+    expect(await store.listTurns(doomed.id)).toEqual([]);
     expect((await memory.listConversations()).map((item) => item.id)).toEqual([kept.id]);
     await expect(memory.conversationTree(doomed.id)).rejects.toThrow(/not found/i);
     // The kept thread is untouched: deleting one thread is not clearing the store.
@@ -345,19 +346,28 @@ describe("LocalMemoryService conversations", () => {
     });
   });
 
-  it("clearMemory removes the conversation rows themselves, not just their turns", async () => {
+  it("clearMemory removes conversations, turns, interview drafts, and observations", async () => {
     const store = makeStore();
     const memory = new LocalMemoryService(store);
     const conv = await memory.createConversation("First message title");
     await store.setPreference("active_conversation_id", conv.id);
     await memory.appendTurn(conv.id, "user", "hello", "m-1", null);
     await memory.addObservation({ kind: "evidence", text: "One", confirmed: true });
+    await store.putInterviewDraft({
+      id: "draft-1",
+      jobId: "job-1",
+      answers: { role: "PM" },
+      index: 1,
+      updatedAt: "2026-01-01T00:00:00Z",
+    });
 
     await memory.clearMemory();
 
     expect(await memory.listConversations()).toEqual([]);
     expect(await memory.listObservations()).toEqual([]);
     expect(await store.getConversation(conv.id)).toBeUndefined();
+    expect(await store.listTurns(conv.id)).toEqual([]);
+    expect(await store.listInterviewDrafts()).toEqual([]);
     expect(await store.getPreference("active_conversation_id")).toBeNull();
   });
 });

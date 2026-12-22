@@ -572,3 +572,15 @@ def test_loopback_spellings_are_loopback(url: str) -> None:
 )
 def test_remote_spellings_are_not_loopback(url: str) -> None:
     assert is_loopback_base(url) is False
+
+
+def test_clear_memory_revokes_every_share_link() -> None:
+    client, ids = _seeded()
+    minted = _mint(client, "outcome", ids["outcome"])
+    token = minted["token"]
+    assert client.get(f"/api/share/{token}").status_code == 200
+
+    assert client.delete("/api/memory").status_code == 200
+
+    assert client.get(f"/api/share/{token}").status_code == 404
+    assert client.get("/api/share").json() == []

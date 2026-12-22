@@ -415,8 +415,18 @@ export class MemoryLocalStore implements LocalStore {
 
   async deleteConversation(id: string): Promise<void> {
     return this.write(async () => {
-      this.conversations.delete(id);
       await this.clearTurns(id);
+      this.conversations.delete(id);
+    });
+  }
+
+  async clearMemory(): Promise<void> {
+    return this.write(async () => {
+      this.observations.clear();
+      this.conversations.clear();
+      this.turns.length = 0;
+      this.drafts.clear();
+      this.preferences.delete("active_conversation_id");
     });
   }
 

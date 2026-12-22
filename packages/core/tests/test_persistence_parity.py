@@ -447,6 +447,19 @@ def test_clear_empties_every_entity_surface(repo: Repository) -> None:
     assert repo.last_input_event_id() == 0
 
 
+def test_delete_brief_forgets_only_the_brief(repo: Repository) -> None:
+    from agentic_odi_core.models import Brief
+
+    outcome = _seed(repo)
+    repo.save_brief(Brief(product_name="SecretProduct"))
+
+    assert repo.delete_brief() is True
+    assert repo.get_brief() is None
+    assert _reopen(repo).get_brief() is None
+    assert repo.get_outcome(outcome.id) is not None
+    assert repo.delete_brief() is False
+
+
 def test_clear_resets_every_in_memory_state_attribute() -> None:
     repo = InMemoryRepository()
     empty = InMemoryRepository()

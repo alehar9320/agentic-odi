@@ -241,15 +241,10 @@ export class LocalMemoryService {
   }
 
   async clearMemory(): Promise<{ ok: boolean }> {
-    await this.store.clearObservations();
-    const conversations = await this.store.listConversations();
-    for (const conversation of conversations) {
-      await this.store.clearTurns(conversation.id);
-      // The row itself (title = first user message) must go too, matching
-      // the server-side clear, or the thread list survives "forget everything".
-      await this.store.deleteConversation(conversation.id);
-    }
-    await this.store.setPreference("active_conversation_id", null);
+    // One store transaction erases observations, conversation rows and turns,
+    // interview drafts, and the active-thread preference. Canvas records and
+    // pending outbox writes stay; a failure leaves none of this half-cleared.
+    await this.store.clearMemory();
     return { ok: true };
   }
 

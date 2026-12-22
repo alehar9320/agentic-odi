@@ -3173,6 +3173,9 @@ def delete_observation(observation_id: str, request: Request) -> dict:
 @router.delete("/memory")
 def clear_memory(request: Request) -> dict:
     _memory(request).clear_memory()
+    # The shared /api/brief lives in the core event store, not in Studio's
+    # legacy brief table; forget it too so GET /api/brief cannot resurrect it.
+    _service(request).delete_brief()
     return {"ok": True}
 
 

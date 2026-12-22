@@ -524,6 +524,8 @@ class SQLiteRepository(Repository):
             self.messages[p["id"]] = Message.model_validate(p)
         elif et == "BRIEF_SAVED":
             self.brief[BRIEF_ID] = Brief.model_validate(p)
+        elif et == "BRIEF_DELETED":
+            self.brief.pop(BRIEF_ID, None)
         elif et == "OBSERVATION_CREATED":
             self.observations[p["id"]] = Observation.model_validate(p)
         elif et == "OBSERVATION_UPDATED":
@@ -1735,6 +1737,20 @@ class SQLiteRepository(Repository):
         with self._lock:
             self._sync()
             return self.brief.get(BRIEF_ID)
+
+    def delete_brief(self) -> bool:
+        with self._lock:
+            self._sync()
+            if BRIEF_ID not in self.brief:
+                return False
+            self.store.append(
+                "BRIEF_DELETED",
+                {"id": BRIEF_ID},
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return True
 
     def add_observation(self, observation: Observation) -> Observation:
         with self._lock:

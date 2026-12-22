@@ -86,10 +86,12 @@ import type { RawSseEvent } from "../api/sse";
 import { preparedAttachments } from "../assistant/attachments";
 import { textOf } from "../assistant/convert";
 import { createTurnQueue, queuedUserMessage } from "../assistant/queue";
+import { STUDIO_DRAFTS_KEY } from "../assistant/draftPersistence";
 import { textWithQuote, type ComposerQuote } from "../assistant/quote";
 import { getStudioBff } from "../bff";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
 import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReason";
+import { clearIntroDraft, LEGACY_DRAFT_KEY, LEGACY_STEP_KEY } from "../lib/intro";
 import { deriveDeviceStatus, type DeviceStatus } from "./deviceStatus";
 import { LOCAL_BOARD_NOTE, isBrowserCanvas } from "../lib/canvasProvenance";
 import { isOnline } from "../lib/onlineStatus";
@@ -3403,9 +3405,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       try {
         localStorage.removeItem(BRIEF_KEY);
         localStorage.removeItem(THESES_KEY);
+        localStorage.removeItem(STUDIO_DRAFTS_KEY);
+        localStorage.removeItem(LEGACY_DRAFT_KEY);
+        localStorage.removeItem(LEGACY_STEP_KEY);
       } catch {
         /* storage unavailable */
       }
+      clearIntroDraft();
       if (isStarterCanvas(canvasDataRef.current)) {
         void refreshCanvasRef.current();
       }

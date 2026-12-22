@@ -475,6 +475,7 @@ class Repository(Protocol):
     ) -> list[Message]: ...
     def save_brief(self, brief: Brief) -> Brief: ...
     def get_brief(self) -> Brief | None: ...
+    def delete_brief(self) -> bool: ...
     def add_observation(self, observation: Observation) -> Observation: ...
     def get_observation(self, observation_id: str) -> Observation | None: ...
     def list_observations(
@@ -1419,6 +1420,12 @@ class InMemoryRepository:
 
     def get_brief(self) -> Brief | None:
         return self.brief.get(BRIEF_ID)
+
+    def delete_brief(self) -> bool:
+        if self.brief.pop(BRIEF_ID, None) is None:
+            return False
+        self._append_event()
+        return True
 
     def add_observation(self, observation: Observation) -> Observation:
         self._append_event()

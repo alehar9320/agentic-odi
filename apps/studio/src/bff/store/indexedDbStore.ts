@@ -515,6 +515,23 @@ export class IndexedDbLocalStore implements LocalStore {
     });
   }
 
+  async clearMemory(): Promise<void> {
+    return this.write(async () => {
+      const tx = this.db.transaction(
+        ["meta", "observations", "conversations", "turns", "interview_drafts"],
+        "readwrite",
+      );
+      await Promise.all([
+        tx.objectStore("meta").delete("preference:active_conversation_id"),
+        tx.objectStore("observations").clear(),
+        tx.objectStore("conversations").clear(),
+        tx.objectStore("turns").clear(),
+        tx.objectStore("interview_drafts").clear(),
+      ]);
+      await tx.done;
+    });
+  }
+
   async listInterviewDrafts(jobId?: string): Promise<InterviewDraft[]> {
     const drafts = jobId
       ? await this.db.getAllFromIndex("interview_drafts", "by-job", jobId)
