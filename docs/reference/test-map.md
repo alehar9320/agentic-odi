@@ -212,7 +212,6 @@ isolation, and coverage rules stay in
 | `apps/studio/src/assistant/quote.test.ts` | Exactly one copy: the composer strip is gone by the time the turn exists. |
 | `apps/studio/src/assistant/speech.test.ts` | — |
 | `apps/studio/src/assistant/starterCopy.test.ts` | The copy lint for the first-run starters (#316). |
-| `apps/studio/src/assistant/threadList.test.ts` | — |
 | `apps/studio/src/banners/BannerBridge.test.tsx` | jsdom reports `onLine: true`; the offline path needs to flip it and dispatch |
 | `apps/studio/src/banners/BannerProvider.test.tsx` | — |
 | `apps/studio/src/banners/BannerStack.test.tsx` | Scope to the banner itself: Radix also renders its own `role="status"` |

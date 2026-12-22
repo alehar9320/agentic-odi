@@ -22,12 +22,12 @@ import {
 } from "@assistant-ui/react";
 
 import { useStudio } from "../state/StudioContext";
-import type { ChatMessage } from "../types";
+import type { ChatMessage, ConversationSummary } from "../types";
 
+const EMPTY_CONVERSATIONS: ConversationSummary[] = [];
 import { createAttachmentAdapter, preparedAttachments } from "./attachments";
 import { textOf, toThreadMessageLike } from "./convert";
 import { createDictationAdapter } from "./dictation";
-import { toThreadData } from "./threadList";
 import { textWithQuote, type ComposerQuote } from "./quote";
 import { createSpeechAdapter } from "./speech";
 
@@ -196,10 +196,13 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
     };
   });
 
-  // Naming an untitled thread lives in `threadList.ts` so the mapping has one
-  // tested owner instead of an inline copy here.
   const threads = useMemo<readonly ExternalStoreThreadData<"regular">[]>(
-    () => toThreadData(conversations),
+    () =>
+      (conversations ?? EMPTY_CONVERSATIONS).map((conversation) => ({
+        status: "regular" as const,
+        id: conversation.id,
+        title: conversation.title.trim() || "New conversation",
+      })),
     [conversations],
   );
   const threadList = useMemo<ExternalStoreThreadListAdapter>(
