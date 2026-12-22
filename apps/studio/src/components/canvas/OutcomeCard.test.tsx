@@ -99,6 +99,58 @@ describe("OutcomeCard copy", () => {
     }
   });
 
+  it("clears the copied check when the outcome statement changes", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const { rerender } = render(<OutcomeCard outcome={outcome} />);
+    const button = screen.getByRole("button", { name: "Copy outcome statement" });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(button).toHaveAttribute("data-copied", "true");
+
+    const updated = { ...outcome, statement: "Minimize the time to rotate secrets." };
+    rerender(<OutcomeCard outcome={updated} />);
+    expect(button).not.toHaveAttribute("data-copied");
+    expect(button.querySelector('path[d="m5 13 4.5 4.5L19 7"]')).toBeNull();
+  });
+
+  it("does not mark a newer statement as copied when an older clipboard write resolves late", async () => {
+    let resolveCopy!: () => void;
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCopy = resolve;
+        }),
+    );
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const { rerender } = render(<OutcomeCard outcome={outcome} />);
+    const button = screen.getByRole("button", { name: "Copy outcome statement" });
+    fireEvent.click(button);
+
+    rerender(
+      <OutcomeCard
+        outcome={{ ...outcome, statement: "Minimize the time to rotate secrets." }}
+      />,
+    );
+
+    await act(async () => {
+      resolveCopy();
+    });
+
+    expect(writeText).toHaveBeenCalledWith(outcome.statement);
+    expect(button).not.toHaveAttribute("data-copied");
+    expect(button.querySelector('path[d="m5 13 4.5 4.5L19 7"]')).toBeNull();
+  });
+
   it("shows the evidence count read from the store, not a stored counter", async () => {
     harness.state.fetchOutcomeEvidence.mockResolvedValue([
       { id: "ev-1", source_name: "Ana onboarding", content: "Setup takes forever." },

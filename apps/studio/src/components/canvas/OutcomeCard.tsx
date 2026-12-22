@@ -55,10 +55,19 @@ export function OutcomeCard({
   const [evidence, setEvidence] = useState<Evidence[] | null>(null);
   const [evidenceError, setEvidenceError] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const statement = outcome.statement ?? "Untitled outcome";
   // The copy button keeps its confirmation in place for a beat: a green check
-  // that pops in, so the action feels answered before the toast fades.
-  const [copied, setCopied] = useState(false);
+  // that pops in, so the action feels answered before the toast fades. Bind it
+  // to the copied statement so a late clipboard resolution or prop update
+  // cannot mark a newer statement as copied.
+  const [copiedStatement, setCopiedStatement] = useState<string | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statementRef = useRef(statement);
+  const copied = copiedStatement !== null && copiedStatement === statement;
+
+  useEffect(() => {
+    statementRef.current = statement;
+  }, [statement]);
 
   useEffect(() => {
     return () => {
@@ -165,7 +174,6 @@ export function OutcomeCard({
       : null;
 
   const opp = outcome.opportunity_score;
-  const statement = outcome.statement ?? "Untitled outcome";
   const scored = hasScore(opp);
   const underserved = scored && isUnderserved(opp);
   const advisory = scored ? nAdvisory(outcome) : null;
@@ -365,17 +373,21 @@ export function OutcomeCard({
               pushToast("error", "Could not copy the statement.");
               return;
             }
+            const targetStatement = statement;
             void navigator.clipboard
-              .writeText(statement)
+              .writeText(targetStatement)
               .then(() => {
                 pushToast("success", "Copied");
-                setCopied(true);
+                if (statementRef.current !== targetStatement) {
+                  return;
+                }
+                setCopiedStatement(targetStatement);
                 if (copiedTimer.current !== null) {
                   clearTimeout(copiedTimer.current);
                 }
                 copiedTimer.current = setTimeout(() => {
                   copiedTimer.current = null;
-                  setCopied(false);
+                  setCopiedStatement(null);
                 }, 1800);
               })
               .catch(() => pushToast("error", "Could not copy the statement."));

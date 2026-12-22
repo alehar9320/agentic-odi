@@ -178,4 +178,13 @@ describe("micro-delight motion", () => {
       /\.quiet-action\[data-copied="true"\]\s+svg\s*\{[^}]*animation:\s*check-pop/s,
     );
   });
+
+  it("flashes saved scores green only during score-saved-pop and returns to muted", () => {
+    expect(recordsCss).not.toMatch(/\.score-popover__stored\s+b\.is-fresh\s*\{[^}]*color\s*:/s);
+    const start = recordsCss.indexOf("@keyframes score-saved-pop");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const keyframeBlock = recordsCss.slice(start);
+    expect(keyframeBlock).toMatch(/0%\s*\{[^}]*color:\s*var\(--green\)/);
+    expect(keyframeBlock).toMatch(/100%\s*\{[^}]*color:\s*var\(--muted\)/);
+  });
 });
