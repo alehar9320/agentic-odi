@@ -188,7 +188,136 @@ def render_promote() -> str:
     return json.dumps(build_promote_fixture(), indent=2, sort_keys=False) + "\n"
 
 
-GENERATORS = {"promote": ("promote-evidence.json", render_promote)}
+def _alternatives_state(service: ODIService, job_id: str, outcome_id: str) -> dict[str, Any]:
+    """The inventory and its links as the browser port must report them.
+
+    Ids are random, so the state names each alternative instead; the TypeScript
+    replay compares names and values, never UUIDs.
+    """
+    links = service.outcome_alternatives(outcome_id)
+    return {
+        "alternatives": [
+            {
+                "name": alternative.name,
+                "kind": alternative.kind,
+                "notes": alternative.notes,
+                "source_kind": alternative.source_kind,
+            }
+            for alternative in service.list_alternatives(job_id)
+        ],
+        "links": [
+            {
+                "alternative": alternative.name,
+                "adequacy": link.adequacy,
+                "usage_n": link.usage_n,
+                "note": link.note,
+            }
+            for alternative, link in links
+        ],
+        "existing_solution": service.has_existing_solution(outcome_id),
+    }
+
+
+def build_alternatives_fixture() -> dict[str, Any]:
+    """Replay the alternatives inventory through the service (#1289)."""
+    service, job_id = _service()
+    outcome = service.add_outcome(job_id, STATEMENT, importance=8.0, satisfaction=3.0)
+    ids: dict[str, str] = {}
+
+    steps: list[dict[str, Any]] = [
+        {
+            "case": "add_manual_spreadsheet",
+            "action": {
+                "type": "add",
+                "name": "Renewal spreadsheet",
+                "kind": "manual",
+                "notes": "The rep rebuilds it every week",
+                "source_kind": "customer",
+            },
+        },
+        {
+            "case": "add_product_portal",
+            "action": {
+                "type": "add",
+                "name": "Legacy portal",
+                "kind": "product",
+                "source_kind": "interview",
+            },
+        },
+        {
+            "case": "add_nothing_row",
+            "action": {"type": "add", "name": "Nothing today", "kind": "nothing"},
+        },
+        {
+            "case": "link_spreadsheet",
+            "action": {
+                "type": "link",
+                "alternative": "Renewal spreadsheet",
+                "adequacy": 3.0,
+                "usage_n": 5,
+                "note": "Painful but familiar",
+            },
+        },
+        {
+            "case": "link_portal",
+            "action": {
+                "type": "link",
+                "alternative": "Legacy portal",
+                "adequacy": 7.0,
+            },
+        },
+        {
+            "case": "link_nothing",
+            "action": {"type": "link", "alternative": "Nothing today", "adequacy": 1.0},
+        },
+        {
+            "case": "unlink_portal",
+            "action": {"type": "unlink", "alternative": "Legacy portal"},
+        },
+        {
+            "case": "delete_spreadsheet",
+            "action": {"type": "delete", "alternative": "Renewal spreadsheet"},
+        },
+    ]
+
+    for step in steps:
+        action = step["action"]
+        if action["type"] == "add":
+            added = service.add_alternative(
+                job_id,
+                name=action["name"],
+                kind=action["kind"],
+                notes=action.get("notes"),
+                source_kind=action.get("source_kind", "manual"),
+            )
+            ids[added.name] = added.id
+        elif action["type"] == "link":
+            service.link_alternative(
+                outcome.id,
+                ids[action["alternative"]],
+                adequacy=action["adequacy"],
+                usage_n=action.get("usage_n"),
+                note=action.get("note"),
+            )
+        elif action["type"] == "unlink":
+            service.unlink_alternative(outcome.id, ids[action["alternative"]])
+        elif action["type"] == "delete":
+            service.delete_alternative(ids[action["alternative"]])
+        else:  # pragma: no cover - the fixture is the only caller
+            raise AssertionError(action["type"])
+        step["expected"] = _alternatives_state(service, job_id, outcome.id)
+
+    return {"job": JOB_NAME, "outcome": STATEMENT, "steps": steps}
+
+
+def render_alternatives() -> str:
+    return json.dumps(build_alternatives_fixture(), indent=2, sort_keys=False) + "\n"
+
+
+GENERATORS = {
+    "promote": ("promote-evidence.json", render_promote),
+    "alternatives": ("alternatives.json", render_alternatives),
+}
 
 
 def main(argv: list[str] | None = None) -> int:
