@@ -844,8 +844,15 @@ export function fetchOutcomeEvidence(
   mcpUrl?: string,
 ): Promise<{ ok: boolean; result: Evidence[] }> {
   const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
-  return getJson<{ ok: boolean; result: Evidence[] }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/evidence${query}`,
+  return withLocal(
+    () =>
+      getJson<{ ok: boolean; result: Evidence[] }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/evidence${query}`,
+      ),
+    async (bff) => ({
+      ok: true,
+      result: await bff.data.listOutcomeEvidence(outcomeId),
+    }),
   );
 }
 
@@ -1509,12 +1516,17 @@ export function promoteEvidence(
     name?: string;
     importance?: number;
     satisfaction?: number;
+    force?: boolean;
     mcp_url: string;
   },
-): Promise<{ ok: boolean }> {
-  return postJson<{ ok: boolean }>(
-    `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
-    payload,
+): Promise<{ ok: boolean; result: Job | Outcome }> {
+  return queuedWrite(
+    () =>
+      postJson<{ ok: boolean; result: Job | Outcome }>(
+        `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
+        payload,
+      ),
+    (bff) => bff.promoteEvidence(evidenceId, payload),
   );
 }
 

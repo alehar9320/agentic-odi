@@ -170,6 +170,9 @@ export interface Evidence {
   outcome_id?: string | null;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** Whether the person confirmed the record (`verified`) or merely asserted it
+   * (`claimed`). Promotion discounts claimed inputs; core defaults to `claimed`. */
+  confidence?: "verified" | "claimed";
 }
 
 export interface Thesis {
