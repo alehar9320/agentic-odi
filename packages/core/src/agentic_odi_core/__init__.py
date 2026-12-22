@@ -125,6 +125,11 @@ from agentic_odi_core.history import (
     outcome_delta,
     outcome_history,
 )
+from agentic_odi_core.job_statements import (
+    JOB_STATEMENT_EXAMPLE,
+    JOB_STATEMENT_FORMAT,
+    massage_job_statement,
+)
 from agentic_odi_core.logging import configure_logging
 from agentic_odi_core.mapping import (
     HeuristicProposalStrategy,
@@ -153,6 +158,7 @@ from agentic_odi_core.memo import (
 )
 from agentic_odi_core.messages import (
     CAPABILITIES,
+    MAX_TOOL_ROUNDS,
     ODI_ASSISTANT_PROMPT,
     ODI_FRAMEWORK_GUIDELINES,
     alternative_not_found,
@@ -169,6 +175,7 @@ from agentic_odi_core.messages import (
     segment_not_found,
     step_not_found,
     strategy_not_found,
+    tool_rounds_exhausted_note,
 )
 from agentic_odi_core.models import (
     ALTERNATIVE_SOURCE_KINDS,
@@ -573,6 +580,7 @@ __all__ = [
     "JobStage",
     "LocalOpenAIEngine",
     "MAX_COMPARE_OUTCOMES",
+    "MAX_TOOL_ROUNDS",
     "MCPConnectionConfig",
     "MIN_COMPARE_OUTCOMES",
     "ExternalSystem",
@@ -747,6 +755,9 @@ __all__ = [
     "format_opportunity_score_insight",
     "generate_steve_jobs_response",
     "importance_decile",
+    "JOB_STATEMENT_EXAMPLE",
+    "JOB_STATEMENT_FORMAT",
+    "massage_job_statement",
     "missing_stages",
     "interview_not_found",
     "import_outcomes",
@@ -774,5 +785,6 @@ __all__ = [
     "strategy_not_found",
     "suggest_segment_candidates",
     "tool_result_text",
+    "tool_rounds_exhausted_note",
     "utc_now_iso",
 ]

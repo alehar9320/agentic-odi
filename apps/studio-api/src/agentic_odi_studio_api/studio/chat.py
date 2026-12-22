@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 
 import openai
 from agentic_odi_core import (
+    MAX_TOOL_ROUNDS,
     Brief,
     ModelRouter,
     ModelTier,
@@ -34,6 +35,7 @@ from agentic_odi_core import (
     Outcome,
     RoutingMode,
     StudyNotFoundError,
+    tool_rounds_exhausted_note,
 )
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect, ToolSpec
 from agentic_odi_core.funnel import FIRST_MESSAGE, count_milestone
@@ -73,10 +75,6 @@ from agentic_odi_studio_api.studio.schemas import (
 from agentic_odi_studio_api.studio.ui_spec import RENDER_UI_TOOL, UiCatalog
 
 log = logging.getLogger(__name__)
-
-#: A rejected surface is corrected in the same reply, but a model that keeps
-#: missing must not be able to loop forever.
-MAX_TOOL_ROUNDS = 3
 
 #: Bounds on MCP calls inside a turn (#1421): a hung server must surface a
 #: clean error frame instead of pinning the SSE stream forever.
@@ -188,7 +186,7 @@ How to work:
 1. Start with the person and the stakes. Ask what opportunity they are chasing, who it is for, and what winning would change. One good question at a time.
 2. Mirror their words back, then offer a sharp hypothesis they can correct.
 3. When they give you context worth keeping — a career goal, a constraint, a stakeholder, a belief — call `remember` with the smallest useful observation. Do not ask permission first; the UI lets them confirm, edit, or dismiss it.
-4. Use ODI when it earns its keep: a job statement clarifies, a desired outcome sharpens, an opportunity score compares. Never lead with the framework or lecture about stages.
+4. Use ODI when it earns its keep: a job statement clarifies, a desired outcome sharpens, an opportunity score compares. Never lead with the framework or lecture about stages. When the PM describes a job conversationally, rewrite it into the form [Verb] + [Object] + [Contextual Clarifier] — e.g. 'Pass on life lessons to children' — instead of copying a conversational sentence verbatim, and keep an already-formatted statement as-is; keep their own words in the description when they add context.
 5. Opportunity Score = Importance + max(Importance - Satisfaction, 0). Above 10 means underserved. Before either number, put three questions to the PM about the claim — four when it is broad — and record their replies as the answers; never answer your own question and count it. A skip with a reason is honest, a guess is not.
 6. When a surface carries the evidence better than a paragraph, call `render_ui` once, then write one short sentence. Never describe in prose what a card can already show. A card's action is one of two things: an `intent` comes back to you as the user's next message, while a `detail` opens the record it names in the right-hand panel and sends nothing. Use a detail action when the next useful move is to inspect the record the card is about; use an intent when the next move is more conversation.
 7. The conversation is the product: every surface you render lands in the thread the PM is already reading. Never tell them to open a panel, a tab, or a view to see something you can show inline.
@@ -1551,10 +1549,7 @@ async def _turn_frames(
 
         counters["rounds_exhausted"] = 1
         final = "".join(spoken)
-        note = (
-            f"I reached the limit of {MAX_TOOL_ROUNDS} tool rounds for this turn. "
-            "Ask me to continue and I will pick up where I left off."
-        )
+        note = tool_rounds_exhausted_note()
         content = f"{final}\n\n{note}".strip() if final else note
         claims = split_claims(content, evidence)
         _persist_turn(
