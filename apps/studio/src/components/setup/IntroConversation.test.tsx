@@ -71,6 +71,7 @@ function seedDraft(answers: Record<string, string>) {
 beforeEach(() => {
   window.localStorage.clear();
   harness.state.brief = null;
+  harness.state.canvas = null;
   harness.state.boardStoredLocally = false;
   harness.state.saveBrief.mockClear();
   harness.state.createJob.mockClear();
@@ -351,5 +352,66 @@ describe("IntroConversation", () => {
     expect(harness.state.clearPendingStarterReference).toHaveBeenCalledTimes(1);
     expect(harness.state.closeSetup).toHaveBeenCalledTimes(1);
     expect(window.localStorage.getItem(INTRO_DRAFT_KEY)).toBeNull();
+  });
+
+  it("uses the deterministic starter job id without creating a live job when the canvas is empty", async () => {
+    harness.state.pendingStarterReferenceId = "REF-yc-rfs-hourly-expert";
+    seedDraft(COMPLETE);
+    render(<IntroConversation />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Looks like me" }));
+
+    await waitFor(() => expect(harness.state.saveBrief).toHaveBeenCalledTimes(1));
+    expect(harness.state.createJob).not.toHaveBeenCalled();
+    expect(harness.state.updateJob).not.toHaveBeenCalled();
+    expect(harness.state.saveBrief).toHaveBeenCalledWith(
+      expect.objectContaining({
+        job_id: "REF-yc-rfs-hourly-expert-JOB",
+        starter_reference: expect.objectContaining({ id: "REF-yc-rfs-hourly-expert" }),
+      }),
+    );
+  });
+
+  it("never overwrites or mutates a live canvas that already holds user-created jobs", async () => {
+    harness.state.pendingStarterReferenceId = "REF-yc-rfs-hourly-expert";
+    harness.state.canvas = {
+      jobs: [{ id: "JOB-USER-1", name: "Existing user job" }],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      source: "mcp",
+      provenance: { kind: "live", reason: "mcp", generated_at: "2027-01-01T00:00:00.000Z" },
+    };
+    seedDraft(COMPLETE);
+    render(<IntroConversation />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Looks like me" }));
+
+    await waitFor(() => expect(harness.state.saveBrief).toHaveBeenCalledTimes(1));
+    expect(harness.state.createJob).not.toHaveBeenCalled();
+    expect(harness.state.updateJob).not.toHaveBeenCalled();
+    const savedArg = harness.state.saveBrief.mock.calls[0][0] as { job_id?: string };
+    expect(savedArg.job_id).toBeUndefined();
+  });
+
+  it("uses the starter reference intro answers when a person skips every question and accepts", async () => {
+    harness.state.pendingStarterReferenceId = "REF-yc-rfs-hourly-expert";
+    window.localStorage.setItem(
+      INTRO_DRAFT_KEY,
+      JSON.stringify({ turn: 5, answers: {}, quotes: {} }),
+    );
+    render(<IntroConversation />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Looks like me" }));
+
+    await waitFor(() => expect(harness.state.saveBrief).toHaveBeenCalledTimes(1));
+    expect(harness.state.createJob).not.toHaveBeenCalled();
+    expect(harness.state.saveBrief).toHaveBeenCalledWith(
+      expect.objectContaining({
+        job_id: "REF-yc-rfs-hourly-expert-JOB",
+        target_user: expect.stringContaining("newly hired rep"),
+        starter_reference: expect.objectContaining({ id: "REF-yc-rfs-hourly-expert" }),
+      }),
+    );
   });
 });

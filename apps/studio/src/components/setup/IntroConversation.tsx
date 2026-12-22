@@ -23,6 +23,7 @@ import {
   type IntroField,
 } from "../../lib/intro";
 import { isSavePhrase } from "../../lib/setup";
+import { canLoadStarterCanvas, starterCanvasFor } from "../../lib/starterCanvases";
 import { starterReferenceById, type StarterReference } from "../../lib/starterReferences";
 import { useStudio } from "../../state/StudioContext";
 import { addPaletteRecent } from "../../lib/paletteRecents";
@@ -411,13 +412,24 @@ export function IntroConversation() {
     if (busy) {
       return;
     }
-    if (!hasIntroAnswers(effectiveDraft.answers)) {
+    const savedStarterReference = editing
+      ? brief?.starter_reference
+      : pendingStarterReference
+        ? toStarterReferenceMeta(pendingStarterReference)
+        : effectiveDraft.starter_reference;
+    const effectiveStarter = savedStarterReference
+      ? starterReferenceById(savedStarterReference.id)
+      : null;
+    const answers = hasIntroAnswers(effectiveDraft.answers)
+      ? effectiveDraft.answers
+      : (effectiveStarter?.introAnswers ?? effectiveDraft.answers);
+    if (!hasIntroAnswers(answers)) {
       leaveSetup();
       return;
     }
     setBusy(true);
 
-    const fields = briefFromAnswers(effectiveDraft.answers);
+    const fields = briefFromAnswers(answers);
     const context: StudioBrief = {
       product_name: fields.product_name,
       product_url: brief?.product_url,
@@ -429,34 +441,41 @@ export function IntroConversation() {
       evidence_at_hand: fields.evidence_at_hand,
       v2mom: effectiveDraft.note ? { ...brief?.v2mom, vision: effectiveDraft.note } : brief?.v2mom,
     };
+    const starterCanvas = savedStarterReference
+      ? starterCanvasFor(savedStarterReference.id)
+      : null;
+    const loadsStarterCanvas = Boolean(starterCanvas && canLoadStarterCanvas(canvas));
     const jobName = context.job_statement || context.product_name;
     const description = [context.target_user, context.core_problem]
       .filter(Boolean)
       .join(" — ");
-    let jobId = brief?.job_id ?? canvas?.jobs.find((job) => job.name === jobName)?.id ?? null;
-    if (jobName && jobId) {
-      // A job write that fails must not cost the person their context: the
-      // brief is saved either way.
-      try {
-        await updateJob(jobId, { name: jobName, description: description || undefined });
-      } catch {
-        /* keep the existing job id */
-      }
-    } else if (jobName) {
-      try {
-        jobId = await createJob({ name: jobName, description: description || undefined });
-      } catch {
+    let jobId: string | null;
+    if (loadsStarterCanvas) {
+      jobId = starterCanvas?.jobs[0]?.id ?? null;
+    } else if (savedStarterReference) {
+      // A live canvas already holds user-created jobs; never overwrite or mutate it.
+      jobId = brief?.job_id ?? null;
+    } else {
+      jobId = brief?.job_id ?? canvas?.jobs.find((job) => job.name === jobName)?.id ?? null;
+      if (jobName && jobId) {
+        // A job write that fails must not cost the person their context: the
+        // brief is saved either way.
+        try {
+          await updateJob(jobId, { name: jobName, description: description || undefined });
+        } catch {
+          /* keep the existing job id */
+        }
+      } else if (jobName) {
+        try {
+          jobId = await createJob({ name: jobName, description: description || undefined });
+        } catch {
+          jobId = null;
+        }
+      } else {
         jobId = null;
       }
-    } else {
-      jobId = null;
     }
 
-    const savedStarterReference = editing
-      ? brief?.starter_reference
-      : pendingStarterReference
-        ? toStarterReferenceMeta(pendingStarterReference)
-        : effectiveDraft.starter_reference;
     saveBrief({
       ...context,
       job_id: jobId ?? undefined,
@@ -471,9 +490,11 @@ export function IntroConversation() {
       "success",
       editing
         ? "Context updated — I will use it from here."
-        : boardStoredLocally
-          ? `Context saved. ${LOCAL_BOARD_NOTE} Every reply now starts from what you told me.`
-          : "Context saved. Every reply now starts from what you told me.",
+        : loadsStarterCanvas && savedStarterReference
+          ? `Starter canvas loaded for ${savedStarterReference.title}. Sample data — never counted in a decision brief.`
+          : boardStoredLocally
+            ? `Context saved. ${LOCAL_BOARD_NOTE} Every reply now starts from what you told me.`
+            : "Context saved. Every reply now starts from what you told me.",
     );
   }
 

@@ -8,6 +8,9 @@ import {
   STARTER_CANVAS_GENERATED_AT,
   STARTER_STEP_STAGES,
   canLoadStarterCanvas,
+  isStarterCanvas,
+  removeStarterRecord,
+  resolveStarterCanvas,
   starterCanvasFor,
   starterCanvases,
   starterRecordIdsFor,
@@ -157,5 +160,70 @@ describe("starter canvases", () => {
       }),
     ).toBe(false);
     expect(canLoadStarterCanvas({ ...starter, source: "mcp", provenance: undefined })).toBe(false);
+  });
+
+  it("identifies starter canvases and resolves them only when no user jobs exist", () => {
+    const reference = STARTER_REFERENCES[0];
+    const starter = starterCanvasFor(reference.id) as CanvasData;
+    const emptyLive: CanvasData = {
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      source: "browser",
+      provenance: {
+        kind: "empty",
+        reason: "local_store_empty",
+        generated_at: STARTER_CANVAS_GENERATED_AT,
+        record_counts: { jobs: 0, steps: 0, outcomes: 0, evidence: 0 },
+      },
+    };
+    const userLive: CanvasData = {
+      ...starter,
+      jobs: [{ id: "JOB-USER-1", name: "User job" }],
+      source: "mcp",
+      provenance: {
+        kind: "live",
+        reason: "mcp",
+        generated_at: STARTER_CANVAS_GENERATED_AT,
+        record_counts: {
+          jobs: 1,
+          steps: starter.steps.length,
+          outcomes: starter.outcomes.length,
+          evidence: starter.evidence?.length ?? 0,
+        },
+      },
+    };
+
+    expect(isStarterCanvas(starter)).toBe(true);
+    expect(
+      isStarterCanvas({
+        ...starter,
+        provenance: {
+          kind: "seed",
+          reason: "demo",
+          generated_at: STARTER_CANVAS_GENERATED_AT,
+          record_counts: starter.provenance!.record_counts,
+        },
+      }),
+    ).toBe(false);
+    expect(isStarterCanvas(userLive)).toBe(false);
+    expect(resolveStarterCanvas(emptyLive, reference.id)).toEqual(starter);
+    expect(resolveStarterCanvas(userLive, reference.id)).toBe(userLive);
+    expect(resolveStarterCanvas(emptyLive, "REF-unknown")).toBe(emptyLive);
+  });
+
+  it("removes starter records in memory and updates provenance counts", () => {
+    const reference = STARTER_REFERENCES[0];
+    const starter = starterCanvasFor(reference.id) as CanvasData;
+    const withoutEvidence = removeStarterRecord(starter, "evidence", starter.evidence![0].id);
+    expect(withoutEvidence.evidence).toHaveLength((starter.evidence?.length ?? 0) - 1);
+    expect(withoutEvidence.provenance?.record_counts?.evidence).toBe(withoutEvidence.evidence?.length);
+
+    const withoutJob = removeStarterRecord(withoutEvidence, "job", starter.jobs[0].id);
+    expect(withoutJob.jobs).toEqual([]);
+    expect(withoutJob.steps).toEqual([]);
+    expect(withoutJob.outcomes).toEqual([]);
+    expect(withoutJob.evidence).toEqual([]);
   });
 });

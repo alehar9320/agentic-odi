@@ -18,7 +18,7 @@ import {
 import type { StudioContextValue } from "./StudioContext";
 import { SETTINGS_KEY } from "./settings/SettingsContext";
 import { StudioProvider, useStudio, writeReceipt } from "./StudioContext";
-import { LOCAL_BOARD_NOTE } from "../lib/canvasProvenance";
+import { isSimulatedCanvas, LOCAL_BOARD_NOTE } from "../lib/canvasProvenance";
 import { useToasts } from "./notices/NoticesContext";
 import { PROBE_BASE_MS, PROBE_JITTER, PROBE_SETTINGS_DEBOUNCE_MS } from "./scheduleProbe";
 
@@ -3987,5 +3987,146 @@ describe("StudioContext when the board is kept in this browser", () => {
     expect(receipts).toContain("Job created: Get a service from commit to production");
     expect(receipts).toContain(LOCAL_BOARD_NOTE);
     expect((receipts.match(/Saved in this browser\./g) ?? []).length).toBe(2);
+  });
+});
+
+describe("StudioContext starter canvases (#1393)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("loads the labelled starter canvas into Studio state and preserves it across refresh when store is empty", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({
+            jobs: [],
+            steps: [],
+            outcomes: [],
+            evidence: [],
+            source: "browser",
+            provenance: { kind: "empty", reason: "local_store_empty", generated_at: "2027-01-01T00:00:00.000Z" },
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+    expect(result.current.canvas?.jobs).toEqual([]);
+
+    act(() => {
+      result.current.saveBrief({
+        product_name: "Hourly expert",
+        target_user: "New rep",
+        job_statement: "Turn an ordinary worker into an expert with AI.",
+        core_problem: "Credentials are the bottleneck",
+        job_id: "REF-yc-rfs-hourly-expert-JOB",
+        starter_reference: {
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      });
+    });
+
+    expect(result.current.canvas?.source).toBe("seed");
+    expect(result.current.canvas?.provenance?.reason).toBe("starter_reference");
+    expect(isSimulatedCanvas(result.current.canvas)).toBe(true);
+    expect(result.current.canvas?.jobs).toHaveLength(1);
+    expect(result.current.canvas?.jobs[0].id).toBe("REF-yc-rfs-hourly-expert-JOB");
+    expect(result.current.canvas?.steps).toHaveLength(8);
+    expect(result.current.canvas?.outcomes).toHaveLength(6);
+    expect(result.current.canvas?.evidence).toHaveLength(3);
+
+    await act(async () => {
+      await result.current.refreshCanvas();
+    });
+    expect(result.current.canvas?.jobs[0].id).toBe("REF-yc-rfs-hourly-expert-JOB");
+    expect(isSimulatedCanvas(result.current.canvas)).toBe(true);
+
+    // Removing starter records and clearing starter_reference restores the store canvas without errors.
+    await act(async () => {
+      await result.current.deleteJob("REF-yc-rfs-hourly-expert-JOB");
+    });
+    expect(result.current.canvas?.jobs).toEqual([]);
+
+    await act(async () => {
+      result.current.saveBrief({
+        product_name: "My product",
+        target_user: "User",
+        job_statement: "My job",
+        core_problem: "My problem",
+        starter_reference: undefined,
+      });
+    });
+    await waitFor(() => expect(result.current.canvas?.source).toBe("browser"));
+    expect(result.current.toasts.some((t) => t.kind === "error")).toBe(false);
+  });
+
+  it("never overwrites a live canvas that already holds user-created jobs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({
+            jobs: [{ id: "JOB-USER-1", name: "My real job" }],
+            steps: [],
+            outcomes: [],
+            evidence: [],
+            source: "mcp",
+            provenance: { kind: "live", reason: "mcp", generated_at: "2027-01-01T00:00:00.000Z" },
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas?.jobs).toHaveLength(1));
+    expect(result.current.canvas?.jobs[0].id).toBe("JOB-USER-1");
+
+    act(() => {
+      result.current.saveBrief({
+        product_name: "Hourly expert",
+        target_user: "New rep",
+        job_statement: "Turn an ordinary worker into an expert with AI.",
+        core_problem: "Credentials are the bottleneck",
+        starter_reference: {
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      });
+    });
+
+    expect(result.current.canvas?.jobs).toHaveLength(1);
+    expect(result.current.canvas?.jobs[0].id).toBe("JOB-USER-1");
+    expect(isSimulatedCanvas(result.current.canvas)).toBe(false);
+
+    await act(async () => {
+      await result.current.refreshCanvas();
+    });
+    expect(result.current.canvas?.jobs[0].id).toBe("JOB-USER-1");
+    expect(isSimulatedCanvas(result.current.canvas)).toBe(false);
   });
 });

@@ -116,6 +116,14 @@ import {
 } from "../lib/session";
 import { parseRoute, routeToPath, type Route, withSearch } from "../lib/routes";
 import { downloadJson, workspaceExportFilename } from "../lib/export";
+import {
+  canLoadStarterCanvas,
+  isStarterCanvas,
+  removeStarterRecord,
+  resolveStarterCanvas,
+  starterCanvasFor,
+} from "../lib/starterCanvases";
+import { isStarterRecordId } from "../onboarding/sampleCleanup";
 import type {
   AddConnectorPayload,
   AddOutcomePayload,
@@ -888,6 +896,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     return cached ? { kind: "loading", data: cached } : { kind: "loading", data: null };
   });
   const [canvasCached, setCanvasCached] = useState(() => loadCanvasCache() !== null);
+  const briefRef = useRef<StudioBrief | null>(brief);
+  const canvasDataRef = useRef<CanvasData | null>(canvasState.data);
+  useEffect(() => {
+    briefRef.current = brief;
+  }, [brief]);
+  useEffect(() => {
+    canvasDataRef.current = canvasState.data;
+  }, [canvasState.data]);
   // Which store is keeping this board. On the hosted studio nothing else holds
   // a copy, so a receipt that just says "saved" promises a server that isn't
   // there — and a person who next opens the studio somewhere else reads it as
@@ -1633,15 +1649,37 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const saveBrief = useCallback((next: StudioBrief) => {
-    setBrief(next);
-    setSetupOpen(false);
-    try {
-      localStorage.setItem(BRIEF_KEY, JSON.stringify(next));
-    } catch {
-      /* storage unavailable */
-    }
-  }, []);
+  const refreshCanvasRef = useRef<() => Promise<void>>(async () => {});
+
+  const saveBrief = useCallback(
+    (next: StudioBrief) => {
+      briefRef.current = next;
+      setBrief(next);
+      setSetupOpen(false);
+      try {
+        localStorage.setItem(BRIEF_KEY, JSON.stringify(next));
+      } catch {
+        /* storage unavailable */
+      }
+      const starterId = next.starter_reference?.id;
+      if (starterId) {
+        const starter = starterCanvasFor(starterId);
+        if (starter && canLoadStarterCanvas(canvasDataRef.current)) {
+          canvasDataRef.current = starter;
+          setCanvasState({ kind: "ready", data: starter });
+          setCanvasCached(false);
+          try {
+            localStorage.setItem(CANVAS_KEY, JSON.stringify(starter));
+          } catch {
+            /* storage unavailable */
+          }
+        }
+      } else if (isStarterCanvas(canvasDataRef.current)) {
+        void refreshCanvasRef.current();
+      }
+    },
+    [],
+  );
 
   const openSetup = useCallback((starterReferenceId?: string) => {
     // Setup is a full conversation, so it cannot open under a stage view; the
@@ -1917,8 +1955,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       void refreshSegments();
       setCanvasState((prev) => ({ kind: "loading", data: prev.data }));
       try {
-        const data = await fetchCanvas(settings.mcp_url);
+        const fetched = await fetchCanvas(settings.mcp_url);
+        const data = resolveStarterCanvas(fetched, briefRef.current?.starter_reference?.id);
         const isEmpty = !data.jobs.length && !data.steps.length && !data.outcomes.length;
+        canvasDataRef.current = data;
         setCanvasState({ kind: isEmpty ? "empty" : "ready", data });
         setCanvasCached(false);
         try {
@@ -1942,6 +1982,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       }
     }
   }, [settings.mcp_url, refreshSignals, refreshSegments]);
+
+  useEffect(() => {
+    refreshCanvasRef.current = refreshCanvas;
+  }, [refreshCanvas]);
 
   const addStep = useCallback(
     async (payload: Omit<AddStepPayload, "mcp_url">) => {
@@ -2016,8 +2060,31 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
   );
 
+  const removeInMemoryStarterRecord = useCallback(
+    (kind: "job" | "step" | "outcome" | "evidence", id: string): boolean => {
+      const current = canvasDataRef.current;
+      if (!current || !isStarterCanvas(current) || !isStarterRecordId(id)) {
+        return false;
+      }
+      const next = removeStarterRecord(current, kind, id);
+      const isEmpty = !next.jobs.length && !next.steps.length && !next.outcomes.length;
+      canvasDataRef.current = next;
+      setCanvasState({ kind: isEmpty ? "empty" : "ready", data: next });
+      try {
+        localStorage.setItem(CANVAS_KEY, JSON.stringify(next));
+      } catch {
+        /* storage unavailable */
+      }
+      return true;
+    },
+    [],
+  );
+
   const deleteJob = useCallback(
     async (jobId: string) => {
+      if (removeInMemoryStarterRecord("job", jobId)) {
+        return;
+      }
       try {
         const result = await apiDeleteJob(jobId, settings.mcp_url);
         pushToast("success", receiptFor(result, "Job removed."));
@@ -2026,7 +2093,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         reportWriteFailure(error, `Could not remove the job: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, removeInMemoryStarterRecord],
   );
 
   const updateStep = useCallback(
@@ -2044,6 +2111,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const deleteStep = useCallback(
     async (stepId: string) => {
+      if (removeInMemoryStarterRecord("step", stepId)) {
+        return;
+      }
       try {
         const result = await apiDeleteStep(stepId, settings.mcp_url);
         pushToast("success", receiptFor(result, "Step removed."));
@@ -2052,7 +2122,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         reportWriteFailure(error, `Could not remove the step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, removeInMemoryStarterRecord],
   );
 
   const updateOutcome = useCallback(
@@ -2078,6 +2148,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const deleteOutcome = useCallback(
     async (outcomeId: string) => {
+      if (removeInMemoryStarterRecord("outcome", outcomeId)) {
+        return;
+      }
       try {
         const result = await apiDeleteOutcome(outcomeId, settings.mcp_url);
         pushToast("success", receiptFor(result, "Outcome removed."));
@@ -2086,11 +2159,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         reportWriteFailure(error, `Could not remove the outcome: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, removeInMemoryStarterRecord],
   );
 
   const deleteEvidence = useCallback(
     async (evidenceId: string) => {
+      if (removeInMemoryStarterRecord("evidence", evidenceId)) {
+        return;
+      }
       try {
         const result = await apiDeleteEvidence(evidenceId, settings.mcp_url);
         pushToast("success", receiptFor(result, "Evidence removed."));
@@ -2099,7 +2175,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         reportWriteFailure(error, `Could not remove the evidence: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, removeInMemoryStarterRecord],
   );
 
   const promoteEvidence = useCallback(

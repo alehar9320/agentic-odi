@@ -478,6 +478,86 @@ export function canLoadStarterCanvas(canvas: CanvasData | null | undefined): boo
   return isSimulatedCanvas(canvas) || canvas.jobs.length === 0;
 }
 
+/**
+ * Whether a canvas is one of the starter-reference seed boards loaded into
+ * Studio state.
+ */
+export function isStarterCanvas(canvas: CanvasData | null | undefined): boolean {
+  return (
+    canvas?.provenance?.kind === "seed" &&
+    canvas.provenance.reason === STARTER_CANVAS_REASON
+  );
+}
+
+/**
+ * Overlay a starter-reference canvas when the fetched/current canvas holds no
+ * user-created work. A live canvas with any user job is returned untouched.
+ */
+export function resolveStarterCanvas(
+  canvas: CanvasData,
+  starterReferenceId: string | null | undefined,
+): CanvasData {
+  if (!starterReferenceId || !canLoadStarterCanvas(canvas)) {
+    return canvas;
+  }
+  return starterCanvasFor(starterReferenceId) ?? canvas;
+}
+
+/**
+ * Remove one starter record from an in-memory starter canvas without hitting
+ * the live store, keeping provenance counts accurate.
+ */
+export function removeStarterRecord(
+  canvas: CanvasData,
+  kind: "job" | "step" | "outcome" | "evidence",
+  id: string,
+): CanvasData {
+  const jobs = kind === "job" ? canvas.jobs.filter((row) => row.id !== id) : canvas.jobs;
+  const steps =
+    kind === "step"
+      ? canvas.steps.filter((row) => row.id !== id)
+      : kind === "job"
+        ? canvas.steps.filter((row) => row.job_id !== id)
+        : canvas.steps;
+  const outcomes =
+    kind === "outcome"
+      ? canvas.outcomes.filter((row) => row.id !== id)
+      : kind === "job"
+        ? canvas.outcomes.filter((row) => row.job_id !== id)
+        : kind === "step"
+          ? canvas.outcomes.filter((row) => row.step_id !== id)
+          : canvas.outcomes;
+  const existingEvidence = canvas.evidence ?? [];
+  const evidence =
+    kind === "evidence"
+      ? existingEvidence.filter((row) => row.id !== id)
+      : kind === "job"
+        ? existingEvidence.filter((row) => row.job_id !== id)
+        : kind === "step"
+          ? existingEvidence.filter((row) => row.step_id !== id)
+          : existingEvidence.filter((row) => row.outcome_id !== id);
+  return {
+    ...canvas,
+    jobs,
+    steps,
+    outcomes,
+    evidence,
+    ...(canvas.provenance
+      ? {
+          provenance: {
+            ...canvas.provenance,
+            record_counts: {
+              jobs: jobs.length,
+              steps: steps.length,
+              outcomes: outcomes.length,
+              evidence: evidence.length,
+            },
+          },
+        }
+      : {}),
+  };
+}
+
 /** Every reference this build can build a starter canvas for. */
 export function starterCanvases(): Array<{ reference: StarterReference; canvas: CanvasData }> {
   return STARTER_REFERENCES.flatMap((reference) => {
