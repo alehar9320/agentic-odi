@@ -898,6 +898,45 @@ export class ChatOrchestrator {
     let finished = false;
     const parser = createSseParser();
 
+    const processProviderEvent = (event: RawSseEvent): void => {
+      const chunk = event.data as Record<string, unknown>;
+      const choices = chunk.choices as Array<Record<string, unknown>> | undefined;
+      const choice = choices?.[0];
+      const delta = choice?.delta as Record<string, unknown> | undefined;
+      if (delta && typeof delta.content === "string" && stream) {
+        content.push(delta.content);
+        emit({ event: "delta", data: { text: delta.content } }, onEvent);
+      }
+      const calls = delta?.tool_calls as
+        | Array<Record<string, unknown>>
+        | undefined;
+      if (calls) {
+        for (const call of calls) {
+          const index = Number(call.index);
+          let existing = toolCalls.get(index);
+          if (!existing) {
+            existing = {
+              id: String(call.id ?? ""),
+              type: String(call.type ?? "function"),
+              name: String(
+                (call.function as Record<string, unknown> | undefined)?.name ?? "",
+              ),
+              arguments: "",
+              argumentsObj: {},
+            };
+            toolCalls.set(index, existing);
+          }
+          const args = String(
+            (call.function as Record<string, unknown> | undefined)?.arguments ?? "",
+          );
+          existing.arguments += args;
+        }
+      }
+      if (choice?.finish_reason) {
+        finished = true;
+      }
+    };
+
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     for (;;) {
@@ -909,41 +948,18 @@ export class ChatOrchestrator {
         break;
       }
       for (const event of parser.push(decoder.decode(value, { stream: true }))) {
-        const chunk = event.data as Record<string, unknown>;
-        const choices = chunk.choices as Array<Record<string, unknown>> | undefined;
-        const choice = choices?.[0];
-        const delta = choice?.delta as Record<string, unknown> | undefined;
-        if (delta && typeof delta.content === "string" && stream) {
-          content.push(delta.content);
-          emit({ event: "delta", data: { text: delta.content } }, onEvent);
+        processProviderEvent(event);
+        if (finished) {
+          break;
         }
-        const calls = delta?.tool_calls as
-          | Array<Record<string, unknown>>
-          | undefined;
-        if (calls) {
-          for (const call of calls) {
-            const index = Number(call.index);
-            let existing = toolCalls.get(index);
-            if (!existing) {
-              existing = {
-                id: String(call.id ?? ""),
-                type: String(call.type ?? "function"),
-                name: String(
-                  (call.function as Record<string, unknown> | undefined)?.name ?? "",
-                ),
-                arguments: "",
-                argumentsObj: {},
-              };
-              toolCalls.set(index, existing);
-            }
-            const args = String(
-              (call.function as Record<string, unknown> | undefined)?.arguments ?? "",
-            );
-            existing.arguments += args;
-          }
-        }
-        if (choice?.finish_reason) {
-          finished = true;
+      }
+    }
+    if (!finished && !(signal && signal.aborted)) {
+      // The provider closed without a final blank line: flush the decoder
+      // and the parser so the last chunk is not lost.
+      for (const event of [...parser.push(decoder.decode()), ...parser.end()]) {
+        processProviderEvent(event);
+        if (finished) {
           break;
         }
       }
