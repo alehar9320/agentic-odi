@@ -584,13 +584,21 @@ export class IndexedDbLocalStore implements LocalStore {
 
   async deleteConversation(id: string): Promise<void> {
     return this.write(async () => {
-      // One transaction, so a conversation and its turns never diverge: a delete
-      // that removed the row but left its turns behind would resurrect them.
-      const tx = this.db.transaction(["conversations", "turns"], "readwrite");
-      const keys = await tx.objectStore("turns").index("by-conversation").getAllKeys(id);
+      // One transaction, so a conversation, its turns and its ratings never
+      // diverge: a delete that removed the row but left its turns behind would
+      // resurrect them, and a rating must not outlive the thread it describes.
+      const tx = this.db.transaction(["conversations", "turns", "feedback"], "readwrite");
+      const [keys, feedback] = await Promise.all([
+        tx.objectStore("turns").index("by-conversation").getAllKeys(id),
+        tx.objectStore("feedback").getAll(),
+      ]);
+      const feedbackKeys = feedback
+        .filter((entry) => entry.conversation_id === id)
+        .map((entry) => entry.id);
       await Promise.all([
         tx.objectStore("conversations").delete(id),
         ...keys.map((key) => tx.objectStore("turns").delete(key)),
+        ...feedbackKeys.map((key) => tx.objectStore("feedback").delete(key)),
       ]);
       await tx.done;
     });

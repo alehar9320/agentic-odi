@@ -772,14 +772,31 @@ describe("IndexedDbLocalStore", () => {
     await store.appendTurn(turn("c-1", "m-1"));
     await store.appendTurn(turn("c-1", "m-2"));
     await store.appendTurn(turn("c-2", "m-3"));
+    await store.putFeedback({
+      id: "f-1",
+      conversation_id: "c-1",
+      message_id: "m-2",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+    await store.putFeedback({
+      id: "f-2",
+      conversation_id: "c-2",
+      message_id: "m-3",
+      type: "negative",
+      comment: null,
+      created_at: "2026-01-02T00:00:00Z",
+    });
 
     await store.deleteConversation("c-1");
 
     expect(await store.getConversation("c-1")).toBeUndefined();
     expect(await store.countTurns("c-1")).toBe(0);
-    // The other thread keeps its row and its turn.
+    // The other thread keeps its row, its turn and its rating.
     expect(await store.getConversation("c-2")).toBeDefined();
     expect(await store.countTurns("c-2")).toBe(1);
+    expect((await store.listFeedback()).map((entry) => entry.id)).toEqual(["f-2"]);
     store.close();
   });
 

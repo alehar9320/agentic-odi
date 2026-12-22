@@ -504,6 +504,11 @@ export class MemoryLocalStore implements LocalStore {
     return this.write(async () => {
       this.conversations.delete(id);
       await this.clearTurns(id);
+      for (const entry of [...this.feedback.values()]) {
+        if (entry.conversation_id === id) {
+          this.feedback.delete(entry.id);
+        }
+      }
     });
   }
 

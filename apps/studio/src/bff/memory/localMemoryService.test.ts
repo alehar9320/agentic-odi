@@ -422,6 +422,28 @@ describe("LocalMemoryService feedback", () => {
     expect(await memory.listFeedback("c-1")).toHaveLength(1);
   });
 
+  it("deletes a thread's verdicts with the thread, leaving other threads' verdicts", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-01-02T00:00:00Z");
+    await seed(store, "c-2", "Other", "2026-01-03T00:00:00Z");
+    await memory.recordFeedback({
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+    });
+    await memory.recordFeedback({
+      conversation_id: "c-2",
+      message_id: "m-2",
+      type: "negative",
+    });
+
+    await memory.deleteConversation("c-1");
+
+    expect(await memory.listFeedback("c-1")).toEqual([]);
+    expect((await memory.listFeedback("c-2")).map((entry) => entry.message_id)).toEqual(["m-2"]);
+  });
+
   it("clears the ratings when memory is cleared", async () => {
     const store = makeStore();
     const memory = new LocalMemoryService(store);
