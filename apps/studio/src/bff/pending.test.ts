@@ -115,4 +115,94 @@ describe("applyPendingWrites create/delete ordering", () => {
     expect(result.jobs).toHaveLength(1);
     expect(result.jobs[0].pending).toBe(true);
   });
+
+  it("a pending evidence update marks the surviving evidence row pending", () => {
+    const result = applyPendingWrites(
+      canvas({
+        evidence: [
+          { id: "ev-x", name: "Call notes", content: "Quote", outcome_id: null },
+        ],
+      }),
+      [
+        record({
+          id: "1",
+          kind: "update",
+          entity: "evidence",
+          local_id: "ev-x",
+          payload: { outcome_id: "out-1" },
+        }),
+      ],
+    );
+
+    expect(result.evidence).toHaveLength(1);
+    expect(result.evidence?.[0].pending).toBe(true);
+  });
+});
+
+describe("applyPendingWrites conflict surfacing", () => {
+  it("keeps a conflicted create visible with conflict: true and records sync_conflicts", () => {
+    const result = applyPendingWrites(
+      canvas({
+        provenance: {
+          kind: "live",
+          reason: "local_store",
+          generated_at: "2026-01-01T00:00:00.000Z",
+          record_counts: { jobs: 0, steps: 0, outcomes: 0, evidence: 0 },
+        },
+      }),
+      [
+        record({
+          id: "c1",
+          kind: "create",
+          entity: "job",
+          local_id: "job-c",
+          state: "conflict",
+          payload: { name: "Conflicted job" },
+        }),
+      ],
+    );
+
+    expect(result.jobs).toHaveLength(1);
+    expect(result.jobs[0].conflict).toBe(true);
+    expect(result.jobs[0].pending).toBeUndefined();
+    expect(result.provenance?.kept_by_browser).toBe(true);
+    expect(result.provenance?.sync_conflicts).toBe(1);
+  });
+
+  it("marks a conflicted update on the existing row", () => {
+    const result = applyPendingWrites(
+      canvas({ jobs: [{ id: "job-1", name: "Server name", description: "" }] }),
+      [
+        record({
+          id: "u1",
+          kind: "update",
+          entity: "job",
+          local_id: "job-1",
+          state: "conflict",
+          payload: { name: "Browser name" },
+        }),
+      ],
+    );
+
+    expect(result.jobs).toHaveLength(1);
+    expect(result.jobs[0].conflict).toBe(true);
+  });
+
+  it("keeps a conflicted delete visible and marks the server row conflicted", () => {
+    const result = applyPendingWrites(
+      canvas({ outcomes: [{ id: "out-1", statement: "Keep me visible" }] }),
+      [
+        record({
+          id: "d1",
+          kind: "delete",
+          entity: "outcome",
+          local_id: "out-1",
+          state: "conflict",
+        }),
+      ],
+    );
+
+    expect(result.outcomes).toHaveLength(1);
+    expect(result.outcomes[0].conflict).toBe(true);
+  });
 });

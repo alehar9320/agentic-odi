@@ -314,3 +314,14 @@ def test_segments_resolve_through_the_backend_seam(monkeypatch):
         "propose_strategy",
         "get_strategy",
     ]
+
+
+def test_segment_list_names_the_basis(tmp_path) -> None:
+    db, _job_id = _seed(tmp_path)
+    runner = CliRunner()
+    runner.invoke(app, ["--db", db, "segments", "run"])
+
+    result = runner.invoke(app, ["--db", db, "segments", "list"])
+    assert result.exit_code == 0, result.output
+    assert "basis" in result.output
+    assert "job_step_inference" in result.output

@@ -185,6 +185,7 @@ def test_prepare_score_streams_a_plan_that_is_not_recorded(monkeypatch) -> None:
                             _tool_call(
                                 json.dumps(
                                     {
+                                        "job_id": "JOB-1",
                                         "statement": STATEMENT,
                                         "questions": QUESTIONS,
                                         "importance": 8.6,
@@ -208,9 +209,26 @@ def test_prepare_score_streams_a_plan_that_is_not_recorded(monkeypatch) -> None:
 
     plan = next(data for name, data in events if name == "score_plan")
     assert plan["status"] == "open"
+    assert plan["job_id"] == "JOB-1"
     assert plan["questions"] == QUESTIONS
     # prepare_score is a local tool: nothing was forwarded to MCP.
     assert _Mcp.calls == []
+
+
+def test_prepare_score_requires_the_job_id() -> None:
+    required = chat.PREPARE_SCORE_TOOL["function"]["parameters"]["required"]
+    assert "job_id" in required
+    memory = StudioMemory(":memory:")
+    conversation = memory.create_conversation()
+    try:
+        result, event = chat._apply_prepare_score(
+            {"statement": STATEMENT, "questions": QUESTIONS}, memory, conversation.id
+        )
+    finally:
+        memory.close()
+
+    assert event is None
+    assert "job_id" in result
 
 
 def test_a_model_supplied_claim_check_is_discarded(monkeypatch) -> None:

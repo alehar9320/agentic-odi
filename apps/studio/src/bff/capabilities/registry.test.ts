@@ -510,3 +510,40 @@ describe("endpoint-model reachability", () => {
     });
   });
 });
+
+describe("capability groups (#517)", () => {
+  it("assigns every capability id to exactly one group", async () => {
+    const { capabilityGroup } = await import("./registry");
+    expect(capabilityGroup("local-data")).toBe("device");
+    expect(capabilityGroup("local-memory")).toBe("device");
+    expect(capabilityGroup("deterministic-assistant")).toBe("device");
+    expect(capabilityGroup("browser-model")).toBe("model");
+    expect(capabilityGroup("endpoint-model")).toBe("model");
+    expect(capabilityGroup("sidecar-llm")).toBe("sidecar");
+    expect(capabilityGroup("sidecar-connectors")).toBe("sidecar");
+    expect(capabilityGroup("sidecar-mcp")).toBe("sidecar");
+    expect(capabilityGroup("sidecar-import")).toBe("sidecar");
+  });
+
+  it("groups a snapshot in registry order within each group", async () => {
+    const { CAPABILITY_GROUPS, groupCapabilities } = await import("./registry");
+    const caps = [
+      { id: "sidecar-mcp" },
+      { id: "endpoint-model" },
+      { id: "local-data" },
+      { id: "browser-model" },
+    ] as never[];
+    const grouped = groupCapabilities(caps);
+    expect(grouped.map((g) => g.id)).toEqual(["device", "model", "sidecar"]);
+    expect(grouped[0].items.map((c) => c.id)).toEqual(["local-data"]);
+    expect(grouped[1].items.map((c) => c.id)).toEqual(["endpoint-model", "browser-model"]);
+    expect(grouped[2].items.map((c) => c.id)).toEqual(["sidecar-mcp"]);
+    expect(CAPABILITY_GROUPS.device).toMatch(/this device/i);
+  });
+
+  it("drops a group with no rows so no heading stands over an empty list", async () => {
+    const { groupCapabilities } = await import("./registry");
+    const grouped = groupCapabilities([{ id: "local-data" }] as never[]);
+    expect(grouped.map((g) => g.id)).toEqual(["device"]);
+  });
+});

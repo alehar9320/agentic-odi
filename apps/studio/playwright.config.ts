@@ -105,14 +105,18 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
       // The no-sidecar harness is a separate configuration (`vite preview`,
-      // every `/api/**` request dead), so its spec never belongs in this
+      // every `/api/**` request dead), so its specs never belong in this
       // sidecar-backed project. `e2e/no-sidecar/offline.spec.ts` is a different
-      // suite that does need the sidecar, so only this one file is ignored.
+      // suite that does need the sidecar, so only these files are ignored.
       testIgnore: [
         /mcp-backend\.spec\.ts/,
         /pr-screenshots\.spec\.ts/,
         /visual\.spec\.ts/,
         /no-sidecar\.spec\.ts$/,
+        /promote\.spec\.ts$/,
+        /alternatives\.spec\.ts$/,
+        /share-snapshot\.spec\.ts$/,
+        /consent\.spec\.ts$/,
       ],
     },
     {
