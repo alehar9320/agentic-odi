@@ -49,6 +49,7 @@ export interface OutcomeAlignment {
 export interface Outcome {
   id?: string;
   job_id?: string;
+  /** The step the outcome was measured under, when the server links one. */
   step_id?: string | null;
   statement?: string;
   /** The study wave this outcome was measured in, or null for a row predating studies. */

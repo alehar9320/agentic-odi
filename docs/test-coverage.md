@@ -605,6 +605,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_label_merge_conflicts.py` | `scripts/pr_labels.py` |
 | `tests/scripts/test_migrations_registry.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`packages/core/src/agentic_odi_core/migrations.py` |
 | `tests/scripts/test_openapi_contract_ci.py` | — no direct source pair |
+| `tests/scripts/test_packaging_spec.py` | — no direct source pair |
 | `tests/scripts/test_pr_ai_authorize.py` | `scripts/pr_ai_authorize.py` |
 | `tests/scripts/test_pr_ai_merge.py` | `scripts/pr_ai_merge.py` |
 | `tests/scripts/test_pr_ai_merge_act.py` | — no direct source pair |
@@ -657,7 +658,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `website/tests/test_content_sync.py` | `website/tools/build_sample.py`<br>`website/tools/extract.py` |
 | `website/tests/test_design_system.py` | `website/tools/extract.py` |
 | `website/tests/test_docs_render.py` | `scripts/artifact_a11y.py`<br>`website/tools/build_site.py`<br>`website/tools/markdown_render.py` |
-| `website/tests/test_generated.py` | `website/tools/build_site.py`<br>`website/tools/extract.py` |
+| `website/tests/test_generated.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`website/tools/build_site.py`<br>`website/tools/extract.py` |
 | `website/tests/test_make_og.py` | `website/tools/make_og.py` |
 | `website/tests/test_og_pages.py` | `website/tools/build_site.py`<br>`website/tools/make_og.py` |
 | `website/tests/test_pages_deploy.py` | — no direct source pair |
