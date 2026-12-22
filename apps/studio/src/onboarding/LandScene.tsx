@@ -91,6 +91,11 @@ export function LandScene() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const selectedOutcome = useMemo(
+    () => canvas.outcomes.find((outcome) => outcome.id === selectedOutcomeId) ?? null,
+    [canvas.outcomes, selectedOutcomeId],
+  );
+
   return (
     <div className="wizard-land">
       <div className="card">
@@ -231,6 +236,7 @@ export function LandScene() {
           }
           onHoverOutcome={setHoveredOutcome}
           activeOutcome={hoveredOutcome}
+          inspectedOutcome={hoveredOutcome ?? selectedOutcome}
           compact
         />
       </div>

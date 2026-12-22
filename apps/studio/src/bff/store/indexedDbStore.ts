@@ -19,6 +19,7 @@ import {
   type InterviewDraft,
   type LocalStore,
   type OutboxRecord,
+  type StoreWriteTx,
   type StoredConversation,
   type StoredEvidence,
   type StoredJob,
@@ -642,6 +643,70 @@ export class IndexedDbLocalStore implements LocalStore {
         throw failure;
       }
       await done;
+    });
+  }
+
+  async writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T> {
+    return this.write(async () => {
+      const tx = this.db.transaction(
+        ["meta", "jobs", "steps", "outcomes", "evidence", "score_snapshots", "outbox"],
+        "readwrite",
+      );
+      const done = tx.done;
+      done.catch(() => undefined);
+      let failed = false;
+      let failure: unknown;
+      let result!: T;
+      const adapter: StoreWriteTx = {
+        nextSeq: async () => {
+          const metaStore = tx.objectStore("meta");
+          const current = (await metaStore.get("seq"))?.value;
+          const next = (typeof current === "number" ? current : 0) + 1;
+          await metaStore.put({ key: "seq", value: next });
+          return next;
+        },
+        getJob: (id) => tx.objectStore("jobs").get(id),
+        putJob: async (job) => {
+          await tx.objectStore("jobs").put(job);
+        },
+        getStep: (id) => tx.objectStore("steps").get(id),
+        getOutcome: (id) => tx.objectStore("outcomes").get(id),
+        putOutcome: async (outcome) => {
+          await tx.objectStore("outcomes").put(outcome);
+        },
+        putScoreSnapshot: async (snapshot) => {
+          const seq = await adapter.nextSeq();
+          await tx.objectStore("score_snapshots").put({ ...snapshot, seq });
+        },
+        getEvidence: (id) => tx.objectStore("evidence").get(id),
+        listEvidence: async () => {
+          const rows = await tx.objectStore("evidence").getAll();
+          return rows.sort(bySeq);
+        },
+        putEvidence: async (evidence) => {
+          await tx.objectStore("evidence").put(evidence);
+        },
+        enqueueOutbox: async (record) => {
+          await tx.objectStore("outbox").put(record);
+        },
+      };
+      try {
+        result = await run(adapter);
+      } catch (error) {
+        failed = true;
+        failure = error;
+        try {
+          tx.abort();
+        } catch {
+          /* transaction already aborted or committed */
+        }
+      }
+      await done.catch(() => undefined);
+      if (failed) {
+        throw failure;
+      }
+      await done;
+      return result;
     });
   }
 

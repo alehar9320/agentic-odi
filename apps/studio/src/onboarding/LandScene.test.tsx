@@ -3,7 +3,20 @@
  * and scores the outcome with the shared formula and its arithmetic.
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../state/StudioContext", () => ({
+  useStudio: () => ({
+    ask: vi.fn(),
+    canvasState: { kind: "ready", data: { jobs: [], steps: [], outcomes: [], evidence: [] } },
+    deleteOutcome: vi.fn(),
+    fetchOutcomeEvidence: vi.fn(async () => []),
+    pushToast: vi.fn(),
+    saveThesis: vi.fn(),
+    settings: { mcp_url: "http://localhost:8000/mcp" },
+    updateOutcome: vi.fn(),
+  }),
+}));
 
 import { opportunityScore } from "../lib/odi";
 import {
@@ -145,5 +158,28 @@ describe("LandScene", () => {
     // 8 + (8 - 2) = 14 — the same number the studio's own function returns.
     expect(opportunityScore(8, 2)).toBe(14);
     expect(within(scoring).getByText("14.0")).toBeInTheDocument();
+  });
+
+  it("labels and emphasizes a hovered comparison point and clears the label when not inspecting", () => {
+    const { container } = render(<LandScene />);
+
+    const comparisonNode = container.querySelector(
+      `.matrix-node[aria-label^="${SAMPLE_COMPARISON_IDS[0]},"]`,
+    ) as HTMLElement;
+    fireEvent.mouseEnter(comparisonNode);
+
+    const label = container.querySelector(".landscape-point-label__text");
+    expect(label?.textContent).toBeTruthy();
+    expect(container.querySelector(".landscape-detail__eyebrow")?.textContent).toBe(
+      "Inspected outcome",
+    );
+
+    fireEvent.mouseLeave(comparisonNode);
+    const sampleNode = container.querySelector(
+      `.matrix-node[aria-label^="${SAMPLE_OUTCOME_ID},"]`,
+    ) as HTMLElement;
+    // Deselect the initially selected sample point; with no hover, nothing is inspected.
+    fireEvent.click(sampleNode);
+    expect(container.querySelector(".landscape-point-label")).toBeNull();
   });
 });

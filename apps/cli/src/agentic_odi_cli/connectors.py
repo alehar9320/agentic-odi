@@ -240,12 +240,17 @@ def _mcp_connector_config(
             merged = dict(config.settings.get("headers") or {})
             merged.update(headers)
             config.settings["headers"] = merged
-            settings_env = list(config.settings.get("env_vars") or [])
-            for value in headers.values():
-                for var in ENV_VAR_PATTERN.findall(value):
-                    if var not in settings_env:
-                        settings_env.append(var)
-            config.settings["env_vars"] = settings_env
+        # The transport refuses a ${VAR} it was not told about, so every
+        # reference must be declared here: the preset's own, the --url
+        # override's, and the custom headers'.
+        settings_env = list(config.settings.get("env_vars") or [])
+        values = [str(config.settings.get("url") or "")]
+        values.extend(str(value) for value in (config.settings.get("headers") or {}).values())
+        for value in values:
+            for var in ENV_VAR_PATTERN.findall(value):
+                if var not in settings_env:
+                    settings_env.append(var)
+        config.settings["env_vars"] = settings_env
         return config
     if not url:
         typer.echo("Error: --url is required for MCP connectors (or pass --preset).", err=True)
@@ -258,11 +263,13 @@ def _mcp_connector_config(
         settings["tools"] = tools
     if headers:
         settings["headers"] = headers
-        referenced = set(ENV_VAR_PATTERN.findall(url))
-        for value in (headers or {}).values():
-            referenced.update(ENV_VAR_PATTERN.findall(value))
-        if referenced:
-            settings["env_vars"] = sorted(referenced)
+    # A key in the URL is as much a reference as one in a header: record it,
+    # or the transport refuses to connect to a connector this command made.
+    referenced = set(ENV_VAR_PATTERN.findall(url))
+    for value in (headers or {}).values():
+        referenced.update(ENV_VAR_PATTERN.findall(value))
+    if referenced:
+        settings["env_vars"] = sorted(referenced)
     return ConnectorConfig(name=name, kind="mcp", settings=settings)
 
 
