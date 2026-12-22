@@ -48,8 +48,55 @@ export function isStarterRecordId(id: string): boolean {
   return id.startsWith("SAMPLE-") || id.startsWith("REF-");
 }
 
+/**
+ * Starter jobs/steps holding any non-starter child in the canvas. Deleting
+ * a parent cascades server-side onto its children, so any starter job/step
+ * with foreign records under it (directly or through a starter step) must
+ * stay standing while starter leaf records are removed.
+ */
+function blockedStarterParents(canvas: CanvasData): {
+  jobs: Set<string>;
+  steps: Set<string>;
+} {
+  const jobs = new Set<string>();
+  const steps = new Set<string>();
+  for (const step of canvas.steps ?? []) {
+    if (!step.id || !isStarterRecordId(step.id)) {
+      if (step.job_id) {
+        jobs.add(step.job_id);
+      }
+    }
+  }
+  const blockLeafParents = (
+    items:
+      | Array<{ id?: string; job_id?: string | null; step_id?: string | null }>
+      | undefined,
+  ) => {
+    for (const item of items ?? []) {
+      if (item.id && isStarterRecordId(item.id)) {
+        continue;
+      }
+      if (item.job_id) {
+        jobs.add(item.job_id);
+      }
+      if (item.step_id) {
+        steps.add(item.step_id);
+      }
+    }
+  };
+  blockLeafParents(canvas.outcomes);
+  blockLeafParents(canvas.evidence);
+  for (const step of canvas.steps ?? []) {
+    if (step.id && steps.has(step.id) && step.job_id) {
+      jobs.add(step.job_id);
+    }
+  }
+  return { jobs, steps };
+}
+
 /** The starter records a canvas holds — both `SAMPLE-*` tour records and
- * `REF-<slug>-*` starter-reference records. Anything else is left alone. */
+ * `REF-<slug>-*` starter-reference records. Anything else is left alone,
+ * including any starter job or step holding a foreign child. */
 export function starterRecordsIn(canvas: CanvasData | null | undefined): SampleRecord[] {
   if (!canvas) {
     return [];
@@ -67,9 +114,14 @@ export function starterRecordsIn(canvas: CanvasData | null | undefined): SampleR
   };
   collect("evidence", canvas.evidence);
   collect("outcome", canvas.outcomes);
+  const blocked = blockedStarterParents(canvas);
   collect("step", canvas.steps);
   collect("job", canvas.jobs);
-  return records;
+  return records.filter(
+    (record) =>
+      (record.kind !== "step" || !blocked.steps.has(record.id)) &&
+      (record.kind !== "job" || !blocked.jobs.has(record.id)),
+  );
 }
 
 /**

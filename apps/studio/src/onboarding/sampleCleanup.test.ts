@@ -165,6 +165,50 @@ describe("sample cleanup", () => {
       expect(starterRecordsIn(null)).toEqual([]);
       expect(starterRecordsIn(undefined)).toEqual([]);
     });
+
+    it("excludes a starter job or step holding a foreign outcome or step", () => {
+      const canvas = {
+        jobs: [{ id: "REF-yc-rfs-job" }],
+        steps: [
+          { id: "REF-yc-rfs-step", job_id: "REF-yc-rfs-job" },
+          { id: "USER-STEP", job_id: "REF-yc-rfs-job" },
+        ],
+        outcomes: [
+          { id: "REF-yc-rfs-outcome", job_id: "REF-yc-rfs-job", step_id: "REF-yc-rfs-step" },
+          { id: "USER-O1", job_id: "REF-yc-rfs-job", step_id: "REF-yc-rfs-step" },
+        ],
+        evidence: [
+          { id: "REF-yc-rfs-evidence", job_id: "REF-yc-rfs-job", step_id: "REF-yc-rfs-step" },
+        ],
+        source: "local" as const,
+      } as unknown as CanvasData;
+
+      const ids = starterRecordsIn(canvas).map((r) => r.id);
+
+      expect(ids).toContain("REF-yc-rfs-evidence");
+      expect(ids).toContain("REF-yc-rfs-outcome");
+      expect(ids).not.toContain("REF-yc-rfs-step");
+      expect(ids).not.toContain("REF-yc-rfs-job");
+    });
+
+    it("excludes a starter job whose starter step holds a cross-job foreign outcome", () => {
+      const canvas = {
+        jobs: [{ id: "REF-yc-rfs-job" }, { id: "JOB-MINE" }],
+        steps: [{ id: "REF-yc-rfs-step", job_id: "REF-yc-rfs-job" }],
+        outcomes: [
+          { id: "REF-yc-rfs-outcome", job_id: "REF-yc-rfs-job", step_id: "REF-yc-rfs-step" },
+          { id: "USER-O2", job_id: "JOB-MINE", step_id: "REF-yc-rfs-step" },
+        ],
+        evidence: [],
+        source: "local" as const,
+      } as unknown as CanvasData;
+
+      const ids = starterRecordsIn(canvas).map((r) => r.id);
+
+      expect(ids).toContain("REF-yc-rfs-outcome");
+      expect(ids).not.toContain("REF-yc-rfs-step");
+      expect(ids).not.toContain("REF-yc-rfs-job");
+    });
   });
 
   it("does not delete the sample job when a person's outcome lives under it", async () => {
