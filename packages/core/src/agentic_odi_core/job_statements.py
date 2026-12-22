@@ -35,54 +35,68 @@ JOB_STATEMENT_EXAMPLE = "Pass on life lessons to children"
 _WRAPPING_QUOTES = "\"'\u2018\u2019\u201c\u201d\u00ab\u00bb"
 _WHITESPACE = re.compile(r"\s+")
 _JOB_NAME_DISALLOWED = re.compile(r"[^A-Za-z0-9 _-]")
+_JOB_NAME_DISALLOWED_KEEP_APOSTROPHE = re.compile(r"[^A-Za-z0-9 _'\u2019-]")
 
 #: Conversational lead-ins stripped before the job statement is stored. Each
 #: pattern is anchored at the start and removes only framing the speaker added
 #: around the job; none of them rewrites the verb or the object. Repeated
 #: removal handles stacked framing such as "so, I'm trying to help me ...".
+#: ``re.ASCII`` matches JavaScript ``/i`` case-folding so Unicode characters
+#: such as ``İ`` behave identically in Python and TypeScript.
 #: Keep this list in step with ``apps/studio/src/lib/jobStatement.ts``.
 _JOB_FRAME_PATTERNS: tuple[re.Pattern[str], ...] = (
     # Filler openers: "so, ...", "well, ...", "honestly, ..."
-    re.compile(r"^(?:so|well|ok|okay|basically|honestly|actually)[,:]?\s+", re.IGNORECASE),
+    re.compile(
+        r"^(?:so|well|basically|honestly|actually)[,:]?\s+",
+        re.IGNORECASE | re.ASCII,
+    ),
+    # "ok, ..." / "okay, ..." or "okay I need to ..." — never strip imperative
+    # uses such as "Okay expenses before reimbursement".
+    re.compile(
+        r"^(?:ok|okay)(?:[,:]\s+|\s+(?=(?:so|well|basically|honestly|actually|please|"
+        r"i(?:'m|\u2019m|'d|\u2019d)?|we(?:'re|\u2019re|'d|\u2019d)?|"
+        r"they(?:'re|\u2019re|'d|\u2019d)?)\b))",
+        re.IGNORECASE | re.ASCII,
+    ),
     # "help me (to) ...", "please help me (to) ..."
-    re.compile(r"^(?:please\s+)?help\s+me\s+(?:to\s+)?", re.IGNORECASE),
+    re.compile(r"^(?:please\s+)?help\s+me\s+(?:to\s+)?", re.IGNORECASE | re.ASCII),
     # "I'm trying to ...", "we are really looking to ...", "they're hoping to ..."
     re.compile(
         r"^(?:what\s+)?(?:(?:i|we|they)\s+(?:am|are)|i(?:'m|\u2019m)|(?:we|they)(?:'re|\u2019re))\s+"
         r"(?:(?:really|just|mainly|actually|simply|only|currently)\s+)*"
         r"(?:trying|looking|hoping|wanting|needing|attempting)\s+to\s+",
-        re.IGNORECASE,
+        re.IGNORECASE | re.ASCII,
     ),
     # "my team is trying to ...", "the customer is looking to ..."
     re.compile(
         r"^(?:my|our|their|the)\s+[a-z][a-z -]*?\s+(?:is|are)\s+"
         r"(?:(?:really|just|mainly|actually|simply|only|currently)\s+)*"
         r"(?:trying|looking|hoping|wanting|needing|attempting)\s+to\s+",
-        re.IGNORECASE,
+        re.IGNORECASE | re.ASCII,
     ),
     # "I want to ...", "we really need to ...", "I'd like to ..."
     re.compile(
         r"^(?:(?:i|we|they)\s+(?:(?:really|just|mainly|actually|simply|only|also)\s+)*"
         r"(?:want|need|have|would\s+like)|(?:i|we|they)(?:'d|\u2019d)\s+"
         r"(?:(?:really|just|simply)\s+)?like)\s+to\s+",
-        re.IGNORECASE,
+        re.IGNORECASE | re.ASCII,
     ),
-    re.compile(r"^(?:i|we)\s+want\s+(?:a|an)\s+way\s+to\s+", re.IGNORECASE),
+    re.compile(r"^(?:i|we)\s+want\s+(?:a|an)\s+way\s+to\s+", re.IGNORECASE | re.ASCII),
     # "customers are trying to ...", "users need to ..."
     re.compile(
         r"^(?:customers?|users?|people)\s+(?:(?:are|is)\s+)?"
         r"(?:(?:really|just|mainly|actually|simply)\s+)*"
         r"(?:trying|wanting|needing|looking|hoping)\s+to\s+",
-        re.IGNORECASE,
+        re.IGNORECASE | re.ASCII,
     ),
     # "the job is to ...", "our main job to be done is ..."
     re.compile(
         r"^(?:the|our|my)\s+(?:core\s+|main\s+|real\s+)?job(?:\s+to\s+be\s+done)?\s+"
         r"(?:here\s+)?(?:is|would\s+be)\s+(?:to\s+)?",
-        re.IGNORECASE,
+        re.IGNORECASE | re.ASCII,
     ),
     # An infinitive opener: "to onboard customers"
-    re.compile(r"^to\s+", re.IGNORECASE),
+    re.compile(r"^to\s+", re.IGNORECASE | re.ASCII),
 )
 
 
@@ -93,16 +107,29 @@ def _strip_wrapping_quotes(text: str) -> str:
     return text
 
 
-def _clean_job_text(text: str) -> str:
+def _clean_job_text(text: str, *, keep_apostrophes: bool = False) -> str:
     """Tidy one candidate: collapse space, drop end punctuation, keep name chars.
 
     The stored ``Job.name`` allows only ASCII letters, digits, spaces, hyphens
     and underscores, so other punctuation becomes a word separator rather than
     failing validation after the conversation succeeded.
     """
+    disallowed = _JOB_NAME_DISALLOWED_KEEP_APOSTROPHE if keep_apostrophes else _JOB_NAME_DISALLOWED
     text = _WHITESPACE.sub(" ", text).strip().rstrip(".!?")
-    text = _JOB_NAME_DISALLOWED.sub(" ", text)
+    text = disallowed.sub(" ", text)
     return _WHITESPACE.sub(" ", text).strip()
+
+
+def _strip_frames(text: str) -> str:
+    """Strip stacked conversational framing prefixes until no pattern matches."""
+    candidate = text
+    while True:
+        previous = candidate
+        for pattern in _JOB_FRAME_PATTERNS:
+            candidate = pattern.sub("", candidate, count=1)
+        if candidate == previous:
+            break
+    return candidate
 
 
 def _capitalise_first(text: str) -> str:
@@ -133,16 +160,21 @@ def massage_job_statement(raw: str) -> str:
     if not original:
         return ""
 
-    candidate = text.rstrip(".!?")
-    while True:
-        previous = candidate
-        for pattern in _JOB_FRAME_PATTERNS:
-            candidate = pattern.sub("", candidate, count=1)
-        if candidate == previous:
+    # Strip framing on raw text first (preserving commas/apostrophes for rules
+    # like "Okay, reconcile..." and "I'm trying to..."), then clean punctuation
+    # (first keeping apostrophes so "(I'm trying to ...)" and "Please, help me
+    # ..." still match, then full cleanup) until fixed point so repeated calls
+    # never change the returned name.
+    candidate = _strip_frames(text.rstrip(".!?"))
+    candidate = _strip_frames(_clean_job_text(candidate, keep_apostrophes=True))
+    candidate = _clean_job_text(candidate)
+    while candidate:
+        next_candidate = _clean_job_text(_strip_frames(candidate))
+        if next_candidate == candidate:
             break
+        candidate = next_candidate
 
-    cleaned = _clean_job_text(candidate)
     # A message that was only framing ("I want to") keeps what the person said
     # rather than collapsing to nothing and failing with a blank-name error.
-    chosen = cleaned or original
+    chosen = candidate or original
     return _fit_job_name(_capitalise_first(chosen))

@@ -91,6 +91,41 @@
       "id": "already_clean_passes_through",
       "input": "Reconcile supplier invoices",
       "expected": "Reconcile supplier invoices"
+    },
+    {
+      "id": "imperative_okay_is_preserved",
+      "input": "Okay expenses before reimbursement",
+      "expected": "Okay expenses before reimbursement"
+    },
+    {
+      "id": "imperative_ok_is_preserved",
+      "input": "Ok invoices before payment",
+      "expected": "Ok invoices before payment"
+    },
+    {
+      "id": "filler_okay_with_comma",
+      "input": "Okay, I need to reconcile invoices",
+      "expected": "Reconcile invoices"
+    },
+    {
+      "id": "filler_okay_before_pronoun_without_comma",
+      "input": "Okay I need to reconcile invoices",
+      "expected": "Reconcile invoices"
+    },
+    {
+      "id": "punctuation_before_framing_is_idempotent",
+      "input": "Please, help me plan a trip",
+      "expected": "Plan a trip"
+    },
+    {
+      "id": "paren_contraction_preserves_apostrophe_for_framing",
+      "input": "(I'm trying to) plan a trip",
+      "expected": "Plan a trip"
+    },
+    {
+      "id": "unicode_i_dot_matches_ascii_case_folding",
+      "input": "\u0130 need to reconcile invoices",
+      "expected": "Need to reconcile invoices"
     }
   ]
 }

@@ -68,8 +68,29 @@ describe("the shared job statement fixture", () => {
 
 describe("toJobStatement", () => {
   it("leaves clean job names alone", () => {
-    for (const name of ["Onboard customers", "Ship it", "Job", "My real job"]) {
+    for (const name of [
+      "Onboard customers",
+      "Ship it",
+      "Job",
+      "My real job",
+      "Okay expenses before reimbursement",
+      "I am responsible for supplier invoices",
+    ]) {
       expect(toJobStatement(name)).toBe(name);
+    }
+  });
+
+  it("stays idempotent even when punctuation cleanup exposes framing", () => {
+    for (const raw of [
+      "Please, help me plan a trip",
+      "'Help me' plan a trip",
+      "(I'm trying to) plan a trip",
+      "Okay, I need to reconcile invoices",
+      "I'm trying to ...",
+      "Please, help me!",
+    ]) {
+      const once = toJobStatement(raw);
+      expect(toJobStatement(once), raw).toBe(once);
     }
   });
 

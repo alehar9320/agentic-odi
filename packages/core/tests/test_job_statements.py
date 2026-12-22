@@ -57,10 +57,36 @@ def test_every_massaged_statement_is_a_legal_stored_job_name(case: dict) -> None
 
 @pytest.mark.parametrize(
     "name",
-    ["Job", "Onboard", "Ship it", "Deploy a service", "Platform", "Music", "My real job"],
+    [
+        "Job",
+        "Onboard",
+        "Ship it",
+        "Deploy a service",
+        "Platform",
+        "Music",
+        "My real job",
+        "Okay expenses before reimbursement",
+        "I am responsible for supplier invoices",
+    ],
 )
 def test_existing_clean_job_names_are_left_alone(name: str) -> None:
     assert massage_job_statement(name) == name
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Please, help me plan a trip",
+        "'Help me' plan a trip",
+        "(I'm trying to) plan a trip",
+        "Okay, I need to reconcile invoices",
+        "I'm trying to ...",
+        "Please, help me!",
+    ],
+)
+def test_massage_is_idempotent_when_punctuation_exposes_framing(raw: str) -> None:
+    once = massage_job_statement(raw)
+    assert massage_job_statement(once) == once
 
 
 def test_add_job_stores_the_massaged_statement_not_the_sentence() -> None:

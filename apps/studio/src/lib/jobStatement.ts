@@ -24,6 +24,7 @@ export const JOB_NAME_MAX_LENGTH = 64;
 
 const WRAPPING_QUOTES = "\"'‘’“”«»";
 const DISALLOWED = /[^A-Za-z0-9 _-]/g;
+const DISALLOWED_KEEP_APOSTROPHE = /[^A-Za-z0-9 _'\u2019-]/g;
 const WHITESPACE = /\s+/g;
 
 /**
@@ -31,7 +32,8 @@ const WHITESPACE = /\s+/g;
  * step with `_JOB_FRAME_PATTERNS` in the Python module.
  */
 const FRAME_PATTERNS: RegExp[] = [
-  /^(?:so|well|ok|okay|basically|honestly|actually)[,:]?\s+/i,
+  /^(?:so|well|basically|honestly|actually)[,:]?\s+/i,
+  /^(?:ok|okay)(?:[,:]\s+|\s+(?=(?:so|well|basically|honestly|actually|please|i(?:'m|\u2019m|'d|\u2019d)?|we(?:'re|\u2019re|'d|\u2019d)?|they(?:'re|\u2019re|'d|\u2019d)?)\b))/i,
   /^(?:please\s+)?help\s+me\s+(?:to\s+)?/i,
   /^(?:what\s+)?(?:(?:i|we|they)\s+(?:am|are)|i(?:'m|’m)|(?:we|they)(?:'re|’re))\s+(?:(?:really|just|mainly|actually|simply|only|currently)\s+)*(?:trying|looking|hoping|wanting|needing|attempting)\s+to\s+/i,
   /^(?:my|our|their|the)\s+[a-z][a-z -]*?\s+(?:is|are)\s+(?:(?:really|just|mainly|actually|simply|only|currently)\s+)*(?:trying|looking|hoping|wanting|needing|attempting)\s+to\s+/i,
@@ -54,14 +56,29 @@ function stripWrappingQuotes(text: string): string {
   return result;
 }
 
-function cleanJobText(text: string): string {
+function cleanJobText(text: string, keepApostrophes = false): string {
+  const disallowed = keepApostrophes ? DISALLOWED_KEEP_APOSTROPHE : DISALLOWED;
   return text
     .replace(WHITESPACE, " ")
     .trim()
     .replace(/[.!?]+$/, "")
-    .replace(DISALLOWED, " ")
+    .replace(disallowed, " ")
     .replace(WHITESPACE, " ")
     .trim();
+}
+
+function stripFrames(text: string): string {
+  let candidate = text;
+  for (;;) {
+    const previous = candidate;
+    for (const pattern of FRAME_PATTERNS) {
+      candidate = candidate.replace(pattern, "");
+    }
+    if (candidate === previous) {
+      break;
+    }
+  }
+  return candidate;
 }
 
 function capitaliseFirst(text: string): string {
@@ -94,18 +111,17 @@ export function toJobStatement(raw: string): string {
     return "";
   }
 
-  let candidate = text.replace(/[.!?]+$/, "");
-  for (;;) {
-    const previous = candidate;
-    for (const pattern of FRAME_PATTERNS) {
-      candidate = candidate.replace(pattern, "");
-    }
-    if (candidate === previous) {
+  let candidate = stripFrames(text.replace(/[.!?]+$/, ""));
+  candidate = stripFrames(cleanJobText(candidate, true));
+  candidate = cleanJobText(candidate);
+  while (candidate) {
+    const nextCandidate = cleanJobText(stripFrames(candidate));
+    if (nextCandidate === candidate) {
       break;
     }
+    candidate = nextCandidate;
   }
 
-  const cleaned = cleanJobText(candidate);
-  const chosen = cleaned || original;
+  const chosen = candidate || original;
   return fitJobName(capitaliseFirst(chosen));
 }

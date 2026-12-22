@@ -314,13 +314,17 @@ the answers.
 
 Job names are validated by the core model: 3–64 characters drawn from letters,
 digits, spaces, underscores, and hyphens. Before validation, `jobs add` and
-`jobs update` massage a conversational name into the Job-to-be-Done format
-(`[Verb] + [Object] + [Contextual Clarifier]`), so first-person framing such as
-"I need to reconcile supplier invoices" is stored as "Reconcile supplier
-invoices"; a name that is already in the format passes through unchanged.
-Descriptions may be up to 500 characters. The CLI prints the first validation
-message instead of a traceback, and the Studio API returns a 422 with the same
-message.
+`jobs update` apply a conservative cleanup toward the Job-to-be-Done format
+(`[Verb] + [Object] + [Contextual Clarifier]`): it strips common first-person
+and filler framing (so "I need to reconcile supplier invoices" is stored as
+"Reconcile supplier invoices"), tidies punctuation, and fits the 64-character
+bound, while leaving already-formatted names unchanged. Because it does not
+perform a semantic rewrite or invent a missing verb, object, or clarifier,
+sentences outside those framing patterns (such as "I am responsible for
+supplier invoices") are stored as-is — review the stored name and rewrite it
+with `jobs update` when needed. Descriptions may be up to 500 characters. The
+CLI prints the first validation message instead of a traceback, and the Studio
+API returns a 422 with the same message.
 
 `summary` shows how many of the eight job-map phases the Job covers, which are
 still missing, and the underserved outcomes (score above 10) in descending
