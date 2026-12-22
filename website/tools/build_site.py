@@ -42,6 +42,10 @@ TEMPLATES = SITE / "templates"
 CONTENT = SITE / "content"
 ASSETS = SITE / "assets"
 OUT_DIR = SITE / "dist"
+# Written into every output directory a successful build produces. A later
+# build only cleans an existing non-empty directory when this marker is
+# present, proving the builder itself owns what is about to be deleted.
+BUILD_MARKER = ".agentic-odi-build"
 # The committed sample page. It is rendered from its fixture by build_sample.py
 # and served at /sample/ so the landing page's primary call to action points at
 # a page that keeps working when the API is down.
@@ -673,14 +677,68 @@ def compact_html(html: str) -> str:
 
 
 def _tree(root: Path) -> dict[str, bytes]:
-    """Every file under a directory, keyed by its relative path."""
+    """Every file under a directory, keyed by its relative path.
+
+    The root build marker is excluded: it records ownership for the
+    clean-before-build guard, it is not site content, so check-mode
+    comparisons stay byte-identical to the rendered files.
+    """
     if not root.is_dir():
         return {}
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in sorted(root.rglob("*"))
-        if path.is_file()
-    }
+    tree: dict[str, bytes] = {}
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(root).as_posix()
+        if relative != BUILD_MARKER:
+            tree[relative] = path.read_bytes()
+    return tree
+
+
+def _assert_safe_out_dir(out_dir: Path) -> Path:
+    """Resolve ``out_dir`` and refuse deletions the builder must never do.
+
+    Recursive deletion is only legitimate for a directory the builder
+    owns. Protected locations (repo root and ancestors, the website
+    source tree except the designated ``dist`` output, the cwd and
+    ancestors, home, filesystem root) and symlinks or non-directory
+    targets are refused outright, as is any non-empty directory without
+    the build marker. Empty or not-yet-existing directories are fine.
+    """
+    if out_dir.is_symlink():
+        raise ValueError(f"output directory {out_dir} must not be a symlink")
+    resolved = out_dir.resolve()
+    root = ROOT.resolve()
+    site = SITE.resolve()
+    cwd = Path.cwd().resolve()
+    home = Path.home().resolve()
+    if (
+        resolved in {root, site, cwd, home}
+        or resolved == resolved.parent
+        or resolved in root.parents
+        or resolved in cwd.parents
+    ):
+        raise ValueError(
+            f"refusing to delete {resolved}: refusing to build into a protected location "
+            "(repo root/ancestor, website source, cwd/ancestor, or home); choose a fresh --out directory"
+        )
+    if site in resolved.parents and resolved != OUT_DIR.resolve():
+        raise ValueError(
+            f"refusing to delete {resolved}: inside the website source tree; "
+            f"only {OUT_DIR} may be cleaned"
+        )
+    if resolved.exists():
+        if not resolved.is_dir():
+            raise ValueError(
+                f"refusing to delete {resolved}: output path exists and is not a directory"
+            )
+        marker = resolved / BUILD_MARKER
+        if any(resolved.iterdir()) and (not marker.is_file() or marker.is_symlink()):
+            raise ValueError(
+                f"refusing to delete non-empty directory {resolved} without a {BUILD_MARKER} marker: "
+                "it was not produced by this builder. Remove it manually or choose a fresh --out directory"
+            )
+    return resolved
 
 
 # A local link or asset reference in generated HTML. Absolute URLs, fragments,
@@ -824,7 +882,7 @@ def build(out_dir: Path, *, check: bool = False) -> int:
     resolved_out = _validate_output_paths(files, out_dir)
 
     if check:
-        committed = _tree(out_dir)
+        committed = _tree(resolved_out)
         stale = sorted(
             name for name in set(committed) | set(files) if committed.get(name) != files.get(name)
         )
@@ -835,12 +893,15 @@ def build(out_dir: Path, *, check: bool = False) -> int:
             raise SystemExit(1)
         return len(files)
 
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
+    safe_out = _assert_safe_out_dir(out_dir)
+    if safe_out.exists():
+        shutil.rmtree(safe_out)
+    safe_out.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
-        path = resolved_out / name
+        path = safe_out / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+    (safe_out / BUILD_MARKER).write_text("agentic-odi website build output\n", encoding="utf-8")
     return len(files)
 
 
