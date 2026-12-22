@@ -313,9 +313,18 @@ first — three questions to the customer before any number, and their replies a
 the answers.
 
 Job names are validated by the core model: 3–64 characters drawn from letters,
-digits, spaces, underscores, and hyphens. Descriptions may be up to 500
-characters. The CLI prints the first validation message instead of a traceback,
-and the Studio API returns a 422 with the same message.
+digits, spaces, underscores, and hyphens. Before validation, `jobs add` and
+`jobs update` apply a conservative cleanup toward the Job-to-be-Done format
+(`[Verb] + [Object] + [Contextual Clarifier]`): it strips common first-person
+and filler framing (so "I need to reconcile supplier invoices" is stored as
+"Reconcile supplier invoices"), tidies punctuation, and fits the 64-character
+bound, while leaving already-formatted names unchanged. Because it does not
+perform a semantic rewrite or invent a missing verb, object, or clarifier,
+sentences outside those framing patterns (such as "I am responsible for
+supplier invoices") are stored as-is — review the stored name and rewrite it
+with `jobs update` when needed. Descriptions may be up to 500 characters. The
+CLI prints the first validation message instead of a traceback, and the Studio
+API returns a 422 with the same message.
 
 `summary` shows how many of the eight job-map phases the Job covers, which are
 still missing, and the underserved outcomes (score above 10) in descending
@@ -1309,5 +1318,8 @@ and `2` means doctor could not run. Credentials are never printed: the value of
 
 `odi update` checks for and installs a new binary release. Auto-update is on by
 default; disable it with `--no-update` for one run or
-`AGENTIC_ODI_NO_UPDATE=1` globally. See [Installation](installation.md).
+`AGENTIC_ODI_NO_UPDATE=1` globally. Release metadata and checksums are capped at
+1 MB. The archive streams into a temporary file beside the destination under a
+256 MiB cap and replaces it only after the checksum verifies; temporary files are
+removed on failure or interruption. See [Installation](installation.md).
 
