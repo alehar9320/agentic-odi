@@ -38,8 +38,11 @@ export function ShellBar({
     activePanel = null,
     capabilities = [],
     deviceStatus,
+    closeCustomize,
     openPanel,
+    openSetup,
     openSearch,
+    recheckConnections,
   } = useStudio();
   const isOnHome =
     messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
@@ -109,6 +112,13 @@ export function ShellBar({
           isOpen={capabilityOpen}
           onClose={() => setCapabilityOpen(false)}
           onOpenSettings={() => openPanel("settings")}
+          onStartLocalService={() => {
+            closeCustomize();
+            openSetup();
+          }}
+          onRecheck={() => {
+            void recheckConnections();
+          }}
         />
         <UpdateIndicator />
         <div data-tour="views-menu">

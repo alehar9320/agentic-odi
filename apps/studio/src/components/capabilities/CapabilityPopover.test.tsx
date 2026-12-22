@@ -37,6 +37,8 @@ describe("CapabilityPopover", () => {
         isOpen={false}
         onClose={vi.fn()}
         onOpenSettings={vi.fn()}
+        onStartLocalService={vi.fn()}
+        onRecheck={vi.fn()}
       />,
     );
 
@@ -51,6 +53,8 @@ describe("CapabilityPopover", () => {
         isOpen
         onClose={vi.fn()}
         onOpenSettings={vi.fn()}
+        onStartLocalService={vi.fn()}
+        onRecheck={vi.fn()}
       />,
     );
 
@@ -69,6 +73,8 @@ describe("CapabilityPopover", () => {
         isOpen
         onClose={vi.fn()}
         onOpenSettings={vi.fn()}
+        onStartLocalService={vi.fn()}
+        onRecheck={vi.fn()}
       />,
     );
 
@@ -85,6 +91,8 @@ describe("CapabilityPopover", () => {
         isOpen
         onClose={vi.fn()}
         onOpenSettings={vi.fn()}
+        onStartLocalService={vi.fn()}
+        onRecheck={vi.fn()}
       />,
     );
 
@@ -99,6 +107,8 @@ describe("CapabilityPopover", () => {
         isOpen
         onClose={vi.fn()}
         onOpenSettings={vi.fn()}
+        onStartLocalService={vi.fn()}
+        onRecheck={vi.fn()}
       />,
     );
 
@@ -113,6 +123,8 @@ describe("CapabilityPopover", () => {
         isOpen
         onClose={vi.fn()}
         onOpenSettings={vi.fn()}
+        onStartLocalService={vi.fn()}
+        onRecheck={vi.fn()}
       />,
     );
 
@@ -128,6 +140,8 @@ describe("CapabilityPopover", () => {
         isOpen
         onClose={onClose}
         onOpenSettings={vi.fn()}
+        onStartLocalService={vi.fn()}
+        onRecheck={vi.fn()}
       />,
     );
 
@@ -138,20 +152,27 @@ describe("CapabilityPopover", () => {
   });
 
   it("offers Start the local service when a sidecar probe failed", () => {
+    const onClose = vi.fn();
+    const onStartLocalService = vi.fn();
     render(
       <CapabilityPopover
         capabilities={[capability("sidecar-mcp", "unavailable")]}
         checkedAt={null}
         isOpen
-        onClose={vi.fn()}
+        onClose={onClose}
         onOpenSettings={vi.fn()}
+        onStartLocalService={onStartLocalService}
+        onRecheck={vi.fn()}
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Start the local service" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start the local service" }));
+    expect(onStartLocalService).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("offers Recheck when the sidecar is running", () => {
+    const onRecheck = vi.fn();
     render(
       <CapabilityPopover
         capabilities={[capability("sidecar-mcp", "available")]}
@@ -159,6 +180,27 @@ describe("CapabilityPopover", () => {
         isOpen
         onClose={vi.fn()}
         onOpenSettings={vi.fn()}
+        onStartLocalService={vi.fn()}
+        onRecheck={onRecheck}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Recheck" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start the local service" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Recheck" }));
+    expect(onRecheck).toHaveBeenCalledOnce();
+  });
+
+  it("offers Recheck when a sidecar probe has not settled", () => {
+    render(
+      <CapabilityPopover
+        capabilities={[capability("sidecar-mcp", "unknown")]}
+        checkedAt={null}
+        isOpen
+        onClose={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onStartLocalService={vi.fn()}
+        onRecheck={vi.fn()}
       />,
     );
 
@@ -176,6 +218,8 @@ describe("CapabilityPopover", () => {
         isOpen
         onClose={onClose}
         onOpenSettings={onOpenSettings}
+        onStartLocalService={vi.fn()}
+        onRecheck={vi.fn()}
       />,
     );
 

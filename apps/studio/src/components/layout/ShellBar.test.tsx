@@ -173,6 +173,9 @@ describe("ShellBar what works here (#509)", () => {
     unreadSignalCount: 0,
     activePanel: null,
     openPanel: vi.fn(),
+    closeCustomize: vi.fn(),
+    openSetup: vi.fn(),
+    recheckConnections: vi.fn().mockResolvedValue(undefined),
     capabilities: [],
     deviceStatus: { checkedAt: null },
     ...overrides,
@@ -242,11 +245,13 @@ describe("ShellBar what works here (#509)", () => {
     expect(screen.queryByRole("dialog", { name: "What works here" })).toBeNull();
   });
 
-  it("opens Settings from the footer when a sidecar probe failed", () => {
-    const openPanel = vi.fn();
+  it("starts the local service from the footer when a sidecar probe failed", () => {
+    const closeCustomize = vi.fn();
+    const openSetup = vi.fn();
     vi.mocked(useStudio).mockReturnValue(
       stubContext({
-        openPanel,
+        closeCustomize,
+        openSetup,
         capabilities: [
           {
             id: "sidecar-mcp",
@@ -261,6 +266,42 @@ describe("ShellBar what works here (#509)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "What works here" }));
     fireEvent.click(screen.getByRole("button", { name: "Start the local service" }));
+
+    expect(closeCustomize).toHaveBeenCalledOnce();
+    expect(openSetup).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog", { name: "What works here" })).toBeNull();
+  });
+
+  it("rechecks connections from the footer when a sidecar is running", () => {
+    const recheckConnections = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        recheckConnections,
+        capabilities: [
+          {
+            id: "sidecar-mcp",
+            label: "Sidecar MCP",
+            description: "Runs MCP servers through the sidecar.",
+            status: "available",
+          },
+        ],
+      }) as never,
+    );
+    renderBar();
+
+    fireEvent.click(screen.getByRole("button", { name: "What works here" }));
+    fireEvent.click(screen.getByRole("button", { name: "Recheck" }));
+
+    expect(recheckConnections).toHaveBeenCalledOnce();
+  });
+
+  it("opens Settings from the popover footer", () => {
+    const openPanel = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(stubContext({ openPanel }) as never);
+    renderBar();
+
+    fireEvent.click(screen.getByRole("button", { name: "What works here" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
 
     expect(openPanel).toHaveBeenCalledWith("settings");
     expect(screen.queryByRole("dialog", { name: "What works here" })).toBeNull();

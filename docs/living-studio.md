@@ -326,9 +326,11 @@ the probe gave when it had one. The wording is one exported function,
 drift into a second vocabulary.
 
 The footer offers **Start the local service** when a sidecar probe failed,
-**Recheck** when one is running, and **Open Settings** either way. The popover
-opens in the shared dialog primitive: it traps Tab, closes on Escape, returns
-focus to the pill, and its title is announced once.
+**Recheck** otherwise, and **Open Settings** either way. Start closes the
+popover and opens Setup; Recheck probes again without closing the popover; Open
+Settings closes it and opens the Settings panel. The popover opens in the shared
+dialog primitive: it traps Tab, closes on Escape, returns focus to the pill,
+and its title is announced once.
 
 ### When the studio is not running
 

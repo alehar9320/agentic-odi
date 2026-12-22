@@ -1,73 +1,13 @@
 import type { Capability } from "../../bff/capabilities/registry";
+import { describeCapabilities, type CapabilityWord } from "../../lib/capabilityWording";
 import { Dialog } from "../../vendor/components/ui/dialog";
+import { StatusDot, type StatusTone } from "../status/StatusDot";
 
-/**
- * One word per capability state, in exactly one place, so the bar, the popover,
- * and any future surface cannot drift into a second vocabulary.
- *
- * `unknown` is its own state: a probe that has not run yet must not read as
- * working, and it must not read as broken either. A probe that ran and failed
- * is also unknown — the honest answer is "we checked and do not know", not
- * "works here".
- */
-export type CapabilityWord =
-  | "Works here"
-  | "Needs the local service"
-  | "Needs a model"
-  | "Unknown — not checked yet";
-
-export interface CapabilityRow {
-  id: string;
-  label: string;
-  description: string;
-  word: CapabilityWord;
-  reason?: string;
-}
-
-const LOCAL_IDS: Capability["id"][] = ["local-data", "local-memory", "deterministic-assistant"];
-const SIDECAR_IDS: Capability["id"][] = [
-  "sidecar-connectors",
-  "sidecar-mcp",
-  "sidecar-import",
-];
-const MODEL_IDS: Capability["id"][] = ["endpoint-model", "browser-model", "sidecar-llm"];
-
-function wordFor(capability: Capability): CapabilityWord {
-  if (capability.status !== "available") {
-    return "Unknown — not checked yet";
-  }
-  if (LOCAL_IDS.includes(capability.id)) {
-    return "Works here";
-  }
-  if (SIDECAR_IDS.includes(capability.id)) {
-    return "Needs the local service";
-  }
-  if (MODEL_IDS.includes(capability.id)) {
-    return "Needs a model";
-  }
-  // The registry's CapabilityId union is the nine ids above; anything that
-  // reaches this branch is a capability the vocabulary does not yet describe,
-  // and saying "Works here" would be a lie. It reads as unknown until someone
-  // writes a word for it.
-  return "Unknown — not checked yet";
-}
-
-function toneFor(word: CapabilityWord): "works" | "sidecar" | "model" | "unknown" {
-  if (word === "Works here") return "works";
-  if (word === "Needs the local service") return "sidecar";
-  if (word === "Needs a model") return "model";
+function toneFor(word: CapabilityWord): StatusTone {
+  if (word === "Works here") return "ok";
+  if (word === "Needs the local service") return "warn";
+  if (word === "Needs a model") return "busy";
   return "unknown";
-}
-
-/** Map a capability to the words the person should read. */
-export function describeCapabilities(capabilities: Capability[]): CapabilityRow[] {
-  return capabilities.map((capability) => ({
-    id: capability.id,
-    label: capability.label,
-    description: capability.description,
-    word: wordFor(capability),
-    ...(capability.reason ? { reason: capability.reason } : {}),
-  }));
 }
 
 interface CapabilityPopoverProps {
@@ -76,6 +16,8 @@ interface CapabilityPopoverProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenSettings: () => void;
+  onStartLocalService: () => void;
+  onRecheck: () => void;
 }
 
 /**
@@ -89,6 +31,8 @@ export function CapabilityPopover({
   isOpen,
   onClose,
   onOpenSettings,
+  onStartLocalService,
+  onRecheck,
 }: CapabilityPopoverProps) {
   const rows = describeCapabilities(capabilities);
   // A sidecar that answered is a sidecar that is running; only offer to start
@@ -97,12 +41,17 @@ export function CapabilityPopover({
   const sidecarDown =
     capabilities.length > 0 &&
     capabilities.some(
-      (capability) => capability.id.startsWith("sidecar-") && capability.status !== "available",
+      (capability) => capability.id.startsWith("sidecar-") && capability.status === "unavailable",
     );
 
   function openSettings() {
     onClose();
     onOpenSettings();
+  }
+
+  function startLocalService() {
+    onClose();
+    onStartLocalService();
   }
 
   return (
@@ -120,7 +69,7 @@ export function CapabilityPopover({
             <button
               type="button"
               className="capability-popover__action"
-              onClick={openSettings}
+              onClick={startLocalService}
             >
               Start the local service
             </button>
@@ -128,7 +77,7 @@ export function CapabilityPopover({
             <button
               type="button"
               className="capability-popover__action capability-popover__action--ghost"
-              onClick={openSettings}
+              onClick={onRecheck}
             >
               Recheck
             </button>
@@ -156,10 +105,7 @@ export function CapabilityPopover({
             {rows.map((row) => (
               <li key={row.id} className="capability-popover__row">
                 <div className="capability-popover__word">
-                  <span
-                    className={`capability-dot capability-dot--${toneFor(row.word)}`}
-                    aria-hidden="true"
-                  />
+                  <StatusDot tone={toneFor(row.word)} />
                   <span className="capability-popover__label">{row.label}</span>
                 </div>
                 <p className="capability-popover__description">{row.description}</p>

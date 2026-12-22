@@ -645,40 +645,6 @@ a {
   gap: 8px;
 }
 
-.capability-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  flex: none;
-  display: inline-block;
-}
-
-.capability-dot--works {
-  background: var(--green, #4ade80);
-  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.12);
-}
-
-.capability-dot--sidecar {
-  background: var(--amber);
-  box-shadow: 0 0 0 3px rgba(240, 179, 74, 0.14);
-}
-
-.capability-dot--model {
-  background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(139, 140, 248, 0.12);
-}
-
-.capability-dot--unknown {
-  background: #5b616c;
-  box-shadow: none;
-}
-
-@media (forced-colors: active) {
-  .capability-dot {
-    border: 1px solid CanvasText;
-  }
-}
-
 .capability-popover__label {
   font-weight: 600;
   color: var(--text);
