@@ -90,6 +90,16 @@ def test_a_malformed_disable_spa_names_the_variable(monkeypatch, tmp_path) -> No
     assert "AGENTIC_ODI_DISABLE_SPA" in str(exc_info.value)
 
 
+def test_a_malformed_disable_spa_fails_even_when_spa_dist_is_missing(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(app_module, "SPA_DIST", tmp_path / "missing")
+    monkeypatch.setenv("AGENTIC_ODI_DISABLE_SPA", "maybe")
+
+    with pytest.raises(ConfigurationError) as exc_info:
+        _client()
+
+    assert "AGENTIC_ODI_DISABLE_SPA" in str(exc_info.value)
+
+
 def test_spa_assets_are_mounted(monkeypatch, tmp_path) -> None:
     (tmp_path / "index.html").write_text("<html>studio</html>")
     assets = tmp_path / "assets"
