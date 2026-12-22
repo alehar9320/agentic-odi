@@ -16,7 +16,12 @@ import {
 import { storagePersisted } from "../storageFacts";
 import type { StudioConfig } from "../../types";
 import { probeBrowserModel } from "../chat/browserModel";
-import { CAPABILITY_CATALOG, type CapabilityId, type CapabilityStatus } from "./catalog";
+import {
+  CAPABILITY_CATALOG,
+  definitionFor,
+  type CapabilityId,
+  type CapabilityStatus,
+} from "./catalog";
 
 // The catalog owns the ids, labels, and descriptions; re-exporting the id type
 // keeps existing imports working without churning every call site.
@@ -28,6 +33,45 @@ export interface Capability {
   description: string;
   status: CapabilityStatus;
   reason?: string;
+}
+
+export type CapabilityGroup = "device" | "model" | "sidecar";
+
+export const CAPABILITY_GROUPS: Record<CapabilityGroup, string> = {
+  device: "On this device",
+  model: "Needs a model",
+  sidecar: "Needs the sidecar",
+};
+
+/** The sentence a probe composes when the endpoint is reachable only from this
+ * machine. Exported so the row that passes it through matches the producer
+ * instead of restating its prose. */
+export const DEVICE_ONLY_REASON = "This endpoint is on your machine.";
+
+/** The one grouping every surface reads (#517): local-only capabilities,
+ * model-dependent ones, and sidecar-dependent ones. The catalog's definitions
+ * carry the group, so the SPA and Worker read one table. */
+export function capabilityGroup(id: CapabilityId): CapabilityGroup {
+  return definitionFor(id).group;
+}
+
+export interface CapabilityGroupEntry {
+  id: CapabilityGroup;
+  label: string;
+  items: Capability[];
+}
+
+/** Snapshot rows grouped in registry order (#517). A group with no rows is
+ * dropped, so a heading never stands over an empty list. */
+export function groupCapabilities(capabilities: Capability[]): CapabilityGroupEntry[] {
+  const order: CapabilityGroup[] = ["device", "model", "sidecar"];
+  return order
+    .map((id) => ({
+      id,
+      label: CAPABILITY_GROUPS[id],
+      items: capabilities.filter((capability) => capabilityGroup(capability.id) === id),
+    }))
+    .filter((entry) => entry.items.length > 0);
 }
 
 export interface CapabilityProbe {
@@ -176,7 +220,8 @@ export class CapabilityRegistry {
           return {
             ok: false,
             reason:
-              "This endpoint is on your machine. A hosted page cannot reach it; use the desktop app or open the Studio on this device.",
+              DEVICE_ONLY_REASON +
+              " A hosted page cannot reach it; use the desktop app or open the Studio on this device.",
           };
         }
         let hostname: string;
@@ -249,19 +294,24 @@ export class CapabilityRegistry {
     // kept beside the catalog.
     const known = await Promise.all(
       CAPABILITY_CATALOG.map(async (definition): Promise<Capability> => {
+        const base = {
+          id: definition.id,
+          label: definition.label,
+          description: definition.description,
+        };
         const probed = byId.get(definition.id);
         if (probed) {
           return {
-            ...definition,
+            ...base,
             status: probed.status,
             ...(probed.reason ? { reason: probed.reason } : {}),
           };
         }
-        if (definition.group === "local") {
-          return this.withLocalFacts({ ...definition, status: "available" });
+        if (capabilityGroup(definition.id) === "device") {
+          return this.withLocalFacts({ ...base, status: "available" });
         }
         return {
-          ...definition,
+          ...base,
           status: "unavailable",
           reason: "No probe reports this capability yet.",
         };

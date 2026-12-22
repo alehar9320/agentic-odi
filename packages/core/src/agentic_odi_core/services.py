@@ -61,6 +61,7 @@ from agentic_odi_core.memo import (
 )
 from agentic_odi_core.models import (
     ALTERNATIVE_SOURCE_KINDS,
+    DEMO_EVIDENCE_SOURCE_KIND,
     JOB_STAGE_INDEX,
     JOB_STAGE_ORDER,
     MAX_VALUE_SOURCE,
@@ -103,6 +104,7 @@ from agentic_odi_core.models import (
     ScoreMethod,
     ScoreSnapshot,
     Segment,
+    SegmentBasis,
     SegmentVerdict,
     Signal,
     SignalKind,
@@ -111,6 +113,7 @@ from agentic_odi_core.models import (
     StrategyKind,
     Study,
     StudyStatus,
+    StudyUsage,
     Theme,
     ValueBasis,
     ValueUnit,
@@ -763,16 +766,20 @@ class ODIService:
         return self.repo.count_unread_signals()
 
     def add_job(self, name: str, description: str | None = None) -> Job:
+        # Build (and so validate) the record before the transaction opens: a
+        # rejected name is a user-answerable error, not a rollback incident, and
+        # a rollback warning here showed up in the CLI as a logging traceback.
         job = Job(name=name, description=description)
-        job = self.repo.add_job(job)
-        self.record_signal(
-            SignalKind.JOB_ADDED,
-            f'Job added: "{job.name}"',
-            subject_kind="job",
-            subject_id=job.id,
-            discriminator=job.id,
-        )
-        return job
+        with self.repo.transaction():
+            job = self.repo.add_job(job)
+            self.record_signal(
+                SignalKind.JOB_ADDED,
+                f'Job added: "{job.name}"',
+                subject_kind="job",
+                subject_id=job.id,
+                discriminator=job.id,
+            )
+            return job
 
     def get_jobs(self, limit: int | None = None, offset: int = 0) -> list[Job]:
         return self.repo.list_jobs(limit=limit, offset=offset)
@@ -900,6 +907,7 @@ class ODIService:
         if not ok:
             raise JobNotFoundError(job_id)
 
+    @_transactional
     def update_step(self, step_id: str, updates: dict[str, Any]) -> Step:
         res = self.repo.update_step(step_id, updates)
         if not res:
@@ -1641,6 +1649,65 @@ class ODIService:
         if study is None:
             raise StudyNotFoundError(study_id, "open a study first")
         return study
+
+    def record_study_usage(
+        self,
+        study_id: str,
+        *,
+        model: str,
+        provider: str = "unknown",
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        duration_ms: int | None = None,
+        turn_id: str | None = None,
+    ) -> StudyUsage | None:
+        """Record one completed run against a study, or return the stored one.
+
+        Returns ``None`` when the provider reported no token counts at all: a
+        run with nothing measured is not a zero. A repeat for the same
+        ``turn_id`` returns the existing record instead of writing a second one.
+        """
+        if self.repo.get_study(study_id) is None:
+            raise StudyNotFoundError(study_id)
+        if turn_id is not None:
+            existing = next(
+                (item for item in self.repo.list_study_usage(study_id) if item.turn_id == turn_id),
+                None,
+            )
+            if existing is not None:
+                return existing
+        if input_tokens is None and output_tokens is None:
+            return None
+        usage = StudyUsage(
+            study_id=study_id,
+            model=model,
+            provider=provider,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            duration_ms=duration_ms,
+            turn_id=turn_id,
+        )
+        return self.repo.add_study_usage(usage)
+
+    def list_study_usage(self, study_id: str) -> list[StudyUsage]:
+        return self.repo.list_study_usage(study_id)
+
+    def study_usage_totals(self, study_id: str) -> dict[str, int | bool | None]:
+        """Totals across a wave's runs, or ``None`` when any run lacks a half.
+
+        A total is only reported when every recorded run carries that half, so
+        one unscored run cannot masquerade as a measured whole.
+        """
+        records = self.repo.list_study_usage(study_id)
+        inputs = [item.input_tokens for item in records if item.input_tokens is not None]
+        outputs = [item.output_tokens for item in records if item.output_tokens is not None]
+        complete = bool(records) and len(inputs) == len(records) and len(outputs) == len(records)
+        return {
+            "runs": len(records),
+            "input_tokens": sum(inputs) if complete else None,
+            "output_tokens": sum(outputs) if complete else None,
+            "complete": complete,
+        }
 
     def _validate_study_scope(self, outcome: Outcome, study_id: str) -> None:
         study = self.repo.get_study(study_id)
@@ -2661,12 +2728,28 @@ class ODIService:
         if existing is not None:
             raise AlreadyPromotedError(existing.id)
 
+    def _proposed_for_evidence(self, evidence_id: str) -> OutcomeProposal | None:
+        """The pending proposal for an evidence record, if one awaits decision.
+
+        Re-ingesting the same source record dedupes to the same evidence row
+        (fingerprint), so proposing must be idempotent per evidence too:
+        returning the existing PROPOSED proposal mirrors ``add_evidence``'s
+        dedupe-and-return-existing pattern instead of minting a duplicate
+        proposal (and, on double approval, a duplicate outcome) per sync.
+        Only PROPOSED dedupes — after a rejection a fresh proposal is allowed.
+        """
+        for proposal in self.repo.list_proposals(status=ProposalStatus.PROPOSED):
+            if proposal.evidence_id == evidence_id:
+                return proposal
+        return None
+
     def propose_outcome_from_evidence(self, evidence_id: str) -> OutcomeProposal:
         """Propose a desired outcome from one evidence record.
 
         Uses the default heuristic strategy (deterministic, offline, no LLM).
         Returns the proposal; nothing is written to the ODI store until the
-        proposal is approved.
+        proposal is approved. Re-proposing evidence that already has a
+        pending proposal returns that proposal unchanged.
         """
         strategy: ProposalStrategy = HeuristicProposalStrategy()
         evidence = self.repo.get_evidence(evidence_id)
@@ -2675,6 +2758,9 @@ class ODIService:
                 evidence_id,
                 "List the stored records with list_evidence() to find a valid id.",
             )
+        existing = self._proposed_for_evidence(evidence_id)
+        if existing is not None:
+            return existing
         jobs = self.repo.list_jobs()
         steps = self.repo.list_steps()
         proposal = strategy.propose(evidence, jobs, steps)
@@ -2699,6 +2785,10 @@ class ODIService:
         for evidence_id in evidence_ids:
             evidence = self.repo.get_evidence(evidence_id)
             if evidence is None:
+                continue
+            existing = self._proposed_for_evidence(evidence_id)
+            if existing is not None:
+                proposals.append(existing)
                 continue
             proposal = strategy.propose(evidence, jobs, steps)
             if proposal is not None:
@@ -3536,7 +3626,15 @@ class ODIService:
             raise JobNotFoundError(job_id)
         outcomes = list(self.repo.outcomes.values())
         strategy = self.segmentation or OutcomeClusterStrategy(
-            steps=list(self.repo.steps.values()), people=people
+            steps=list(self.repo.steps.values()),
+            people=people,
+            #: Fixture rows are stored but record nothing a person said (#78),
+            #: so they never promote a group to `research_evidence`.
+            evidenced_outcome_ids=frozenset(
+                record.outcome_id
+                for record in self.repo.list_evidence()
+                if record.outcome_id is not None and record.source_kind != DEMO_EVIDENCE_SOURCE_KIND
+            ),
         )
         #: One read for the whole derivation: the revision the clusters were
         #: computed from, stamped on every segment so a later outcome rescore
@@ -3601,18 +3699,22 @@ class ODIService:
                 "It is a hypothesis, and belongs in the unclustered group."
             )
         existing = self.repo.get_segment(segment.id)
-        saved = (
-            self.repo.update_segment(
-                segment.id,
-                segment.model_dump(mode="json", exclude={"id", "created_at", "stale"}),
+        # Every rejection above happened before this boundary opened, so only a
+        # store or signal fault reaches the rollback. The signal and the segment
+        # still land together or not at all (#473).
+        with self.repo.transaction():
+            saved = (
+                self.repo.update_segment(
+                    segment.id,
+                    segment.model_dump(mode="json", exclude={"id", "created_at", "stale"}),
+                )
+                if existing is not None
+                else self.repo.add_segment(segment)
             )
-            if existing is not None
-            else self.repo.add_segment(segment)
-        )
-        if saved is None:
-            raise SegmentNotFoundError(segment.id)
-        self._emit_segment_signal(saved, is_new=existing is None)
-        return self._label_freshness(saved)
+            if saved is None:
+                raise SegmentNotFoundError(segment.id)
+            self._emit_segment_signal(saved, is_new=existing is None)
+            return self._label_freshness(saved)
 
     # -- Themes: a shallow named tree over the outcome library ----------------
 
@@ -3793,9 +3895,14 @@ class ODIService:
 
     def _emit_segment_signal(self, segment: Segment, *, is_new: bool) -> None:
         severity = "notice" if segment.verdict is SegmentVerdict.UNDERSERVED else "info"
+        title_prefix = (
+            "Candidate segment"
+            if segment.basis is SegmentBasis.JOB_STEP_INFERENCE
+            else ("Segment identified" if is_new else "Segment re-scored")
+        )
         self.record_signal(
             SignalKind.SEGMENT_IDENTIFIED,
-            f'{"Segment identified" if is_new else "Segment re-scored"}: "{segment.name}"',
+            f'{title_prefix}: "{segment.name}"',
             subject_kind="segment",
             subject_id=segment.id,
             severity=severity,

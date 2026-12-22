@@ -120,9 +120,10 @@ describe("deriveDeviceStatus", () => {
     expect(deriveDeviceStatus(rows, CHECKED).model).toBe("ready");
   });
 
-  it("derives group membership from the catalog, not a hand-kept id list", () => {
-    // sidecar-llm is a model-group capability, so an available sidecar-llm
-    // alone makes the model group ready while the sidecar group stays absent.
+  it("uses main's capability grouping (#517), not a hand-kept id list", () => {
+    // sidecar-llm belongs to the sidecar group (#517), so an available
+    // sidecar-llm alone makes the sidecar group ready while the model group
+    // stays absent.
     const rows: Capability[] = [
       capability("local-data", "available"),
       capability("local-memory", "available"),
@@ -135,8 +136,8 @@ describe("deriveDeviceStatus", () => {
       capability("sidecar-import", "unavailable"),
     ];
     const status = deriveDeviceStatus(rows, CHECKED);
-    expect(status.model).toBe("ready");
-    expect(status.sidecar).toBe("absent");
+    expect(status.model).toBe("absent");
+    expect(status.sidecar).toBe("ready");
   });
 
   it("treats an unavailable local capability as absent", () => {

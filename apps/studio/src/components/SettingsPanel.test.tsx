@@ -373,6 +373,45 @@ describe("SettingsPanel capabilities", () => {
     expect(llmRow?.textContent).toMatch(/optional \(local service\)/i);
   });
 
+  it("groups capabilities and explains an unavailable row in one sentence (#517)", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        capabilities: [
+          {
+            id: "local-data",
+            label: "Local canvas data",
+            description: "Jobs, steps, and outcomes stored in your browser.",
+            status: "available",
+          },
+          {
+            id: "endpoint-model",
+            label: "Configured",
+            description: "Calls the model endpoint you configured in Settings directly.",
+            status: "unavailable",
+            reason: "raw probe failure detail",
+          },
+          {
+            id: "sidecar-mcp",
+            label: "Sidecar MCP",
+            description: "Runs MCP servers through the sidecar.",
+            status: "unavailable",
+          },
+        ],
+      }),
+    );
+
+    renderPanel();
+    openSection("Connections");
+
+    expect(screen.getByText(/On this device/i)).toBeInTheDocument();
+    expect(screen.getByText(/Needs a model/i)).toBeInTheDocument();
+    expect(screen.getByText(/Needs the sidecar/i)).toBeInTheDocument();
+
+    const row = screen.getByText("Configured").closest("li");
+    expect(row?.textContent).toMatch(/No model endpoint is reachable/i);
+    expect(row?.textContent).not.toMatch(/raw probe failure detail/i);
+  });
+
   it("says a configured endpoint is not checked instead of unavailable (#515)", () => {
     vi.mocked(useStudio).mockReturnValue(
       stubContext({
@@ -416,6 +455,7 @@ describe("SettingsPanel capabilities", () => {
     const row = screen.getByText(/browser built-in model/i).closest("li");
     expect(row).toBeInTheDocument();
     expect(row).toHaveTextContent("needs setup");
+    expect(row).toHaveTextContent("not ready yet");
     expect(row).not.toHaveTextContent("available");
   });
 });

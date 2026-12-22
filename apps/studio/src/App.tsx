@@ -16,6 +16,7 @@ const CustomizePage = lazy(() =>
 );
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LeftDrawer } from "./components/layout/LeftDrawer";
+import { MobileBottomNav } from "./components/layout/MobileBottomNav";
 import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
@@ -27,8 +28,9 @@ const WorkspaceStage = lazy(() =>
 import { dialogOpen, focusComposer, startComposerCommand } from "./lib/composerFocus";
 import { homeTitle, threadTitle, unreadPrefix } from "./lib/brand";
 import { isEditableTarget } from "./lib/commands";
-import { sharedTokenFromPath } from "./lib/share";
+import { sharedSnapshotFromLocation, sharedTokenFromPath } from "./lib/share";
 import { useMediaQuery } from "./lib/useMediaQuery";
+import { SHELL_MOBILE_QUERY } from "./lib/breakpoints";
 import { isTauri } from "./bridge/desktopBridge";
 import { FirstRunWizard, OnboardingProvider } from "./onboarding";
 import { useOnboarding } from "./onboarding/context";
@@ -40,7 +42,6 @@ import { UpdateProvider } from "./updater";
 import { initInstall } from "./install";
 
 const LEFT_DRAWER_STORAGE_KEY = "studio.layout.leftDrawerOpen";
-const MOBILE_DRAWER_QUERY = "(max-width: 1023px)";
 
 function readDesktopLeftDrawerPref(): boolean {
   if (typeof window === "undefined") {
@@ -64,9 +65,11 @@ function StudioShell() {
   const {
     stageView,
     closeStageView,
+    openPanel,
     detail,
     openDetail,
     closeDetail,
+    setupOpen,
     closeSetup,
     customizeOpen,
     closeCustomize,
@@ -88,12 +91,12 @@ function StudioShell() {
   const [showChangelog, setShowChangelog] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  const isMobile = useMediaQuery(MOBILE_DRAWER_QUERY);
+  const isMobile = useMediaQuery(SHELL_MOBILE_QUERY);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(() => {
     if (
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
-      window.matchMedia(MOBILE_DRAWER_QUERY).matches
+      window.matchMedia(SHELL_MOBILE_QUERY).matches
     ) {
       return false;
     }
@@ -211,6 +214,17 @@ function StudioShell() {
     closeSetup();
     closeCustomize();
     navigateTo({ name: "home" }, true);
+  }
+
+  // The bottom nav's Home is the drawer's Home: it leaves for a fresh thread.
+  // While a reply streams the drawer owns the "stop it?" ask, so Home opens it.
+  function homeFromNav() {
+    if (streaming) {
+      setLeftDrawerOpen(true);
+      return;
+    }
+    goHome();
+    newThread();
   }
 
   function newThread(options?: { stop?: boolean }) {
@@ -368,12 +382,14 @@ function StudioShell() {
         onAction={onAction}
         onIntent={onIntent}
       />
-      <div className="shell">
+      <div className={`shell${isMobile ? " shell--mobile" : ""}`}>
         <LeftDrawer
           open={leftDrawerOpen}
           isMobile={isMobile}
           onClose={closeLeftDrawerFromDrawer}
           onHome={goHome}
+          onOpen={toggleLeftDrawer}
+          toggleRef={leftToggleRef}
           onNew={newThread}
           onThreadSwitch={() => setRightDrawerOpen(false)}
           onChangelog={() => setShowChangelog(true)}
@@ -384,7 +400,6 @@ function StudioShell() {
             rightDrawerOpen={isRightDrawerOpen}
             isMobile={isMobile}
             leftToggleRef={leftToggleRef}
-            onHome={goHome}
             onToggleLeftDrawer={toggleLeftDrawer}
             onToggleRightDrawer={toggleRightDrawer}
           />
@@ -413,6 +428,24 @@ function StudioShell() {
             </div>
           </main>
         </div>
+        <MobileBottomNav
+          isMobile={isMobile}
+          homeActive={
+            stageView === null &&
+            messages.length === 0 &&
+            !streaming &&
+            !setupOpen &&
+            !customizeOpen &&
+            detail === null
+          }
+          recordsActive={stageView === "records"}
+          focusActive={stageView === "landscape"}
+          moreExpanded={leftDrawerOpen}
+          onHome={homeFromNav}
+          onRecords={() => openPanel("records")}
+          onFocus={() => openPanel("landscape")}
+          onMore={toggleLeftDrawer}
+        />
       </div>
       <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
@@ -444,6 +477,18 @@ export default function App() {
   // config — so it is decided before any provider mounts.
   const sharedToken =
     typeof window === "undefined" ? null : sharedTokenFromPath(window.location.pathname);
+  // A snapshot rides in the fragment, so it renders from the link alone: no
+  // token, no API call, and nothing the reader's browser asks a server for.
+  const sharedSnapshot =
+    typeof window === "undefined" ? null : sharedSnapshotFromLocation(window.location);
+
+  if (sharedSnapshot) {
+    return (
+      <ErrorBoundary>
+        <SharedArtifact snapshot={sharedSnapshot} />
+      </ErrorBoundary>
+    );
+  }
 
   if (sharedToken) {
     return (

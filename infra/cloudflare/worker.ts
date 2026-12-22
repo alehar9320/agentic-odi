@@ -73,7 +73,7 @@ const LOCAL_CAPABILITIES = {
     id: definition.id,
     label: definition.label,
     description: definition.description,
-    available: definition.group === "local",
+    available: definition.group === "device",
   })),
 } satisfies Record<string, unknown>;
 
@@ -338,10 +338,10 @@ export default {
 
     // The Quick Tunnel routes by hostname, so the Worker's Host must not leak.
     // The allowlist is the point: the sidecar asks for Authorization, Content-Type,
-    // Accept, Accept-Language and the request id, and nothing else crosses the
-    // tunnel. Copying the client's headers wholesale would forward cookies,
-    // origin, referer, and any browser-extension header to a machine the person
-    // owns, where they are useless and logged by anything that logs headers.
+    // Accept, Accept-Language, Last-Event-ID and the request id, and nothing else
+    // crosses the tunnel. Copying the client's headers wholesale would forward
+    // cookies, origin, referer, and any browser-extension header to a machine the
+    // person owns, where they are useless and logged by anything that logs headers.
     // `accept-encoding` is deliberately excluded: the Worker's own fetch
     // negotiates encoding, and copying it can produce a double-encoded stream.
     const FORWARDED_HEADERS = [
@@ -349,6 +349,7 @@ export default {
       "content-type",
       "accept",
       "accept-language",
+      "last-event-id",
       "x-request-id",
     ] as const;
     const headers = new Headers();

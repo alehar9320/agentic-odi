@@ -1,4 +1,11 @@
-import type { Capability } from "../../../bff/capabilities/registry";
+import {
+  DEVICE_ONLY_REASON,
+  LOCAL_EVICTION_REASON,
+  LOCAL_SESSION_ONLY_REASON,
+  groupCapabilities,
+  type Capability,
+} from "../../../bff/capabilities/registry";
+import { HOST_POLICY_PREFIX, blockedReason } from "../../../lib/blockedReason";
 import type { ConnectorListItem, ConnectorPreset, StudioConfig, StudioError } from "../../../types";
 import { FailurePanel } from "../../FailurePanel";
 import { StatusDot } from "../../status/StatusDot";
@@ -23,6 +30,30 @@ const AREA_LABELS: Record<ConnectorPreset["area"], string> = {
 };
 
 type Reach = boolean | null;
+
+/**
+ * The sentence beside a capability row (#517): the one blocked-reason
+ * vocabulary, unless the probe already composed a more specific cause.
+ * The session-only store (#519), the eviction risk on an otherwise durable
+ * store, the host-policy refusal naming its origin (#1295), the device-only
+ * endpoint, and the downloadable browser-model setup reason (#801) each carry
+ * a fact the generic per-capability sentence does not, so those pass through
+ * verbatim. Any other probe detail is raw and stays hidden behind the generic
+ * sentence.
+ */
+function specificReason(capability: Capability): string | null {
+  const reason = capability.reason;
+  if (
+    (capability.status === "downloadable" && reason !== undefined) ||
+    reason === LOCAL_SESSION_ONLY_REASON ||
+    reason === LOCAL_EVICTION_REASON ||
+    reason?.startsWith(HOST_POLICY_PREFIX) ||
+    reason?.startsWith(DEVICE_ONLY_REASON)
+  ) {
+    return reason;
+  }
+  return null;
+}
 
 interface ConnectionsSectionProps {
   settings: StudioConfig;
@@ -137,37 +168,50 @@ export function ConnectionsSection({
       </p>
 
       <h3 className="settings__title">Capabilities</h3>
-      <ul className="connection-list">
-        {capabilities.map((capability) => {
-          const isSidecarOptional = capability.id.startsWith("sidecar-");
-          const tone =
-            capability.status === "available"
-              ? "ok"
-              : capability.status === "unknown" || isSidecarOptional
-                ? "unknown"
-                : "warn";
-          const statusLabel =
-            capability.status === "available"
-              ? "available"
-              : capability.status === "downloadable"
-                ? "needs setup"
-                : capability.status === "unknown"
-                  ? "configured, not checked"
+      {groupCapabilities(capabilities).map((group) => (
+        <div key={group.id}>
+          <h4 className="settings__title">{group.label}</h4>
+          <ul className="connection-list">
+            {group.items.map((capability) => {
+              const isSidecarOptional = capability.id.startsWith("sidecar-");
+              const tone =
+                capability.status === "available"
+                  ? "ok"
                   : isSidecarOptional
-                    ? "optional (local service)"
-                    : "unavailable";
-          return (
-            <li key={capability.id}>
-              <StatusDot tone={tone} />
-              <span>{capability.label}</span>
-              <span className="connection-list__value">
-                {statusLabel}
-                {capability.reason && !isSidecarOptional ? ` — ${capability.reason}` : ""}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+                    ? "unknown"
+                    : "warn";
+              const statusLabel =
+                capability.status === "available"
+                  ? "available"
+                  : capability.status === "downloadable"
+                    ? "needs setup"
+                    : capability.status === "unknown"
+                      ? "configured, not checked"
+                      : isSidecarOptional
+                        ? "optional (local service)"
+                        : "unavailable";
+              const rowSpecificReason = specificReason(capability);
+              const explanation =
+                rowSpecificReason ??
+                (capability.status === "unavailable"
+                  ? blockedReason(capability.id).sentence
+                  : null);
+              return (
+                <li key={capability.id}>
+                  <StatusDot tone={tone} />
+                  <span>{capability.label}</span>
+                  <span className="connection-list__value">
+                    {statusLabel}
+                    {explanation !== null ? (
+                      <span className="connection-list__blocked"> — {explanation}</span>
+                    ) : null}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
 
       {sidecarKnown === false ? (
         <p className="muted">

@@ -19,8 +19,6 @@ export type CapabilityId =
   | "sidecar-mcp"
   | "sidecar-import";
 
-export type CapabilityGroup = "local" | "model" | "sidecar";
-
 /**
  * `downloadable` is a setup state, not an available one: the browser offers the
  * model but it is not ready to answer yet. It must never render as available
@@ -34,40 +32,28 @@ export interface CapabilityDefinition {
   id: CapabilityId;
   label: string;
   description: string;
-  group: CapabilityGroup;
+  /** The same three groups the Studio uses everywhere (#517). */
+  group: "device" | "model" | "sidecar";
 }
-
-/** The ids in stable order. Every host reports them in this order. */
-export const CAPABILITY_IDS: CapabilityId[] = [
-  "local-data",
-  "local-memory",
-  "deterministic-assistant",
-  "browser-model",
-  "endpoint-model",
-  "sidecar-llm",
-  "sidecar-connectors",
-  "sidecar-mcp",
-  "sidecar-import",
-];
 
 export const CAPABILITY_CATALOG: CapabilityDefinition[] = [
   {
     id: "local-data",
     label: "Local canvas data",
     description: "Jobs, steps, and outcomes stored in your browser.",
-    group: "local",
+    group: "device",
   },
   {
     id: "local-memory",
     label: "Local memory and conversations",
     description: "Observations, conversation history, and context stored locally.",
-    group: "local",
+    group: "device",
   },
   {
     id: "deterministic-assistant",
     label: "Deterministic assistant",
     description: "Answers about your canvas and updates it without a model.",
-    group: "local",
+    group: "device",
   },
   {
     id: "browser-model",
@@ -85,7 +71,7 @@ export const CAPABILITY_CATALOG: CapabilityDefinition[] = [
     id: "sidecar-llm",
     label: "Sidecar model proxy",
     description: "Streams model responses through the local Python sidecar.",
-    group: "model",
+    group: "sidecar",
   },
   {
     id: "sidecar-connectors",

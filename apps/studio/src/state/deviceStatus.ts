@@ -1,7 +1,12 @@
 import { useMemo } from "react";
 
-import type { Capability, CapabilityId } from "../bff/capabilities/registry";
-import { CAPABILITY_CATALOG, type CapabilityGroup } from "../bff/capabilities/catalog";
+import {
+  capabilityGroup,
+  type Capability,
+  type CapabilityGroup,
+  type CapabilityId,
+} from "../bff/capabilities/registry";
+import { CAPABILITY_CATALOG } from "../bff/capabilities/catalog";
 import { useStudio } from "./StudioContext";
 
 /**
@@ -21,12 +26,12 @@ export interface DeviceStatus {
 }
 
 function idsInGroup(group: CapabilityGroup): CapabilityId[] {
-  return CAPABILITY_CATALOG.filter((definition) => definition.group === group).map(
+  return CAPABILITY_CATALOG.filter((definition) => capabilityGroup(definition.id) === group).map(
     (definition) => definition.id,
   );
 }
 
-const LOCAL_IDS = idsInGroup("local");
+const LOCAL_IDS = idsInGroup("device");
 const MODEL_IDS = idsInGroup("model");
 const SIDECAR_IDS = idsInGroup("sidecar");
 

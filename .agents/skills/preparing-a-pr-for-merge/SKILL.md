@@ -82,9 +82,9 @@ Run the failing job's own command from `.github/workflows/ci.yml`:
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
-uv run mypy apps brand packages
+uv run mypy apps brand packages scripts
 uv run python scripts/doc_check.py
-uv run bandit -c pyproject.toml -r apps packages
+uv run bandit -c pyproject.toml -r apps packages scripts
 uv run pytest --cov   # --cov applies the 89% floor in pyproject.toml
 npm --prefix apps/studio run lint
 npm --prefix apps/studio run typecheck
