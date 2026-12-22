@@ -216,6 +216,8 @@ def test_invalid_evidence_and_segment_updates_raise_validation_error_both_backen
         stored_segment = repo.get_segment("seg-1")
         assert stored_segment is not None
         assert stored_segment.confidence == 0.5
+
+
 def test_update_customer_outcome_raises_for_invalid_update(tmp_path) -> None:
     repo = SQLiteRepository(str(tmp_path / "odi.db"))
     repo.add_customer_outcome(_customer_outcome("job-1"))
