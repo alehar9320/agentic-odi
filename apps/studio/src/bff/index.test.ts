@@ -256,6 +256,62 @@ describe("StudioBff workspace export/import", () => {
     expect((await fresh.store.listJobs()).map((j) => j.id)).toEqual([job.id]);
   });
 
+  it("rejects malformed alternatives or alternative_links without wiping the workspace", async () => {
+    const bff = makeBff();
+    const job = await bff.data.createJob({ name: "Keep me" });
+    const outcome = await bff.data.addOutcome({
+      job_id: job.id,
+      statement: "Minimize errors",
+      importance: 8,
+      satisfaction: 3,
+    });
+    const alternative = await bff.alternatives.add({
+      job_id: job.id,
+      name: "Manual checklist",
+      kind: "manual",
+      source_kind: "customer",
+    });
+    await bff.alternatives.link(outcome.id!, {
+      alternative_id: alternative.id!,
+      adequacy: 3,
+    });
+
+    const base = JSON.parse(await bff.exportWorkspace());
+
+    const nonArrayAlternatives = { ...base, alternatives: "bad" };
+    await expect(bff.importWorkspace(JSON.stringify(nonArrayAlternatives))).rejects.toThrow(
+      /alternatives must be an array/i,
+    );
+
+    const missingAltId = {
+      ...base,
+      alternatives: [{ ...base.alternatives[0], id: "" }],
+    };
+    await expect(bff.importWorkspace(JSON.stringify(missingAltId))).rejects.toThrow(
+      /alternatives record must carry a string id/i,
+    );
+
+    const missingLinkKey = {
+      ...base,
+      alternative_links: [{ ...base.alternative_links[0], alternative_id: "" }],
+    };
+    await expect(bff.importWorkspace(JSON.stringify(missingLinkKey))).rejects.toThrow(
+      /alternative_links record must carry string outcome_id and alternative_id/i,
+    );
+
+    const badLinkSeq = {
+      ...base,
+      alternative_links: [{ ...base.alternative_links[0], seq: "not-a-number" }],
+    };
+    await expect(bff.importWorkspace(JSON.stringify(badLinkSeq))).rejects.toThrow(
+      /alternative_links record must carry a numeric seq/i,
+    );
+
+    expect((await bff.store.listJobs()).map((j) => j.id)).toEqual([job.id]);
+    expect((await bff.alternatives.list(job.id)).map((a) => a.id)).toEqual([alternative.id]);
+    expect(await bff.alternatives.outcomeAlternatives(outcome.id!)).toHaveLength(1);
+  });
+
   it("importFromSidecar returns false when local already has data", async () => {
     const bff = makeBff();
     await bff.data.createJob({ name: "Existing" });

@@ -681,6 +681,8 @@ export class IndexedDbLocalStore implements LocalStore {
         snapshot.conversations,
         snapshot.turns,
         snapshot.score_snapshots ?? [],
+        snapshot.alternatives ?? [],
+        snapshot.alternative_links ?? [],
       ]) {
         for (const record of records) structuredClone(record);
       }

@@ -475,11 +475,68 @@ describe("IndexedDbLocalStore", () => {
     });
     const snapshot = await store.snapshot();
     delete snapshot.evidence;
+    delete snapshot.alternatives;
+    delete snapshot.alternative_links;
 
     await store.restore(snapshot);
 
     expect((await store.listJobs()).map((j) => j.id)).toEqual(["keep-1"]);
     expect(await store.listEvidence()).toEqual([]);
+    expect(await store.listAlternatives()).toEqual([]);
+    expect(await store.listAlternativeLinks()).toEqual([]);
+    store.close();
+  });
+
+  it("rejects malformed or unclonable alternatives and alternative_links without wiping rows", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "keep-1",
+      name: "Keep me",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    await store.putAlternative({
+      id: "alt-keep",
+      job_id: "keep-1",
+      name: "Existing alternative",
+      kind: "manual",
+      notes: null,
+      source_kind: "customer",
+      seq: 2,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    await store.putAlternativeLink({
+      outcome_id: "o-keep",
+      alternative_id: "alt-keep",
+      adequacy: 4,
+      usage_n: null,
+      note: null,
+      seq: 3,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+
+    const base = await store.snapshot();
+    await expect(
+      store.restore({
+        ...base,
+        alternative_links: [{ outcome_id: "o-1", adequacy: 3, seq: 1 }],
+      } as never),
+    ).rejects.toThrow(/alternative_links/);
+
+    await expect(
+      store.restore({
+        ...base,
+        alternatives: [{ ...base.alternatives![0], fn: () => 1 }],
+      } as never),
+    ).rejects.toThrow();
+
+    expect((await store.listJobs()).map((j) => j.id)).toEqual(["keep-1"]);
+    expect((await store.listAlternatives()).map((a) => a.id)).toEqual(["alt-keep"]);
+    expect((await store.listAlternativeLinks()).map((l) => l.alternative_id)).toEqual(["alt-keep"]);
     store.close();
   });
 
