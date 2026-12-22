@@ -16,6 +16,11 @@ The Studio runs three ways locally, plus a hosted deployment. All of them serve
 the same SPA, which talks only to the sidecar on `http://127.0.0.1:8100` — the
 SPA never contacts MCP or the LLM directly.
 
+An installed desktop build reaches the sidecar directly: both Python sidecars
+ship frozen inside the app bundle, and the shell prefers them over the `uv`
+development path, so a downloaded `.dmg`/`.deb`/`.msi` serves live data with no
+repository checkout. See [installation](installation.md).
+
 ## Architecture
 
 ```text
@@ -1125,9 +1130,12 @@ decorations, fullscreen, and visibility stay the shell's business, and a stale
 > ```
 >
 > The Tauri CLI ships as the `@tauri-apps/cli` npm dev dependency
-> (`npm --prefix apps/studio run tauri`). The sidecar is launched with
-> `uv run python -m …` from the repository root; if the app cannot locate the
-> repo root, set `AGENTIC_ODI_REPO_ROOT`.
+> (`npm --prefix apps/studio run tauri`). The shell looks for sidecars in one
+> order: the frozen binaries bundled under `resources/sidecars/<target-triple>/`,
+> then `AGENTIC_ODI_REPO_ROOT`, then a repo walk from the cwd, then standalone.
+> Bundled mode sets `AGENTIC_ODI_DB` and `AGENTIC_ODI_STUDIO_DB` under the OS
+> app-data directory, and a missing or half-bundled set logs and falls back
+> rather than faking health.
 
 ## Desktop signing & updater secrets
 
