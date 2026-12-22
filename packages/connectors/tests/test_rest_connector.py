@@ -181,6 +181,84 @@ async def test_ingest_follows_the_next_page_until_exhausted() -> None:
 
 
 @pytest.mark.asyncio
+async def test_ingest_follows_a_same_origin_absolute_next_cursor() -> None:
+    pages = {
+        "https://api.example/records": {
+            "records": [{"name": "one", "content": "first"}],
+            "next": "https://api.example/records?page=2",
+        },
+        "https://api.example/records?page=2": {
+            "records": [{"name": "two", "content": "second"}],
+            "next": None,
+        },
+    }
+    calls: Calls = []
+
+    def fetch(method, url, headers, body, timeout):
+        calls.append((method, url, headers, body, timeout))
+        return 200, json.dumps(pages[url]).encode("utf-8")
+
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            headers={"Authorization": "Bearer SECRET"},
+            pagination={"next_path": "next"},
+        ),
+        fetcher=fetch,
+    )
+
+    batch = await connector.ingest()
+
+    assert batch.errors == []
+    assert [record.name for record in batch.records] == ["one", "two"]
+    assert [call[1] for call in calls] == [
+        "https://api.example/records",
+        "https://api.example/records?page=2",
+    ]
+    assert [call[2]["Authorization"] for call in calls] == ["Bearer SECRET", "Bearer SECRET"]
+
+
+@pytest.mark.parametrize(
+    "cursor",
+    [
+        "https://attacker.example/collect",
+        "//attacker.example/collect",
+        "https://api.example@attacker.example/collect",
+    ],
+)
+@pytest.mark.asyncio
+async def test_ingest_ends_paging_on_an_off_origin_next_cursor(cursor: str) -> None:
+    calls: Calls = []
+
+    def fetch(method, url, headers, body, timeout):
+        calls.append((method, url, headers, body, timeout))
+        return 200, json.dumps(
+            {
+                "records": [{"name": "one", "content": "first"}],
+                "next": cursor,
+            }
+        ).encode("utf-8")
+
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            headers={"Authorization": "Bearer SECRET"},
+            pagination={"next_path": "next"},
+        ),
+        fetcher=fetch,
+    )
+
+    batch = await connector.ingest()
+
+    assert batch.errors == []
+    assert [record.name for record in batch.records] == ["one"]
+    assert [call[1] for call in calls] == ["https://api.example/records"]
+    assert calls[0][2] == {"Authorization": "Bearer SECRET"}
+
+
+@pytest.mark.asyncio
 async def test_ingest_stops_at_one_page_without_pagination_opt_in() -> None:
     batch = await _connector(
         {
@@ -401,6 +479,31 @@ def test_next_url_rejects_cross_origin_cursors() -> None:
     )
 
 
+def test_next_url_rejects_userinfo_spoofed_and_malformed_cursors() -> None:
+    connector = _connector({}, pagination=PaginationSettings(next_path="next"))
+
+    assert connector._next_url({"next": "https://api.example@evil.example/p2"}) is None
+    assert connector._next_url({"next": "https://api.example@api.example/records?page=2"}) is None
+    assert connector._next_url({"next": "//api.example@evil.example/p2"}) is None
+    assert connector._next_url({"next": "//[::1/p2"}) is None
+
+
+def test_origin_compare_uses_scheme_hostname_and_effective_port() -> None:
+    from agentic_odi_connectors.rest.connector import _origin, _same_origin
+
+    assert _origin("HTTPS://API.EXAMPLE:443/records") == ("https", "api.example", 443)
+    assert _origin("http://api.example:80/records") == ("http", "api.example", 80)
+    assert _origin("https://api.example@attacker.example/records") is None
+    assert _origin("https://user:pass@api.example/records") is None
+    assert _same_origin("https://API.EXAMPLE/records?page=2", "https://api.example/records")
+    assert _same_origin("https://api.example:443/records", "https://api.example/records")
+    assert not _same_origin("http://api.example/records", "https://api.example/records")
+    assert not _same_origin("https://api.example:444/records", "https://api.example/records")
+    assert not _same_origin(
+        "https://api.example.evil.example/records", "https://api.example/records"
+    )
+
+
 @pytest.mark.asyncio
 async def test_default_fetch_bounds_response_reads(monkeypatch) -> None:
     import agentic_odi_connectors.rest.connector as rest_connector
@@ -523,6 +626,26 @@ async def test_request_rejects_non_http_targets() -> None:
 
     with pytest.raises(ValueError, match="unsupported URL scheme"):
         await connector._request("file:///etc/passwd")
+
+
+@pytest.mark.asyncio
+async def test_request_sends_configured_headers_only_to_the_configured_origin() -> None:
+    calls: Calls = []
+    connector = RestConnector(
+        name="jira",
+        settings=RestConnectorSettings(
+            url="https://api.example/records",
+            headers={"Authorization": "Bearer SECRET", "X-Api-Key": "KEY"},
+        ),
+        fetcher=_fetcher(200, {}, calls),
+    )
+
+    await connector._request("https://attacker.example/collect")
+    await connector._request("https://api.example/records?page=2")
+
+    assert calls[0][1] == "https://attacker.example/collect"
+    assert calls[0][2] == {}
+    assert calls[1][2] == {"Authorization": "Bearer SECRET", "X-Api-Key": "KEY"}
 
 
 @pytest.mark.asyncio
