@@ -485,6 +485,11 @@
     "needs_consent": false
   },
   {
+    "name": "list_study_usage",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
     "name": "list_theme_rollups",
     "effect": "read",
     "needs_consent": false
