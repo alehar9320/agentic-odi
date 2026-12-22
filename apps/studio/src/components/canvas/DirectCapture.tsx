@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 
 import { asStudioError } from "../../api/studioApi";
 import { formatOpportunityScore, isUnderserved, opportunityScore } from "../../lib/odi";
+import { useCanvasState, useCanvasActions } from "../../state/canvas/CanvasContext";
 import { useStudio } from "../../state/StudioContext";
 import type { StudioError } from "../../types";
 import { FailurePanel } from "../FailurePanel";
@@ -10,7 +11,9 @@ import { FailurePanel } from "../FailurePanel";
 type FailureField = "statement" | "range" | "form";
 
 export function DirectCapture() {
-  const { canvas, createJob, queueCapture, queuedCaptures, failedCaptures } = useStudio();
+  const { canvas } = useCanvasState();
+  const { createJob } = useCanvasActions();
+  const { queueCapture, queuedCaptures, failedCaptures } = useStudio();
   const jobs = canvas?.jobs ?? [];
 
   const [jobId, setJobId] = useState<string | null>(null);

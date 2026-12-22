@@ -35,13 +35,13 @@ test.describe("mobile first-impression layout", () => {
       expect(startersBox!.height).toBeLessThanOrEqual(60);
       expect(shellBox!.height).toBeGreaterThan(startersBox!.height);
 
-      // Every starter pill stays single-line.
-      const pills = page.locator(".composer__starters .suggestion--pill");
-      await expect(pills).toHaveCount(3);
+      // Every starter card stays single-line in the compact mobile rail.
+      const cards = page.locator(".composer__starters .suggestion--card");
+      await expect(cards).toHaveCount(3);
       for (let i = 0; i < 3; i += 1) {
-        const pillBox = await pills.nth(i).boundingBox();
-        expect(pillBox).not.toBeNull();
-        expect(pillBox!.height).toBeLessThanOrEqual(44);
+        const cardBox = await cards.nth(i).boundingBox();
+        expect(cardBox).not.toBeNull();
+        expect(cardBox!.height).toBeLessThanOrEqual(44);
       }
     });
   }

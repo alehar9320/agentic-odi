@@ -59,6 +59,52 @@ describe("StudioBff queued writes (#523)", () => {
     expect(records.every((record) => record.entity === "job")).toBe(true);
     expect(records.every((record) => record.local_id === job.id)).toBe(true);
   });
+
+  it("queues a promoted job and a promoted outcome plus dependent evidence link", async () => {
+    const bff = makeBff();
+    const job = await bff.createJob({ name: "Deploy" });
+    const ev1 = await bff.addEvidence({
+      source_name: "Call",
+      name: "Quote 1",
+      content: "Rotating secrets takes forever.",
+      job_id: job.id,
+    });
+    const ev2 = await bff.addEvidence({
+      source_name: "Call",
+      name: "Quote 2",
+      content: "Deploy pipelines flake often.",
+      job_id: job.id,
+    });
+    await bff.store.clearOutbox();
+
+    const jobPromo = await bff.promoteEvidence(ev1.id, { target: "job", name: "Rotate secrets" });
+    const outcomePromo = await bff.promoteEvidence(ev2.id, {
+      target: "outcome",
+      importance: 8,
+      satisfaction: 3,
+    });
+
+    const records = await bff.listOutbox();
+    const jobCreate = records.find((r) => r.entity === "job" && r.kind === "create");
+    const outcomeCreate = records.find((r) => r.entity === "outcome" && r.kind === "create");
+    const evidenceUpdate = records.find((r) => r.entity === "evidence" && r.kind === "update");
+
+    expect(jobCreate?.local_id).toBe(jobPromo.result.id);
+    expect(outcomeCreate?.local_id).toBe(outcomePromo.result.id);
+    expect(evidenceUpdate?.local_id).toBe(ev2.id);
+    expect(evidenceUpdate?.payload).toEqual({ outcome_id: outcomePromo.result.id });
+    expect(evidenceUpdate?.depends_on).toEqual([outcomeCreate?.id]);
+
+    // Repeating non-forced promotion on the already-linked quote creates no duplicate outbox entries.
+    await bff.store.clearOutbox();
+    const repeat = await bff.promoteEvidence(ev2.id, {
+      target: "outcome",
+      importance: 9,
+      satisfaction: 2,
+    });
+    expect(repeat.result.id).toBe(outcomePromo.result.id);
+    expect(await bff.listOutbox()).toEqual([]);
+  });
 });
 
 describe("StudioBff workspace export/import", () => {
@@ -184,60 +230,43 @@ describe("StudioBff workspace export/import", () => {
 });
 
 describe("StudioBff capture queue", () => {
-  it("queues a capture and counts it until it syncs", async () => {
+  it("queues a capture through the shared write path and counts it until it syncs", async () => {
     const bff = makeBff();
     const job = await bff.data.createJob({ name: "Ship a service" });
 
-    const queued = await bff.queueCapture({
+    await bff.addOutcome({
       job_id: job.id!,
       statement: "Minimize the time it takes to ship",
       importance: 8,
       satisfaction: 3,
     });
-    expect(queued.pending).toBe(true);
     expect(await bff.countQueuedCaptures()).toBe(1);
     expect((await bff.listQueuedCaptures()).map((o) => o.statement)).toEqual([
       "Minimize the time it takes to ship",
     ]);
   });
 
-  it("replays each capture at most once across a losing second call", async () => {
-    const bff = makeBff();
-    const job = await bff.data.createJob({ name: "Ship a service" });
-    await bff.queueCapture({
-      job_id: job.id!,
-      statement: "Minimize the time it takes to ship",
-      importance: 8,
-      satisfaction: 3,
-    });
-
-    const keys: string[] = [];
-    const send = (record: { id: string }) => {
-      keys.push(record.id);
-    };
-    await bff.replayCaptures(send);
-    await bff.replayCaptures(send);
-
-    expect(keys).toHaveLength(1);
-    expect(await bff.countQueuedCaptures()).toBe(0);
-  });
-
   it("keeps a refused capture and surfaces it instead of dropping it", async () => {
     const bff = makeBff();
     const job = await bff.data.createJob({ name: "Ship a service" });
-    const queued = await bff.queueCapture({
+    await bff.addOutcome({
       job_id: job.id!,
       statement: "Minimize the time it takes to ship",
       importance: 8,
       satisfaction: 3,
     });
-
-    await bff.failQueuedCapture(queued.id!, "The sidecar refused this capture.");
+    const record = (await bff.store.listOutbox()).find((item) => item.entity === "outcome");
+    expect(record).toBeDefined();
+    await bff.store.putOutbox({
+      ...record!,
+      state: "failed",
+      last_error: "The sidecar refused this capture.",
+    });
 
     expect(await bff.countQueuedCaptures()).toBe(0);
     expect(await bff.listFailedCaptures()).toHaveLength(1);
     // The record is kept, not deleted: nothing is silently dropped.
-    expect(await bff.store.getOutbox(queued.id!)).toMatchObject({
+    expect(await bff.store.getOutbox(record!.id)).toMatchObject({
       state: "failed",
       last_error: "The sidecar refused this capture.",
     });
@@ -246,15 +275,16 @@ describe("StudioBff capture queue", () => {
   it("drops a queued capture the person no longer wants", async () => {
     const bff = makeBff();
     const job = await bff.data.createJob({ name: "Ship a service" });
-    const queued = await bff.queueCapture({
+    await bff.addOutcome({
       job_id: job.id!,
       statement: "Minimize the time it takes to ship",
       importance: 8,
       satisfaction: 3,
     });
+    const queued = await bff.listQueuedCaptures();
 
-    await bff.discardQueuedCapture(queued.id!);
+    await bff.discardQueuedCapture(queued[0].id!);
     expect(await bff.countQueuedCaptures()).toBe(0);
-    await expect(bff.discardQueuedCapture(queued.id!)).rejects.toThrow();
+    await expect(bff.discardQueuedCapture(queued[0].id!)).rejects.toThrow();
   });
 });

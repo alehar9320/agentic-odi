@@ -406,10 +406,15 @@ CREATE TABLE IF NOT EXISTS shares (
 
 CREATE INDEX IF NOT EXISTS shares_by_hash ON shares(token_hash);
 
-CREATE TABLE IF NOT EXISTS outcome_idempotency (
-    key TEXT PRIMARY KEY,
-    outcome TEXT NOT NULL,
-    created_at TEXT NOT NULL
+CREATE TABLE IF NOT EXISTS idempotency_receipts (
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    status_code INTEGER NOT NULL,
+    body BLOB NOT NULL,
+    headers TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (method, path, idempotency_key)
 );
 """
 
@@ -446,17 +451,6 @@ def _studio_migration_2(connection: sqlite3.Connection) -> None:
     )
 
 
-def _studio_migration_3(connection: sqlite3.Connection) -> None:
-    """Remember the outcome a capture key already stored, so a replay is a read."""
-    connection.execute(
-        "CREATE TABLE IF NOT EXISTS outcome_idempotency (\n"
-        "    key TEXT PRIMARY KEY,\n"
-        "    outcome TEXT NOT NULL,\n"
-        "    created_at TEXT NOT NULL\n"
-        ")"
-    )
-
-
 #: Every step for ``studio.db``, keyed by the version it produces. The runner in
 #: ``agentic_odi_core.migrations`` applies the steps newer than the file records.
 STUDIO_MIGRATIONS: tuple[Migration, ...] = (
@@ -464,11 +458,6 @@ STUDIO_MIGRATIONS: tuple[Migration, ...] = (
         1, "Add head_id, message_id, parent_id, and observation subjects.", _studio_migration_1
     ),
     Migration(2, "Index turns by conversation and message id.", _studio_migration_2),
-    Migration(
-        3,
-        "Remember a capture's idempotency key with the outcome it stored.",
-        _studio_migration_3,
-    ),
 )
 
 
@@ -1276,38 +1265,14 @@ class StudioMemory:
             self._connection.execute("DELETE FROM observations")
             self._connection.execute("DELETE FROM theses")
             self._connection.execute("DELETE FROM conversations")
-            self._connection.execute("DELETE FROM outcome_idempotency")
-
-    # -- capture idempotency -----------------------------------------------
-
-    def get_idempotent_outcome(self, key: str) -> dict[str, Any] | None:
-        """The outcome a capture key already stored, or ``None`` if it is new.
-
-        A replayed capture carries the key minted at capture time, so a request
-        whose response was lost is a read of what the first request stored —
-        never a second outcome.
-        """
-        with self._lock:
-            row = self._connection.execute(
-                "SELECT outcome FROM outcome_idempotency WHERE key = ?", (key,)
-            ).fetchone()
-        if row is None:
-            return None
-        try:
-            stored = json.loads(row["outcome"])
-        except (TypeError, ValueError):
-            # A damaged row must not turn a capture into a 500: fall through and
-            # let the request store its outcome again.
-            return None
-        return stored if isinstance(stored, dict) else None
-
-    def remember_idempotent_outcome(self, key: str, outcome: dict[str, Any]) -> None:
-        """Keep the first outcome stored for ``key``; a later store is ignored."""
-        with self._lock, self._connection:
+            # Forget everything means everything: the standing brief (else
+            # re-injected into chat context) and every share link (else a
+            # forgotten workspace stays reachable by token) go too.
+            self._connection.execute("DELETE FROM brief")
+            self._connection.execute("DELETE FROM shares")
             self._connection.execute(
-                "INSERT OR IGNORE INTO outcome_idempotency (key, outcome, created_at) "
-                "VALUES (?, ?, ?)",
-                (key, json.dumps(outcome, sort_keys=True), _now()),
+                "DELETE FROM studio_preferences WHERE key = ?",
+                ("active_conversation_id",),
             )
 
     # -- shares ------------------------------------------------------------
@@ -1418,6 +1383,46 @@ class StudioMemory:
             "Suggested items are your working guesses and may be wrong.\n" + "\n".join(lines)
         )
         return block[:MAX_CONTEXT_CHARS]
+
+    # -- idempotency receipts -----------------------------------------------
+
+    def get_idempotency_receipt(
+        self, method: str, path: str, key: str
+    ) -> tuple[int, bytes, dict[str, str]] | None:
+        """Return a stored successful response for ``(method, path, key)``, if any."""
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT status_code, body, headers FROM idempotency_receipts "
+                "WHERE method = ? AND path = ? AND idempotency_key = ?",
+                (method, path, key),
+            ).fetchone()
+            if row is None:
+                return None
+            raw_headers = json.loads(row["headers"])
+            headers = (
+                {str(k): str(v) for k, v in raw_headers.items()}
+                if isinstance(raw_headers, dict)
+                else {}
+            )
+            return int(row["status_code"]), bytes(row["body"]), headers
+
+    def put_idempotency_receipt(
+        self,
+        method: str,
+        path: str,
+        key: str,
+        status_code: int,
+        body: bytes,
+        headers: dict[str, str],
+    ) -> None:
+        """Persist a successful response so retries replay it across restarts."""
+        with self._lock, self._connection:
+            self._connection.execute(
+                "INSERT OR IGNORE INTO idempotency_receipts "
+                "(method, path, idempotency_key, status_code, body, headers, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (method, path, key, status_code, body, json.dumps(headers), _now()),
+            )
 
     # -- row mapping -------------------------------------------------------
 

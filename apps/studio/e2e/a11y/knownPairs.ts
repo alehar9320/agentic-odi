@@ -6,8 +6,13 @@ import type { KnownPair } from "../../src/test/contrast";
  * These are the failures the browser walker finds today. They are token-level
  * problems, and every entry names the issue that owns the fix. #542 ("Measure
  * every token pair, then fix the tokens that fail AA") landed the token
- * corrections for the pairs it owned, so those entries are gone; what remains
- * is the opportunity matrix's own canvas fills, which #335 owns.
+ * corrections for the pairs it owned, so those entries are gone. The two
+ * remaining #335 pairs (the opportunity matrix's SVG axis labels and captions
+ * reading --text/--muted over the chart's own fill) are gone too: the
+ * landscape redesign replaced those SVG `<text>` labels with HTML ticks, so
+ * the walker no longer observes either pair and the ratchet requires their
+ * removal. The list is therefore empty until a new known failure is recorded
+ * here with its owning issue.
  *
  * This is a ratchet, not a licence:
  *
@@ -20,22 +25,4 @@ import type { KnownPair } from "../../src/test/contrast";
  * A pair is keyed by theme, the two colours, and the threshold — not by screen
  * — because one token pair usually appears on several screens.
  */
-export const KNOWN_PAIRS: KnownPair[] = [
-  // The opportunity matrix draws its own fills; #335 owns those canvas colours.
-  {
-    theme: "light",
-    foreground: "rgb(21, 23, 28)",
-    background: "rgb(109, 110, 113)",
-    required: 4.5,
-    issue: 335,
-    note: "The matrix's SVG axis labels read --text over the chart's own fill",
-  },
-  {
-    theme: "light",
-    foreground: "rgb(86, 93, 107)",
-    background: "rgb(109, 110, 113)",
-    required: 4.5,
-    issue: 335,
-    note: "The matrix's axis captions read --muted over the chart's own fill",
-  },
-];
+export const KNOWN_PAIRS: KnownPair[] = [];
