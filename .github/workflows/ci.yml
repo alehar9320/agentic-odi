@@ -928,6 +928,10 @@ jobs:
         working-directory: apps/studio
         run: npm ci
 
+      - name: Install test tooling
+        working-directory: apps/studio
+        run: npm run install:test-tooling
+
       - name: Build the Studio
         working-directory: apps/studio
         run: npm run build

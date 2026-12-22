@@ -244,6 +244,10 @@ jobs:
         run: npm ci
         working-directory: apps/studio
 
+      - name: Install Tauri CLI
+        run: npm run install:test-tooling -- --only=tauri
+        working-directory: apps/studio
+
       - name: Build the app and dmg bundles
         working-directory: apps/studio
         run: npx tauri build --target aarch64-apple-darwin --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
@@ -343,6 +347,10 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+        working-directory: apps/studio
+
+      - name: Install Tauri CLI
+        run: npm run install:test-tooling -- --only=tauri
         working-directory: apps/studio
 
       - uses: ./.github/actions/setup
