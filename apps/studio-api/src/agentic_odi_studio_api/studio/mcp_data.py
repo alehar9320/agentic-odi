@@ -161,7 +161,9 @@ async def fetch_canvas(mcp_url: str) -> dict[str, Any]:
                     job_warnings.append(msg)
                 return job_steps, job_outcomes, job_warnings
 
-            fetched = await asyncio.gather(*(_fetch_for_job(job) for job in jobs if job.get("id")))
+            fetched = await asyncio.gather(
+                *(_fetch_for_job(job) for job in jobs if isinstance(job, dict) and job.get("id"))
+            )
             for job_steps, job_outcomes, job_warnings in fetched:
                 steps.extend(job_steps)
                 outcomes.extend(job_outcomes)

@@ -918,6 +918,7 @@ async def get_steps(
             *(
                 call_mcp_tool(target, ToolName.GET_JOB_MAP.value, {"job_id": job["id"]})
                 for job in job_list
+                if isinstance(job, dict) and job.get("id")
             )
         )
         steps: list[Any] = []

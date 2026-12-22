@@ -578,3 +578,24 @@ def test_fetch_canvas_fetches_jobs_concurrently_and_parses_scheduled_work(monkey
     assert max_in_flight > 1
     assert reachable_threads
     assert all(t != main_thread for t in reachable_threads)
+
+
+def test_fetch_canvas_skips_non_object_job_entries(monkeypatch) -> None:
+    _FakeClient.calls = []
+    _FakeClient.error = None
+    _FakeClient.payloads = {
+        "get_jobs": json.dumps([{"id": "j1"}, None, "bad", {"id": ""}]),
+        "get_job_map": json.dumps([{"id": "s1"}]),
+        "get_outcomes": json.dumps([{"id": "o1"}]),
+        "list_scheduled_work": "[]",
+        "list_evidence": "[]",
+    }
+    monkeypatch.setattr(mcp_data, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeClient)
+
+    payload = asyncio.run(mcp_data.fetch_canvas("http://mcp"))
+
+    assert payload["provenance"]["kind"] == "live"
+    assert [s["id"] for s in payload["steps"]] == ["s1"]
+    assert [o["id"] for o in payload["outcomes"]] == ["o1"]
+    assert not any("MCP hydration error" in w for w in payload["warnings"])

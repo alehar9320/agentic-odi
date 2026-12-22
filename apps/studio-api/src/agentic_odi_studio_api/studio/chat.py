@@ -1282,6 +1282,16 @@ async def _turn_frames(
                                 timeout=MCP_TOOL_CALL_TIMEOUT_S,
                             )
                             result_str = tool_result_text(result)
+                        except TimeoutError:
+                            result_str = (
+                                f"Error calling {name}: timed out after "
+                                f"{MCP_TOOL_CALL_TIMEOUT_S:g}s"
+                            )
+                            counters["tool_errors"] += 1
+                            canvas_dirty = canvas_dirty or is_mutating_tool(name)
+                            yield frame(
+                                "tool", {"name": name, "status": "error", "preview": result_str}
+                            )
                         except Exception as exc:  # noqa: BLE001
                             result_str = f"Error calling {name}: {exc}"
                             counters["tool_errors"] += 1
