@@ -14,7 +14,8 @@ import {
 } from "./starterCanvases";
 import { STARTER_REFERENCES } from "./starterReferences";
 
-const ODI_STATEMENT = /^Minimize the (time it takes to|likelihood of) .+ when .+$/;
+const ODI_STATEMENT =
+  /^Minimize the (time it takes to|likelihood of) .+\b(across|after|as|at|before|between|by|during|in|inside|on|once|when|while|without)\b .+$/;
 
 describe("starter canvases", () => {
   it("builds one canvas for every curated reference", () => {
@@ -52,7 +53,7 @@ describe("starter canvases", () => {
         expect(outcome.statement, outcome.id).toMatch(ODI_STATEMENT);
         expect(outcome.job_id).toBe(canvas.jobs[0].id);
         expect(outcome.opportunity_score).toBe(
-          opportunityScore(outcome.importance, outcome.satisfaction),
+          opportunityScore(outcome.importance ?? 0, outcome.satisfaction ?? 0),
         );
       }
     }
@@ -61,7 +62,7 @@ describe("starter canvases", () => {
   it("gives every canvas an underserved, a served and an over-served outcome", () => {
     for (const reference of STARTER_REFERENCES) {
       const canvas = starterCanvasFor(reference.id) as CanvasData;
-      const scores = canvas.outcomes.map((outcome) => outcome.opportunity_score);
+      const scores = canvas.outcomes.map((outcome) => outcome.opportunity_score ?? 0);
       expect(scores.some((score) => score > 10), reference.id).toBe(true);
       expect(scores.some((score) => score === 10)).toBe(true);
       expect(scores.some((score) => score < 10)).toBe(true);

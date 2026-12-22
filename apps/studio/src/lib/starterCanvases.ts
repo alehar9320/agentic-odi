@@ -86,8 +86,8 @@ const CANVAS_SPECS: Record<string, CanvasSpec> = {
         measure: "likelihood",
         object: "of missing a compliance requirement",
         context: "in benefits, taxes or claims",
-        importance: 9,
-        satisfaction: 9,
+        importance: 10,
+        satisfaction: 10,
       },
       {
         measure: "time",
@@ -133,8 +133,8 @@ const CANVAS_SPECS: Record<string, CanvasSpec> = {
         measure: "likelihood",
         object: "of accepting a forged document",
         context: "when the record is pulled from the source",
-        importance: 9,
-        satisfaction: 9,
+        importance: 10,
+        satisfaction: 10,
       },
       {
         measure: "time",
@@ -180,8 +180,8 @@ const CANVAS_SPECS: Record<string, CanvasSpec> = {
         measure: "likelihood",
         object: "of a correction letter being wrong",
         context: "when the reviewer works from the current code",
-        importance: 8,
-        satisfaction: 8,
+        importance: 10,
+        satisfaction: 10,
       },
       {
         measure: "time",
@@ -227,8 +227,8 @@ const CANVAS_SPECS: Record<string, CanvasSpec> = {
         measure: "likelihood",
         object: "of losing the author's rhythm across a long piece",
         context: "when the outline is already theirs",
-        importance: 8,
-        satisfaction: 8,
+        importance: 10,
+        satisfaction: 10,
       },
       {
         measure: "time",
@@ -274,8 +274,8 @@ const CANVAS_SPECS: Record<string, CanvasSpec> = {
         measure: "likelihood",
         object: "of data leaving the customer's network",
         context: "during inference",
-        importance: 9,
-        satisfaction: 9,
+        importance: 10,
+        satisfaction: 10,
       },
       {
         measure: "time",
@@ -321,8 +321,8 @@ const CANVAS_SPECS: Record<string, CanvasSpec> = {
         measure: "likelihood",
         object: "of losing the model when the vendor changes terms",
         context: "once the weights are owned",
-        importance: 9,
-        satisfaction: 9,
+        importance: 10,
+        satisfaction: 10,
       },
       {
         measure: "time",
@@ -362,8 +362,11 @@ function stepsFor(reference: StarterReference, work: string): Step[] {
 }
 
 function statementFor(spec: OutcomeSpec): string {
-  const unit = spec.measure === "time" ? "the time it takes to" : "the likelihood of";
-  return `Minimize ${unit} ${spec.object} ${spec.context}`;
+  if (spec.measure === "likelihood") {
+    const object = spec.object.replace(/^of\s+/, "");
+    return `Minimize the likelihood of ${object} ${spec.context}`;
+  }
+  return `Minimize the time it takes to ${spec.object} ${spec.context}`;
 }
 
 function outcomesFor(reference: StarterReference, specs: OutcomeSpec[]): Outcome[] {
@@ -382,8 +385,8 @@ function evidenceFor(reference: StarterReference): Evidence[] {
   const sourceName = `YC RFS (${reference.source.batch})`;
   const rows: Array<{ name: string; content: string }> = [
     { name: "What the RFS asks for", content: `${reference.title} — ${reference.tagline}` },
-    { name: "Why it is hard today", content: reference.introAnswers.friction },
-    { name: "Who feels it", content: reference.introAnswers.customer },
+    { name: "Why it is hard today", content: reference.introAnswers.friction ?? "" },
+    { name: "Who feels it", content: reference.introAnswers.customer ?? "" },
   ];
   return rows.map((row, index) => ({
     id: `${reference.id}-E-${index + 1}`,
@@ -454,10 +457,10 @@ export function starterRecordIdsFor(referenceId: string): Array<{
   }
   return [
     ...(canvas.evidence ?? []).map((row) => ({ kind: "evidence" as const, id: row.id })),
-    ...canvas.outcomes.map((row) => ({ kind: "outcome" as const, id: row.id })),
-    ...canvas.steps.map((row) => ({ kind: "step" as const, id: row.id })),
-    ...canvas.jobs.map((row) => ({ kind: "job" as const, id: row.id })),
-  ];
+    ...canvas.outcomes.map((row) => ({ kind: "outcome" as const, id: row.id ?? "" })),
+    ...canvas.steps.map((row) => ({ kind: "step" as const, id: row.id ?? "" })),
+    ...canvas.jobs.map((row) => ({ kind: "job" as const, id: row.id ?? "" })),
+  ].filter((record) => record.id !== "");
 }
 
 /**
