@@ -362,7 +362,7 @@ class IntentStore:
 
     def insert_remote(self, events: list[Event]) -> int:
         inserted = 0
-        with self.conn:
+        with self.write_transaction():
             for event in events:
                 rowcount = self._insert_event(
                     event["event_id"],
@@ -379,9 +379,10 @@ class IntentStore:
                 # The insert was ignored: the event_id already exists. Verify
                 # the stored row the way append() does, instead of counting a
                 # dropped event as inserted. A different workspace owns the
-                # id, or the server has already sequenced this event
-                # differently - both are divergent copies, not re-deliveries.
-                # Raising inside `with self.conn` rolls the whole batch back.
+                # id, or the stored sequenced row disagrees on server_seq,
+                # event type, or payload - all are divergent copies, not
+                # re-deliveries. Raising inside write_transaction() rolls the
+                # batch back.
                 stored = self._select_event(event["event_id"])
                 if stored is None:
                     raise StoreError(f"event {event['event_id']} could not be stored")
@@ -390,18 +391,28 @@ class IntentStore:
                         f"event_id {event['event_id']} already belongs to another workspace"
                     )
                 incoming_seq = event.get("server_seq")
-                if stored[7] is not None and incoming_seq is not None and stored[7] != incoming_seq:
-                    raise ConflictError(
-                        f"event_id {event['event_id']} was already assigned "
-                        f"server_seq {stored[7]}, not {incoming_seq}"
-                    )
+                if stored[7] is not None:
+                    if incoming_seq is not None and stored[7] != incoming_seq:
+                        raise ConflictError(
+                            f"event_id {event['event_id']} was already assigned "
+                            f"server_seq {stored[7]}, not {incoming_seq}"
+                        )
+                    stored_event = self._to_event(stored)
+                    if (
+                        stored_event["type"] != event["type"]
+                        or stored_event["payload"] != event["payload"]
+                    ):
+                        raise ConflictError(
+                            f"event_id {event['event_id']} already exists with different content"
+                        )
+                    continue
                 self.conn.execute(
                     """
                     UPDATE events SET server_seq = ?
                     WHERE event_id = ? AND server_seq IS NULL AND workspace_id = ?
                     """,
                     (
-                        event.get("server_seq"),
+                        incoming_seq,
                         event["event_id"],
                         event["workspace_id"],
                     ),

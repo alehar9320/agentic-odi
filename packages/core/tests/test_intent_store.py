@@ -216,6 +216,33 @@ def test_insert_remote_rejects_a_divergent_server_seq(store: IntentStore) -> Non
     assert store.get_stream()[0]["server_seq"] == 1
 
 
+def test_insert_remote_rejects_a_divergent_payload_on_synced_event(store: IntentStore) -> None:
+    store.insert_remote([_remote("evt-a", 1, payload={"id": "job-1"})])
+    with pytest.raises(ConflictError, match="different content"):
+        store.insert_remote([_remote("evt-new", 2), _remote("evt-a", 1, payload={"id": "job-2"})])
+    stream = store.get_stream()
+    assert [event["event_id"] for event in stream] == ["evt-a"]
+    assert stream[0]["payload"] == {"id": "job-1"}
+
+
+def test_insert_remote_rejects_a_divergent_event_type_on_synced_event(store: IntentStore) -> None:
+    store.insert_remote([_remote("evt-a", 1, event_type="JOB_CREATED")])
+    with pytest.raises(ConflictError, match="different content"):
+        store.insert_remote([_remote("evt-a", 1, event_type="STEP_CREATED")])
+    assert store.get_stream()[0]["type"] == "JOB_CREATED"
+
+
+def test_insert_remote_inside_write_transaction_rolls_back_savepoint_only(
+    store: IntentStore,
+) -> None:
+    store.insert_remote([_remote("evt-a", 1)])
+    with store.write_transaction():
+        store.append("JOB_CREATED", {"id": "local-1"}, event_id="evt-local")
+        with pytest.raises(ConflictError):
+            store.insert_remote([_remote("evt-new", 2), _remote("evt-a", 9)])
+    assert [event["event_id"] for event in store.get_stream()] == ["evt-a", "evt-local"]
+
+
 def test_mark_synced_counts_only_rows_that_were_pending(store: IntentStore) -> None:
     store.append("JOB_CREATED", {"id": "job-1"}, event_id="evt-1")
     store.append("JOB_CREATED", {"id": "job-2"}, event_id="evt-2")
