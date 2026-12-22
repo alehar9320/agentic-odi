@@ -1,16 +1,28 @@
 import type { CanvasData, Evidence, Job, Outcome, ScoreSnapshot, Step } from "../../types";
-import { opportunityScore } from "../../lib/odi";
+import { confidenceWeightedInputs, opportunityScore } from "../../lib/odi";
 import { LocalAnonymousSession, type AuthSession } from "../auth/session";
 import { notFound, validation } from "../errors";
 import { newId, nowIso } from "../id";
 import type {
   LocalStore,
   OwnedRecord,
+  StoreWriteTx,
   StoredEvidence,
   StoredJob,
   StoredOutcome,
   StoredStep,
 } from "../store/types";
+
+export type PromotionChange =
+  | { target: "job"; job: Job }
+  | {
+      target: "outcome";
+      outcome: Outcome;
+      step_id: string | null;
+      created: boolean;
+      evidence_id: string;
+      evidence_linked: boolean;
+    };
 
 function stripJob(job: StoredJob): Job {
   return { id: job.id, name: job.name, description: job.description };
@@ -29,6 +41,9 @@ function stripOutcome(outcome: StoredOutcome): Outcome {
   return {
     id: outcome.id,
     job_id: outcome.job_id,
+    // Kept in the canvas: sample cleanup needs it to see a foreign outcome
+    // that hangs off the sample step before it deletes that step.
+    step_id: outcome.step_id ?? null,
     statement: outcome.statement,
     importance: outcome.importance,
     satisfaction: outcome.satisfaction,
@@ -48,7 +63,186 @@ function stripEvidence(record: StoredEvidence): Evidence {
     job_id: record.job_id ?? null,
     step_id: record.step_id ?? null,
     outcome_id: record.outcome_id ?? null,
+    confidence: record.confidence ?? "claimed",
   };
+}
+
+const WRAPPING_QUOTES = "\"'“”‘’«»";
+
+/**
+ * Unicode full-casefold replacements beyond JS `toLowerCase()`, mirroring
+ * Python's `str.casefold()` (`Straße` -> `strasse`, `STRAẞE` -> `strasse`,
+ * `ﬁ` -> `fi`, `ς` -> `σ`, etc.).
+ */
+const CASEFOLD_EXCEPTIONS: Record<string, string> = {
+  "\u00b5": "\u03bc",
+  "\u00df": "ss",
+  "\u0149": "\u02bcn",
+  "\u017f": "s",
+  "\u01f0": "j\u030c",
+  "\u0345": "\u03b9",
+  "\u0390": "\u03b9\u0308\u0301",
+  "\u03b0": "\u03c5\u0308\u0301",
+  "\u03c2": "\u03c3",
+  "\u03d0": "\u03b2",
+  "\u03d1": "\u03b8",
+  "\u03d5": "\u03c6",
+  "\u03d6": "\u03c0",
+  "\u03f0": "\u03ba",
+  "\u03f1": "\u03c1",
+  "\u03f5": "\u03b5",
+  "\u0587": "\u0565\u0582",
+  "\u1c80": "\u0432",
+  "\u1c81": "\u0434",
+  "\u1c82": "\u043e",
+  "\u1c83": "\u0441",
+  "\u1c84": "\u0442",
+  "\u1c85": "\u0442",
+  "\u1c86": "\u044a",
+  "\u1c87": "\u0463",
+  "\u1c88": "\ua64b",
+  "\u1c8a": "\u1c89",
+  "\u1e96": "h\u0331",
+  "\u1e97": "t\u0308",
+  "\u1e98": "w\u030a",
+  "\u1e99": "y\u030a",
+  "\u1e9a": "a\u02be",
+  "\u1e9b": "\u1e61",
+  "\u1f50": "\u03c5\u0313",
+  "\u1f52": "\u03c5\u0313\u0300",
+  "\u1f54": "\u03c5\u0313\u0301",
+  "\u1f56": "\u03c5\u0313\u0342",
+  "\u1f80": "\u1f00\u03b9",
+  "\u1f81": "\u1f01\u03b9",
+  "\u1f82": "\u1f02\u03b9",
+  "\u1f83": "\u1f03\u03b9",
+  "\u1f84": "\u1f04\u03b9",
+  "\u1f85": "\u1f05\u03b9",
+  "\u1f86": "\u1f06\u03b9",
+  "\u1f87": "\u1f07\u03b9",
+  "\u1f90": "\u1f20\u03b9",
+  "\u1f91": "\u1f21\u03b9",
+  "\u1f92": "\u1f22\u03b9",
+  "\u1f93": "\u1f23\u03b9",
+  "\u1f94": "\u1f24\u03b9",
+  "\u1f95": "\u1f25\u03b9",
+  "\u1f96": "\u1f26\u03b9",
+  "\u1f97": "\u1f27\u03b9",
+  "\u1fa0": "\u1f60\u03b9",
+  "\u1fa1": "\u1f61\u03b9",
+  "\u1fa2": "\u1f62\u03b9",
+  "\u1fa3": "\u1f63\u03b9",
+  "\u1fa4": "\u1f64\u03b9",
+  "\u1fa5": "\u1f65\u03b9",
+  "\u1fa6": "\u1f66\u03b9",
+  "\u1fa7": "\u1f67\u03b9",
+  "\u1fb2": "\u1f70\u03b9",
+  "\u1fb3": "\u03b1\u03b9",
+  "\u1fb4": "\u03ac\u03b9",
+  "\u1fb6": "\u03b1\u0342",
+  "\u1fb7": "\u03b1\u0342\u03b9",
+  "\u1fbe": "\u03b9",
+  "\u1fc2": "\u1f74\u03b9",
+  "\u1fc3": "\u03b7\u03b9",
+  "\u1fc4": "\u03ae\u03b9",
+  "\u1fc6": "\u03b7\u0342",
+  "\u1fc7": "\u03b7\u0342\u03b9",
+  "\u1fd2": "\u03b9\u0308\u0300",
+  "\u1fd3": "\u03b9\u0308\u0301",
+  "\u1fd6": "\u03b9\u0342",
+  "\u1fd7": "\u03b9\u0308\u0342",
+  "\u1fe2": "\u03c5\u0308\u0300",
+  "\u1fe3": "\u03c5\u0308\u0301",
+  "\u1fe4": "\u03c1\u0313",
+  "\u1fe6": "\u03c5\u0342",
+  "\u1fe7": "\u03c5\u0308\u0342",
+  "\u1ff2": "\u1f7c\u03b9",
+  "\u1ff3": "\u03c9\u03b9",
+  "\u1ff4": "\u03ce\u03b9",
+  "\u1ff6": "\u03c9\u0342",
+  "\u1ff7": "\u03c9\u0342\u03b9",
+  "\ufb00": "ff",
+  "\ufb01": "fi",
+  "\ufb02": "fl",
+  "\ufb03": "ffi",
+  "\ufb04": "ffl",
+  "\ufb05": "st",
+  "\ufb06": "st",
+  "\ufb13": "\u0574\u0576",
+  "\ufb14": "\u0574\u0565",
+  "\ufb15": "\u0574\u056b",
+  "\ufb16": "\u057e\u0576",
+  "\ufb17": "\u0574\u056d",
+};
+
+function casefold(text: string): string {
+  const lowered = text.toLowerCase();
+  let out = "";
+  for (const ch of lowered) {
+    out += Object.hasOwn(CASEFOLD_EXCEPTIONS, ch) ? CASEFOLD_EXCEPTIONS[ch] : ch;
+  }
+  return out;
+}
+
+const LINE_SEPARATORS = new Set([
+  "\n",
+  "\r",
+  "\v",
+  "\f",
+  String.fromCharCode(0x1c),
+  String.fromCharCode(0x1d),
+  String.fromCharCode(0x1e),
+  "\u0085",
+  "\u2028",
+  "\u2029",
+]);
+
+/** The first non-blank line, or `""` — mirrors `_first_line` in core services. */
+function firstLine(text: string | undefined): string {
+  const raw = text ?? "";
+  let start = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    if (LINE_SEPARATORS.has(raw[i])) {
+      const stripped = raw.slice(start, i).trim();
+      if (stripped) {
+        return stripped;
+      }
+      if (raw[i] === "\r" && raw[i + 1] === "\n") {
+        i += 1;
+      }
+      start = i + 1;
+    }
+  }
+  return raw.slice(start).trim();
+}
+
+/** One quote, however it was rendered — mirrors `normalize_quote_text` in core:
+ * NFC, collapsed whitespace, casefolded, wrapping quotes removed, terminal
+ * punctuation stripped. Name and raw payload are excluded on purpose, so a
+ * connector that relabels the same sentence cannot make a second customer. */
+function normalizedQuote(record: StoredEvidence): string {
+  let text = casefold(
+    (record.content ?? "")
+      .normalize("NFC")
+      .split(/\s+/)
+      .filter((part) => part.length > 0)
+      .join(" "),
+  );
+  while (text && WRAPPING_QUOTES.includes(text[0])) {
+    text = text.slice(1).trimStart();
+  }
+  while (text && WRAPPING_QUOTES.includes(text[text.length - 1])) {
+    text = text.slice(0, -1).trimEnd();
+  }
+  return text.replace(/[.!?,;:]+$/, "");
+}
+
+function sameQuote(a: StoredEvidence, b: StoredEvidence): boolean {
+  return (
+    (a.source_kind ?? "") === (b.source_kind ?? "") &&
+    (a.source_name ?? "") === (b.source_name ?? "") &&
+    normalizedQuote(a) === normalizedQuote(b)
+  );
 }
 
 function validateName(value: string, label: string): string {
@@ -170,9 +364,12 @@ export class LocalDataService {
     }
     const outcomes = await this.store.listOutcomes(jobId);
     for (const outcome of outcomes) {
-      await this.store.deleteOutcome(outcome.id);
+      await this.deleteOutcome(outcome.id);
     }
+    await this.store.deleteAlternativesForJob(jobId);
     await this.store.deleteJob(jobId);
+    // Research evidence survives a job delete; it is unlinked, never destroyed.
+    await this.unlinkEvidence((item) => item.job_id === jobId, { job_id: null });
     return { deleted: jobId };
   }
 
@@ -226,10 +423,25 @@ export class LocalDataService {
     const outcomes = await this.store.listOutcomes();
     for (const outcome of outcomes) {
       if (outcome.step_id === stepId) {
-        await this.store.deleteOutcome(outcome.id);
+        await this.deleteOutcome(outcome.id);
       }
     }
     await this.store.deleteStep(stepId);
+    await this.unlinkEvidence((item) => item.step_id === stepId, { step_id: null });
+  }
+
+  /** Point evidence at `null` instead of deleting it, matching `ODIService`. */
+  private async unlinkEvidence(
+    matches: (item: StoredEvidence) => boolean,
+    updates: Pick<StoredEvidence, "job_id" | "step_id" | "outcome_id">,
+  ): Promise<void> {
+    await this.store.writeTransaction(async (tx) => {
+      for (const item of await tx.listEvidence()) {
+        if (matches(item)) {
+          await tx.putEvidence({ ...item, ...updates, updated_at: nowIso() });
+        }
+      }
+    });
   }
 
   async addOutcome(input: {
@@ -328,7 +540,9 @@ export class LocalDataService {
       throw notFound("Outcome", outcomeId);
     }
     await this.store.deleteScoreSnapshots(outcomeId);
+    await this.store.deleteAlternativeLinksForOutcome(outcomeId);
     await this.store.deleteOutcome(outcomeId);
+    await this.unlinkEvidence((item) => item.outcome_id === outcomeId, { outcome_id: null });
     return { deleted: outcomeId };
   }
 
@@ -371,6 +585,7 @@ export class LocalDataService {
     job_id?: string;
     step_id?: string;
     outcome_id?: string;
+    confidence?: "verified" | "claimed";
   }): Promise<Evidence> {
     if (input.job_id && !(await this.store.getJob(input.job_id))) {
       throw notFound("Job", input.job_id);
@@ -388,6 +603,7 @@ export class LocalDataService {
       job_id: input.job_id ?? null,
       step_id: input.step_id ?? null,
       outcome_id: input.outcome_id ?? null,
+      confidence: input.confidence ?? "claimed",
       seq: await this.store.nextSeq(),
       created_at: now,
       updated_at: now,
@@ -402,6 +618,190 @@ export class LocalDataService {
     }
     await this.store.deleteEvidence(evidenceId);
     return { deleted: evidenceId };
+  }
+
+  /** The evidence rows linked to one outcome, in capture order. */
+  async listOutcomeEvidence(outcomeId: string): Promise<Evidence[]> {
+    const records = await this.store.listEvidence();
+    return records
+      .filter((record) => record.outcome_id === outcomeId)
+      .map(stripEvidence);
+  }
+
+  /**
+   * Turn a customer quote into a Job or a scored Outcome, as
+   * `ODIService.promote_evidence` does (`packages/core/src/agentic_odi_core/services.py`).
+   * The inputs are confidence-weighted before scoring; a quote promotes at most
+   * once unless `force` asks for a second opportunity. All reads and writes run
+   * inside one atomic store transaction so concurrent tabs serialize and any
+   * failure rolls back every write.
+   */
+  async promoteEvidence(
+    evidenceId: string,
+    payload: {
+      target: "job" | "outcome";
+      job_id?: string;
+      statement?: string;
+      name?: string;
+      importance?: number;
+      satisfaction?: number;
+      force?: boolean;
+    },
+    onCommit?: (tx: StoreWriteTx, change: PromotionChange) => Promise<void>,
+  ): Promise<{ ok: boolean; result: Job | Outcome }> {
+    const owned = await this.owned();
+    return this.store.writeTransaction(async (tx) => {
+      const evidence = await tx.getEvidence(evidenceId);
+      if (!evidence) {
+        throw notFound("Evidence", evidenceId);
+      }
+
+      if (payload.target === "job") {
+        const label =
+          (payload.name || evidence.name || "").trim() ||
+          firstLine(evidence.content) ||
+          "Imported job";
+        const now = nowIso();
+        const jobRecord: StoredJob = {
+          ...owned,
+          id: newId(),
+          name: validateName(label, "Job name"),
+          description: (evidence.content ?? "").trim(),
+          seq: await tx.nextSeq(),
+          created_at: now,
+          updated_at: now,
+        };
+        await tx.putJob(jobRecord);
+        const job = stripJob(jobRecord);
+        await onCommit?.(tx, { target: "job", job });
+        return { ok: true, result: job };
+      }
+
+      if (payload.target === "outcome") {
+        const existing = await this.promotedOutcomeFor(tx, evidence);
+        if (existing && !payload.force) {
+          let evidenceLinked = false;
+          if (evidence.outcome_id !== existing.id) {
+            await tx.putEvidence({
+              ...evidence,
+              outcome_id: existing.id,
+              updated_at: nowIso(),
+            });
+            evidenceLinked = true;
+          }
+          await onCommit?.(tx, {
+            target: "outcome",
+            outcome: existing,
+            step_id: null,
+            created: false,
+            evidence_id: evidence.id,
+            evidence_linked: evidenceLinked,
+          });
+          return { ok: true, result: existing };
+        }
+        const jobId = payload.job_id || evidence.job_id;
+        if (!jobId) {
+          throw validation("job_id is required to promote evidence to an outcome");
+        }
+        if (!(await tx.getJob(jobId))) {
+          throw notFound("Job", jobId);
+        }
+        if (evidence.step_id && !(await tx.getStep(evidence.step_id))) {
+          throw notFound("Step", evidence.step_id);
+        }
+        const statement = validateName(
+          payload.statement ||
+            (evidence.name || "").trim() ||
+            firstLine(evidence.content) ||
+            "Untitled outcome",
+          "Outcome statement",
+        );
+        if (payload.importance === undefined || payload.satisfaction === undefined) {
+          throw validation(
+            "Promoting evidence to an outcome requires both importance and satisfaction scores.",
+          );
+        }
+        const weighted = confidenceWeightedInputs(
+          payload.importance,
+          payload.satisfaction,
+          evidence.confidence,
+        );
+        const importance = validateScore(weighted.importance, "Importance");
+        const satisfaction = validateScore(weighted.satisfaction, "Satisfaction");
+        const now = nowIso();
+        const outcomeRecord: StoredOutcome = {
+          ...owned,
+          id: newId(),
+          job_id: jobId,
+          step_id: evidence.step_id ?? null,
+          statement,
+          importance,
+          satisfaction,
+          opportunity_score:
+            importance !== null && satisfaction !== null
+              ? opportunityScore(importance, satisfaction)
+              : null,
+          seq: await tx.nextSeq(),
+          created_at: now,
+          updated_at: now,
+        };
+        await tx.putOutcome(outcomeRecord);
+        const snapshot: ScoreSnapshot = {
+          id: newId(),
+          outcome_id: outcomeRecord.id,
+          at: outcomeRecord.updated_at,
+          importance: outcomeRecord.importance,
+          satisfaction: outcomeRecord.satisfaction,
+          opportunity_score: outcomeRecord.opportunity_score,
+          importance_n: null,
+          satisfaction_n: null,
+          score_method: "estimate",
+          note: null,
+        };
+        await tx.putScoreSnapshot(snapshot);
+        await tx.putEvidence({
+          ...evidence,
+          outcome_id: outcomeRecord.id,
+          updated_at: now,
+        });
+        const outcome = stripOutcome(outcomeRecord);
+        await onCommit?.(tx, {
+          target: "outcome",
+          outcome,
+          step_id: outcomeRecord.step_id,
+          created: true,
+          evidence_id: evidence.id,
+          evidence_linked: true,
+        });
+        return { ok: true, result: outcome };
+      }
+
+      throw validation(`Unknown promotion target: ${payload.target as string}`);
+    });
+  }
+
+  /** The outcome this quote already supports, if any — core's
+   * `promoted_outcome_for`, keyed by source plus normalized content. */
+  private async promotedOutcomeFor(
+    tx: Pick<StoreWriteTx, "getOutcome" | "listEvidence">,
+    evidence: StoredEvidence,
+  ): Promise<Outcome | null> {
+    if (evidence.outcome_id) {
+      const linked = await tx.getOutcome(evidence.outcome_id);
+      if (linked) {
+        return stripOutcome(linked);
+      }
+    }
+    for (const candidate of await tx.listEvidence()) {
+      if (!candidate.outcome_id || !sameQuote(candidate, evidence)) {
+        continue;
+      }
+      const linked = await tx.getOutcome(candidate.outcome_id);
+      if (linked) {
+        return stripOutcome(linked);
+      }
+    }
+    return null;
   }
 
   async computeOpportunity(importance: number, satisfaction: number): Promise<number> {

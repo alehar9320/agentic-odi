@@ -26,6 +26,7 @@ import {
   MAX_IMAGE_BYTES,
   attachmentRejection,
   attachmentState,
+  type AttachmentState,
   formatFileSize,
   isImageLike,
   tooManyMessage,
@@ -48,6 +49,7 @@ import {
   SuggestionPills,
   paletteOpenFor,
 } from "./composerParts";
+import { ComposerActions, ComposerBar } from "../../vendor/components/assistant/composer";
 import { DraftRestoreBanner } from "./DraftRestoreBanner";
 import { QueueLane } from "./QueueLane";
 import { ModelPicker } from "./ModelPicker";
@@ -86,6 +88,40 @@ function AttachmentThumb({ file }: { file?: File }) {
 function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
   const attachments = useAuiState((state) => state.composer.attachments);
   const aui = useAui();
+  const [announcement, setAnnouncement] = useState("");
+  const previousStates = useRef(new Map<string, AttachmentState>());
+
+  // A row's state word changes without focus moving, so a screen reader gets
+  // the filename and result through this persistent polite region. Only a
+  // transition out of Reading is announced, so a re-render does not repeat it.
+  useEffect(() => {
+    const previous = previousStates.current;
+    const next = new Map<string, AttachmentState>();
+    const messages: string[] = [];
+    for (const attachment of attachments) {
+      const state = attachmentState(attachment.status);
+      next.set(attachment.id, state);
+      if (previous.get(attachment.id) !== "reading" || state === "reading") {
+        continue;
+      }
+      const name = attachment.name || "File";
+      if (state === "ready") {
+        messages.push(`${name}: ${ATTACHMENT_STATE_LABEL.ready}`);
+      } else if (state === "failed") {
+        const reason =
+          attachment.status.type === "incomplete" && attachment.status.message
+            ? attachment.status.message
+            : ATTACHMENT_READ_FAILURE;
+        messages.push(`${name}: ${reason}`);
+      } else if (state === "refused") {
+        messages.push(`${name}: ${ATTACHMENT_STATE_LABEL.refused}`);
+      }
+    }
+    previousStates.current = next;
+    if (messages.length > 0) {
+      setAnnouncement(messages.join(" "));
+    }
+  }, [attachments]);
 
   if (attachments.length === 0) {
     return null;
@@ -120,7 +156,7 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
             status.type === "incomplete" && status.message
               ? status.message
               : ATTACHMENT_READ_FAILURE;
-          const size = retryable ? "" : formatFileSize(attachment.file?.size ?? 0);
+          const size = formatFileSize(attachment.file?.size ?? 0);
           return (
             <AttachmentPrimitive.Root
               className={`attachment-chip${retryable ? " attachment-chip--failed" : ""}`}
@@ -135,10 +171,9 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
                 <span className="attachment-chip__name">
                   <AttachmentPrimitive.Name />
                 </span>
+                {size ? <span className="attachment-chip__size">{size}</span> : null}
                 {retryable ? (
                   <span className="attachment-chip__failure">{failureMessage}</span>
-                ) : size ? (
-                  <span className="attachment-chip__size">{size}</span>
                 ) : null}
               </span>
               {/* The state word says what this file is doing without relying on
@@ -167,6 +202,9 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
           );
         }}
       </ComposerPrimitive.Attachments>
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </p>
     </div>
   );
 }
@@ -426,7 +464,7 @@ function ComposerBody({
           ✕
         </ComposerPrimitive.QuoteDismiss>
       </ComposerPrimitive.Quote>
-      <div
+      <ComposerBar
         className="composer__shell"
         data-tour="composer"
         data-streaming={running ? "true" : undefined}
@@ -488,7 +526,7 @@ function ComposerBody({
             }}
           />
         </div>
-        <div className="composer__actions">
+        <ComposerActions className="composer__actions">
           {/* No microphone where recognition is unavailable, and no second
               voice system: this is the documented dictation seam. */}
           {dictationSupported() ? (
@@ -539,7 +577,7 @@ function ComposerBody({
               <ArrowUpIcon size={18} />
             </ComposerPrimitive.Send>
           )}
-        </div>
+        </ComposerActions>
         {/* A disabled control is announced as unavailable and nothing more, so
             the reason rides beside it as a description rather than a tooltip
             nobody on the tab path can reach. */}
@@ -548,7 +586,7 @@ function ComposerBody({
             Send is held back until every attached file is ready.
           </p>
         ) : null}
-      </div>
+      </ComposerBar>
       <ComposerHint
         minimal={messages.length === 0 && text.trim() === ""}
         trailing={<ModelPicker />}

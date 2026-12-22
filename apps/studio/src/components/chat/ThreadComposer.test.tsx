@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { ATTACHMENT_READ_FAILURE, MAX_ATTACHMENT_CHARS, tooLargeMessage } from "../../assistant/attachments";
+import {
+  ATTACHMENT_READ_FAILURE,
+  formatFileSize,
+  MAX_ATTACHMENT_CHARS,
+  tooLargeMessage,
+} from "../../assistant/attachments";
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
 import type { StudioCommand } from "../../lib/commands";
 import { focusableWithin } from "../../lib/useFocusTrap";
@@ -546,6 +551,50 @@ describe("ThreadComposer oversized attachments", () => {
 });
 
 describe("ThreadComposer attachment tray", () => {
+  it("keeps the file size visible beside a failed row's state, reason, and Retry", async () => {
+    const { root } = composerWithFiles();
+
+    dropFiles(root, [unreadableFile("notes.md")]);
+
+    const failure = await screen.findByText(ATTACHMENT_READ_FAILURE);
+    const chip = failure.closest(".attachment-chip") as HTMLElement;
+    expect(chip).toHaveTextContent("notes.md");
+    expect(within(chip).getByText(formatFileSize(1))).toBeInTheDocument();
+    expect(within(chip).getByText("Failed")).toBeInTheDocument();
+    expect(within(chip).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("announces each file result in a persistent polite status region", async () => {
+    const { root } = composerWithFiles();
+    let finishReading: (text: string) => void = () => {};
+    const slow = new File(["x"], "slow.md", { type: "text/markdown" });
+    Object.defineProperty(slow, "text", {
+      value: () =>
+        new Promise<string>((resolve) => {
+          finishReading = resolve;
+        }),
+    });
+
+    dropFiles(root, [slow]);
+
+    await screen.findByText("Reading");
+    const status = root.querySelector<HTMLElement>(".composer__attachments [role='status']");
+    expect(status).not.toBeNull();
+    expect(status?.getAttribute("aria-live")).toBe("polite");
+
+    finishReading("a thought worth sending");
+
+    expect(await screen.findByText("slow.md: Ready")).toBeInTheDocument();
+  });
+
+  it("announces why a failed file could not be read", async () => {
+    const { root } = composerWithFiles();
+
+    dropFiles(root, [unreadableFile("notes.md")]);
+
+    expect(await screen.findByText(`notes.md: ${ATTACHMENT_READ_FAILURE}`)).toBeInTheDocument();
+  });
+
   it("shows one row per file, in drop order, each with its state word", async () => {
     const { root } = composerWithFiles();
 
@@ -839,6 +888,30 @@ describe("ThreadComposer visual state", () => {
       ],
     });
     expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("approval");
+  });
+});
+
+describe("ThreadComposer Element shell", () => {
+  it("renders the composer shell and actions from the vendored Element", () => {
+    renderComposer();
+
+    const shell = document.querySelector("[data-slot='composer-bar']");
+    expect(shell).not.toBeNull();
+    expect(shell).toHaveClass("composer__shell");
+    expect(shell).toHaveAttribute("data-tour", "composer");
+
+    const actions = document.querySelector("[data-slot='composer-actions']");
+    expect(actions).not.toBeNull();
+    expect(actions).toHaveClass("composer__actions");
+    expect(actions?.querySelector('button[aria-label="Send message"]')).not.toBeNull();
+  });
+
+  it("keeps the visual state on the Element shell", () => {
+    renderComposer();
+    expect(document.querySelector("[data-slot='composer-bar']")).toHaveAttribute(
+      "data-state",
+      "idle",
+    );
   });
 });
 

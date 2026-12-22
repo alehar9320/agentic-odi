@@ -3,15 +3,20 @@ import { useMemo } from "react";
 import { greetingCandidates } from "../../lib/greeting";
 import { isUnderserved } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
+import { StarterReferencePicker } from "../setup/StarterReferencePicker";
 
 /**
  * The empty state.
  *
  * One still sentence, a quiet aside, and nothing else: secondary navigation
- * lives in LeftDrawer, and starter prompts live below the composer.
+ * lives in LeftDrawer, and starter prompts live below the composer. A brand-new
+ * user also gets three familiar problems to borrow, and loses them the moment
+ * they have a brief or any work of their own.
  */
 export function Hero() {
-  const { displayName, canvas, llmHealth, brief } = useStudio();
+  const { displayName, llmHealth, brief, openSetup } = useStudio();
+  const { canvas } = useCanvasState();
 
   const jobs = canvas?.jobs.length ?? 0;
   const outcomes = canvas?.outcomes.length ?? 0;
@@ -45,6 +50,7 @@ export function Hero() {
   // A first run gets one still sentence. Changing the headline while someone is
   // deciding what to say is the opposite of focus.
   const current = candidates[0];
+  const showStarters = !brief && jobs === 0;
 
   return (
     <div className="hero">
@@ -55,6 +61,16 @@ export function Hero() {
           ? `For ${brief.target_user}. Tell me where they get stuck.`
           : "One sentence is enough. I'll help you test whether it's worth chasing."}
       </p>
+      {showStarters ? (
+        <div className="hero__starters">
+          <p className="hero__starters-lead">Or borrow a problem space to start from.</p>
+          <StarterReferencePicker
+            compact
+            onSelect={(reference) => openSetup(reference.id)}
+            onUseOwn={() => openSetup()}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

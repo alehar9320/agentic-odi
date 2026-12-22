@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { OutcomeCard } from "./OutcomeCard";
@@ -39,6 +39,32 @@ describe("OutcomeCard score preview", () => {
 
     expect(screen.getByTestId("score-formula")).toHaveTextContent("9.0 + 7.0 = 16.0");
   });
+
+  it("opens a read-only explanation with linked evidence count from the score badge", () => {
+    const prevCanvas = harness.state.canvasState;
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        jobs: [],
+        steps: [],
+        outcomes: [outcome],
+        evidence: [{ id: "E-1", outcome_id: "O-101" }],
+        source: "store",
+      },
+    } as unknown as typeof harness.state.canvasState;
+    try {
+      render(<OutcomeCard outcome={outcome} />);
+      const badge = screen.getByRole("button", { name: /Explain score 16\.0/i });
+      fireEvent.click(badge);
+
+      expect(screen.getByText(/not a probability/i)).toBeInTheDocument();
+      expect(screen.getByText(/1 linked evidence record\./i)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Save scores" })).toBeNull();
+      expect(screen.queryByLabelText("Importance slider")).toBeNull();
+    } finally {
+      harness.state.canvasState = prevCanvas;
+    }
+  });
 });
 
 describe("OutcomeCard copy", () => {
@@ -67,6 +93,88 @@ describe("OutcomeCard copy", () => {
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(outcome.statement));
     expect(harness.state.pushToast).toHaveBeenCalledWith("success", "Copied");
+  });
+
+  it("swaps in a green check and returns after the confirmation beat", async () => {
+    vi.useFakeTimers();
+    try {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true,
+      });
+
+      render(<OutcomeCard outcome={outcome} />);
+      const button = screen.getByRole("button", { name: "Copy outcome statement" });
+      await act(async () => {
+        fireEvent.click(button);
+      });
+
+      expect(button).toHaveAttribute("data-copied", "true");
+      expect(button).toHaveTextContent("Copy");
+      expect(button.querySelector('path[d="m5 13 4.5 4.5L19 7"]')).not.toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1800);
+      });
+      expect(button).not.toHaveAttribute("data-copied");
+      expect(button).toHaveTextContent("Copy");
+      expect(button.querySelector('path[d="m5 13 4.5 4.5L19 7"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears the copied check when the outcome statement changes", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const { rerender } = render(<OutcomeCard outcome={outcome} />);
+    const button = screen.getByRole("button", { name: "Copy outcome statement" });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(button).toHaveAttribute("data-copied", "true");
+
+    const updated = { ...outcome, statement: "Minimize the time to rotate secrets." };
+    rerender(<OutcomeCard outcome={updated} />);
+    expect(button).not.toHaveAttribute("data-copied");
+    expect(button.querySelector('path[d="m5 13 4.5 4.5L19 7"]')).toBeNull();
+  });
+
+  it("does not mark a newer statement as copied when an older clipboard write resolves late", async () => {
+    let resolveCopy!: () => void;
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCopy = resolve;
+        }),
+    );
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const { rerender } = render(<OutcomeCard outcome={outcome} />);
+    const button = screen.getByRole("button", { name: "Copy outcome statement" });
+    fireEvent.click(button);
+
+    rerender(
+      <OutcomeCard
+        outcome={{ ...outcome, statement: "Minimize the time to rotate secrets." }}
+      />,
+    );
+
+    await act(async () => {
+      resolveCopy();
+    });
+
+    expect(writeText).toHaveBeenCalledWith(outcome.statement);
+    expect(button).not.toHaveAttribute("data-copied");
+    expect(button.querySelector('path[d="m5 13 4.5 4.5L19 7"]')).toBeNull();
   });
 
   it("shows the evidence count read from the store, not a stored counter", async () => {
@@ -259,5 +367,23 @@ describe("OutcomeCard id visibility", () => {
   it("shows the id when in detail mode", () => {
     render(<OutcomeCard outcome={outcome} detail={true} />);
     expect(screen.getByText("O-101")).toBeInTheDocument();
+  });
+
+  it("shows sample metadata and low-sample advisory text without pointer hover", () => {
+    render(
+      <OutcomeCard
+        outcome={{
+          ...outcome,
+          score_method: "survey",
+          importance_n: 6,
+          satisfaction_n: 6,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("n=6 (survey)")).toBeInTheDocument();
+    const advisory = screen.getByTestId("outcome-advisory");
+    expect(advisory).toHaveTextContent("n<20");
+    expect(advisory).toHaveTextContent("below the advisory threshold of 20");
   });
 });
