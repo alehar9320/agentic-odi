@@ -148,14 +148,34 @@ def _terminate_process_tree(proc: subprocess.Popen) -> None:
     """
     if os.name == "nt":
         try:
-            subprocess.run(  # nosec B603, B607 - fixed argv, no shell
+            taskkill = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
                 ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
                 capture_output=True,
                 check=False,
+                timeout=5,
             )
+            killed = taskkill.returncode == 0
         except (subprocess.SubprocessError, OSError):
-            proc.kill()
-        proc.wait()
+            killed = False
+        if not killed:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                print(
+                    f"    warning: process {proc.pid} did not exit after kill",
+                    file=sys.stderr,
+                )
         return
     try:
         os.killpg(proc.pid, signal.SIGTERM)

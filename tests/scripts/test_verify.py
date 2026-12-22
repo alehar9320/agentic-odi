@@ -180,3 +180,68 @@ def test_run_cmd_kills_descendants_on_timeout(tmp_path, monkeypatch):
     assert size_after_timeout > 0
     time.sleep(0.4)
     assert marker.stat().st_size == size_after_timeout
+
+
+def test_terminate_process_tree_nt_falls_back_to_kill_when_taskkill_fails(monkeypatch):
+    monkeypatch.setattr(verify.os, "name", "nt")
+    run_calls: list[dict[str, object]] = []
+
+    def fake_run(cmd, **kwargs):
+        run_calls.append({"cmd": cmd, **kwargs})
+        return subprocess.CompletedProcess(cmd, returncode=128)
+
+    monkeypatch.setattr(verify.subprocess, "run", fake_run)
+
+    class FakeProc:
+        pid = 4321
+
+        def __init__(self) -> None:
+            self.kill_calls = 0
+            self.wait_timeouts: list[object] = []
+
+        def kill(self) -> None:
+            self.kill_calls += 1
+
+        def wait(self, timeout=None) -> int:
+            self.wait_timeouts.append(timeout)
+            return 1
+
+    proc = FakeProc()
+    verify._terminate_process_tree(proc)
+
+    assert len(run_calls) == 1
+    assert run_calls[0]["cmd"] == ["taskkill", "/T", "/F", "/PID", "4321"]
+    assert run_calls[0]["timeout"] == 5
+    assert proc.kill_calls == 1
+    assert proc.wait_timeouts == [5]
+
+
+def test_terminate_process_tree_nt_bounds_wait_on_timeout(monkeypatch):
+    monkeypatch.setattr(verify.os, "name", "nt")
+    monkeypatch.setattr(
+        verify.subprocess,
+        "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, returncode=0),
+    )
+
+    class FakeProc:
+        pid = 9876
+
+        def __init__(self) -> None:
+            self.kill_calls = 0
+            self.wait_timeouts: list[object] = []
+
+        def kill(self) -> None:
+            self.kill_calls += 1
+
+        def wait(self, timeout=None) -> int:
+            self.wait_timeouts.append(timeout)
+            if len(self.wait_timeouts) == 1:
+                raise subprocess.TimeoutExpired(cmd="fake", timeout=timeout or 5)
+            return 1
+
+    proc = FakeProc()
+    verify._terminate_process_tree(proc)
+
+    assert proc.kill_calls == 1
+    assert proc.wait_timeouts == [5, 5]
