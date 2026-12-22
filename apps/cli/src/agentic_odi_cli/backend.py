@@ -161,10 +161,16 @@ class LocalBackend(Backend):
             raise NotImplementedError(f"Unknown tool: {tool_name}")
         try:
             return handler(self, args)
-        except (StoreCorrupt, SchemaVersionError, MigrationError) as exc:
-            # A damaged file, a store from a newer build, or a failed migration
-            # is a verdict about this store, not an availability problem:
-            # surface it plainly, never answer from another store.
+        except StoreCorrupt as exc:
+            # A damaged file is a verdict about this store, not an availability
+            # problem: surface it with the restore guidance, never answer from
+            # another store.
+            from agentic_odi_core.recovery import corrupt_store_message
+
+            raise BackendError(corrupt_store_message(exc)) from exc
+        except (SchemaVersionError, MigrationError) as exc:
+            # A store from a newer build or a failed migration is also a verdict
+            # about this store: surface it plainly, never answer from another store.
             raise BackendError(str(exc)) from exc
         except (sqlite3.OperationalError, OSError) as exc:
             raise StoreUnavailableError(str(exc) or "local store unavailable") from exc
@@ -2353,11 +2359,12 @@ def _extract_float(text: str) -> float:
 
 @dataclass
 class AutoBackend(Backend):
-    """Prefer the local store, and reach for the MCP server if it fails.
+    """Prefer the local store, and reach for the MCP server only if it is unavailable.
 
-    A locked or unreachable local store used to make every command fail even
-    when an MCP server was running. Auto keeps the local-first path but does
-    not let a local failure end the command.
+    A locked or unopenable local store used to make every command fail even
+    when an MCP server was running. Auto keeps the local-first path and falls
+    back only for an unavailable store (or an unknown local tool), never for a
+    domain refusal or a corrupt/upgrade/migration verdict.
     """
 
     def __init__(self, db_path: str | None = None, mcp_url: str | None = None) -> None:
