@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+
+import type { CanvasData } from "../types";
+import { buildDecisionBrief } from "./brief";
+import { isSimulatedCanvas } from "./canvasProvenance";
+import { opportunityScore } from "./odi";
+import {
+  STARTER_CANVAS_GENERATED_AT,
+  STARTER_STEP_STAGES,
+  canLoadStarterCanvas,
+  starterCanvasFor,
+  starterCanvases,
+  starterRecordIdsFor,
+} from "./starterCanvases";
+import { STARTER_REFERENCES } from "./starterReferences";
+
+const ODI_STATEMENT = /^Minimize the (time it takes to|likelihood of) .+ when .+$/;
+
+describe("starter canvases", () => {
+  it("builds one canvas for every curated reference", () => {
+    expect(starterCanvases()).toHaveLength(STARTER_REFERENCES.length);
+    for (const reference of STARTER_REFERENCES) {
+      expect(starterCanvasFor(reference.id), reference.id).not.toBeNull();
+    }
+  });
+
+  it("returns null for a reference this build does not know", () => {
+    expect(starterCanvasFor("REF-not-a-reference")).toBeNull();
+    expect(starterRecordIdsFor("REF-not-a-reference")).toEqual([]);
+  });
+
+  it("gives each canvas one job and the eight Universal Job Map steps, in order", () => {
+    for (const reference of STARTER_REFERENCES) {
+      const canvas = starterCanvasFor(reference.id) as CanvasData;
+      expect(canvas.jobs, reference.id).toHaveLength(1);
+      expect(canvas.jobs[0].id).toBe(`${reference.id}-JOB`);
+      expect(canvas.steps).toHaveLength(STARTER_STEP_STAGES.length);
+      expect(canvas.steps.map((step) => step.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(canvas.steps.map((step) => step.id)).toEqual(
+        STARTER_STEP_STAGES.map((_, index) => `${reference.id}-STP-${index + 1}`),
+      );
+      expect(canvas.steps.every((step) => step.job_id === canvas.jobs[0].id)).toBe(true);
+    }
+  });
+
+  it("writes six to eight outcomes per job, each a valid ODI statement", () => {
+    for (const reference of STARTER_REFERENCES) {
+      const canvas = starterCanvasFor(reference.id) as CanvasData;
+      expect(canvas.outcomes.length, reference.id).toBeGreaterThanOrEqual(6);
+      expect(canvas.outcomes.length).toBeLessThanOrEqual(8);
+      for (const outcome of canvas.outcomes) {
+        expect(outcome.statement, outcome.id).toMatch(ODI_STATEMENT);
+        expect(outcome.job_id).toBe(canvas.jobs[0].id);
+        expect(outcome.opportunity_score).toBe(
+          opportunityScore(outcome.importance, outcome.satisfaction),
+        );
+      }
+    }
+  });
+
+  it("gives every canvas an underserved, a served and an over-served outcome", () => {
+    for (const reference of STARTER_REFERENCES) {
+      const canvas = starterCanvasFor(reference.id) as CanvasData;
+      const scores = canvas.outcomes.map((outcome) => outcome.opportunity_score);
+      expect(scores.some((score) => score > 10), reference.id).toBe(true);
+      expect(scores.some((score) => score === 10)).toBe(true);
+      expect(scores.some((score) => score < 10)).toBe(true);
+    }
+  });
+
+  it("marks every canvas as seed data with starter provenance", () => {
+    for (const reference of STARTER_REFERENCES) {
+      const canvas = starterCanvasFor(reference.id) as CanvasData;
+      expect(canvas.source).toBe("seed");
+      expect(canvas.provenance?.kind).toBe("seed");
+      expect(canvas.provenance?.reason).toBe("starter_reference");
+      expect(canvas.provenance?.generated_at).toBe(STARTER_CANVAS_GENERATED_AT);
+      expect(canvas.provenance?.record_counts).toEqual({
+        jobs: canvas.jobs.length,
+        steps: canvas.steps.length,
+        outcomes: canvas.outcomes.length,
+        evidence: canvas.evidence?.length ?? 0,
+      });
+      expect(isSimulatedCanvas(canvas)).toBe(true);
+    }
+  });
+
+  it("keeps the evidence to published RFS context, never a customer quote", () => {
+    for (const reference of STARTER_REFERENCES) {
+      const canvas = starterCanvasFor(reference.id) as CanvasData;
+      const evidence = canvas.evidence ?? [];
+      expect(evidence.length).toBeGreaterThanOrEqual(2);
+      expect(evidence.length).toBeLessThanOrEqual(3);
+      for (const row of evidence) {
+        expect(row.source_kind).toBe("demo");
+        expect(row.source_name).toBe(`YC RFS (${reference.source.batch})`);
+        expect(row.url).toBe(reference.source.url);
+        expect(row.content).toContain("not a customer quote");
+      }
+    }
+  });
+
+  it("is deterministic across calls", () => {
+    for (const reference of STARTER_REFERENCES) {
+      expect(starterCanvasFor(reference.id)).toEqual(starterCanvasFor(reference.id));
+    }
+  });
+
+  it("keeps starter rows out of a decision brief", () => {
+    for (const reference of STARTER_REFERENCES) {
+      const canvas = starterCanvasFor(reference.id) as CanvasData;
+      const brief = buildDecisionBrief({
+        canvas,
+        brief: null,
+        theses: [],
+        presets: [],
+        generatedAt: new Date(STARTER_CANVAS_GENERATED_AT),
+      });
+      expect(brief.provenance.sample, reference.id).toBe(true);
+      expect(brief.provenance.counted_rows.outcomes).toBe(0);
+      expect(brief.provenance.counted_rows.evidence).toBe(0);
+      expect(brief.provenance.excluded_sample_rows.outcomes).toBe(canvas.outcomes.length);
+      expect(brief.opportunities).toEqual([]);
+    }
+  });
+
+  it("lists the record ids the canvas would write", () => {
+    for (const reference of STARTER_REFERENCES) {
+      const canvas = starterCanvasFor(reference.id) as CanvasData;
+      const records = starterRecordIdsFor(reference.id);
+      const ids = records.map((record) => record.id);
+      expect(ids).toEqual([
+        ...(canvas.evidence ?? []).map((row) => row.id),
+        ...canvas.outcomes.map((row) => row.id),
+        ...canvas.steps.map((row) => row.id),
+        ...canvas.jobs.map((row) => row.id),
+      ]);
+      expect(new Set(ids).size).toBe(ids.length);
+    }
+  });
+
+  it("loads over nothing, but never over a canvas holding the person's own jobs", () => {
+    const reference = STARTER_REFERENCES[0];
+    const starter = starterCanvasFor(reference.id) as CanvasData;
+    expect(canLoadStarterCanvas(null)).toBe(true);
+    expect(canLoadStarterCanvas(undefined)).toBe(true);
+    expect(canLoadStarterCanvas(starter)).toBe(true);
+    expect(
+      canLoadStarterCanvas({ ...starter, jobs: [], steps: [], outcomes: [], evidence: [] }),
+    ).toBe(true);
+    expect(
+      canLoadStarterCanvas({
+        ...starter,
+        source: "local",
+        provenance: { ...starter.provenance!, kind: "live", reason: "local" },
+      }),
+    ).toBe(false);
+    expect(canLoadStarterCanvas({ ...starter, source: "mcp", provenance: undefined })).toBe(false);
+  });
+});
