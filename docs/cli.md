@@ -92,6 +92,11 @@ Ollama, and DeepSeek do), it is printed dimmed on stderr as `thinking › …`:
 the answer on stdout stays clean, and the thinking is never replayed as
 conversation history.
 
+If the model keeps calling tools, one turn stops after the same tool-round
+budget the Studio uses and returns any partial answer plus a note asking you
+to continue. The conversation history stays valid, so your next message
+continues from there.
+
 ### Connection settings
 
 The chat resolves settings in priority order:

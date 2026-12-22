@@ -19,10 +19,12 @@ from typing import Any, Literal, Protocol
 
 import typer
 from agentic_odi_core import (
+    MAX_TOOL_ROUNDS,
     ODI_ASSISTANT_PROMPT,
     LocalOpenAIEngine,
     ModelRouter,
     RoutingMode,
+    tool_rounds_exhausted_note,
 )
 from fastmcp import Client
 from openai import AsyncOpenAI
@@ -411,8 +413,11 @@ class ChatSession:
         checkpoint = len(self.messages)
         self.messages.append({"role": "user", "content": text})
         try:
-            while True:
+            streamed: list[str] = []
+            for _round in range(MAX_TOOL_ROUNDS):
                 content, tool_calls = await self._stream_completion(on_delta, on_reasoning)
+                if content:
+                    streamed.append(content)
                 if not tool_calls:
                     self.messages.append({"role": "assistant", "content": content})
                     return content
@@ -431,6 +436,17 @@ class ChatSession:
                             "content": result,
                         }
                     )
+            # The model was still calling tools when the budget ran out:
+            # end the turn honestly (valid history, no further model call)
+            # instead of re-executing its calls forever.
+            final = "".join(streamed)
+            note = tool_rounds_exhausted_note()
+            if on_delta is not None:
+                # The REPL prints only streamed deltas once any content arrived.
+                on_delta(f"\n\n{note}" if final else note)
+            exhausted = f"{final}\n\n{note}".strip() if final else note
+            self.messages.append({"role": "assistant", "content": note})
+            return exhausted
         except Exception:
             del self.messages[checkpoint:]
             raise

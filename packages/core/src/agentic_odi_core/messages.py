@@ -185,3 +185,16 @@ def merge_source_cannot_absorb_evidence(candidate_id: str | None, status: str | 
         f"Outcome candidate {candidate_id} is {status}, so its evidence cannot be absorbed. "
         "Only a proposed candidate can be merged into an outcome."
     )
+
+
+#: Per-turn tool-round budget shared by the Studio and CLI chat loops. One
+#: definition so the two surfaces cannot drift apart.
+MAX_TOOL_ROUNDS = 3
+
+
+def tool_rounds_exhausted_note() -> str:
+    """The user-facing note when a chat turn spends its tool-round budget."""
+    return (
+        f"I reached the limit of {MAX_TOOL_ROUNDS} tool rounds for this turn. "
+        "Ask me to continue and I will pick up where I left off."
+    )
