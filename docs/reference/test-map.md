@@ -224,6 +224,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
 | `apps/studio/src/bff/chat/webLlmAdapter.test.ts` | — |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
+| `apps/studio/src/bff/data/promote.test.ts` | Replays the Python-generated promote fixture through the local service. |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | — |
 | `apps/studio/src/bff/index.test.ts` | The records are the caller's to show now. |
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | A thread with timestamps the wall clock cannot move. */ |
@@ -274,6 +275,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | — |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |
 | `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | — |
+| `apps/studio/src/components/chat/Hero.test.tsx` | — |
 | `apps/studio/src/components/chat/LocalIntelligenceStatus.test.tsx` | — |
 | `apps/studio/src/components/chat/Markdown.test.tsx` | CommonMark keeps the fenced block's own trailing newline. |
 | `apps/studio/src/components/chat/ModelPicker.test.tsx` | The state rides aria-selected; the visible mark is a glyph so the menu |
@@ -283,7 +285,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/SelectionToolbar.test.tsx` | jsdom has a Range but no layout; assistant-ui only needs a rectangle to |
 | `apps/studio/src/components/chat/Speech.test.tsx` | — |
 | `apps/studio/src/components/chat/StallNotice.test.tsx` | The notice's own polite region, beside the transcript's phase status. */ |
-| `apps/studio/src/components/chat/StarterCards.visual.test.tsx` | The empty-state starter pills, pinned above the composer input. */ |
+| `apps/studio/src/components/chat/StarterCards.visual.test.tsx` | The empty-state starter cards, pinned above the composer input. */ |
 | `apps/studio/src/components/chat/SuggestionPills.test.tsx` | Exactly one call: the assistant-ui primitive appends the starter's own |
 | `apps/studio/src/components/chat/ThreadComposer.test.tsx` | `fireEvent`'s `key` and `isComposing` init both land on the native event, so |
 | `apps/studio/src/components/chat/WorkBlock.test.tsx` | The run row (issue #392). |
@@ -305,7 +307,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/records/RecordDetail.test.tsx` | The detail as the lens renders it: a real row out of the real builder, so a field the |
 | `apps/studio/src/components/records/RecordsPanel.test.tsx` | The file a person opens in a spreadsheet, asserted from the bytes the button hands over. |
 | `apps/studio/src/components/records/RecordsTable.test.tsx` | — |
-| `apps/studio/src/components/search/SearchBox.test.tsx` | Type into the box and let the debounce settle. */ |
+| `apps/studio/src/components/search/SearchBox.test.tsx` | Type into the box and advance the fake timer past the real debounce window. */ |
 | `apps/studio/src/components/settings/AboutSection.test.tsx` | The transport is supported, so the provider syncs currentVersion from the |
 | `apps/studio/src/components/settings/ConnectionsSection.test.tsx` | The failure-isolation contract: both sections are composed from props, |
 | `apps/studio/src/components/settings/ContextSection.test.tsx` | — |
@@ -320,6 +322,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/settings/sections/AppearanceSection.test.tsx` | `painted` is the palette the provider resolved, which is what the caption may |
 | `apps/studio/src/components/setup/IntroConversation.test.tsx` | The examples are text, never buttons that could store themselves. |
 | `apps/studio/src/components/setup/IntroConversation.visual.test.tsx` | The build table would otherwise name this `IntroConversation.visual` after |
+| `apps/studio/src/components/setup/StarterReferencePicker.test.tsx` | — |
 | `apps/studio/src/components/status/StatusDot.test.tsx` | The bug this file exists for: a shared `::before` rule painted a second, |
 | `apps/studio/src/components/status/StatusDot.visual.test.tsx` | Chromatic would otherwise name this build `StatusDot.visual` after the file. |
 | `apps/studio/src/components/studies/StudyComparison.test.tsx` | The two-wave study comparison (#1150): exact unique statement pairing, |
@@ -368,6 +371,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/session.test.ts` | — |
 | `apps/studio/src/lib/setup.test.ts` | — |
 | `apps/studio/src/lib/share.test.ts` | A token with a broken percent escape must not crash the boot; it is simply |
+| `apps/studio/src/lib/starterReferences.test.ts` | — |
 | `apps/studio/src/lib/swRouting.test.ts` | A request that never settles: the timeout is the only way out. |
 | `apps/studio/src/lib/swUpdate.test.ts` | A worker whose state a test drives. */ |
 | `apps/studio/src/lib/theme.test.ts` | The provider keeps a subscription open and passes what it holds, so a |
@@ -515,6 +519,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_segments_service.py` | Tests for the Stage 5 and Stage 6 service surface. |
 | `packages/core/tests/test_segments_staleness.py` | Tests for the staleness rule on derived artifacts. |
 | `packages/core/tests/test_service.py` | Tests for the core ODIService layer. |
+| `packages/core/tests/test_settings.py` | Strict boolean settings, read in one place (issue #1084). |
 | `packages/core/tests/test_signal_inbox.py` | Signals: fingerprint dedupe, emissions from real mutations, the attention budget. |
 | `packages/core/tests/test_similarity.py` | Tests for the statement normaliser and similarity score. |
 | `packages/core/tests/test_spine.py` | The spine seam refuses rather than fabricating, and reports its gaps. |
@@ -568,9 +573,11 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_doc_churn.py` | ``scripts/doc_churn.py``, the instrument that makes conflicts measurable. |
 | `tests/scripts/test_doc_registers.py` | Ratchet: generated documentation registers cannot be hand-edited (issue #1045). |
 | `tests/scripts/test_docs_index.py` | Tests for scripts/docs_index.py. |
+| `tests/scripts/test_export_domain_fixtures.py` | The committed promote fixture must equal a fresh run of the Python service. |
 | `tests/scripts/test_factory_pipeline_skill.py` | Contract tests for the quota-aware factory-pipeline Antigravity skill. |
 | `tests/scripts/test_factory_queue.py` | Tests for the decoupled factory Next 3 Actions queue generator. |
 | `tests/scripts/test_factory_ui.py` | Tests for the static factory Next 3 Actions HTML queue UI. |
+| `tests/scripts/test_fetch_yc_rfs.py` | — |
 | `tests/scripts/test_gen_corpus.py` | The committed corpus generator produces the documented study, deterministically. |
 | `tests/scripts/test_gen_job_stages.py` | The Studio's eight job stages are generated from the core constant (issue #79). |
 | `tests/scripts/test_hosted_first_run_workflow.py` | The hosted probe has a schedule, a commit to compare against, and no vote. |
@@ -597,6 +604,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_release_version_gate.py` | A release tag must match the version the CLI reports. |
 | `tests/scripts/test_release_workflow.py` | The release workflows must be wired so assets actually get attached. |
 | `tests/scripts/test_settings_registry.py` | Settings drift: declared variables, documented rows, and direct reads. |
+| `tests/scripts/test_sidecar_bundling.py` | The bundled-sidecar contract (#1452). |
 | `tests/scripts/test_updater_proof_gate.py` | Where the updater's proof gets read (#613). |
 | `tests/scripts/test_vendor_policy.py` | Tests for scripts/vendor_policy.py (issue #383). |
 | `tests/scripts/test_verify.py` | — |

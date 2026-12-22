@@ -194,6 +194,20 @@ describe("FirstRunWizard", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("opens the context conversation from the starter-problem goal (#1392)", async () => {
+    renderWizard();
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /Explore a starter problem/ }));
+    fireEvent.click(continueButton());
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
+
+    await waitFor(() => expect(studio.openSetup).toHaveBeenCalledTimes(1));
+    expect(studio.sendMessage).not.toHaveBeenCalled();
+    expect(studio.openPanel).not.toHaveBeenCalled();
+  });
+
   it("highlights the scored sample outcome in the plot", () => {
     renderWizard();
     walkToLand();
@@ -459,5 +473,20 @@ describe("FirstRunWizard", () => {
     await waitFor(() =>
       expect(stored()).toMatchObject({ status: "active", step: 0, goal: null }),
     );
+  });
+});
+
+describe("the starter-problem goal (#1392)", () => {
+  it("offers a goal that opens the setup conversation", async () => {
+    const { GOALS, STEPS, goalById } = await import("./content");
+
+    const goal = goalById("try-reference");
+    expect(goal).not.toBeNull();
+    expect(goal?.destination).toEqual({ kind: "setup" });
+    expect(GOALS.map((option) => option.id)).toContain("try-reference");
+
+    // The extra starting point must not cost a wizard step: existing progress
+    // guarantees are pinned to four.
+    expect(STEPS).toHaveLength(4);
   });
 });

@@ -1076,6 +1076,92 @@ a {
   line-height: 1.55;
 }
 
+/* The starter strip: three familiar problems, quiet enough to ignore. */
+.hero__starters {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 52rem;
+  margin-top: 6px;
+}
+
+.hero__starters-lead {
+  margin: 0;
+  color: var(--faint);
+  font-size: 0.78rem;
+}
+
+.starter-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.starter-picker__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.starter-picker__card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--surface, transparent);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.starter-picker__card:hover {
+  border-color: var(--line-strong);
+}
+
+.starter-picker__title {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.starter-picker__tagline {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.starter-picker__source {
+  color: var(--faint);
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+}
+
+.starter-picker__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.intro__reference {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
 /* The quiet second row: context and the optional tour. */
 .hero__aside {
   display: flex;
@@ -1212,10 +1298,11 @@ a {
 }
 
 .suggestion--card {
-  align-items: flex-start;
-  min-width: min(210px, 100%);
-  max-width: 260px;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
   min-height: 132px;
+  align-items: flex-start;
   padding: 11px 14px;
   border-radius: 14px;
   text-align: left;
@@ -1240,6 +1327,7 @@ a {
   line-height: 1.3;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
@@ -1250,6 +1338,10 @@ a {
   color: var(--faint);
   font-size: 0.71rem;
   line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .suggestion__produces {
@@ -1814,13 +1906,27 @@ html.theme-light .composer__shell[data-state="offline"] {
 }
 
 .composer__starters {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
+  gap: 10px;
   list-style: none;
   margin: 12px 0 0 0;
   padding: 0;
+}
+
+/* Three equal cards once the stage has room; one card per row below that, so
+ * the row never breaks into uneven widths. */
+@media (min-width: 720px) {
+  .composer__starters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.composer__starters-aside {
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
 }
 
 .composer__starter--link {
@@ -1830,10 +1936,15 @@ html.theme-light .composer__shell[data-state="offline"] {
   padding: 0;
   border: none;
   background: none;
-  color: var(--text);
+  color: var(--faint);
   font: inherit;
+  font-size: var(--text-sm);
   cursor: pointer;
   text-decoration: none;
+}
+
+.composer__starter--link:hover {
+  color: var(--text);
 }
 
 .composer__hint {
@@ -4539,11 +4650,6 @@ button.message__tag:hover {
     display: none;
   }
 
-  .suggestion--card {
-    flex: 1 1 100%;
-    max-width: 360px;
-  }
-
   .composer__status {
     max-width: 100%;
   }
@@ -4624,6 +4730,7 @@ button.message__tag:hover {
   }
 
   .composer__starters {
+    display: flex;
     flex-wrap: nowrap;
     justify-content: flex-start;
     gap: var(--space-2);
@@ -4643,6 +4750,27 @@ button.message__tag:hover {
   .composer__starters > li {
     flex: 0 0 auto;
     scroll-snap-align: start;
+  }
+
+  /* On a phone the rail stays one compact row; the artifact preview returns
+   * with the wider grid, where there is room for it. */
+  .suggestion--card {
+    width: auto;
+    min-height: 36px;
+    align-items: center;
+    padding: 7px 13px;
+    white-space: nowrap;
+  }
+
+  .suggestion--card .suggestion__description {
+    display: none;
+  }
+
+  .suggestion--card .suggestion__title {
+    display: inline;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+    white-space: nowrap;
   }
 
   .suggestion--pill {
