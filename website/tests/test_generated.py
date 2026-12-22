@@ -145,6 +145,57 @@ def test_build_emits_a_search_index(tmp_path):
         assert "excerpt" in entry
 
 
+@pytest.mark.parametrize(
+    "bad_name",
+    [
+        "docs/../../../pwned/index.html",
+        "/etc/passwd",
+        r"docs\..\..\pwned\index.html",
+        r"C:\pwned\index.html",
+        "C:pwned/index.html",
+        "",
+        ".",
+        "docs//index.html",
+    ],
+)
+def test_build_refuses_rendered_name_escaping_out_dir(tmp_path, monkeypatch, bad_name):
+    out = tmp_path / "out"
+    monkeypatch.setattr(
+        build_site,
+        "_render_site",
+        lambda: {bad_name: b"PWNED"},
+    )
+
+    with pytest.raises(ValueError, match="escapes|outside"):
+        build_site.build(out)
+
+    assert not (tmp_path / "pwned" / "index.html").exists()
+
+
+def test_build_refuses_symlink_escape_in_or_at_out_dir(tmp_path, monkeypatch):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    out_with_inner_link = tmp_path / "out_inner"
+    out_with_inner_link.mkdir()
+    (out_with_inner_link / "docs").symlink_to(outside)
+
+    monkeypatch.setattr(
+        build_site,
+        "_render_site",
+        lambda: {"docs/pwned/index.html": b"PWNED"},
+    )
+    with pytest.raises(ValueError, match="escapes|outside"):
+        build_site.build(out_with_inner_link)
+    assert not (outside / "pwned" / "index.html").exists()
+
+    out_symlink = tmp_path / "out_link"
+    out_symlink.symlink_to(outside)
+    with pytest.raises(ValueError, match="symlink"):
+        build_site.build(out_symlink)
+    assert not (outside / "docs" / "pwned" / "index.html").exists()
+
+
 def test_the_search_index_covers_every_page(tmp_path):
     build_site.build(tmp_path)
     entries = json.loads((tmp_path / "search-index.json").read_text(encoding="utf-8"))

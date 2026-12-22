@@ -27,7 +27,7 @@ import re
 import shutil
 import sys
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 import build_sample
@@ -786,6 +786,28 @@ def _fail_on_broken_references(files: dict[str, bytes]) -> None:
         raise SystemExit(1)
 
 
+def _validate_output_paths(files: dict[str, bytes], out_dir: Path) -> Path:
+    """Resolve ``out_dir`` and refuse any rendered name that could escape it."""
+    if out_dir.is_symlink():
+        raise ValueError(f"output directory {out_dir} must not be a symlink")
+    resolved_out = out_dir.resolve()
+    for name in files:
+        if (
+            not name
+            or "\x00" in name
+            or "\\" in name
+            or PurePosixPath(name).is_absolute()
+            or PureWindowsPath(name).is_absolute()
+            or PureWindowsPath(name).drive
+            or any(part in {"", ".", ".."} for part in name.split("/"))
+        ):
+            raise ValueError(f"rendered file {name!r} escapes the output directory {resolved_out}")
+        target = (resolved_out / name).resolve()
+        if target == resolved_out or not target.is_relative_to(resolved_out):
+            raise ValueError(f"rendered file {name!r} escapes the output directory {resolved_out}")
+    return resolved_out
+
+
 def build(out_dir: Path, *, check: bool = False) -> int:
     """Render the site into ``out_dir``.
 
@@ -797,6 +819,9 @@ def build(out_dir: Path, *, check: bool = False) -> int:
     out_dir = Path(out_dir)
     files = _render_site()
     _fail_on_broken_references(files)
+    # Containment pre-pass, before anything is checked, deleted, or written:
+    # every rendered name must stay strictly inside the output directory.
+    resolved_out = _validate_output_paths(files, out_dir)
 
     if check:
         committed = _tree(out_dir)
@@ -813,7 +838,7 @@ def build(out_dir: Path, *, check: bool = False) -> int:
     if out_dir.exists():
         shutil.rmtree(out_dir)
     for name, data in files.items():
-        path = out_dir / name
+        path = resolved_out / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     return len(files)
