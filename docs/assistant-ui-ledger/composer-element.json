@@ -1,8 +1,8 @@
 {
   "capability": "`composer` Element",
   "group": "copy-in-elements",
-  "status": "Decision",
-  "file": null,
-  "delivered": null,
-  "notes": "The composer Element. Our composer is `ThreadComposer.tsx`, built on the primitives because the quote, the attachment adapter, and the queue lane are ours. Vendor question: does the Element's defaults match the attachment accept rules?"
+  "status": "Adopted",
+  "file": "apps/studio/src/vendor/components/assistant/composer.tsx",
+  "delivered": "#995",
+  "notes": "The shell and actions row are the vendored Element (`ComposerBar`/`ComposerActions`); the Studio keeps its primitives, quote, attachment adapter, queue, dictation and model picker. The registry's menu, voice, context and chip pieces stay out because those surfaces are Studio-owned."
 }

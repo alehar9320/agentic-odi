@@ -12,7 +12,6 @@ import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
-from pathlib import Path
 from typing import Any
 
 import uvicorn
@@ -56,6 +55,7 @@ from agentic_odi_core import (
     SignalNotFoundError,
     SnapshotNoteError,
     StepNotFoundError,
+    StudyNotFoundError,
     ToolName,
     ValueOutOfRangeError,
     build_repository,
@@ -90,6 +90,7 @@ from agentic_odi_core import (
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
+from agentic_odi_core.sidecar_token import issue_sidecar_token, load_sidecar_token
 from agentic_odi_core.similarity import token_overlap
 from fastapi.responses import JSONResponse
 from fastmcp import Context, FastMCP
@@ -98,78 +99,22 @@ from fastmcp.server.middleware import Middleware
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-TOKEN_PATH_ENV = "AGENTIC_ODI_STUDIO_TOKEN"  # nosec B105 - env var name, not a secret
-
 log = logging.getLogger(__name__)
-
-
-def _token_path() -> Path:
-    env = os.getenv(TOKEN_PATH_ENV)
-    if env:
-        return Path(env)
-    return Path.home() / ".config" / "agentic-odi" / "studio-token"
 
 
 def _configured_token() -> str:
     """The token a studio has already minted, or "" when none has been.
 
     ``_studio_token`` issues one; this only reports, so starting the server is
-    not itself the act of turning the gate on.
+    not itself the act of turning the gate on. The loader lives in core
+    (#704) so server, sidecar, and CLI share one token file.
     """
-    path = _token_path()
-    if path.is_file():
-        return path.read_text(encoding="utf-8").strip()
-    return ""
-
-
-# Mirrors ``TOKEN_FILE_MODE``/``TOKEN_DIR_MODE`` in the studio-api sidecar
-# (``studio/paths.py``): the token file is the sidecar's bearer credential, so
-# it must not be group- or world-readable on a shared machine. This module
-# cannot import that app, so the convention is restated here.
-_TOKEN_FILE_MODE = 0o600
-_TOKEN_DIR_MODE = 0o700
-
-
-def _tighten_token(path: Path) -> None:
-    """Tighten a token file and its directory in place, silently.
-
-    A refused chmod (managed profile, non-POSIX platform) must never be
-    fatal: the token still works, it is merely no more exposed than before.
-    """
-    for target, mode in ((path, _TOKEN_FILE_MODE), (path.parent, _TOKEN_DIR_MODE)):
-        try:
-            os.chmod(target, mode)
-        except OSError:
-            pass
+    return load_sidecar_token() or ""
 
 
 def _studio_token() -> str:
     """Issue (or return) the per-install sidecar token shared with the sidecar."""
-    path = _token_path()
-    if path.is_file():
-        existing = path.read_text(encoding="utf-8").strip()
-        if existing:
-            _tighten_token(path)
-            return existing
-    token = os.urandom(24).hex()
-    path.parent.mkdir(parents=True, exist_ok=True, mode=_TOKEN_DIR_MODE)
-    # Create with an explicit mode rather than relying on the process umask,
-    # so the token is never world- or group-readable, even briefly.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _TOKEN_FILE_MODE)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(token)
-    except BaseException:
-        try:
-            path.unlink()
-        except OSError:
-            pass
-        log.warning("Failed to write the sidecar token file; removing the partial token.")
-        raise
-    # Covers a pre-existing loose (e.g. empty) file, whose mode ``os.open``
-    # does not change, and an already-existing loose directory.
-    _tighten_token(path)
-    return token
+    return issue_sidecar_token()
 
 
 class _AuthMiddleware:
@@ -777,7 +722,7 @@ def add_customer_outcome(
         return _fail(JobNotFoundError(job_id), f"Error: Job with ID {job_id} not found.")
     except StepNotFoundError:
         return _step_not_found(step_id)
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return f"Customer outcome created successfully: {co.model_dump_json()}"
 
@@ -894,7 +839,7 @@ def add_alternative(
         alternative = get_service().add_alternative(job_id, name, kind, notes, source_kind)
     except JobNotFoundError:
         return job_not_found(job_id)
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return json.dumps(alternative.model_dump())
 
@@ -967,7 +912,7 @@ def link_alternative(
         return _outcome_not_found(outcome_id)
     except AlternativeNotFoundError as exc:
         return _fail(exc, f"Error: Alternative with ID {alternative_id} not found.")
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return json.dumps(link.model_dump())
 
@@ -977,7 +922,7 @@ def unlink_alternative(outcome_id: str, alternative_id: str) -> str:
     """Remove one Alternative-to-Outcome link; both records stay."""
     try:
         get_service().unlink_alternative(outcome_id, alternative_id)
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return json.dumps({"outcome_id": outcome_id, "alternative_id": alternative_id})
 
@@ -1112,6 +1057,8 @@ def update_job(job_id: str, name: str | None = None, description: str | None = N
         job = get_service().update_job(job_id, updates)
     except JobNotFoundError:
         return _fail(JobNotFoundError(job_id), job_not_found(job_id))
+    except (CoreValidationError, ValueError) as exc:
+        return _fail(exc)
     return f"Job updated successfully: {job.model_dump_json()}"
 
 
@@ -1135,6 +1082,8 @@ def update_step(step_id: str, name: str | None = None, order: int | None = None)
         step = get_service().update_step(step_id, updates)
     except StepNotFoundError:
         return _step_not_found(step_id)
+    except (CoreValidationError, ValueError) as exc:
+        return _fail(exc)
     return f"Step updated successfully: {step.model_dump_json()}"
 
 
@@ -1265,7 +1214,7 @@ def get_outcome_delta(outcome_id: str, since: str | None = None) -> str:
         delta = get_service().get_outcome_delta(outcome_id, since)
     except OutcomeNotFoundError:
         return _outcome_not_found(outcome_id)
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     return json.dumps(
         {
@@ -1353,7 +1302,7 @@ def import_survey(rows: list[dict[str, Any]]) -> str:
         updated = get_service().import_survey(rows)
     except OutcomeNotFoundError as exc:
         return _fail(exc)
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     return json.dumps({outcome_id: outcome.model_dump() for outcome_id, outcome in updated.items()})
 
@@ -2677,6 +2626,28 @@ def list_studies(job_id: str | None = None) -> str:
 
 
 @mcp.tool
+def list_study_usage(study_id: str) -> str:
+    """List the recorded model runs for one study wave, with their totals.
+
+    A run the provider did not report usage for is not recorded, so an empty
+    list means nothing was measured — never zero tokens. An unknown wave is
+    an error rather than an empty report.
+    """
+    service = get_service()
+    try:
+        service.get_study(study_id)
+    except StudyNotFoundError as exc:
+        return _fail(exc)
+    records = service.list_study_usage(study_id)
+    return json.dumps(
+        {
+            "records": [usage.model_dump(mode="json") for usage in records],
+            "totals": service.study_usage_totals(study_id),
+        }
+    )
+
+
+@mcp.tool
 def get_strategy(strategy_id: str | None = None) -> str:
     """One recorded strategy by id, or the latest recorded one, or ``null``."""
     strategy = get_service().get_strategy(strategy_id)
@@ -2716,7 +2687,7 @@ def propose_outcome(evidence_id: str) -> str:
         return _fail(
             EvidenceNotFoundError(evidence_id), f"Error: evidence {evidence_id} not found."
         )
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     return json.dumps(proposal.model_dump(mode="json"))
 
@@ -2754,7 +2725,7 @@ def approve_proposal(
         outcome = get_service().approve_proposal(
             proposal_id, statement=statement, importance=importance, satisfaction=satisfaction
         )
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     except InvalidOutcomeStatementError as exc:
         return _fail(exc)
@@ -2766,7 +2737,7 @@ def reject_proposal(proposal_id: str) -> str:
     """Reject a proposal. Nothing is written to the ODI store."""
     try:
         proposal = get_service().reject_proposal(proposal_id)
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     return json.dumps(proposal.model_dump(mode="json"))
 
@@ -2871,7 +2842,7 @@ async def links_add(
             external_id=external_id,
             preview=preview,
         )
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     try:
         created = get_repository().add_link(link)
@@ -2939,12 +2910,15 @@ def links_traverse(
 
     repository = get_repository()
     hits: list[tuple[str, Link]] = []
+    # Fetch each direction unbounded, then sort newest-first and apply the
+    # limit to the whole answer below. Limiting at fetch time would return
+    # the newest of the *oldest* `limit` links (list_links pages in
+    # insertion order), permanently hiding everything newer.
     if direction in ("outgoing", "both"):
         for link in repository.list_links(
             source_type=source_type,
             source_id=source_id,
             relationship_type=relationship_type,
-            limit=limit,
         ):
             hits.append(("outgoing", link))
     if direction in ("incoming", "both"):
@@ -2952,7 +2926,6 @@ def links_traverse(
             target_type=source_type,
             target_id=source_id,
             relationship_type=relationship_type,
-            limit=limit,
         ):
             hits.append(("incoming", link))
 

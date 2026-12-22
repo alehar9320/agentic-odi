@@ -216,6 +216,14 @@ def test_invalid_evidence_and_segment_updates_raise_validation_error_both_backen
         stored_segment = repo.get_segment("seg-1")
         assert stored_segment is not None
         assert stored_segment.confidence == 0.5
+def test_update_customer_outcome_raises_for_invalid_update(tmp_path) -> None:
+    repo = SQLiteRepository(str(tmp_path / "odi.db"))
+    repo.add_customer_outcome(_customer_outcome("job-1"))
+
+    # #1420: invalid input must be distinguishable from "not found" — a
+    # partial CustomerValue payload raises instead of returning None.
+    with pytest.raises(OdiValidationError):
+        repo.update_customer_outcome("co-1", {"customer_value": {"importance": 99.0}})
 
 
 def test_delete_customer_outcome_reports_missing_id(tmp_path) -> None:

@@ -1791,6 +1791,15 @@ class LocalBackend(Backend):
         studies = self.service.list_studies(job_id=args.get("job_id"))
         return [study.model_dump(mode="json") for study in studies]
 
+    def _list_study_usage(self, args: dict[str, Any]) -> dict[str, Any]:
+        study_id = args["study_id"]
+        self.service.get_study(study_id)
+        records = self.service.list_study_usage(study_id)
+        return {
+            "records": [usage.model_dump(mode="json") for usage in records],
+            "totals": self.service.study_usage_totals(study_id),
+        }
+
     def _add_theme(self, args: dict[str, Any]) -> dict[str, Any]:
         from agentic_odi_core import JobNotFoundError, job_not_found
 
@@ -2149,6 +2158,7 @@ _LOCAL_HANDLERS = {
     "get_segments": LocalBackend._get_segments,
     "open_study": LocalBackend._open_study,
     "list_studies": LocalBackend._list_studies,
+    "list_study_usage": LocalBackend._list_study_usage,
     "get_strategy": LocalBackend._get_strategy,
     "propose_strategy": LocalBackend._propose_strategy,
     "link_outcome": LocalBackend._link_outcome,
@@ -2187,6 +2197,7 @@ class MCPBackend(Backend):
 
 def _call_mcp(tool: str, args: dict[str, Any], mcp_url: str, timeout: float) -> str:
     from fastmcp import Client
+    from fastmcp.client.transports import StreamableHttpTransport
 
     from agentic_odi_cli import flags
 
@@ -2194,7 +2205,12 @@ def _call_mcp(tool: str, args: dict[str, Any], mcp_url: str, timeout: float) -> 
         typer.echo(f"[debug] MCP call: {tool} args={args}", err=True)
 
     async def _run() -> str:
-        async with Client(mcp_url, timeout=timeout, init_timeout=timeout) as client:
+        # The MCP HTTP endpoint gates on the per-install sidecar token
+        # (#704); it is only sent to loopback origins, never off-machine.
+        from agentic_odi_core.sidecar_token import sidecar_auth_headers
+
+        transport = StreamableHttpTransport(mcp_url, headers=sidecar_auth_headers(mcp_url))
+        async with Client(transport, timeout=timeout, init_timeout=timeout) as client:
             result = await client.call_tool(tool, args)
             return result.content[0].text  # type: ignore[index]
 
