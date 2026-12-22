@@ -36,9 +36,15 @@ A console script is also installed, so `agentic-odi --version` and
 
 | Option | Environment variable | Default | Meaning |
 |---|---|---|---|
-| `--backend auto\|local\|mcp` | `AGENTIC_ODI_BACKEND` | `local` | Run in-process against SQLite, call a remote MCP server, or (`auto`) try local first and fall back to MCP. |
+| `--backend auto\|local\|mcp` | `AGENTIC_ODI_BACKEND` | `local` | Run in-process against SQLite, call a remote MCP server, or (`auto`) try local first and fall back to MCP only when the local store is unavailable (locked or unopenable). Domain errors and corrupt or newer-schema stores are reported, not answered from another store. |
 | `--db PATH` | `AGENTIC_ODI_DB` | `~/.agentic-odi/odi.db` | Store path for the `local` backend. The Studio's conversations and the agent's observations are appended to this same log, so a thread written in the browser is readable here. |
 | `--mcp-url URL` | `AGENTIC_ODI_MCP_URL` | `http://localhost:8000/mcp` | Server URL for the `mcp` backend. |
+
+With `--backend auto`, a missing record, validation refusal, corrupt store,
+store from a newer build, or failed migration is reported as that store's
+answer and does not fall back. A locked, unreadable, or unopenable local store
+falls back to the MCP server, prints one notice on stderr, and calls only the
+MCP server for that request; it never copies over or deletes the local file.
 
 Two more variables shape *what* is written rather than where.
 `AGENTIC_ODI_WORKSPACE` (default `local`) is stamped on every conversation,
