@@ -1426,7 +1426,7 @@ export async function resolveApproval(
         `/api/approvals/${encodeURIComponent(approvalId)}`,
         { approved, reason },
       ),
-    async () => ({ ok: true, id: approvalId }),
+    async (bff) => bff.chat.resolveApproval(approvalId, approved, reason),
   );
 }
 

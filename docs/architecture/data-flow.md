@@ -349,6 +349,13 @@ the same stream continues with the call or with a declined tool result. A
 timeout (300 s), a cancelled turn, or sidecar shutdown closes the gate, so a
 turn always terminates.
 
+The browser assistant enforces the same gate with no sidecar. Which tools need
+consent is not a second list: `apps/studio/src/bff/chat/toolSpecs.generated.json`
+is exported from `TOOL_SPECS` and `consent.ACTING_TOOLS` by
+`scripts/export_tool_specs.py`, and `consent.ts` reads it. An acting call emits
+the same `approval` frame, waits, and continues on its stream when
+`bff.chat.resolveApproval(id, approved, reason)` answers.
+
 The SPA owns the visible path; the sidecar owns the record. Turns persist with
 `message_id` and `parent_id`, and the conversation stores `head_id`:
 
