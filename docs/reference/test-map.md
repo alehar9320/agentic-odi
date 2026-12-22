@@ -122,7 +122,9 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_app_spa.py` | Tests for the static SPA fallback and the local server entrypoint. |
 | `apps/studio-api/tests/test_boot_integrity.py` | Boot integrity and clean-shutdown tests for the Studio sidecar (issue #598). |
 | `apps/studio-api/tests/test_capability_routes.py` | The MCP health route and the capability probe must agree on one method. |
+| `apps/studio-api/tests/test_idempotency.py` | The sidecar replays a repeated Idempotency-Key instead of writing twice. |
 | `apps/studio-api/tests/test_interview_import.py` | Router tests for importing a transcript from the thread (A2.2 / ALH-152). |
+| `apps/studio-api/tests/test_local_path_conformance.py` | The browser's local write path must produce the same canvas as the service. |
 | `apps/studio-api/tests/test_openapi_contract.py` | The committed Studio contract is generated, and its holes only close. |
 | `apps/studio-api/tests/test_outcome_import_router.py` | A CSV and a workbook through one route: ``POST /api/outcomes/import``. |
 | `apps/studio-api/tests/test_outcome_search_api.py` | ALH-194 (M2-02.1) — the same narrowing through the sidecar as through the terminal. |
@@ -138,6 +140,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_capabilities.py` | Tests for the sidecar capabilities manifest. |
 | `apps/studio-api/tests/test_studio_chat_branches.py` | Branch tests for the streaming tool loop in ``studio.chat``. |
 | `apps/studio-api/tests/test_studio_chat_prompt.py` | What the Studio's system prompt tells the agent to do before it scores. |
+| `apps/studio-api/tests/test_studio_chat_resume.py` | Intra-turn stream resumption: id frames, retry, replay, honest expiry. |
 | `apps/studio-api/tests/test_studio_chat_stream.py` | The turn's new parts: thinking, provenance, write approval, and attachments. |
 | `apps/studio-api/tests/test_studio_chat_ui.py` | Tests for the ``render_ui`` local tool in the streaming tool loop. |
 | `apps/studio-api/tests/test_studio_claims.py` | The claim contract: a sentence carries a record or says it does not. |
@@ -186,7 +189,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_ui_spec.py` | Tests for the catalog-driven UI validator. |
 | `apps/studio-api/tests/test_studio_vision.py` | Vision and the bets saved against it survive the browser (#312). |
 | `apps/studio/src/App.test.tsx` | The probe breaker (#536) asks this to tell a flaky network from a refusal. |
-| `apps/studio/src/api/sse.test.ts` | — |
+| `apps/studio/src/api/sse.test.ts` | The SSE reader: split chunks, CRLF/CR lines, multi-line data, comments, id/retry tracking, [DONE], the end() flush, and the 1 MiB guard. |
 | `apps/studio/src/api/studioApi.local.test.ts` | A static host that answered an `/api` call with the SPA shell, not JSON. */ |
 | `apps/studio/src/api/studioApi.test.ts` | A proxy that accepts the connection and never replies. Boot cannot wait on |
 | `apps/studio/src/assistant/attachments.test.ts` | Every format the studio does read is named, including PDF (#698 D31). |
@@ -220,11 +223,15 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/auth/session.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | — |
+| `apps/studio/src/bff/chat/consent.test.ts` | A name that is neither declared nor on the ungated list would be a typo |
 | `apps/studio/src/bff/chat/localRouter.test.ts` | — |
 | `apps/studio/src/bff/chat/orchestrator.native.test.ts` | — |
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
 | `apps/studio/src/bff/chat/webLlmAdapter.test.ts` | — |
+| `apps/studio/src/bff/data/alternatives.test.ts` | Replays the Python-generated alternatives fixture through the local service. |
+| `apps/studio/src/bff/data/conformance.test.ts` | The local write path is a second production implementation, not a mock |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
+| `apps/studio/src/bff/data/promote.test.ts` | Replays the Python-generated promote fixture through the local service. |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | — |
 | `apps/studio/src/bff/index.test.ts` | The records are the caller's to show now. |
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | A thread with timestamps the wall clock cannot move. */ |
@@ -235,6 +242,8 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/store/indexedDbStore.test.ts` | Every store and index the v2 schema declares, read from a live connection. */ |
 | `apps/studio/src/bff/store/migrations.test.ts` | The registry is the contract that keeps a version bump honest. These tests |
 | `apps/studio/src/bff/store/storageFull.test.ts` | Each shape a browser uses for the same full-disk condition. */ |
+| `apps/studio/src/bff/sync/sidecarSyncTarget.test.ts` | — |
+| `apps/studio/src/bff/sync/startOutboxSync.test.ts` | A second drain sends nothing: acknowledged records are skipped, so the |
 | `apps/studio/src/bridge/desktopBridge.test.ts` | — |
 | `apps/studio/src/bridge/runtime.test.ts` | The four hosts the Studio can run in, as a table. |
 | `apps/studio/src/components/BlockedReasonNote.test.tsx` | Setup renders in the chat stage, which Customize replaces while it is |
@@ -245,29 +254,29 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/OdiMascot.test.tsx` | Smoothing is what we want on a curved mark; crisp edges would snap the |
 | `apps/studio/src/components/OdiMascot.visual.test.tsx` | The build table would otherwise name this `OdiMascot.visual` after the test |
 | `apps/studio/src/components/SettingsPanel.test.tsx` | The key control asks the sidecar for a key's state on mount; the panel tests |
-| `apps/studio/src/components/ShareAction.test.tsx` | — |
+| `apps/studio/src/components/ShareAction.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/ShareSheet.test.tsx` | The primitive dismisses on a keydown it receives from the document, |
 | `apps/studio/src/components/SharedArtifact.test.tsx` | An ISO timestamp `ms` from now, so the expiry wording is stable in the test. */ |
 | `apps/studio/src/components/brief/BriefLens.test.tsx` | The brief sheet is the one place the document is read, so these tests hold it |
 | `apps/studio/src/components/canvas/CanvasSurfaces.visual.test.tsx` | The build table would otherwise name these after the file rather than the |
-| `apps/studio/src/components/canvas/Dashboard.test.tsx` | A signal from a month ago is in "All time" but not in "This week". |
-| `apps/studio/src/components/canvas/DirectCapture.test.tsx` | The capture form is where a score is born, and it showed two decimals while |
+| `apps/studio/src/components/canvas/Dashboard.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
+| `apps/studio/src/components/canvas/DirectCapture.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/canvas/EvidenceStream.test.tsx` | A workspace with jobs, and one with nothing but evidence — the second is the |
 | `apps/studio/src/components/canvas/JobMap.test.tsx` | A cold load: the cached canvas is on disk, the sidecar has not answered. |
 | `apps/studio/src/components/canvas/MemoryPanel.test.tsx` | — |
 | `apps/studio/src/components/canvas/OpportunityLandscape.test.tsx` | Mock StudioContext |
-| `apps/studio/src/components/canvas/OpportunityLandscapeFacet.test.tsx` | — |
+| `apps/studio/src/components/canvas/OpportunityLandscapeFacet.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/canvas/OutcomeCard.test.tsx` | The card lists the records captured against its outcome, so the canvas |
 | `apps/studio/src/components/canvas/OutcomeCardAlternatives.test.tsx` | — |
 | `apps/studio/src/components/canvas/OutcomeCardBand.test.tsx` | — |
 | `apps/studio/src/components/canvas/OutcomeCardNote.test.tsx` | The note is a value, so it must never be parsed as markup. |
 | `apps/studio/src/components/canvas/OutcomeCardSample.test.tsx` | — |
-| `apps/studio/src/components/canvas/SchedulePanel.test.tsx` | The retry time is formatted from the record, never computed here. |
+| `apps/studio/src/components/canvas/SchedulePanel.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/canvas/ScorePopover.test.tsx` | A consistent record: 8.6 + max(8.6 − 7.2, 0) = 10.0, right on the line. |
 | `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | The id is the row's hover title and its accessible name, never visible text. |
 | `apps/studio/src/components/canvas/ThesisAction.test.tsx` | The card lists the records captured against its outcome; give it an |
 | `apps/studio/src/components/canvas/opportunityLandscape.perf.test.tsx` | The third cold-open segment: the SPA's first interactive render on the |
-| `apps/studio/src/components/chat/ChatStage.test.tsx` | The stage is rendered without the shell here, so the tour stays off; the |
+| `apps/studio/src/components/chat/ChatStage.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/ClaimCitation.test.tsx` | — |
 | `apps/studio/src/components/chat/CommandPalette.test.tsx` | — |
 | `apps/studio/src/components/chat/Composer.test.tsx` | Main replaced the hint row's static local-mode phrase with the |
@@ -275,12 +284,12 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | — |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |
 | `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | — |
-| `apps/studio/src/components/chat/Hero.test.tsx` | — |
+| `apps/studio/src/components/chat/Hero.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/LocalIntelligenceStatus.test.tsx` | — |
 | `apps/studio/src/components/chat/Markdown.test.tsx` | CommonMark keeps the fenced block's own trailing newline. |
 | `apps/studio/src/components/chat/ModelPicker.test.tsx` | The state rides aria-selected; the visible mark is a glyph so the menu |
 | `apps/studio/src/components/chat/PendingCalls.test.tsx` | The pending-call strip (issue #390). |
-| `apps/studio/src/components/chat/PlanPanel.test.tsx` | — |
+| `apps/studio/src/components/chat/PlanPanel.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/QueueLane.test.tsx` | A turn that only settles when the test says so: everything queued behind it |
 | `apps/studio/src/components/chat/SelectionToolbar.test.tsx` | jsdom has a Range but no layout; assistant-ui only needs a rectangle to |
 | `apps/studio/src/components/chat/Speech.test.tsx` | — |
@@ -295,7 +304,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/customize/CustomizePage.test.tsx` | `com.acme/thing` installs as `thing`, so matching on the raw name would |
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | — |
 | `apps/studio/src/components/interview/answered.test.ts` | The answered record's pure mapping (issue #400). |
-| `apps/studio/src/components/layout/LeftDrawer.test.tsx` | Secondary actions stay tucked inside the Studio menu until requested. |
+| `apps/studio/src/components/layout/LeftDrawer.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/layout/ShellBar.test.tsx` | — |
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | The build table would otherwise name this `StudioBar.visual` after the file; |
 | `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | — |
@@ -305,8 +314,8 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/notifications/noFabricatedSignals.test.ts` | The signal inbox is evidence-first: every card is a change the store |
 | `apps/studio/src/components/profile/ProfileMenu.test.tsx` | — |
 | `apps/studio/src/components/profile/UserAvatar.test.tsx` | — |
-| `apps/studio/src/components/records/RecordDetail.test.tsx` | The detail as the lens renders it: a real row out of the real builder, so a field the |
-| `apps/studio/src/components/records/RecordsPanel.test.tsx` | The file a person opens in a spreadsheet, asserted from the bytes the button hands over. |
+| `apps/studio/src/components/records/RecordDetail.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
+| `apps/studio/src/components/records/RecordsPanel.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/records/RecordsTable.test.tsx` | — |
 | `apps/studio/src/components/search/SearchBox.test.tsx` | Type into the box and advance the fake timer past the real debounce window. */ |
 | `apps/studio/src/components/settings/AboutSection.test.tsx` | The transport is supported, so the provider syncs currentVersion from the |
@@ -327,9 +336,9 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/status/StatusDot.test.tsx` | The bug this file exists for: a shared `::before` rule painted a second, |
 | `apps/studio/src/components/status/StatusDot.visual.test.tsx` | Chromatic would otherwise name this build `StatusDot.visual` after the file. |
 | `apps/studio/src/components/studies/StudyComparison.test.tsx` | The two-wave study comparison (#1150): exact unique statement pairing, |
-| `apps/studio/src/components/studies/StudyInspector.test.tsx` | The outcome with no study_id belongs to no wave and must not appear. |
+| `apps/studio/src/components/studies/StudyInspector.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/workspace/WorkbenchRail.parity.test.tsx` | The map promises a number; the lens below it renders rows. This suite renders |
-| `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | Three outcomes carry a note but only one record was stored: the chip used |
+| `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/workspace/WorkspacePanel.test.tsx` | The docked lens is the second panel of the stage split, so every test renders |
 | `apps/studio/src/components/workspace/WorkspaceStage.test.tsx` | — |
 | `apps/studio/src/components/workspace/panelContext.test.ts` | — |
@@ -373,6 +382,8 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/session.test.ts` | — |
 | `apps/studio/src/lib/setup.test.ts` | — |
 | `apps/studio/src/lib/share.test.ts` | A token with a broken percent escape must not crash the boot; it is simply |
+| `apps/studio/src/lib/shareSnapshot.test.ts` | Incompressible text, so the encoded length is a real bound rather than a |
+| `apps/studio/src/lib/starterCanvases.test.ts` | — |
 | `apps/studio/src/lib/starterReferences.test.ts` | — |
 | `apps/studio/src/lib/swRouting.test.ts` | A request that never settles: the timeout is the only way out. |
 | `apps/studio/src/lib/swUpdate.test.ts` | A worker whose state a test drives. */ |
@@ -382,20 +393,22 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |
 | `apps/studio/src/lib/windowState.test.ts` | #962: the desktop app opens focused, not sprawling, and remembers the size |
 | `apps/studio/src/onboarding/FirstRunWizard.test.tsx` | Render and let the user ask for the tour, the only way it can open. */ |
-| `apps/studio/src/onboarding/LandScene.test.tsx` | — |
+| `apps/studio/src/onboarding/LandScene.test.tsx` | Deselect the initially selected sample point; with no hover, nothing is inspected. |
 | `apps/studio/src/onboarding/guidedTour/GuidedTourProvider.test.tsx` | Manual replay still works even after dismissal. |
 | `apps/studio/src/onboarding/guidedTour/driverAdapter.test.ts` | — |
-| `apps/studio/src/onboarding/machine.test.ts` | — |
-| `apps/studio/src/onboarding/sampleCleanup.test.ts` | — |
+| `apps/studio/src/onboarding/machine.test.ts` | The neutral default lead must neither claim connection nor claim unreachability. |
+| `apps/studio/src/onboarding/sampleCleanup.test.ts` | The sample's own leaf records are still removed. |
 | `apps/studio/src/state/StudioContext.test.tsx` | The browser BFF is the first-run answer path, and it lives in IndexedDB. |
 | `apps/studio/src/state/canvas/CanvasContext.test.tsx` | The split (#505) is only real if the two values move independently: a canvas |
 | `apps/studio/src/state/connection.test.ts` | A rejected key arrives from the sidecar's probe as the SDK's own text. It is |
 | `apps/studio/src/state/deviceStatus.test.ts` | A probed list shaped like the registry's: every id present, all unavailable. */ |
+| `apps/studio/src/state/notices/NoticesContext.test.tsx` | A toast's auto-dismiss timer must not outlive the provider: a timer left |
 | `apps/studio/src/state/probeBreaker.test.ts` | A controllable clock, so the breaker's window is tested without waiting. */ |
 | `apps/studio/src/state/regions.test.ts` | The navigation contract from #735, proved without a renderer: |
 | `apps/studio/src/state/scheduleProbe.test.ts` | A document whose visibility the test drives, and which records its listeners. */ |
 | `apps/studio/src/state/settings/SettingsContext.test.ts` | The field is dropped, not blanked: nothing a script reads holds a key. |
 | `apps/studio/src/state/settings/SettingsTheme.test.tsx` | A `matchMedia` that can be asked to change, as an operating system does at sunset. */ |
+| `apps/studio/src/state/useStudioBudget.test.ts` | The composite-context ratchet (#1089). |
 | `apps/studio/src/styles/bootShell.test.ts` | Guards for the pre-JavaScript shell in `index.html`. |
 | `apps/studio/src/styles/brief.test.ts` | Guards for the brief lens stylesheet. |
 | `apps/studio/src/styles/colors.test.ts` | The raw-colour gate (issue #543, parent #331). |
@@ -507,6 +520,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_repository.py` | Tests for the in-memory Repository implementation. |
 | `packages/core/tests/test_repository_factory.py` | — |
 | `packages/core/tests/test_repository_health.py` | Repository health reflects whether the store can be queried. |
+| `packages/core/tests/test_repository_parity.py` | InMemory and SQLite repositories must not diverge (#1420). |
 | `packages/core/tests/test_review.py` | Pin the decision review contract (C8/ALH-39). |
 | `packages/core/tests/test_review_summary.py` | The review summary names every state it saw, and the render keeps them apart. |
 | `packages/core/tests/test_roadmap.py` | Pin the roadmap derivation (C7, ALH-38) and its markdown render (C7.2). |
@@ -522,6 +536,8 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_segments_service.py` | Tests for the Stage 5 and Stage 6 service surface. |
 | `packages/core/tests/test_segments_staleness.py` | Tests for the staleness rule on derived artifacts. |
 | `packages/core/tests/test_service.py` | Tests for the core ODIService layer. |
+| `packages/core/tests/test_settings.py` | Strict boolean settings, read in one place (issue #1084). |
+| `packages/core/tests/test_sidecar_token.py` | One sidecar-token loader for every local process (#704). |
 | `packages/core/tests/test_signal_inbox.py` | Signals: fingerprint dedupe, emissions from real mutations, the attention budget. |
 | `packages/core/tests/test_similarity.py` | Tests for the statement normaliser and similarity score. |
 | `packages/core/tests/test_spine.py` | The spine seam refuses rather than fabricating, and reports its gaps. |
@@ -553,6 +569,7 @@ isolation, and coverage rules stay in
 | `tests/contract/test_no_unregistered_gitlinks.py` | Index gitlinks must be registered submodules with a url. |
 | `tests/contract/test_outcome_search_parity.py` | ALH-194 (M2-02.1) — one query, identical answers from the terminal and the sidecar. |
 | `tests/contract/test_protected_files.py` | Protected files must never be deleted on main. |
+| `tests/contract/test_tool_specs_export_drift.py` | The browser's copy of the tool contract must match the Python contract. |
 | `tests/contract/test_workflow_analysis.py` | Workflow analysis job must exist and be required by ci-green. |
 | `tests/e2e/__init__.py` | — |
 | `tests/e2e/test_spine.py` | End-to-end proof: one quote travels the whole spine and survives a reopen. |
@@ -575,15 +592,18 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_doc_churn.py` | ``scripts/doc_churn.py``, the instrument that makes conflicts measurable. |
 | `tests/scripts/test_doc_registers.py` | Ratchet: generated documentation registers cannot be hand-edited (issue #1045). |
 | `tests/scripts/test_docs_index.py` | Tests for scripts/docs_index.py. |
+| `tests/scripts/test_export_domain_fixtures.py` | The committed promote fixture must equal a fresh run of the Python service. |
 | `tests/scripts/test_factory_pipeline_skill.py` | Contract tests for the quota-aware factory-pipeline Antigravity skill. |
 | `tests/scripts/test_factory_queue.py` | Tests for the decoupled factory Next 3 Actions queue generator. |
 | `tests/scripts/test_factory_ui.py` | Tests for the static factory Next 3 Actions HTML queue UI. |
+| `tests/scripts/test_fetch_yc_rfs.py` | — |
 | `tests/scripts/test_gen_corpus.py` | The committed corpus generator produces the documented study, deterministically. |
 | `tests/scripts/test_gen_job_stages.py` | The Studio's eight job stages are generated from the core constant (issue #79). |
 | `tests/scripts/test_hosted_first_run_workflow.py` | The hosted probe has a schedule, a commit to compare against, and no vote. |
 | `tests/scripts/test_label_merge_conflicts.py` | The merge-conflict labeler, pinned against the failures that silenced it. |
 | `tests/scripts/test_migrations_registry.py` | The migration registries are contracts, and these are their guards. |
 | `tests/scripts/test_openapi_contract_ci.py` | The Studio OpenAPI drift check runs in CI and can fail the merge. |
+| `tests/scripts/test_packaging_spec.py` | The PyInstaller spec must never exclude a module bundled code imports. |
 | `tests/scripts/test_pr_ai_authorize.py` | Test the AI merge authorization and the check-suite gate it reads. |
 | `tests/scripts/test_pr_ai_merge.py` | The AI merge trust labeler, pinned so a silent gate failure cannot ship. |
 | `tests/scripts/test_pr_ai_merge_act.py` | Test the AI merge act workflow (``.github/workflows/pr-ai-merge-act.yml``). |
@@ -604,6 +624,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_release_version_gate.py` | A release tag must match the version the CLI reports. |
 | `tests/scripts/test_release_workflow.py` | The release workflows must be wired so assets actually get attached. |
 | `tests/scripts/test_settings_registry.py` | Settings drift: declared variables, documented rows, and direct reads. |
+| `tests/scripts/test_sidecar_bundling.py` | The bundled-sidecar contract (#1452). |
 | `tests/scripts/test_updater_proof_gate.py` | Where the updater's proof gets read (#613). |
 | `tests/scripts/test_vendor_policy.py` | Tests for scripts/vendor_policy.py (issue #383). |
 | `tests/scripts/test_verify.py` | — |

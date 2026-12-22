@@ -22,11 +22,11 @@ Python project:
 ```bash
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy apps packages
+uv run mypy apps packages scripts
 uv run --directory website mypy .
 
 # Security scanning
-uv run bandit -c pyproject.toml -r apps packages website/
+uv run bandit -c pyproject.toml -r apps packages scripts website/
 ```
 
 Bandit reads code patterns. It cannot say that a pinned version has a known
@@ -568,10 +568,15 @@ uv run python scripts/verify.py --default   # adds repo-wide mypy, studio build,
 uv run python scripts/verify.py --full      # local matrix; e2e/Tauri/audit stay CI-only
 ```
 
-Per-command ceiling is 300s; designed for a 10–30 minute agent budget. CI owns
-`--full`. The gate prints which tier covers each required CI job and why the
-rest are CI-only; `tests/scripts/test_verify_ci_parity.py` keeps that table
-equal to `ci-green.needs`. The PR body must list the tiers run and skipped.
+Per-command ceiling is 300s; designed for a 10–30 minute agent budget. A
+command that reaches that ceiling stops its whole process tree and fails the
+tier with exit code 124. A base or head ref that cannot resolve, or a
+`git diff` that exits non-zero, fails the tier before running checks, names
+the ref, and tells you to run `git fetch origin main` or pass `--base`; there
+is no fallback to another file set. CI owns `--full`. The gate prints which
+tier covers each required CI job and why the rest are CI-only;
+`tests/scripts/test_verify_ci_parity.py` keeps that table equal to
+`ci-green.needs`. The PR body must list the tiers run and skipped.
 
 The full suite, one app, one package, or the cross-package contracts, when you
 want them by hand:
