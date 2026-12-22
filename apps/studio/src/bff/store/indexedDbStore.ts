@@ -668,18 +668,22 @@ export class IndexedDbLocalStore implements LocalStore {
     // `put` throws synchronously for a value IndexedDB cannot clone, and that
     // throw on its own does not abort the transaction the queued clears are
     // part of. Check cloneability before the transaction opens, so the clears
-    // never run for a snapshot that cannot be stored.
-    for (const records of [
-      snapshot.jobs,
-      snapshot.steps,
-      snapshot.outcomes,
-      snapshot.evidence ?? [],
-      snapshot.observations,
-      snapshot.conversations,
-      snapshot.turns,
-      snapshot.score_snapshots ?? [],
-    ]) {
-      for (const record of records) structuredClone(record);
+    // never run for a snapshot that cannot be stored. `structuredClone` is in
+    // the Vite baseline (Safari 16.4+) and Node's test runtime; an older
+    // WebView skips the pre-flight and relies on the explicit abort below.
+    if (typeof structuredClone === "function") {
+      for (const records of [
+        snapshot.jobs,
+        snapshot.steps,
+        snapshot.outcomes,
+        snapshot.evidence ?? [],
+        snapshot.observations,
+        snapshot.conversations,
+        snapshot.turns,
+        snapshot.score_snapshots ?? [],
+      ]) {
+        for (const record of records) structuredClone(record);
+      }
     }
     return this.write(async () => {
       const activeConversationId = await this.getPreference("active_conversation_id");

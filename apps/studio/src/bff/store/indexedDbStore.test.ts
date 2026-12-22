@@ -423,6 +423,102 @@ describe("IndexedDbLocalStore", () => {
     store.close();
   });
 
+  it("aborts a restore when put throws synchronously without aborting itself", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "keep-1",
+      name: "Keep me",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    await store.setPreference("active_conversation_id", "c-keep");
+    const incoming = {
+      ...(await store.snapshot()),
+      jobs: [
+        {
+          id: "new-1",
+          name: "New",
+          description: "",
+          seq: 2,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    };
+    const put = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementation(function (this: IDBObjectStore) {
+        throw new DOMException("synchronous put failure", "DataCloneError");
+      });
+    try {
+      await expect(store.restore(incoming)).rejects.toThrow(/synchronous put failure/);
+    } finally {
+      put.mockRestore();
+    }
+
+    expect((await store.listJobs()).map((j) => j.id)).toEqual(["keep-1"]);
+    expect(await store.getPreference("active_conversation_id")).toBe("c-keep");
+    store.close();
+  });
+
+  it("restores an older snapshot that omitted evidence", async () => {
+    const store = await makeStore();
+    await store.putJob({
+      id: "keep-1",
+      name: "Keep me",
+      description: "",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    const snapshot = await store.snapshot();
+    delete snapshot.evidence;
+
+    await store.restore(snapshot);
+
+    expect((await store.listJobs()).map((j) => j.id)).toEqual(["keep-1"]);
+    expect(await store.listEvidence()).toEqual([]);
+    store.close();
+  });
+
+  it("lists turns with numeric IndexedDB ids in the memory store", async () => {
+    const store = new MemoryLocalStore();
+    await store.restore({
+      version: 1,
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      observations: [],
+      conversations: [conversation("c-1", "2026-01-01T00:00:00Z")],
+      turns: [
+        {
+          id: 2,
+          conversation_id: "c-1",
+          role: "user",
+          content: "two",
+          created_at: "2026-01-01T00:00:00Z",
+          message_id: "m-2",
+          parent_id: null,
+        },
+        {
+          id: 10,
+          conversation_id: "c-1",
+          role: "user",
+          content: "ten",
+          created_at: "2026-01-01T00:00:01Z",
+          message_id: "m-10",
+          parent_id: null,
+        },
+      ],
+    } as never);
+
+    const turns = await store.listTurns("c-1");
+    expect(turns.map((turn) => turn.id)).toEqual([2, 10]);
+  });
+
   it("migrates a seeded v1 database to the current version with every row and the schema intact", async () => {
     await seedV1();
 

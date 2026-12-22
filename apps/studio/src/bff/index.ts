@@ -342,7 +342,9 @@ export class StudioBff {
       throw new BffError(
         "validation",
         `The workspace file is not a valid version 1 workspace snapshot: ${
-          err instanceof Error ? err.message : String(err)
+          err instanceof Error
+            ? err.message.replace(/^workspace snapshot: /, "")
+            : String(err)
         }`,
         { suggestion: "Export the workspace again and try importing the file unchanged." },
       );

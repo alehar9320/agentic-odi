@@ -174,7 +174,8 @@ export interface WorkspaceSnapshot {
   jobs: StoredJob[];
   steps: StoredStep[];
   outcomes: StoredOutcome[];
-  evidence: StoredEvidence[];
+  /** Optional so historical version-1 exports that predate evidence still import. */
+  evidence?: StoredEvidence[];
   observations: Observation[];
   conversations: StoredConversation[];
   turns: StoredTurn[];
@@ -189,11 +190,12 @@ const REQUIRED_SNAPSHOT_ARRAYS = [
   "jobs",
   "steps",
   "outcomes",
-  "evidence",
   "observations",
   "conversations",
   "turns",
 ] as const;
+
+const OPTIONAL_SNAPSHOT_ARRAYS = ["evidence", "score_snapshots"] as const;
 
 /** Collections whose records carry the storage `seq` the restore derives counters from. */
 const SEQ_SNAPSHOT_ARRAYS = ["jobs", "steps", "outcomes", "evidence", "score_snapshots"] as const;
@@ -204,11 +206,12 @@ function isSnapshotRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Fail loudly unless ``snapshot`` has the shape `restore` consumes: every
- * required collection present as an array, every record an object carrying
- * its keyPath id (numeric ids allowed only for turns, whose IndexedDB key
- * is numeric/auto-increment), and a finite `seq` on seq-bearing records.
- * Callers must run this *before* touching the store, so a malformed file
- * can never wipe a good workspace on its way to throwing.
+ * required collection present as an array (evidence and score_snapshots may
+ * be absent for historical exports, but when present must be arrays), every
+ * record an object carrying its keyPath id (numeric ids allowed only for
+ * turns, whose IndexedDB key is numeric/auto-increment), and a finite `seq`
+ * on seq-bearing records. Callers must run this *before* touching the store,
+ * so a malformed file can never wipe a good workspace on its way to throwing.
  */
 export function assertWorkspaceSnapshotShape(snapshot: WorkspaceSnapshot): void {
   if (!isSnapshotRecord(snapshot)) {
@@ -220,10 +223,12 @@ export function assertWorkspaceSnapshotShape(snapshot: WorkspaceSnapshot): void 
       throw new TypeError(`workspace snapshot: ${field} must be an array`);
     }
   }
-  if (shape.score_snapshots !== undefined && !Array.isArray(shape.score_snapshots)) {
-    throw new TypeError("workspace snapshot: score_snapshots must be an array");
+  for (const field of OPTIONAL_SNAPSHOT_ARRAYS) {
+    if (shape[field] !== undefined && !Array.isArray(shape[field])) {
+      throw new TypeError(`workspace snapshot: ${field} must be an array`);
+    }
   }
-  for (const field of [...REQUIRED_SNAPSHOT_ARRAYS, "score_snapshots"] as const) {
+  for (const field of [...REQUIRED_SNAPSHOT_ARRAYS, ...OPTIONAL_SNAPSHOT_ARRAYS] as const) {
     const records = shape[field] as unknown[] | undefined;
     if (!records) continue;
     for (const record of records) {

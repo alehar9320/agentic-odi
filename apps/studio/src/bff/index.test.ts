@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { BffError } from "./errors";
 import { StudioBff } from "./index";
 import { MemoryLocalStore } from "./store/memoryStore";
 
@@ -117,6 +118,7 @@ describe("StudioBff workspace export/import", () => {
     expect(snapshot.jobs).toEqual([]);
     expect(snapshot.steps).toEqual([]);
     expect(snapshot.outcomes).toEqual([]);
+    expect(snapshot.evidence).toEqual([]);
     expect(snapshot.observations).toEqual([]);
     expect(snapshot.conversations).toEqual([]);
     expect(snapshot.turns).toEqual([]);
@@ -205,7 +207,20 @@ describe("StudioBff workspace export/import", () => {
     const bff = makeBff();
     const job = await bff.data.createJob({ name: "Keep me" });
 
-    await expect(bff.importWorkspace('{"version":1}')).rejects.toThrow(/snapshot/i);
+    let error: unknown;
+    try {
+      await bff.importWorkspace('{"version":1}');
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(BffError);
+    expect((error as BffError).message).toBe(
+      "The workspace file is not a valid version 1 workspace snapshot: jobs must be an array",
+    );
+    expect((error as BffError).studioError).toMatchObject({
+      code: "validation",
+      suggestion: "Export the workspace again and try importing the file unchanged.",
+    });
 
     const canvas = await bff.data.fetchCanvas();
     expect(canvas.jobs.map((j) => j.id)).toEqual([job.id]);
@@ -221,6 +236,24 @@ describe("StudioBff workspace export/import", () => {
 
     const canvas = await bff.data.fetchCanvas();
     expect(canvas.jobs.map((j) => j.id)).toEqual([job.id]);
+  });
+
+  it("imports an older export without evidence, and rejects a non-array evidence field", async () => {
+    const bff = makeBff();
+    const job = await bff.data.createJob({ name: "Older export" });
+    const older = JSON.parse(await bff.exportWorkspace());
+    delete older.evidence;
+
+    const fresh = makeBff();
+    await fresh.importWorkspace(JSON.stringify(older));
+    const canvas = await fresh.data.fetchCanvas();
+    expect(canvas.jobs.map((j) => j.id)).toEqual([job.id]);
+
+    older.evidence = { not: "an array" };
+    await expect(fresh.importWorkspace(JSON.stringify(older))).rejects.toThrow(
+      /evidence must be an array/i,
+    );
+    expect((await fresh.store.listJobs()).map((j) => j.id)).toEqual([job.id]);
   });
 
   it("importFromSidecar returns false when local already has data", async () => {

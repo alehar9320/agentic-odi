@@ -415,7 +415,16 @@ export class MemoryLocalStore implements LocalStore {
   async listTurns(conversationId: string): Promise<StoredTurn[]> {
     return this.turns
       .filter((turn) => turn.conversation_id === conversationId)
-      .sort((left, right) => left.id.localeCompare(right.id));
+      .sort((left, right) => {
+        // IndexedDB auto-increment turn ids are numbers; memory-created ids
+        // are strings. Imported snapshots can carry either.
+        const leftId: unknown = left.id;
+        const rightId: unknown = right.id;
+        if (typeof leftId === "number" && typeof rightId === "number") {
+          return leftId - rightId;
+        }
+        return String(leftId).localeCompare(String(rightId));
+      });
   }
 
   async countTurns(conversationId: string): Promise<number> {
