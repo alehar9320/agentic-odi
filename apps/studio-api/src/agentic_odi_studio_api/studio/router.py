@@ -144,6 +144,7 @@ from agentic_odi_studio_api.studio.schemas import (
     ConversationTreeResponse,
     CreateJobRequest,
     DecideCandidateRequest,
+    EvidenceUpdateResponse,
     ImportInterviewRequest,
     ImportInterviewResponse,
     LatestConversationResponse,
@@ -196,6 +197,7 @@ from agentic_odi_studio_api.studio.schemas import (
     TurnNode,
     UpdateConversationRequest,
     UpdateCustomerOutcomeRequest,
+    UpdateEvidenceRequest,
     UpdateJobRequest,
     UpdateOutcomeRequest,
     UpdateStepRequest,
@@ -3761,6 +3763,35 @@ async def post_evidence(body: AddEvidenceRequest, request: Request) -> dict:
     except Exception as exc:  # noqa: BLE001
         raise _as_http_error(exc) from exc
     return {"ok": True, "result": evidence.model_dump(mode="json")}
+
+
+@router.patch("/evidence/{evidence_id}", response_model=EvidenceUpdateResponse)
+async def patch_evidence(
+    evidence_id: str, body: UpdateEvidenceRequest, request: Request
+) -> EvidenceUpdateResponse:
+    """Update an evidence record's links (e.g. ``outcome_id`` after offline promotion)."""
+    if _uses_mcp(request):
+        _refuse_write_without_sidecar("evidence link")
+    updates = body.model_dump(exclude_unset=True, exclude={"mcp_url"})
+    service = _service(request)
+    existing = service.get_evidence(evidence_id)
+    if existing is None:
+        raise _as_http_error(EvidenceNotFoundError(evidence_id))
+    if not updates:
+        return EvidenceUpdateResponse(ok=True, result=existing)
+    if "job_id" in updates and updates["job_id"] is not None:
+        if service.get_job(updates["job_id"]) is None:
+            raise _as_http_error(JobNotFoundError(updates["job_id"]))
+    if "step_id" in updates and updates["step_id"] is not None:
+        if service.get_step(updates["step_id"]) is None:
+            raise _as_http_error(StepNotFoundError(updates["step_id"]))
+    if "outcome_id" in updates and updates["outcome_id"] is not None:
+        if service.get_outcome(updates["outcome_id"]) is None:
+            raise _as_http_error(OutcomeNotFoundError(updates["outcome_id"]))
+    updated = service.repo.update_evidence(evidence_id, updates)
+    if updated is None:
+        raise _as_http_error(EvidenceNotFoundError(evidence_id))
+    return EvidenceUpdateResponse(ok=True, result=updated)
 
 
 @router.delete("/evidence/{evidence_id}")
