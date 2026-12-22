@@ -281,9 +281,9 @@ def _scrub(text: str, token: str | None) -> str:
 def _unwrap(response: httpx.Response, token: str | None = None) -> tuple[bool, Any]:
     """Success payload, or a failure naming the HTTP status.
 
-    A gated sidecar answers 401 with a JSON error body; parsing that as a
-    successful payload made doctor false-pass `studio.api` and
-    false-fail MCP reachability, so status is surfaced before any parsing.
+    A gated sidecar answers 401 with a JSON error body; returning that payload
+    as the check result hid the HTTP status and made failures look like data,
+    so the status is surfaced before any parsing.
     """
     if response.status_code >= 400:
         detail = ""
