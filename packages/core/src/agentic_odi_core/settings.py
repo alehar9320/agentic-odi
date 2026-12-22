@@ -140,7 +140,7 @@ def write_private_json(path: Path, payload: Mapping[str, Any]) -> None:
     parent directory is tightened to ``0o700`` best-effort (including
     pre-existing looser directories, on POSIX).
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with suppress(OSError):
         os.chmod(path.parent, 0o700)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
