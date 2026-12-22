@@ -320,6 +320,11 @@ export interface CanvasProvenance {
    * because the sidecar was unreachable, so the board says who holds the record.
    */
   kept_by_browser?: boolean;
+  /**
+   * Curated starter reference ID when this seed canvas came from a starter
+   * reference, so edits or deletions stay tied to that reference across refreshes.
+   */
+  reference_id?: string;
 }
 
 export interface CanvasData {
