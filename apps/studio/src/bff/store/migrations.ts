@@ -108,7 +108,6 @@ export interface StudioDb extends DBSchema {
     value: StoredAlternativeLink;
     indexes: { "by-outcome": string; "by-alternative": string; "by-seq": number };
   };
-  };
 }
 
 /** One step in the ladder. It creates or alters stores; it never clears them. */
