@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { blockedReason } from "../../lib/blockedReason";
 import { useStudio } from "../../state/StudioContext";
 import { useCapabilityGate } from "../../state/deviceStatus";
 import type { MarketplaceListing } from "../../types";
@@ -78,17 +79,30 @@ export function CustomizePage() {
     setInstalling(null);
   }
 
-  // The fallback tab derives from the one capability model (#517): invented
-  // availability disagreed with Settings whenever the marketplace was absent.
-  const types = marketplace?.types ?? [
+  // The MCP tab derives from the one capability model (#517): both the
+  // fallback and server-supplied marketplace.types must obey sidecar-mcp so
+  // Customize never shows an enabled MCP tab when the capability is absent.
+  const sidecarMcp = capabilities.find((capability) => capability.id === "sidecar-mcp");
+  const mcpAvailable = sidecarMcp?.status === "available";
+  const mcpBlockedNote =
+    sidecarMcp?.status === "unavailable" ? blockedReason("sidecar-mcp").sentence : undefined;
+  const rawTypes = marketplace?.types ?? [
     {
       id: "mcp",
       label: "MCP servers",
-      available:
-        capabilities.find((capability) => capability.id === "sidecar-mcp")?.status ===
-        "available",
+      available: mcpAvailable,
+      ...(mcpBlockedNote ? { note: mcpBlockedNote } : {}),
     },
   ];
+  const types = rawTypes.map((type) =>
+    type.id === "mcp"
+      ? {
+          ...type,
+          available: type.available && mcpAvailable,
+          note: mcpAvailable ? undefined : (mcpBlockedNote ?? type.note),
+        }
+      : type,
+  );
   const areas = marketplace?.areas ?? {};
 
   return (

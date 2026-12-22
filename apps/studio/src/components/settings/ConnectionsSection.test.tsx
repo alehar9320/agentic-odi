@@ -129,6 +129,35 @@ describe("ConnectionsSection", () => {
     expect(row).not.toHaveTextContent("No model endpoint is reachable");
   });
 
+  it("shows only 'configured, not checked' for an unchecked unknown endpoint without claiming it is unreachable", () => {
+    renderSection({
+      capabilities: [
+        {
+          id: "endpoint-model",
+          label: "Configured",
+          description: "Calls the model endpoint you configured in Settings directly.",
+          status: "unknown",
+        },
+        {
+          id: "local-data",
+          label: "Local canvas data",
+          description: "Jobs stored in your browser.",
+          status: "available",
+          reason: "This browser may clear this site's data under storage pressure.",
+        },
+      ],
+    });
+
+    const endpointRow = screen.getByText("Configured").closest("li");
+    expect(endpointRow).toHaveTextContent("configured, not checked");
+    expect(endpointRow).not.toHaveTextContent("No model endpoint is reachable");
+    expect(endpointRow).not.toHaveTextContent("—");
+
+    const localRow = screen.getByText("Local canvas data").closest("li");
+    expect(localRow).toHaveTextContent("available");
+    expect(localRow).toHaveTextContent("may clear this site's data under storage pressure");
+  });
+
   it("shows the connector list failure with a retry instead of an empty list", () => {
     const refreshConnectors = vi.fn().mockResolvedValue(undefined);
     renderSection({ connectors: [], connectorsError: connectorError, refreshConnectors });

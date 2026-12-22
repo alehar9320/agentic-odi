@@ -387,7 +387,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/onboarding/LandScene.test.tsx` | Deselect the initially selected sample point; with no hover, nothing is inspected. |
 | `apps/studio/src/onboarding/guidedTour/GuidedTourProvider.test.tsx` | Manual replay still works even after dismissal. |
 | `apps/studio/src/onboarding/guidedTour/driverAdapter.test.ts` | — |
-| `apps/studio/src/onboarding/machine.test.ts` | The lead a connected model reads must not claim the model is unreachable. |
+| `apps/studio/src/onboarding/machine.test.ts` | The neutral default lead must neither claim connection nor claim unreachability. |
 | `apps/studio/src/onboarding/sampleCleanup.test.ts` | — |
 | `apps/studio/src/state/StudioContext.test.tsx` | The browser BFF is the first-run answer path, and it lives in IndexedDB. |
 | `apps/studio/src/state/canvas/CanvasContext.test.tsx` | The split (#505) is only real if the two values move independently: a canvas |

@@ -260,11 +260,16 @@ export function FirstRunWizard() {
     return null;
   }
 
-  // The readiness lead says whether a model answers, so it follows the probe
-  // (#517): a connected model must never read as unreachable.
+  // The readiness lead follows the model probe (#517): stay neutral while
+  // pending (null), confirm connection only on true, and state the shared
+  // blocked sentence on false.
   const lead =
-    stepId === "readiness" && llmHealth.healthy === false && step.blockedLead
-      ? step.blockedLead
+    stepId === "readiness"
+      ? llmHealth.healthy === true && step.connectedLead
+        ? step.connectedLead
+        : llmHealth.healthy === false && step.blockedLead
+          ? step.blockedLead
+          : step.lead
       : step.lead;
 
   return (

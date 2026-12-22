@@ -187,17 +187,19 @@ export function ConnectionsSection({
                       ? "optional (local service)"
                       : "unavailable";
               const rowSpecificReason = specificReason(capability);
+              const explanation =
+                rowSpecificReason ??
+                (capability.status === "unavailable"
+                  ? blockedReason(capability.id).sentence
+                  : null);
               return (
                 <li key={capability.id}>
                   <StatusDot tone={tone} />
                   <span>{capability.label}</span>
                   <span className="connection-list__value">
                     {statusLabel}
-                    {capability.status !== "available" || rowSpecificReason !== null ? (
-                      <span className="connection-list__blocked">
-                        {" "}
-                        — {rowSpecificReason ?? blockedReason(capability.id).sentence}
-                      </span>
+                    {explanation !== null ? (
+                      <span className="connection-list__blocked"> — {explanation}</span>
                     ) : null}
                   </span>
                 </li>
