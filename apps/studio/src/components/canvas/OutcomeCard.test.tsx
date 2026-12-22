@@ -39,6 +39,32 @@ describe("OutcomeCard score preview", () => {
 
     expect(screen.getByTestId("score-formula")).toHaveTextContent("9.0 + 7.0 = 16.0");
   });
+
+  it("opens a read-only explanation with linked evidence count from the score badge", () => {
+    const prevCanvas = harness.state.canvasState;
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        jobs: [],
+        steps: [],
+        outcomes: [outcome],
+        evidence: [{ id: "E-1", outcome_id: "O-101" }],
+        source: "store",
+      },
+    } as unknown as typeof harness.state.canvasState;
+    try {
+      render(<OutcomeCard outcome={outcome} />);
+      const badge = screen.getByRole("button", { name: /Explain score 16\.0/i });
+      fireEvent.click(badge);
+
+      expect(screen.getByText(/not a probability/i)).toBeInTheDocument();
+      expect(screen.getByText(/1 linked evidence record\./i)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Save scores" })).toBeNull();
+      expect(screen.queryByLabelText("Importance slider")).toBeNull();
+    } finally {
+      harness.state.canvasState = prevCanvas;
+    }
+  });
 });
 
 describe("OutcomeCard copy", () => {

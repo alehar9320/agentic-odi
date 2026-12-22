@@ -56,6 +56,60 @@ export function confidenceWeightedInputs(
   };
 }
 
+export interface OpportunityScoreExplanation {
+  gap: number | null;
+  score: number | null;
+  threshold: number;
+  underserved: boolean;
+  min_score: number;
+  max_score: number;
+}
+
+const round4 = (value: number): number => Math.round(value * 10000) / 10000;
+
+/** The algebra behind a score, mirroring core's `explain_opportunity_score`
+ * for the keys the panel reads (#499): absent inputs report as absent, never
+ * as zeros. */
+export function explainOpportunityScore(
+  importance: number | null | undefined,
+  satisfaction: number | null | undefined,
+): OpportunityScoreExplanation {
+  let gap: number | null = null;
+  let score: number | null = null;
+  let rawScore: number | null = null;
+  if (importance != null && satisfaction != null) {
+    gap = round4(Math.max(importance - satisfaction, 0));
+    rawScore = importance > satisfaction ? 2 * importance - satisfaction : importance;
+    score = round4(rawScore);
+  }
+  return {
+    gap,
+    score,
+    threshold: UNDERSERVED_THRESHOLD,
+    underserved: isUnderserved(rawScore),
+    min_score: 1,
+    max_score: 19,
+  };
+}
+
+/** Satisfaction at which the score crosses the threshold, importance fixed. */
+export function satisfactionAtThreshold(importance: number): number {
+  return 2 * importance - UNDERSERVED_THRESHOLD;
+}
+
+/** Importance at which the score crosses the threshold, satisfaction fixed.
+ *
+ * Below the threshold the crossing sits in the gap regime, at the midpoint of
+ * satisfaction and the threshold. At or above it, satisfaction no longer lifts
+ * the score — the score is the importance itself — so the crossing is the
+ * threshold, not a point above it. */
+export function importanceForThreshold(satisfaction: number): number {
+  if (satisfaction >= UNDERSERVED_THRESHOLD) {
+    return UNDERSERVED_THRESHOLD;
+  }
+  return (UNDERSERVED_THRESHOLD + satisfaction) / 2;
+}
+
 export function isUnderserved(score: number | null | undefined): boolean {
   return score != null && score > UNDERSERVED_THRESHOLD;
 }
