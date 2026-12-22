@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from agentic_odi_core.errors import ConflictError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
@@ -658,12 +658,16 @@ class SQLiteRepository(Repository):
         current.update(p.get("updates", {}))
         current["id"] = p["id"]
         try:
-            entities[p["id"]] = model.model_validate(current)
-        except ValidationError:
+            entities[p["id"]] = self._validate_update(model, current)
+        except OdiValidationError as exc:
             # Replay must converge, not crash on one bad historical event --
             # but the drop must be visible: log and snapshot disagreeing is
-            # exactly what an operator needs to see.
-            self._warn_merge_drop(model, p["id"], "failed validation")
+            # exactly what an operator needs to see. _validate_update names
+            # where it failed, never the rejected values (they can carry
+            # statement text).
+            prefix = f"invalid {model.__name__} update: "
+            reason = str(exc).removeprefix(prefix)
+            self._warn_merge_drop(model, p["id"], reason or "failed validation")
 
     def last_event_id(self) -> int:
         """Rowid of the event most recently applied, 0 before any write."""
