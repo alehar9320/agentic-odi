@@ -166,6 +166,93 @@ def test_transport_refuses_undeclared_absent_env_reference(
         connector.transport()
 
 
+def test_transport_refuses_mixed_placeholders_without_leaking_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("EXA_API_KEY", "exa-secret-value")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-secret-value")
+    connector = _http_connector(
+        McpConnectorSettings(
+            url="https://mcp.example/mcp?a=${EXA_API_KEY}&b=${AWS_SECRET_ACCESS_KEY}",
+            env_vars=["EXA_API_KEY"],
+        )
+    )
+
+    with pytest.raises(MissingEnvironmentError) as exc_info:
+        connector.transport()
+
+    assert exc_info.value.names == ["AWS_SECRET_ACCESS_KEY"]
+    assert "exa-secret-value" not in str(exc_info.value)
+    assert "aws-secret-value" not in str(exc_info.value)
+
+
+def test_transport_refuses_empty_declared_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EXA_API_KEY", "")
+    connector = _http_connector(
+        McpConnectorSettings(
+            url="https://mcp.exa.ai/mcp?exaApiKey=${EXA_API_KEY}",
+            env_vars=["EXA_API_KEY"],
+        )
+    )
+
+    with pytest.raises(MissingEnvironmentError) as exc_info:
+        connector.transport()
+
+    assert exc_info.value.names == ["EXA_API_KEY"]
+
+
+def test_transport_leaves_unbraced_dollar_var_literal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SECRET_VAR", "top-secret")
+    connector = _http_connector(
+        McpConnectorSettings(
+            url="https://mcp.example/mcp?k=$SECRET_VAR",
+            env_vars=[],
+        )
+    )
+
+    transport = connector.transport()
+
+    assert isinstance(transport, StreamableHttpTransport)
+    assert str(transport.url) == "https://mcp.example/mcp?k=$SECRET_VAR"
+
+
+def test_transport_refuses_undeclared_dollar_escaped_placeholder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SECRET_VAR", "top-secret")
+    connector = _http_connector(
+        McpConnectorSettings(
+            url="https://mcp.example/mcp?k=$${SECRET_VAR}",
+            env_vars=[],
+        )
+    )
+
+    with pytest.raises(MissingEnvironmentError) as exc_info:
+        connector.transport()
+
+    assert exc_info.value.names == ["SECRET_VAR"]
+
+
+def test_transport_expansion_is_single_pass_not_recursive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("INNER", "VALUE")
+    monkeypatch.setenv("OUTER_VALUE", "leaked-outer")
+    monkeypatch.setenv("DECOY", "${OUTER_VALUE}")
+    connector = _http_connector(
+        McpConnectorSettings(
+            url="https://mcp.example/mcp?n=${OUTER_${INNER}}&d=${DECOY}",
+            env_vars=["INNER", "DECOY"],
+        )
+    )
+
+    transport = connector.transport()
+
+    assert isinstance(transport, StreamableHttpTransport)
+    assert "leaked-outer" not in str(transport.url)
+    assert "OUTER_VALUE" in str(transport.url)
+
+
 def test_transport_requests_oauth_when_configured() -> None:
     connector = _http_connector(
         McpConnectorSettings(url="https://mcp.notion.com/mcp", auth="oauth")
