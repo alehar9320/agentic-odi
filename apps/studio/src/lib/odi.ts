@@ -39,8 +39,10 @@ export function confidenceWeightedInputs(
   satisfaction: number,
   confidence: string | null | undefined,
 ): { importance: number; satisfaction: number } {
-  const weight =
-    CONFIDENCE_WEIGHTS[confidence ?? "claimed"] ?? CONFIDENCE_WEIGHTS.claimed;
+  const key = confidence ?? "claimed";
+  const weight = Object.hasOwn(CONFIDENCE_WEIGHTS, key)
+    ? CONFIDENCE_WEIGHTS[key]
+    : CONFIDENCE_WEIGHTS.claimed;
   return {
     importance: Math.max(importance * weight, OUTCOME_INPUT_MIN),
     satisfaction: Math.max(satisfaction * weight, OUTCOME_INPUT_MIN),
