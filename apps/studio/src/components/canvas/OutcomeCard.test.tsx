@@ -260,4 +260,22 @@ describe("OutcomeCard id visibility", () => {
     render(<OutcomeCard outcome={outcome} detail={true} />);
     expect(screen.getByText("O-101")).toBeInTheDocument();
   });
+
+  it("shows sample metadata and low-sample advisory text without pointer hover", () => {
+    render(
+      <OutcomeCard
+        outcome={{
+          ...outcome,
+          score_method: "survey",
+          importance_n: 6,
+          satisfaction_n: 6,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("n=6 (survey)")).toBeInTheDocument();
+    const advisory = screen.getByTestId("outcome-advisory");
+    expect(advisory).toHaveTextContent("n<20");
+    expect(advisory).toHaveTextContent("below the advisory threshold of 20");
+  });
 });

@@ -51,6 +51,26 @@ const harness = vi.hoisted(() => ({
   },
 }));
 
+// The canvas slice hooks (#1089) read the same mocked studio, so a component
+// that migrated to `useCanvasState` sees the canvas its test already sets up.
+vi.mock("../../state/canvas/CanvasContext", async () => {
+  const { useStudio } = await import("../../state/StudioContext");
+  const useCanvasState = () => {
+    const studio = useStudio() as unknown as Record<string, unknown>;
+    const canvasState = studio.canvasState as { data?: unknown } | undefined;
+    const canvas = studio.canvas ?? canvasState?.data ?? null;
+    return {
+      canvas,
+      canvasLoading: studio.canvasLoading === true,
+      canvasCached: studio.canvasCached === true,
+      canvasState: canvasState ?? { kind: "ready", data: canvas },
+      canvasError: studio.canvasError ?? null,
+    };
+  };
+  const useCanvasActions = () => useStudio();
+  return { useCanvasState, useCanvasActions };
+});
+
 vi.mock("../../state/StudioContext", () => ({
   useStudio: () => harness.state,
 }));
@@ -72,14 +92,14 @@ describe("OpportunityLandscape Data Visualization", () => {
   it("renders opportunity landscape header and mode buttons", () => {
     render(<OpportunityLandscape />);
     expect(screen.getByText("Opportunity Landscape")).toBeInTheDocument();
-    expect(screen.getByText("📊 Matrix")).toBeInTheDocument();
-    expect(screen.getByText("🎴 Visual Cards")).toBeInTheDocument();
-    expect(screen.getByText("📋 Table View")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Matrix" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cards" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Table" })).toBeInTheDocument();
   });
 
   it("filters outcomes when searching", () => {
     render(<OpportunityLandscape />);
-    const searchInput = screen.getByPlaceholderText(/Search opportunities/i);
+    const searchInput = screen.getByPlaceholderText(/Search outcomes/i);
     fireEvent.change(searchInput, { target: { value: "drift" } });
 
     // Table or Matrix details should reflect search filter
@@ -88,7 +108,7 @@ describe("OpportunityLandscape Data Visualization", () => {
 
   it("switches to table view mode", () => {
     render(<OpportunityLandscape />);
-    const tableBtn = screen.getByText("📋 Table View");
+    const tableBtn = screen.getByRole("button", { name: "Table" });
     fireEvent.click(tableBtn);
 
     expect(screen.getByText("Desired Outcome Statement")).toBeInTheDocument();
@@ -98,7 +118,7 @@ describe("OpportunityLandscape Data Visualization", () => {
 
   it("hides the ID column from the table", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     expect(screen.queryByText("ID")).toBeNull();
     expect(screen.queryByText("O-101")).toBeNull();
@@ -107,7 +127,7 @@ describe("OpportunityLandscape Data Visualization", () => {
 
   it("puts the outcome id on the table row title attribute", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     const row = screen.getByRole("row", { name: /Minimize time spent syncing secrets/i });
     expect(row).toHaveAttribute("title", "O-101");
@@ -119,15 +139,13 @@ describe("OpportunityLandscape Data Visualization", () => {
       { id: "O-LONG", statement: long, importance: 9, satisfaction: 2, opportunity_score: 16 },
     ]);
     const { container } = render(<OpportunityLandscape />);
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /O-LONG/ }));
 
-    const labels = Array.from(container.querySelectorAll("svg text")).map(
-      (node) => node.textContent ?? "",
-    );
-    expect(labels).not.toContain(long);
-    const bounded = labels.find((label) => label.startsWith("Minimize the time"));
-    expect(bounded).toBeDefined();
-    expect(bounded?.endsWith("…")).toBe(true);
-    expect((bounded ?? "").length).toBeLessThan(long.length);
+    const bounded = container.querySelector(".landscape-point-label__text")?.textContent ?? "";
+    expect(bounded).not.toBe(long);
+    expect(bounded.startsWith("Minimize the time")).toBe(true);
+    expect(bounded.endsWith("…")).toBe(true);
+    expect(bounded.length).toBeLessThan(long.length);
   });
 
   it("shows Thesis caption instead of the outcome id on thesis cards", () => {
@@ -153,13 +171,13 @@ describe("OpportunityLandscape Data Visualization", () => {
     harness.state.canvasState = { kind: "loading", data: null } as unknown as CanvasState;
     render(<OpportunityLandscape />);
 
-    expect(screen.getByPlaceholderText(/Search opportunities/i)).toBeDisabled();
+    expect(screen.getByPlaceholderText(/Search outcomes/i)).toBeDisabled();
     expect(screen.getByLabelText(/Show Underserved Only/i)).toBeDisabled();
   });
 
   it("selects an outcome from a keyboard-focused table row", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     const row = screen.getByRole("row", { name: /Minimize time spent syncing secrets/i });
     row.focus();
@@ -175,7 +193,7 @@ describe("OpportunityLandscape Data Visualization", () => {
     harness.state.focusedSubject = { kind: "outcome", id: "O-102" };
 
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     expect(screen.getByRole("row", { name: /Minimize risk of configuration drift/i })).toHaveAttribute(
       "aria-selected",
@@ -185,7 +203,7 @@ describe("OpportunityLandscape Data Visualization", () => {
 
   it("toggles table selection with Space", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     const row = screen.getByRole("row", { name: /Minimize time spent syncing secrets/i });
     fireEvent.keyDown(row, { key: " " });
@@ -216,7 +234,7 @@ describe("OpportunityLandscape Data Visualization", () => {
       },
     } as unknown as CanvasState;
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     const row = screen.getByRole("row", { name: /Minimize time spent syncing secrets/i });
     expect(row).toHaveTextContent("2");
@@ -344,7 +362,7 @@ describe("OpportunityLandscape sample and method", () => {
 
   it("shows est. for an estimate and n=40 (survey) for a survey", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     expect(screen.getByText("est.")).toBeInTheDocument();
     expect(screen.getByText("n=40 (survey)")).toBeInTheDocument();
@@ -352,7 +370,7 @@ describe("OpportunityLandscape sample and method", () => {
 
   it("shows both counts when the dimensions differ instead of a fabricated shared n", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     expect(screen.getByText("n=40/12 (survey)")).toBeInTheDocument();
   });
@@ -379,7 +397,7 @@ describe("OpportunityLandscape canvas states", () => {
     render(<OpportunityLandscape />);
 
     expect(screen.getByText("The MCP server is unreachable.")).toBeInTheDocument();
-    expect(screen.queryByText("Active Job Map Contexts")).toBeNull();
+    expect(screen.queryByText("Avg score")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
     expect(harness.state.refreshCanvas).toHaveBeenCalled();
@@ -398,7 +416,7 @@ describe("OpportunityLandscape canvas states", () => {
     expect(screen.getByRole("button", { name: "Capture an outcome" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Export brief" })).toBeNull();
     expect(screen.queryByRole("textbox", { name: /search outcomes/i })).toBeNull();
-    expect(screen.queryByText("Active Job Map Contexts")).toBeNull();
+    expect(screen.queryByText("Avg score")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Capture an outcome" }));
     expect(harness.state.openPanel).toHaveBeenCalledWith("capture");
@@ -462,7 +480,7 @@ describe("OpportunityLandscape canvas states", () => {
 
     const { container } = render(<OpportunityLandscape />);
 
-    expect(container.textContent).toContain("Active Job Map Contexts");
+    expect(container.querySelector(".opportunity-matrix")).not.toBeNull();
     expect(container.querySelector(".skeleton")).toBeNull();
   });
 
@@ -483,7 +501,7 @@ describe("OpportunityLandscape canvas states", () => {
 
     const { container } = render(<OpportunityLandscape />);
 
-    expect(container.textContent).toContain("Active Job Map Contexts");
+    expect(container.querySelector(".opportunity-matrix")).not.toBeNull();
     expect(container.querySelector(".skeleton")).toBeNull();
     expect(screen.getByText("Saved 4 minutes ago")).toBeInTheDocument();
   });
@@ -549,7 +567,7 @@ describe("OpportunityLandscape stored versus displayed score", () => {
       },
     ]);
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     const body = screen.getAllByRole("row").slice(1);
     expect(body).toHaveLength(2);
@@ -575,7 +593,7 @@ describe("OpportunityLandscape stored versus displayed score", () => {
     );
     render(<OpportunityLandscape />);
 
-    const tile = screen.getByText("Avg Opportunity Score").parentElement;
+    const tile = screen.getByText("Avg score").parentElement;
     expect(tile?.textContent).toContain("13.0");
   });
 });
@@ -598,14 +616,14 @@ describe("OpportunityLandscape advances column", () => {
       },
     ]);
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     expect(screen.getByText(/Advances Cut release time in half \(method\)/i)).toBeInTheDocument();
   });
 
   it("says plainly that an unlinked outcome advances nothing yet", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     expect(screen.getAllByText("Advances nothing yet").length).toBeGreaterThan(0);
   });
@@ -622,7 +640,7 @@ describe("OpportunityLandscape advances column", () => {
       },
     ]);
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     expect(screen.getByText(/Old objective wording \(method\)/i)).toBeInTheDocument();
     expect(screen.queryByText(/new objective/i)).toBeNull();
@@ -652,19 +670,20 @@ describe("OpportunityLandscape motion preference", () => {
     vi.unstubAllGlobals();
   });
 
-  it("pulses the underserved ring when motion is allowed", () => {
+  it("keeps a calm, static ring with no animation when motion is allowed", () => {
     stubMotion(false);
     const { container } = render(<OpportunityLandscape />);
 
-    expect(container.querySelectorAll("animate").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll("animate")).toHaveLength(0);
+    expect(container.querySelectorAll(".landscape-point__ring").length).toBeGreaterThan(0);
   });
 
-  it("keeps a still ring and no animation when motion is reduced", () => {
+  it("keeps the same still ring and no animation when motion is reduced", () => {
     stubMotion(true);
     const { container } = render(<OpportunityLandscape />);
 
     expect(container.querySelectorAll("animate")).toHaveLength(0);
-    expect(container.querySelectorAll('circle[opacity="0.4"]').length).toBeGreaterThan(0);
+    expect(container.querySelectorAll(".landscape-point__ring").length).toBeGreaterThan(0);
   });
 
   it("does not move the nodes when the pulse is removed", () => {
@@ -697,14 +716,14 @@ describe("OpportunityLandscape score rendering", () => {
     render(<OpportunityLandscape />);
 
     expect(
-      screen.getByText(`Underserved Targets (>${UNDERSERVED_THRESHOLD})`),
+      screen.getByText(`Underserved (>${UNDERSERVED_THRESHOLD})`),
     ).toBeInTheDocument();
   });
 
   it("shows the average opportunity score to one decimal", () => {
     render(<OpportunityLandscape />);
 
-    const tile = screen.getByText("Avg Opportunity Score").parentElement;
+    const tile = screen.getByText("Avg score").parentElement;
     expect(tile?.textContent).toContain("12.5");
   });
 
@@ -730,10 +749,10 @@ describe("OpportunityLandscape score rendering", () => {
     ]);
     render(<OpportunityLandscape />);
 
-    const tile = screen.getByText("Avg Opportunity Score").parentElement;
+    const tile = screen.getByText("Avg score").parentElement;
     expect(tile?.textContent).toContain("12.0");
     expect(tile?.textContent).not.toContain("6.0");
-    expect(tile?.textContent).toContain("1 scored · 1 not scored");
+    expect(screen.getByText("1 scored · 1 not scored")).toBeInTheDocument();
   });
 
   // With nothing scored there is no mean. The tile says so in words rather than
@@ -750,7 +769,7 @@ describe("OpportunityLandscape score rendering", () => {
     ]);
     render(<OpportunityLandscape />);
 
-    const tile = screen.getByText("Avg Opportunity Score").parentElement;
+    const tile = screen.getByText("Avg score").parentElement;
     expect(within(tile as HTMLElement).getByText("Not scored")).toBeInTheDocument();
     expect(tile?.textContent).not.toContain("0.0");
     expect(tile?.textContent).not.toContain("NaN");
@@ -760,8 +779,7 @@ describe("OpportunityLandscape score rendering", () => {
   it("shows the scored caption the same string a screen reader reads", () => {
     render(<OpportunityLandscape />);
 
-    const tile = screen.getByText("Avg Opportunity Score").parentElement;
-    expect(tile?.textContent).toContain("2 scored · 0 not scored");
+    expect(screen.getByText("2 scored · 0 not scored")).toBeInTheDocument();
   });
 
   // An outcome the sidecar never scored shows "—" and "Not scored" in the table,
@@ -783,7 +801,7 @@ describe("OpportunityLandscape score rendering", () => {
       },
     } as unknown as CanvasState;
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     const row = screen.getByRole("row", { name: /minimize unanswered support tickets/i });
     // Both the Opp. Score and the Backed by columns say — for an unscored row;
@@ -805,7 +823,7 @@ describe("OpportunityLandscape score rendering", () => {
       },
     } as unknown as CanvasState;
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(3);
@@ -814,7 +832,7 @@ describe("OpportunityLandscape score rendering", () => {
     expect(rows[2]).toHaveAttribute("title", "O-UNC");
     expect(within(rows[2]).getByText("Not scored")).toBeInTheDocument();
     expect(within(rows[0]).getByText("16.0")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("UNDERSERVED")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Underserved")).toBeInTheDocument();
   });
 
   it("backs each scored row with the same confidence reading the card shows", () => {
@@ -847,7 +865,7 @@ describe("OpportunityLandscape score rendering", () => {
       },
     } as unknown as CanvasState;
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     const verified = screen.getByRole("row", { name: /verified outcome/i });
     const guessed = screen.getByRole("row", { name: /guessed outcome/i });
@@ -965,7 +983,10 @@ describe("OpportunityLandscape score rendering", () => {
     );
     const list = screen.getByRole("region", { name: "Not plotted outcomes" });
     expect(within(list).getByText("Not plotted — missing ratings (1)")).toBeInTheDocument();
-    expect(within(list).getByText(/O-PARTIAL — Outcome · missing satisfaction/)).toBeInTheDocument();
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("O-PARTIAL");
+    expect(rows[0]).toHaveTextContent("Outcome");
+    expect(rows[0]).toHaveTextContent("missing satisfaction");
   });
 });
 
@@ -1020,7 +1041,10 @@ describe("OpportunityLandscape underserved boundary", () => {
 
   it("keeps the underserved zone label truthful", () => {
     render(<OpportunityLandscape />);
-    expect(screen.getByText("★ Underserved Innovation Zone (Opp Score > 10)")).toBeInTheDocument();
+    expect(screen.getByText(`Underserved (>${UNDERSERVED_THRESHOLD})`)).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Opportunity map" }).querySelector("desc")?.textContent,
+    ).toMatch(/1 of them underserved/);
   });
 
   it("maps importance and satisfaction to plot coordinates", () => {
@@ -1108,7 +1132,7 @@ describe("OpportunityLandscape underserved boundary", () => {
     } as unknown as CanvasState;
 
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     expect(screen.getByText("Band")).toBeInTheDocument();
     expect(screen.getByText("10.5–13.5")).toBeInTheDocument();
@@ -1146,7 +1170,7 @@ describe("OpportunityLandscape underserved boundary", () => {
     } as unknown as CanvasState;
 
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     const rows = screen.getAllByRole("row");
     // Row 0 is the header; the measured need must come before the thin guess.
@@ -1199,7 +1223,7 @@ describe("OpportunityLandscape M2-14 advisory chip", () => {
 
   it("marks exactly the outcomes the shared advisory flags, never the estimate", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     // The thin survey row is flagged; the measured row and the estimate are not.
     expect(screen.getByTestId("advisory-O-THIN")).toBeInTheDocument();
@@ -1209,7 +1233,7 @@ describe("OpportunityLandscape M2-14 advisory chip", () => {
 
   it("puts the advisory sentence in the chip's title so it is readable on hover", () => {
     render(<OpportunityLandscape />);
-    fireEvent.click(screen.getByText("📋 Table View"));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
 
     const chip = screen.getByTestId("advisory-O-THIN");
     expect(chip.getAttribute("title")).toContain("below the advisory threshold");
@@ -1279,3 +1303,182 @@ describe("OpportunityPlot highlight", () => {
     expect(container.querySelectorAll(".matrix-node--highlighted")).toHaveLength(0);
   });
 });
+
+describe("OpportunityLandscape review fixes", () => {
+  beforeEach(() => {
+    harness.state.canvasState = { kind: "ready", data: mockCanvasData } as unknown as CanvasState;
+    harness.state.focusedSubject = null;
+    harness.state.focusSubject.mockClear();
+  });
+
+  it("preserves the Plot all choice when a search temporarily matches nothing", () => {
+    const many = Array.from({ length: 201 }, (_, i) => ({
+      id: `O-${i}`,
+      statement: `Outcome number ${i}`,
+      importance: 9,
+      satisfaction: 2,
+      opportunity_score: 16 - i * 0.01,
+    }));
+    renderWith(many);
+
+    const { container } = render(<OpportunityLandscape />);
+    expect(container.querySelectorAll(".matrix-node")).toHaveLength(200);
+
+    fireEvent.click(screen.getByRole("button", { name: /plot all 201/i }));
+    expect(container.querySelectorAll(".matrix-node")).toHaveLength(201);
+
+    const search = screen.getByPlaceholderText(/search outcomes/i);
+    fireEvent.change(search, { target: { value: "zzzz-no-match" } });
+    expect(screen.getByText(/no opportunities match/i)).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "" } });
+    expect(container.querySelectorAll(".matrix-node")).toHaveLength(201);
+  });
+
+  it("keeps the default 200-point cap after an empty search when Plot all was not selected", () => {
+    const many = Array.from({ length: 201 }, (_, i) => ({
+      id: `O-${i}`,
+      statement: `Outcome number ${i}`,
+      importance: 9,
+      satisfaction: 2,
+      opportunity_score: 16 - i * 0.01,
+    }));
+    renderWith(many);
+
+    const { container } = render(<OpportunityLandscape />);
+    expect(container.querySelectorAll(".matrix-node")).toHaveLength(200);
+
+    const search = screen.getByPlaceholderText(/search outcomes/i);
+    fireEvent.change(search, { target: { value: "zzzz-no-match" } });
+    fireEvent.change(search, { target: { value: "" } });
+    expect(container.querySelectorAll(".matrix-node")).toHaveLength(200);
+  });
+
+  it("clips the grid and underserved zone without clipping endpoint markers at satisfaction 10", () => {
+    renderWith([
+      { id: "O-EDGE", statement: "Edge outcome", importance: 10, satisfaction: 10, opportunity_score: 10 },
+    ]);
+
+    const { container } = render(<OpportunityLandscape />);
+    const dot = container.querySelector(".landscape-point__dot");
+    const zone = container.querySelector(".landscape-plot__zone");
+    expect(dot).not.toBeNull();
+    expect(zone).not.toBeNull();
+    expect(zone?.closest("[clip-path]")).not.toBeNull();
+    expect(dot?.closest("[clip-path]")).toBeNull();
+  });
+
+  it("updates the detail heading to match the resolved outcome while retaining selection across filters", () => {
+    renderWith([
+      { id: "O-A", statement: "Alpha workflow", importance: 9, satisfaction: 2, opportunity_score: 16 },
+      { id: "O-B", statement: "Beta workflow", importance: 8, satisfaction: 3, opportunity_score: 13 },
+    ]);
+
+    const { container } = render(<OpportunityLandscape />);
+    const eyebrow = () => container.querySelector(".landscape-detail__eyebrow")?.textContent;
+
+    expect(eyebrow()).toBe("Top opportunity");
+
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /^O-B,/ }));
+    expect(eyebrow()).toBe("Inspected outcome");
+    fireEvent.mouseLeave(screen.getByRole("button", { name: /^O-B,/ }));
+    expect(eyebrow()).toBe("Top opportunity");
+
+    fireEvent.click(screen.getByRole("button", { name: /^O-A,/ }));
+    expect(eyebrow()).toBe("Selected outcome");
+
+    const search = screen.getByPlaceholderText(/search outcomes/i);
+    fireEvent.change(search, { target: { value: "Beta" } });
+    expect(eyebrow()).toBe("Top opportunity");
+    expect(container.querySelector(".landscape-detail .card__statement")).toHaveTextContent(
+      "Beta workflow",
+    );
+
+    fireEvent.change(search, { target: { value: "" } });
+    expect(eyebrow()).toBe("Selected outcome");
+    expect(container.querySelector(".landscape-detail .card__statement")).toHaveTextContent(
+      "Alpha workflow",
+    );
+  });
+
+  it("selects the point whose center was clicked even when nearby points are under 17px apart", () => {
+    const onSelect = vi.fn();
+    const first = {
+      id: "O-NEAR-1",
+      statement: "First nearby outcome",
+      importance: 5,
+      satisfaction: 5.0,
+      opportunity_score: 5,
+    };
+    const second = {
+      id: "O-NEAR-2",
+      statement: "Second nearby outcome",
+      importance: 5,
+      satisfaction: 5.6,
+      opportunity_score: 5,
+    };
+    const { container } = render(
+      <OpportunityPlot
+        outcomes={[first, second]}
+        selectedOutcomeId={null}
+        onSelectOutcome={onSelect}
+        onHoverOutcome={() => {}}
+        activeOutcome={null}
+      />,
+    );
+
+    const plot = container.querySelector(".opportunity-matrix__plot") as HTMLElement;
+    vi.spyOn(plot, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 292,
+      height: (292 * 360) / 500,
+      right: 292,
+      bottom: (292 * 360) / 500,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+
+    // Click at O-NEAR-1's exact center even though the click event lands on O-NEAR-2.
+    const secondButton = screen.getByRole("button", { name: /^O-NEAR-2,/ });
+    const centerX = (plotX(5.0) / 500) * 292;
+    const centerY = (plotY(5) / 360) * ((292 * 360) / 500);
+    fireEvent.click(secondButton, { detail: 1, clientX: centerX, clientY: centerY });
+    expect(onSelect).toHaveBeenLastCalledWith("O-NEAR-1");
+
+    // Keyboard activation (detail=0) always selects the focused button's own outcome.
+    fireEvent.click(secondButton, { detail: 0, clientX: centerX, clientY: centerY });
+    expect(onSelect).toHaveBeenLastCalledWith("O-NEAR-2");
+  });
+
+  it("exposes sample count and low-sample advisory without pointer hover in compact tables and detail cards", () => {
+    renderWith([
+      {
+        id: "O-THIN",
+        statement: "Thin survey outcome",
+        importance: 9,
+        satisfaction: 2,
+        opportunity_score: 16,
+        score_method: "survey",
+        importance_n: 4,
+        satisfaction_n: 4,
+      },
+    ]);
+
+    const { container } = render(<OpportunityLandscape />);
+    expect(screen.getByTestId("outcome-advisory")).toHaveTextContent("n<20");
+    expect(screen.getByTestId("outcome-advisory")).toHaveTextContent(
+      "below the advisory threshold of 20",
+    );
+    expect(container.querySelector(".landscape-detail")).toHaveTextContent("n=4 (survey)");
+
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    const compactMeta = container.querySelector(".landscape-table__compact-meta");
+    expect(compactMeta).not.toBeNull();
+    expect(compactMeta).toHaveTextContent("Sample: n=4 (survey)");
+    expect(compactMeta).toHaveTextContent("n<20");
+    expect(compactMeta).toHaveTextContent("below the advisory threshold of 20");
+  });
+});
+
