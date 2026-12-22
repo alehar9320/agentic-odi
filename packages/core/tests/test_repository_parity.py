@@ -10,6 +10,7 @@ historical update replays with a logged warning instead of a silent pass.
 from __future__ import annotations
 
 import logging
+import traceback
 from pathlib import Path
 
 import pytest
@@ -161,8 +162,9 @@ def test_invalid_customer_outcome_update_raises_without_advancing_the_revision(
 
 
 def test_every_invalid_update_raises_domain_error_without_advancing_revision(
-    repo: Repository,
+    repo: Repository, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.DEBUG)
     job = repo.add_job(Job(id="job-1", name="Onboard customers"))
     step = repo.add_step(Step(id="step-1", job_id=job.id, name="Prepare", order=3))
     outcome = repo.add_outcome(
@@ -457,9 +459,72 @@ def test_every_invalid_update_raises_domain_error_without_advancing_revision(
         message = str(exc_info.value)
         assert field_name in message, (label, message)
         assert "SENTINEL" not in message, (label, message)
+        assert exc_info.value.__cause__ is None, label
+        assert exc_info.value.__suppress_context__ is True, label
+        assert "SENTINEL" not in caplog.text, (label, caplog.text)
         assert repo.last_event_id() == before_event, label
         assert repo.last_input_event_id() == before_input_event, label
         assert read() == before_record, label
+
+
+def test_invalid_update_redacts_input_from_error_traceback_and_log(
+    repo: Repository, caplog: pytest.LogCaptureFixture
+) -> None:
+    job, _step, _outcome = _seed(repo)
+    secret = "!!SENT" + "INEL-SECRET!!"
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(OdiValidationError) as exc_info:
+        repo.update_job(job.id, {"name": [secret]})
+
+    exc = exc_info.value
+    assert "SENTINEL" not in str(exc)
+    assert exc.__cause__ is None
+    assert exc.__suppress_context__ is True
+    rendered = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    assert secret not in rendered
+    assert "SENTINEL" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("updates", "fields", "rejected"),
+    [
+        (
+            {"value_basis": "market"},
+            ("value_basis", "value_source"),
+            "'market'",
+        ),
+        (
+            {"importance_n": 12345},
+            ("importance_n", "score_method"),
+            "12345",
+        ),
+        (
+            {"opportunity_low": 123.45},
+            ("opportunity_low", "opportunity_high"),
+            "123.45",
+        ),
+    ],
+)
+def test_model_level_outcome_update_errors_name_fields_without_echoing_values(
+    repo: Repository,
+    updates: dict[str, object],
+    fields: tuple[str, str],
+    rejected: str,
+) -> None:
+    _job, _step, outcome = _seed(repo)
+    before = repo.last_event_id()
+
+    with pytest.raises(OdiValidationError) as exc_info:
+        repo.update_outcome(outcome.id, updates)
+
+    message = str(exc_info.value)
+    assert message.startswith("invalid Outcome update: model: "), message
+    for field in fields:
+        assert field in message, (field, message)
+    assert ": : value_error" not in message, message
+    assert rejected not in message, message
+    assert repo.last_event_id() == before
+    assert repo.get_outcome(outcome.id) == outcome
 
 
 def test_delete_job_cascades_identically(repo: Repository) -> None:
@@ -725,6 +790,25 @@ def test_update_segment_with_default_id_preserves_entity_id(repo: Repository) ->
         assert loaded is not None
         assert loaded.id == segment.id
         assert loaded.confidence == 0.85
+
+
+def test_update_outcome_candidate_preserves_generated_id(repo: Repository) -> None:
+    candidate = OutcomeCandidate(
+        interview_id="interview-1",
+        quote_id="quote-1",
+        statement="Minimize the time it takes to get set up when onboarding",
+        confidence=0.7,
+    )
+    repo.add_outcome_candidate(candidate)
+
+    updated = repo.update_outcome_candidate(candidate.id, {"statement": "updated"})
+    assert updated is not None and updated.id == candidate.id
+
+    for view in (repo, _reopen(repo)):
+        loaded = view.get_outcome_candidate(candidate.id)
+        assert loaded is not None
+        assert loaded.id == candidate.id
+        assert loaded.statement == "updated"
 
 
 def test_delete_segment_advances_revisions_and_drops_links(repo: Repository) -> None:
