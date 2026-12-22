@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,8 @@ from agentic_odi_core.services import ODIService
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "packages" / "core" / "tests" / "fixtures"
+
+log = logging.getLogger(__name__)
 
 JOB_NAME = "Renewals are manual"
 STATEMENT = "Minimize the time to complete a renewal when the contract ends"
@@ -84,6 +87,7 @@ def _promote_case(service: ODIService, job_id: str | None, case: dict[str, Any])
             result["same_outcome"] = again.id == promoted.id
             result["outcome_count"] = len(service.repo.get_outcomes(case["job_id"]))
     except Exception as exc:  # noqa: BLE001 - the fixture records the refusal
+        log.debug("promote fixture case %s refused: %s", case["case"], type(exc).__name__)
         result = {"error": type(exc).__name__, "message": str(exc)}
     return result
 

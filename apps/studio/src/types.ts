@@ -197,16 +197,21 @@ export type SegmentVerdict = "underserved" | "overserved" | "appropriately_serve
  * guessing. No demographic field exists here by design.
  *
  * `people_inferred` is the provenance of the group itself: true when `people`
- * was derived from the outcomes rather than supplied, which the board words as
- * a candidate segment. The `basis` field (#475) will name the derivation more
- * precisely; it is deliberately not added here.
+ * was derived from the outcomes rather than supplied. `basis` (#475) names what
+ * the group actually rests on: `job_step_inference` for a hypothesis grouped by
+ * job step, `research_evidence` only when every outcome carries a stored,
+ * non-fixture evidence row and the people were supplied. Core derives it; no
+ * surface re-derives it here, and an absent value reads as the inference default.
  */
+export type SegmentBasis = "job_step_inference" | "research_evidence";
+
 export interface Segment {
   id: string;
   job_id?: string | null;
   name: string;
   people: string;
   people_inferred?: boolean;
+  basis?: SegmentBasis;
   job_statement: string;
   outcome_ids: string[];
   verdict?: SegmentVerdict | null;
@@ -283,6 +288,7 @@ export interface Strategy {
   id: string;
   kind: StrategyKind;
   segment_id?: string | null;
+  basis?: SegmentBasis;
   thesis: string;
   bets: string[];
   rejected: RejectedPath[];
