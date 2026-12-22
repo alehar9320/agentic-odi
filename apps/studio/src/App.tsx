@@ -215,6 +215,17 @@ function StudioShell() {
     navigateTo({ name: "home" }, true);
   }
 
+  // The bottom nav's Home is the drawer's Home: it leaves for a fresh thread.
+  // While a reply streams the drawer owns the "stop it?" ask, so Home opens it.
+  function homeFromNav() {
+    if (streaming) {
+      setLeftDrawerOpen(true);
+      return;
+    }
+    goHome();
+    newThread();
+  }
+
   function newThread(options?: { stop?: boolean }) {
     startNewThread(options);
     closeRightDrawer();
@@ -376,6 +387,8 @@ function StudioShell() {
           isMobile={isMobile}
           onClose={closeLeftDrawerFromDrawer}
           onHome={goHome}
+          onOpen={toggleLeftDrawer}
+          toggleRef={leftToggleRef}
           onNew={newThread}
           onThreadSwitch={() => setRightDrawerOpen(false)}
           onChangelog={() => setShowChangelog(true)}
@@ -386,7 +399,6 @@ function StudioShell() {
             rightDrawerOpen={isRightDrawerOpen}
             isMobile={isMobile}
             leftToggleRef={leftToggleRef}
-            onHome={goHome}
             onToggleLeftDrawer={toggleLeftDrawer}
             onToggleRightDrawer={toggleRightDrawer}
           />
@@ -417,11 +429,17 @@ function StudioShell() {
         </div>
         <MobileBottomNav
           isMobile={isMobile}
-          homeActive={stageView === null}
+          homeActive={
+            stageView === null &&
+            messages.length === 0 &&
+            !streaming &&
+            !customizeOpen &&
+            detail === null
+          }
           recordsActive={stageView === "records"}
           focusActive={stageView === "landscape"}
           moreExpanded={leftDrawerOpen}
-          onHome={goHome}
+          onHome={homeFromNav}
           onRecords={() => openPanel("records")}
           onFocus={() => openPanel("landscape")}
           onMore={toggleLeftDrawer}

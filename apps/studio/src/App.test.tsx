@@ -1158,7 +1158,9 @@ describe("three-pane shell drawers", () => {
     window.localStorage.removeItem("studio.layout.leftDrawerOpen");
     render(<App />);
 
-    expect(screen.queryByRole("complementary", { name: "Studio navigation" })).toBeNull();
+    // Collapsed desktop is the rail: Home stays put, the navigation body is gone.
+    expect(screen.getByRole("button", { name: /go to home/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start a new thread" })).toBeNull();
 
     const showNav = await screen.findByRole("button", { name: "Show navigation" });
     expect(showNav).toHaveAttribute("aria-expanded", "false");
@@ -1173,7 +1175,8 @@ describe("three-pane shell drawers", () => {
     const hideNav = screen.getByRole("button", { name: "Hide navigation" });
     fireEvent.click(hideNav);
 
-    expect(screen.queryByRole("complementary", { name: "Studio navigation" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start a new thread" })).toBeNull();
+    expect(screen.getByRole("button", { name: /go to home/i })).toBeInTheDocument();
     expect(window.localStorage.getItem("studio.layout.leftDrawerOpen")).toBe("false");
     expect(screen.getByRole("button", { name: "Show navigation" })).toHaveFocus();
   });
