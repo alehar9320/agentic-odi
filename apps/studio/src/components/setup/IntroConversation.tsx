@@ -345,6 +345,7 @@ export function IntroConversation() {
 
   function enterOwnContext() {
     setStarterEntryDismissed(true);
+    inputRef.current?.focus();
   }
 
   function submit(value: string) {
@@ -597,18 +598,18 @@ export function IntroConversation() {
         </button>
       </div>
       <div ref={scrollRef} className="chat__scroll">
-        {showStarterEntry ? (
-          <div className="intro__starters">
-            <p className="intro__starters-lead">
-              Start from a familiar problem, or answer in your own words.
-            </p>
-            <StarterReferencePicker
-              onSelect={chooseStarterReference}
-              onUseOwn={enterOwnContext}
-            />
-          </div>
-        ) : null}
         <div className="chat__thread setup">
+          {showStarterEntry ? (
+            <div className="intro__starters">
+              <p className="intro__starters-lead">
+                Start from a familiar problem, or answer in your own words.
+              </p>
+              <StarterReferencePicker
+                onSelect={chooseStarterReference}
+                onUseOwn={enterOwnContext}
+              />
+            </div>
+          ) : null}
           {starterReference ? (
             <p className="intro__reference" role="note">
               Starting from <strong>{starterReference.title}</strong> —{" "}

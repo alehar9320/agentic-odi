@@ -483,6 +483,7 @@ describe("IntroConversation", () => {
     expect(
       screen.getByText("What are you working on, and what's your part in it?"),
     ).toBeInTheDocument();
+    expect(composer()).toHaveFocus();
   });
 
   it("pre-fills the summary from a chosen reference and saves it with that reference", async () => {
