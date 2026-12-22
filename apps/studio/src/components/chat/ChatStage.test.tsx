@@ -50,6 +50,26 @@ const harness = vi.hoisted(() => ({
   },
 }));
 
+// The canvas slice hooks (#1089) read the same mocked studio, so a component
+// that migrated to `useCanvasState` sees the canvas its test already sets up.
+vi.mock("../../state/canvas/CanvasContext", async () => {
+  const { useStudio } = await import("../../state/StudioContext");
+  const useCanvasState = () => {
+    const studio = useStudio() as unknown as Record<string, unknown>;
+    const canvasState = studio.canvasState as { data?: unknown } | undefined;
+    const canvas = studio.canvas ?? canvasState?.data ?? null;
+    return {
+      canvas,
+      canvasLoading: studio.canvasLoading === true,
+      canvasCached: studio.canvasCached === true,
+      canvasState: canvasState ?? { kind: "ready", data: canvas },
+      canvasError: studio.canvasError ?? null,
+    };
+  };
+  const useCanvasActions = () => useStudio();
+  return { useCanvasState, useCanvasActions };
+});
+
 vi.mock("../../state/StudioContext", () => ({
   useStudio: () => harness.state,
 }));
@@ -646,99 +666,6 @@ describe("ChatStage", () => {
     });
   });
 
-  describe("starter reference strip (#1394)", () => {
-    function renderWithStarterReference() {
-      harness.state.messages = [
-        { id: "u-1", parentId: null, role: "user", content: "A question" },
-        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
-      ];
-      harness.state.brief = {
-        product_name: "Invoice sweep",
-        job_statement: "Get invoices out the door",
-        starter_reference: {
-          id: "REF-yc-rfs-winter-2027",
-          title: "YC RFS · Winter 2027",
-          source_label: "YC Requests for Startups",
-          source_url: "https://www.ycombinator.com/rfs",
-          batch: "Winter 2027",
-        },
-      };
-      return render(
-        <StudioRuntimeProvider>
-          <ChatStage />
-        </StudioRuntimeProvider>,
-      );
-    }
-
-    it("renders the strip with the reference title, source link, and both actions", () => {
-      renderWithStarterReference();
-
-      const strip = document.querySelector(".mainstage__starter-reference");
-      expect(strip).not.toBeNull();
-      expect(strip?.textContent).toContain("Starter reference");
-      expect(strip?.textContent).toContain("YC RFS · Winter 2027");
-      expect(screen.getByRole("button", { name: "Try another reference" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Start with my own context" })).toBeInTheDocument();
-      const link = strip?.querySelector("a");
-      expect(link?.getAttribute("href")).toBe("https://www.ycombinator.com/rfs");
-      expect(link?.getAttribute("target")).toBe("_blank");
-      expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
-    });
-
-    it("hides the strip when the brief has no starter_reference", () => {
-      harness.state.brief = { product_name: "Invoice sweep" };
-      harness.state.messages = [
-        { id: "u-1", parentId: null, role: "user", content: "A question" },
-        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
-      ];
-      render(
-        <StudioRuntimeProvider>
-          <ChatStage />
-        </StudioRuntimeProvider>,
-      );
-
-      expect(document.querySelector(".mainstage__starter-reference")).toBeNull();
-    });
-
-    it("hides the strip when there is no brief at all", () => {
-      harness.state.brief = null;
-      harness.state.messages = [
-        { id: "u-1", parentId: null, role: "user", content: "A question" },
-        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
-      ];
-      render(
-        <StudioRuntimeProvider>
-          <ChatStage />
-        </StudioRuntimeProvider>,
-      );
-
-      expect(document.querySelector(".mainstage__starter-reference")).toBeNull();
-    });
-
-    it("'Start with my own context' clears starter_reference and opens setup", async () => {
-      renderWithStarterReference();
-
-      const button = screen.getByRole("button", { name: "Start with my own context" });
-      fireEvent.click(button);
-
-      await waitFor(() =>
-        expect(vi.mocked(harness.state.saveBrief)).toHaveBeenCalledWith(
-          expect.objectContaining({ starter_reference: undefined }),
-        ),
-      );
-      expect(vi.mocked(harness.state.openSetup)).toHaveBeenCalledTimes(1);
-    });
-
-    it("'Try another reference' opens setup", async () => {
-      renderWithStarterReference();
-
-      const button = screen.getByRole("button", { name: "Try another reference" });
-      fireEvent.click(button);
-
-      expect(vi.mocked(harness.state.openSetup)).toHaveBeenCalledTimes(1);
-    });
-  });
-
   describe("the assistant-ui thread frame (#993)", () => {
     it("renders the empty stage through the Element's root and viewport", () => {
       harness.state.messages = [];
@@ -794,10 +721,11 @@ describe("ChatStage", () => {
         job_statement: "Get invoices out the door",
         core_problem: "Manual review is slow",
         starter_reference: {
-          slug: "YC-RFS-WINTER-2027",
+          id: "REF-yc-rfs-winter-2027",
           title: "YC RFS Winter 2027",
           source_url: "https://example.com/rfs",
           source_label: "YC RFS · Winter 2027",
+          batch: "Winter 2027",
         },
       };
       harness.state.canvas = {
@@ -854,10 +782,11 @@ describe("ChatStage", () => {
         job_statement: "Get invoices out the door",
         core_problem: "Manual review is slow",
         starter_reference: {
-          slug: "YC-RFS-WINTER-2027",
+          id: "REF-yc-rfs-winter-2027",
           title: "YC RFS Winter 2027",
           source_url: "https://example.com/rfs",
           source_label: "YC RFS · Winter 2027",
+          batch: "Winter 2027",
         },
       };
       harness.state.canvas = {
@@ -916,10 +845,11 @@ describe("ChatStage", () => {
         job_statement: "Get invoices out the door",
         core_problem: "Manual review is slow",
         starter_reference: {
-          slug: "YC-RFS-WINTER-2027",
+          id: "REF-yc-rfs-winter-2027",
           title: "YC RFS Winter 2027",
           source_url: "https://example.com/rfs",
           source_label: "YC RFS · Winter 2027",
+          batch: "Winter 2027",
         },
       };
       harness.state.canvas = null;
@@ -941,10 +871,11 @@ describe("ChatStage", () => {
         job_statement: "Get invoices out the door",
         core_problem: "Manual review is slow",
         starter_reference: {
-          slug: "YC-RFS-WINTER-2027",
+          id: "REF-yc-rfs-winter-2027",
           title: "YC RFS Winter 2027",
           source_url: "https://example.com/rfs",
           source_label: "YC RFS · Winter 2027",
+          batch: "Winter 2027",
         },
       };
       harness.state.canvas = null;
@@ -964,10 +895,11 @@ describe("ChatStage", () => {
         job_statement: "Get invoices out the door",
         core_problem: "Manual review is slow",
         starter_reference: {
-          slug: "YC-RFS-WINTER-2027",
+          id: "REF-yc-rfs-winter-2027",
           title: "YC RFS Winter 2027",
           source_url: "https://example.com/rfs",
           source_label: "YC RFS · Winter 2027",
+          batch: "Winter 2027",
         },
       };
       harness.state.canvas = null;

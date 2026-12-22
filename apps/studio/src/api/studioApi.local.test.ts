@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchActiveConversationId, fetchBrief, fetchCanvas, fetchMemory, fetchModels, fetchOutcomeHistory, fetchOutcomeInterval, healthLlm, isTransportFailure, listConversations, renameConversation, saveBrief, setActiveConversationId, streamChat } from "./studioApi";
+import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchActiveConversationId, fetchBrief, fetchCanvas, fetchMemory, fetchModels, fetchOutcomeEvidence, fetchOutcomeHistory, fetchOutcomeInterval, healthLlm, isTransportFailure, listConversations, promoteEvidence, renameConversation, saveBrief, setActiveConversationId, streamChat } from "./studioApi";
 import type { OutboxRecord } from "../bff/store/types";
 
 const outbox: OutboxRecord[] = [];
 
 const bff = {
-  data: { fetchCanvas: vi.fn(), listScoreHistory: vi.fn() },
+  data: { fetchCanvas: vi.fn(), listScoreHistory: vi.fn(), listOutcomeEvidence: vi.fn() },
   memory: {
     listObservations: vi.fn(),
     listConversations: vi.fn(),
@@ -22,6 +22,7 @@ const bff = {
   deleteOutcome: vi.fn(),
   addEvidence: vi.fn(),
   deleteEvidence: vi.fn(),
+  promoteEvidence: vi.fn(),
   listOutbox: vi.fn(async () => outbox),
 };
 
@@ -75,6 +76,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({})));
   vi.mocked(bff.data.fetchCanvas).mockReset();
   vi.mocked(bff.data.listScoreHistory).mockReset();
+  vi.mocked(bff.data.listOutcomeEvidence).mockReset();
   vi.mocked(bff.memory.listObservations).mockReset();
   vi.mocked(bff.memory.listConversations).mockReset();
   vi.mocked(bff.memory.renameConversation).mockReset();
@@ -87,6 +89,7 @@ beforeEach(() => {
   vi.mocked(bff.addOutcome).mockReset();
   vi.mocked(bff.addEvidence).mockReset();
   vi.mocked(bff.deleteEvidence).mockReset();
+  vi.mocked(bff.promoteEvidence).mockReset();
 });
 
 describe("active conversation preference fallback", () => {
@@ -816,5 +819,84 @@ describe("local brief and direct model probes", () => {
         model: "gpt-4o-mini",
       }),
     ).rejects.toThrow(TypeError);
+  });
+});
+
+describe("promoteEvidence and fetchOutcomeEvidence fallback", () => {
+  it("routes promoteEvidence fallback through StudioBff so outbox writes are queued", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(offlineResponse());
+    vi.mocked(bff.promoteEvidence).mockResolvedValueOnce({
+      ok: true,
+      result: {
+        id: "o-local",
+        job_id: "j-1",
+        statement: "Local outcome",
+        importance: 8,
+        satisfaction: 3,
+        opportunity_score: 13,
+      },
+    });
+
+    const response = await promoteEvidence("e-1", {
+      target: "outcome",
+      job_id: "j-1",
+      importance: 8,
+      satisfaction: 3,
+      mcp_url: "http://mcp",
+    });
+
+    expect(bff.promoteEvidence).toHaveBeenCalledWith("e-1", {
+      target: "outcome",
+      job_id: "j-1",
+      importance: 8,
+      satisfaction: 3,
+      mcp_url: "http://mcp",
+    });
+    expect(response).toMatchObject({ ok: true, pending: true });
+  });
+
+  it("does not fall back on a sidecar 422 during promoteEvidence", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({ error: { code: "validation", message: "bad", retryable: false } }, 422),
+    );
+
+    await expect(
+      promoteEvidence("e-1", {
+        target: "outcome",
+        job_id: "j-1",
+        importance: 8,
+        satisfaction: 3,
+        mcp_url: "http://mcp",
+      }),
+    ).rejects.toThrow();
+    expect(bff.promoteEvidence).not.toHaveBeenCalled();
+  });
+
+  it("falls back to local evidence for fetchOutcomeEvidence when the sidecar is unreachable", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(offlineResponse());
+    vi.mocked(bff.data.listOutcomeEvidence).mockResolvedValueOnce([
+      {
+        id: "e-1",
+        name: "Note",
+        content: "Rotating secrets takes forever.",
+        outcome_id: "o-1",
+      },
+    ]);
+
+    const response = await fetchOutcomeEvidence("o-1", "http://mcp");
+
+    expect(bff.data.listOutcomeEvidence).toHaveBeenCalledWith("o-1");
+    expect(response.ok).toBe(true);
+    expect(response.result).toHaveLength(1);
+    expect(response.result[0].id).toBe("e-1");
+  });
+
+  it("preserves sidecar application errors in fetchOutcomeEvidence", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({ error: { code: "not_found", message: "missing", retryable: false } }, 404),
+    );
+
+    await expect(fetchOutcomeEvidence("o-missing", "http://mcp")).rejects.toThrow();
+    expect(bff.data.listOutcomeEvidence).not.toHaveBeenCalled();
   });
 });

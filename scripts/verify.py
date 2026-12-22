@@ -18,7 +18,7 @@ work it had never looked at.
 from __future__ import annotations
 
 import argparse
-import subprocess
+import subprocess  # nosec B404 - fixed argv, no shell (see B603 notes)
 import sys
 import time
 from dataclasses import dataclass
@@ -70,6 +70,7 @@ CI_JOB_COVERAGE: dict[str, tuple[str, ...]] = {
     "tauri-build": (),
     "e2e": (),
     "e2e-smoke": (),
+    "visual": (),
     "e2e-no-sidecar": (),
 }
 
@@ -99,6 +100,10 @@ CI_ONLY_REASONS: dict[str, str] = {
         "drives Chromium against a built Studio and both services; a real boot, and the "
         "one browser lane that blocks a merge, so CI owns it"
     ),
+    "visual": (
+        "drives Chromium against a built Studio and committed pixel baselines; a browser "
+        "lane, so CI owns it"
+    ),
     "e2e-no-sidecar": (
         "drives Chromium against a built Studio with the sidecar and API down; a real boot "
         "of the degraded mode, so CI owns the lane"
@@ -109,8 +114,8 @@ TIER_NOTES = {
     "changed": ("Not run: mypy, studio unit tests, website build, e2e, tauri, dependency audit."),
     "default": "Not run: e2e (owned by the e2e lane), tauri, dependency audit.",
     "full": (
-        "Not run: e2e, e2e-smoke and e2e-no-sidecar (owned by the e2e lanes), tauri-check, "
-        "tauri-build, dependency audit."
+        "Not run: e2e, e2e-smoke, visual and e2e-no-sidecar (owned by the browser "
+        "lanes), tauri-check, tauri-build, dependency audit."
     ),
 }
 
@@ -135,7 +140,7 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
     start = time.time()
     print(f"  $ {' '.join(cmd)}")
     try:
-        result = subprocess.run(cmd, env=env)
+        result = subprocess.run(cmd, env=env)  # nosec B603 - fixed argv, no shell
         elapsed = time.time() - start
         print(f"    elapsed: {elapsed:.1f}s")
         return result.returncode, elapsed
@@ -147,7 +152,7 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
 
 def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str]:
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
             ["git", "diff", "--name-only", f"{base}...{head}"],
             capture_output=True,
             text=True,
@@ -155,7 +160,7 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
         )
         if result.returncode != 0:
             # try without merge-base
-            result = subprocess.run(
+            result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
                 ["git", "diff", "--name-only", base, head],
                 capture_output=True,
                 text=True,
@@ -163,7 +168,7 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
             )
         if result.returncode != 0:
             # try just HEAD vs working tree
-            result = subprocess.run(
+            result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
                 ["git", "diff", "--name-only", "HEAD"],
                 capture_output=True,
                 text=True,
@@ -355,11 +360,25 @@ def plan_changed(files: list[str], base: str = "origin/main", head: str = "HEAD"
     )
 
     # `security`: bandit only understands Python, so it is selected by path.
-    if _paths_under(python_files, "apps/") or _paths_under(python_files, "packages/"):
+    if (
+        _paths_under(python_files, "apps/")
+        or _paths_under(python_files, "packages/")
+        or _paths_under(python_files, "scripts/")
+    ):
         steps.append(
             Step(
-                "bandit (apps + packages)",
-                ("uv", "run", "bandit", "-c", "pyproject.toml", "-r", "apps", "packages"),
+                "bandit (apps + packages + scripts)",
+                (
+                    "uv",
+                    "run",
+                    "bandit",
+                    "-c",
+                    "pyproject.toml",
+                    "-r",
+                    "apps",
+                    "packages",
+                    "scripts",
+                ),
             )
         )
     if _paths_under(python_files, "website/"):
@@ -423,7 +442,9 @@ def plan_default(files: list[str], base: str = "origin/main", head: str = "HEAD"
 
     # `typecheck`: CI runs the whole workspace, not only the touched packages, so
     # a cross-package type change cannot hide behind a narrow mypy invocation.
-    steps.append(Step("mypy (workspace)", ("uv", "run", "mypy", "apps", "brand", "packages")))
+    steps.append(
+        Step("mypy (workspace)", ("uv", "run", "mypy", "apps", "brand", "packages", "scripts"))
+    )
     if targets["website"]:
         steps.append(
             Step(
@@ -474,14 +495,17 @@ def plan_full() -> list[Step]:
             ("uv", "run", "python", "-m", "agentic_odi_studio_api.openapi", "--check"),
         ),
         Step(
-            "bandit (apps + packages)",
-            ("uv", "run", "bandit", "-c", "pyproject.toml", "-r", "apps", "packages"),
+            "bandit (apps + packages + scripts)",
+            ("uv", "run", "bandit", "-c", "pyproject.toml", "-r", "apps", "packages", "scripts"),
         ),
         Step(
             "bandit (website)",
             ("uv", "run", "bandit", "-c", "pyproject.toml", "-r", "website/"),
         ),
-        Step("mypy (workspace)", ("uv", "run", "mypy", "apps", "brand", "packages")),
+        Step(
+            "mypy (workspace)",
+            ("uv", "run", "mypy", "apps", "brand", "packages", "scripts"),
+        ),
         Step("mypy (website)", ("uv", "run", "--directory", WEBSITE_DIR, "mypy", ".")),
         Step("pytest (all)", ("uv", "run", "pytest")),
         Step("website pytest", ("uv", "run", "--directory", WEBSITE_DIR, "pytest", "tests/")),

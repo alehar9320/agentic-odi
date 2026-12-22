@@ -9,6 +9,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from agentic_odi_core import InMemoryRepository
+from agentic_odi_studio_api.app import create_app
 from agentic_odi_studio_api.studio import chat
 from agentic_odi_studio_api.studio.approvals import (
     ApprovalDecision,
@@ -16,6 +18,7 @@ from agentic_odi_studio_api.studio.approvals import (
 )
 from agentic_odi_studio_api.studio.memory import StudioMemory
 from agentic_odi_studio_api.studio.schemas import AttachmentRef, ChatMessage, ChatRequest
+from fastapi.testclient import TestClient
 
 
 def _request(**overrides: Any) -> ChatRequest:
@@ -150,9 +153,18 @@ def _parse(frames: list[str]) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
-def _collect(request: ChatRequest, approvals: ApprovalRegistry | None = None) -> list[str]:
+def _collect(
+    request: ChatRequest,
+    approvals: ApprovalRegistry | None = None,
+    local_service: Any = None,
+) -> list[str]:
     async def _run() -> list[str]:
-        return [frame async for frame in chat.stream_chat(request, approvals=approvals)]
+        return [
+            frame
+            async for frame in chat.stream_chat(
+                request, approvals=approvals, local_service=local_service
+            )
+        ]
 
     return asyncio.run(_run())
 
@@ -924,3 +936,50 @@ def test_a_rejected_include_usage_is_retried_without_it(monkeypatch, caplog) -> 
     # The backend is remembered, so the probe is not repeated for this process.
     assert "http://llm/v1" in chat._USAGE_UNSUPPORTED
     assert _turn_payload(caplog)["total_tokens"] is None
+
+
+def _study_with_service() -> tuple[Any, Any]:
+    client = TestClient(create_app(InMemoryRepository()))
+    service = client.app.state.service  # type: ignore[attr-defined]
+    job = service.add_job("Reconcile supplier invoices")
+    study = service.open_study(job.id, "Q3 sweep", wave=1)
+    return service, study
+
+
+def test_a_completed_turn_records_usage_against_the_selected_study(monkeypatch) -> None:
+    service, study = _study_with_service()
+    _install(monkeypatch, [_FakeStream([_chunk(content="Done."), _usage_chunk(100, 40, 140)])])
+
+    events = _parse(_collect(_request(study_id=study.id), local_service=service))
+
+    assert any(name == "message" for name, _ in events)
+    records = service.list_study_usage(study.id)
+    assert len(records) == 1
+    assert records[0].input_tokens == 100
+    assert records[0].output_tokens == 40
+    assert records[0].duration_ms is not None
+    assert service.study_usage_totals(study.id) == {
+        "runs": 1,
+        "input_tokens": 100,
+        "output_tokens": 40,
+        "complete": True,
+    }
+
+
+def test_a_turn_without_a_study_records_nothing(monkeypatch) -> None:
+    service, study = _study_with_service()
+    _install(monkeypatch, [_FakeStream([_chunk(content="Done."), _usage_chunk(100, 40, 140)])])
+
+    _parse(_collect(_request(), local_service=service))
+
+    assert service.list_study_usage(study.id) == []
+
+
+def test_a_turn_for_an_unknown_study_still_answers_and_records_nothing(monkeypatch) -> None:
+    service, _ = _study_with_service()
+    _install(monkeypatch, [_FakeStream([_chunk(content="Done."), _usage_chunk(100, 40, 140)])])
+
+    events = _parse(_collect(_request(study_id="STUDY-MISSING"), local_service=service))
+
+    assert any(name == "message" for name, _ in events)
+    assert service.list_study_usage("STUDY-MISSING") == []

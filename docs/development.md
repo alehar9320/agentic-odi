@@ -22,11 +22,11 @@ Python project:
 ```bash
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy apps packages
+uv run mypy apps packages scripts
 uv run --directory website mypy .
 
 # Security scanning
-uv run bandit -c pyproject.toml -r apps packages website/
+uv run bandit -c pyproject.toml -r apps packages scripts website/
 ```
 
 Bandit reads code patterns. It cannot say that a pinned version has a known
@@ -56,8 +56,10 @@ cargo audit --file apps/studio/src-tauri/Cargo.lock --db /tmp/advisory-db --no-f
 An advisory the repository accepts rather than fixes is recorded in
 `security/audit-ignore.toml` with a reason and an `expires` date no more than 90
 days out; `scripts/audit_ignore.py` reads that ledger, builds the tools' ignore
-arguments, filters `npm audit` (which has no ignore flag), and fails the job when
-an entry is expired. Validate the ledger and preview the arguments with:
+arguments, filters `npm audit` (which has no ignore flag), fails the job when
+an entry is expired, and warns when an entry has fewer than 14 days left so the
+renewal or fix lands before the whole branch is blocked. Validate the ledger and
+preview the arguments with:
 
 ```bash
 uv run python scripts/audit_ignore.py --check

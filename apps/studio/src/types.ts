@@ -170,6 +170,9 @@ export interface Evidence {
   outcome_id?: string | null;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** Whether the person confirmed the record (`verified`) or merely asserted it
+   * (`claimed`). Promotion discounts claimed inputs; core defaults to `claimed`. */
+  confidence?: "verified" | "claimed";
 }
 
 export interface Thesis {
@@ -238,6 +241,32 @@ export interface Study {
   opened_at: string;
   closed_at?: string | null;
   method_notes?: string | null;
+}
+
+/** One recorded model run against a wave. A missing half is `null`, never 0. */
+export interface StudyUsage {
+  id: string;
+  study_id: string;
+  model: string;
+  provider: string;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  duration_ms: number | null;
+  turn_id: string | null;
+  created_at: string;
+}
+
+/** Totals that are only reported when every run carries both token halves. */
+export interface StudyUsageTotals {
+  runs: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  complete: boolean;
+}
+
+export interface StudyUsageReport {
+  records: StudyUsage[];
+  totals: StudyUsageTotals;
 }
 
 export type StrategyKind = "differentiated" | "disruptive" | "new_market";
@@ -349,7 +378,7 @@ export interface SharedArtifactPayload {
   kind: SharedArtifactKind;
   expires_at: string;
   generated_at: string;
-  source: "local" | "mcp" | "seed";
+  source: CanvasData["source"];
   /** The job context a landscape names; absent for a vision. */
   jobs?: Job[];
   outcomes?: Outcome[];
@@ -533,11 +562,12 @@ export interface V2Mom {
  * Where a starter reference comes from. The Studio shows this next to the
  * brief while the person explores it, so the provenance is never implied.
  */
-export interface StarterReferenceRef {
-  slug: string;
+export interface StarterReferenceMeta {
+  id: string;
   title: string;
-  source_url: string;
   source_label: string;
+  source_url: string;
+  batch: string;
 }
 
 export interface StudioBrief {
@@ -556,13 +586,7 @@ export interface StudioBrief {
   /** When the brief was started from a starter reference, its provenance —
    * shown in a reference-mode strip so the person always knows they are in
    * reference mode. */
-  starter_reference?: {
-    id: string;
-    title: string;
-    source_label: string;
-    source_url: string;
-    batch: string;
-  };
+  starter_reference?: StarterReferenceMeta;
   v2mom?: V2Mom;
 }
 
@@ -673,6 +697,8 @@ export interface ChatStreamRequest {
   assistant_id?: string | null;
   /** The record the person has selected, as a pointer and nothing more. */
   focus?: FocusPointer | null;
+  /** The wave this turn works on, when started from a study inspector. */
+  study_id?: string | null;
 }
 
 /** One turn in a persisted conversation, as the branch tree exposes it. */
