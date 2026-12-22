@@ -56,6 +56,7 @@ from agentic_odi_core import (
     SignalNotFoundError,
     SnapshotNoteError,
     StepNotFoundError,
+    StudyNotFoundError,
     ToolName,
     ValueOutOfRangeError,
     build_repository,
@@ -2671,6 +2672,28 @@ def list_studies(job_id: str | None = None) -> str:
     """
     studies = get_service().list_studies(job_id=job_id)
     return json.dumps([study.model_dump(mode="json") for study in studies])
+
+
+@mcp.tool
+def list_study_usage(study_id: str) -> str:
+    """List the recorded model runs for one study wave, with their totals.
+
+    A run the provider did not report usage for is not recorded, so an empty
+    list means nothing was measured — never zero tokens. An unknown wave is
+    an error rather than an empty report.
+    """
+    service = get_service()
+    try:
+        service.get_study(study_id)
+    except StudyNotFoundError as exc:
+        return _fail(exc)
+    records = service.list_study_usage(study_id)
+    return json.dumps(
+        {
+            "records": [usage.model_dump(mode="json") for usage in records],
+            "totals": service.study_usage_totals(study_id),
+        }
+    )
 
 
 @mcp.tool

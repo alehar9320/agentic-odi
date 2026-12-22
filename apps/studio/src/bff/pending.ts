@@ -157,6 +157,7 @@ export function applyPendingWrites(
   const updatedJobs = idsFor(active, "job", "update");
   const updatedSteps = idsFor(active, "step", "update");
   const updatedOutcomes = idsFor(active, "outcome", "update");
+  const updatedEvidence = idsFor(active, "evidence", "update");
   const deletedJobs = deletedByEntity.job;
   const deletedSteps = deletedByEntity.step;
   const deletedOutcomes = deletedByEntity.outcome;
@@ -184,7 +185,9 @@ export function applyPendingWrites(
   const evidence = (canvas.evidence ?? [])
     .filter((record) => !deletedEvidence.has(record.id))
     .map((record) =>
-      touchedEvidence.has(record.id) ? { ...record, pending: true } : record,
+      touchedEvidence.has(record.id) || updatedEvidence.has(record.id)
+        ? { ...record, pending: true }
+        : record,
     );
 
   for (const record of active) {

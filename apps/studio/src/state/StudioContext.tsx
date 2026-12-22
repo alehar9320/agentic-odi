@@ -408,8 +408,12 @@ export interface StudioContextValue {
   saveBrief: (brief: StudioBrief) => void;
   /** True while the first-run context conversation is open. Never a modal. */
   setupOpen: boolean;
-  openSetup: () => void;
+  /** Open the context conversation, optionally from a chosen starter reference. */
+  openSetup: (starterReferenceId?: string) => void;
   closeSetup: () => void;
+  /** The starter reference the person picked on the way in, if any. */
+  pendingStarterReferenceId: string | null;
+  clearPendingStarterReference: () => void;
   canvas: CanvasData | null;
   canvasLoading: boolean;
   canvasCached: boolean;
@@ -597,14 +601,26 @@ export interface StudioContextValue {
       satisfaction?: number;
     },
   ) => Promise<void>;
+  /** The center stage: one primary view, at the width the conversation had. */
+  stageView: WorkspacePanelId | null;
+  openStageView: (panel: WorkspacePanelId) => void;
+  closeStageView: () => void;
+  /** Hand the stage's view to the right region, beside the conversation. */
+  dockStageToRight: () => void;
+  /** Promote the right region's detail into the stage. */
+  promoteDetailToStage: () => void;
+  /**
+   * The view the workspace navigation addresses, always the center stage's.
+   * `openPanel` opens it there and `closePanel` closes whatever is showing, so
+   * a caller that pairs them never leaves a region behind.
+   */
   /** The verbatim evidence behind one outcome, read live from the store. */
   fetchOutcomeEvidence: (outcomeId: string) => Promise<Evidence[]>;
   activePanel: WorkspacePanelId | null;
   openPanel: (panel: WorkspacePanelId) => void;
   closePanel: () => void;
   /**
-   * The right region's one detail (#735). `openDetail` is the single entry;
-   * `openPanel` is the one-hop alias that remains during transition.
+   * The right region's one detail (#735). `openDetail` is the single entry.
    */
   detail: Detail | null;
   openDetail: (panel: WorkspacePanelId, subject?: { kind: string; id: string }) => void;
@@ -615,7 +631,7 @@ export interface StudioContextValue {
   /** The left drawer's collapsed state. */
   collapsed: boolean;
   /** Close any open lens and hand the intent to the agent. One gesture. */
-  ask: (intent: string) => void;
+  ask: (intent: string, studyId?: string | null) => void;
   pushToast: (
     kind: ToastKind,
     message: string,
@@ -820,6 +836,7 @@ function loadBrief(): StudioBrief | null {
         : undefined,
       job_id: parsed.job_id ? String(parsed.job_id) : undefined,
       v2mom: parsed.v2mom,
+      starter_reference: parsed.starter_reference ? parsed.starter_reference : undefined,
     };
     return brief.product_name || brief.job_statement || brief.role ? brief : null;
   } catch {
@@ -861,6 +878,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   // The context conversation is never a gate. It opens from the stage, from a
   // hint once the studio has answered something, from /start, or from Settings.
   const [setupOpen, setSetupOpen] = useState(false);
+  const [pendingStarterReferenceId, setPendingStarterReferenceId] = useState<string | null>(
+    null,
+  );
   const [offlineReplyFor, setOfflineReplyFor] = useState<string | null>(null);
   const [canvasState, setCanvasState] = useState<CanvasState>(() => {
     const cached = loadCanvasCache();
@@ -932,14 +952,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [thinkingPhase, setThinkingPhase] = useState<string | null>(null);
   const [toolActivity, setToolActivity] = useState<ToolActivity[]>([]);
   // The three-region contract (#735), declared once in its own module so this
-  // provider's in-flight splits (#345, #506) do not collide with it. The right
-  // region's `detail` is the single source of truth: `activePanel` is derived
-  // from it, and `openPanel` is the one-hop alias that writes through.
+  // provider's in-flight splits (#345, #506) do not collide with it. Each region
+  // has one source of truth: `stageView` is the center stage's, `detail` is the
+  // right region's. `activePanel`/`openPanel`/`closePanel` keep addressing the
+  // center stage, which is where navigation sends a primary view.
   const regions = useRegionState();
-  // The right region holds exactly one detail; its panel id is what the lens
-  // renders. Kept derived so no caller can set one without the other.
-  const activePanel: WorkspacePanelId | null = regions.detail?.panel ?? null;
-
+  const stageView: WorkspacePanelId | null = regions.stageView;
+  // The rail and the views menu mark the primary view, which is the stage's.
+  // A right-region detail is contextual and never claims that slot (#735).
+  const activePanel: WorkspacePanelId | null = regions.stageView;
   const [connectors, setConnectors] = useState<ConnectorListItem[]>([]);
   const [presets, setPresets] = useState<ConnectorPreset[]>([]);
   const [presetError, setPresetError] = useState<StudioError | null>(null);
@@ -1517,7 +1538,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const openCustomize = useCallback((target?: CustomizeTarget) => {
     setCustomizeTarget(target ?? null);
     setCustomizeOpen(true);
-  }, []);
+    regions.closeStageView();
+  }, [regions.closeStageView]);
 
   const closeCustomize = useCallback(() => {
     setCustomizeOpen(false);
@@ -1612,10 +1634,18 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const openSetup = useCallback(() => {
+  const openSetup = useCallback((starterReferenceId?: string) => {
+    // Setup is a full conversation, so it cannot open under a stage view; the
+    // reverse direction is already handled by `openStageView`.
     regions.closeDetail();
+    regions.closeStageView();
+    setPendingStarterReferenceId(starterReferenceId ?? null);
     setSetupOpen(true);
-  }, [regions.closeDetail]);
+  }, [regions.closeDetail, regions.closeStageView]);
+
+  const clearPendingStarterReference = useCallback(() => {
+    setPendingStarterReferenceId(null);
+  }, []);
 
   const closeSetup = useCallback(() => {
     setSetupOpen(false);
@@ -2085,6 +2115,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     },
     [settings.mcp_url, pushToast, refreshCanvas],
   );
+  const closeStageView = useCallback(() => regions.closeStageView(), [regions.closeStageView]);
 
   const scoreOutcome = useCallback(
     async (item: ScoreOutcomePayload): Promise<ScoreBatchItemResult> => {
@@ -2122,25 +2153,20 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [settings.mcp_url, refreshCanvas],
   );
 
-  const closePanel = useCallback(() => {
-    regions.closeDetail();
-    if (conversationId) {
-      navigateTo({ name: "thread", threadId: conversationId }, false);
-    }
-  }, [conversationId, navigateTo, regions.closeDetail]);
 
-  const openPanel = useCallback(
+  const openStageView = useCallback(
     (panel: WorkspacePanelId) => {
       if (setupOpen) {
         closeSetup();
       }
-      regions.openDetail(panel);
-      if (conversationId) {
-        navigateTo({ name: "threadPanel", threadId: conversationId, panel }, false);
-      }
+      setCustomizeOpen(false);
+      setCustomizeTarget(null);
+      regions.openStageView(panel);
     },
-    [conversationId, navigateTo, setupOpen, closeSetup, regions.openDetail],
+    [setupOpen, closeSetup, regions.openStageView],
   );
+
+  const openPanel = openStageView;
 
   const updateUserProfile = useCallback(
     (patch: Partial<UserProfile>) => {
@@ -2165,6 +2191,25 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     },
     [openPanel],
   );
+  const dockStageToRight = useCallback(() => regions.dockStageToRight(), [regions.dockStageToRight]);
+
+  const promoteDetailToStage = useCallback(() => {
+    if (setupOpen) {
+      closeSetup();
+    }
+    setCustomizeOpen(false);
+    setCustomizeTarget(null);
+    regions.promoteDetailToStage();
+  }, [setupOpen, closeSetup, regions.promoteDetailToStage]);
+
+  const closePanel = useCallback(() => {
+    regions.closeStageView();
+    regions.closeDetail();
+    if (conversationId) {
+      navigateTo({ name: "thread", threadId: conversationId }, false);
+    }
+  }, [conversationId, navigateTo, regions.closeStageView, regions.closeDetail]);
+
 
   /**
    * Point the studio at a subject and persist it, so a reload can resume on
@@ -2232,32 +2277,23 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       }
       focusSubject(kind, id);
       const panel = PANEL_FOR_SUBJECT[kind];
-      // With a thread open, focusSubject already lands on the subject's own
-      // address; only the threadless case still needs the panel opened here.
-      if (panel && !conversationId) {
-        openPanel(panel);
+      if (panel) {
+        openDetail(panel, { kind, id });
       }
     },
-    [markSignalAsRead, conversationId, openPanel, focusSubject],
+    [markSignalAsRead, openDetail, focusSubject],
   );
 
   /**
-   * A citation chip opens the record it names: the Evidence lens, focused on
-   * that row. The snapshot label stays even when the record is gone.
+   * A citation chip opens the record it names: the Evidence lens in the right
+   * panel, focused on that row. The snapshot label stays even when the record is gone.
    */
   const focusEvidence = useCallback(
     (evidenceId: string) => {
       setFocusedEvidenceId(evidenceId);
-      if (conversationId) {
-        navigateTo(
-          { name: "threadPanelSubject", threadId: conversationId, panel: "evidence", subjectKind: "evidence", subjectId: evidenceId },
-          false
-        );
-      } else {
-        openPanel("evidence");
-      }
+      openDetail("evidence", { kind: "evidence", id: evidenceId });
     },
-    [conversationId, navigateTo, openPanel],
+    [openDetail],
   );
 
   /**
@@ -2291,9 +2327,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     }
     const panel = PANEL_FOR_SUBJECT[focusedSubject.kind];
     if (panel) {
-      openPanel(panel);
+      openDetail(panel, focusedSubject);
     }
-  }, [focusedSubject, focusEvidence, openPanel]);
+  }, [focusedSubject, focusEvidence, openDetail]);
 
   /**
    * What the snapshot calls the focused record, or null when it holds no such
@@ -2389,6 +2425,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       text: string,
       attachments: ChatAttachment[] = [],
       existingUserMessage?: ChatMessage,
+      studyId: string | null = null,
     ) => {
       const trimmed = text.trim();
       // Starting a turn is separate from a turn being running (#410): the
@@ -2803,6 +2840,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             approvals: true,
             assistant_id: assistantId,
             focus: focusPointer(focusedSubject),
+            study_id: studyId,
           },
           handleEvent,
           controller.signal,
@@ -2874,20 +2912,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   useEffect(() => {
     queueDispatch.current = async (message) => {
       const custom = message.metadata?.custom as
-        | { quote?: ComposerQuote; attachments?: ChatAttachment[] }
-        | undefined;
+      | { quote?: ComposerQuote; attachments?: ChatAttachment[]; studyId?: string }
+      | undefined;
       await runTurn(
         messages,
         textWithQuote(textOf(message), custom?.quote),
         // A composer send carries file ids the attachment adapter can re-read; a
         // studio send carries the prepared extraction itself (see #410's queue).
         custom?.attachments ?? preparedAttachments(message.attachments),
+        undefined,
+        custom?.studyId ?? null,
       );
     };
   });
 
   const sendMessage = useCallback(
-    async (text: string, attachments: ChatAttachment[] = []) => {
+    async (text: string, attachments: ChatAttachment[] = [], studyId?: string | null) => {
       const trimmed = text.trim();
       if (!trimmed && attachments.length === 0) {
         return;
@@ -2903,6 +2943,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           trimmed,
           messages.length ? messages[messages.length - 1].id : null,
           attachments,
+          studyId,
         ),
       );
     },
@@ -3049,13 +3090,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
 
 
-  /** The single conversational exit from any lens. */
+  /** The single conversational exit from any lens, whichever region holds it. */
   const ask = useCallback(
-    (intent: string) => {
+    (intent: string, studyId?: string | null) => {
       regions.closeDetail();
-      void sendMessage(intent);
+      regions.closeStageView();
+      void sendMessage(intent, [], studyId);
     },
-    [sendMessage, regions.closeDetail],
+    [sendMessage, regions.closeDetail, regions.closeStageView],
   );
 
   const refreshMemory = useCallback(async () => {
@@ -3675,6 +3717,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setupOpen,
       openSetup,
       closeSetup,
+      pendingStarterReferenceId,
+      clearPendingStarterReference,
       boardStoredLocally,
       llmHealth,
       probeRetry,
@@ -3726,6 +3770,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      stageView,
+      openStageView,
+      closeStageView,
+      dockStageToRight,
+      promoteDetailToStage,
       fetchOutcomeEvidence,
       activePanel,
       openPanel,
@@ -3813,6 +3862,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setupOpen,
       openSetup,
       closeSetup,
+      pendingStarterReferenceId,
+      clearPendingStarterReference,
       llmHealth,
       probeRetry,
       models,
@@ -3863,6 +3914,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      stageView,
+      openStageView,
+      closeStageView,
+      dockStageToRight,
+      promoteDetailToStage,
       addStep,
       addOutcome,
       promoteEvidence,
