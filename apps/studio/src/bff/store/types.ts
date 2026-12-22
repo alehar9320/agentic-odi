@@ -255,8 +255,34 @@ export interface LocalStore {
   snapshot(): Promise<WorkspaceSnapshot>;
   /** Replace every stored workspace record with the imported snapshot. */
   restore(snapshot: WorkspaceSnapshot): Promise<void>;
+  /**
+   * Run a multi-store write inside one atomic, serialized transaction. In
+   * IndexedDB this spans `meta`, `jobs`, `steps`, `outcomes`, `evidence`,
+   * `score_snapshots`, and `outbox`, so overlapping transactions across tabs
+   * queue rather than interleave and any error rolls back every write.
+   */
+  writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T>;
   clearAll(): Promise<void>;
   close(): void;
+}
+
+/**
+ * The store surface available inside `LocalStore.writeTransaction`. Every read
+ * and write stays bound to the active transaction so there is no gap between
+ * check and commit.
+ */
+export interface StoreWriteTx {
+  nextSeq(): Promise<number>;
+  getJob(id: string): Promise<StoredJob | undefined>;
+  putJob(job: StoredJob): Promise<void>;
+  getStep(id: string): Promise<StoredStep | undefined>;
+  getOutcome(id: string): Promise<StoredOutcome | undefined>;
+  putOutcome(outcome: StoredOutcome): Promise<void>;
+  putScoreSnapshot(snapshot: ScoreSnapshot): Promise<void>;
+  getEvidence(id: string): Promise<StoredEvidence | undefined>;
+  listEvidence(): Promise<StoredEvidence[]>;
+  putEvidence(evidence: StoredEvidence): Promise<void>;
+  enqueueOutbox(record: OutboxRecord): Promise<void>;
 }
 
 export function bySeq<T extends { seq: number }>(left: T, right: T): number {

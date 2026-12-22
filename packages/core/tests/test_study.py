@@ -15,7 +15,12 @@ from agentic_odi_core.contract import TOOL_SPECS, ToolName
 from agentic_odi_core.models import Study, StudyStatus
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.schema import odi_schema
-from agentic_odi_core.services import JobNotFoundError, ODIService, ValidationError
+from agentic_odi_core.services import (
+    JobNotFoundError,
+    ODIService,
+    StudyNotFoundError,
+    ValidationError,
+)
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 from pydantic import ValidationError as PydanticValidationError
 
@@ -246,3 +251,175 @@ def test_the_study_tools_are_declared_in_the_contract() -> None:
     assert ToolName.LIST_STUDIES.value in TOOL_SPECS
     assert TOOL_SPECS[ToolName.OPEN_STUDY.value].required == ("job_id", "name", "wave")
     assert TOOL_SPECS[ToolName.LIST_STUDIES.value].effect.value == "read"
+
+
+# --- model usage per wave ---------------------------------------------------
+
+
+def test_record_study_usage_stores_a_run_and_totals(service: ODIService) -> None:
+    study = service.open_study(_job_id(service), "Q3 sweep", wave=1)
+
+    usage = service.record_study_usage(
+        study.id,
+        model="gpt-test",
+        provider="api.example",
+        input_tokens=100,
+        output_tokens=40,
+        duration_ms=1200,
+        turn_id="turn-1",
+    )
+
+    assert usage is not None
+    assert [record.id for record in service.list_study_usage(study.id)] == [usage.id]
+    assert service.study_usage_totals(study.id) == {
+        "runs": 1,
+        "input_tokens": 100,
+        "output_tokens": 40,
+        "complete": True,
+    }
+
+
+def test_record_study_usage_without_provider_usage_writes_nothing(
+    service: ODIService,
+) -> None:
+    study = service.open_study(_job_id(service), "Q3 sweep", wave=1)
+
+    recorded = service.record_study_usage(
+        study.id,
+        model="gpt-test",
+        input_tokens=None,
+        output_tokens=None,
+        turn_id="turn-1",
+    )
+
+    assert recorded is None
+    assert service.list_study_usage(study.id) == []
+    assert service.study_usage_totals(study.id) == {
+        "runs": 0,
+        "input_tokens": None,
+        "output_tokens": None,
+        "complete": False,
+    }
+
+
+def test_record_study_usage_refuses_an_unknown_study(service: ODIService) -> None:
+    with pytest.raises(StudyNotFoundError):
+        service.record_study_usage(
+            "STUDY-MISSING",
+            model="gpt-test",
+            input_tokens=10,
+            output_tokens=10,
+        )
+
+
+def test_a_retried_turn_does_not_double_count(service: ODIService) -> None:
+    study = service.open_study(_job_id(service), "Q3 sweep", wave=1)
+    first = service.record_study_usage(
+        study.id,
+        model="gpt-test",
+        input_tokens=100,
+        output_tokens=40,
+        turn_id="turn-1",
+    )
+    second = service.record_study_usage(
+        study.id,
+        model="gpt-test",
+        input_tokens=999,
+        output_tokens=999,
+        turn_id="turn-1",
+    )
+
+    assert first is not None and second is first
+    assert len(service.list_study_usage(study.id)) == 1
+
+
+def test_totals_are_hidden_when_a_run_lacks_a_half(service: ODIService) -> None:
+    study = service.open_study(_job_id(service), "Q3 sweep", wave=1)
+    service.record_study_usage(
+        study.id, model="gpt-test", input_tokens=100, output_tokens=40, turn_id="turn-1"
+    )
+    service.record_study_usage(
+        study.id, model="gpt-test", input_tokens=None, output_tokens=20, turn_id="turn-2"
+    )
+
+    totals = service.study_usage_totals(study.id)
+
+    assert totals["runs"] == 2
+    assert totals["input_tokens"] is None
+    assert totals["output_tokens"] is None
+    assert totals["complete"] is False
+
+
+def test_usage_survives_a_repository_reload(tmp_path) -> None:
+    path = tmp_path / "odi.db"
+    first = ODIService(SQLiteRepository(db_path=path))
+    first.add_job("Reconcile supplier invoices", None)
+    job_id = first.get_jobs()[0].id
+    study = first.open_study(job_id, "Q3 sweep", wave=1)
+    recorded = first.record_study_usage(
+        study.id,
+        model="gpt-test",
+        provider="api.example",
+        input_tokens=120,
+        output_tokens=30,
+        duration_ms=900,
+        turn_id="reload-1",
+    )
+    assert recorded is not None
+
+    reloaded = ODIService(SQLiteRepository(db_path=path))
+
+    assert [usage.id for usage in reloaded.list_study_usage(study.id)] == [recorded.id]
+    assert reloaded.study_usage_totals(study.id) == {
+        "runs": 1,
+        "input_tokens": 120,
+        "output_tokens": 30,
+        "complete": True,
+    }
+
+
+def test_usage_matches_between_both_repositories() -> None:
+    memory = ODIService(InMemoryRepository())
+    sql = ODIService(SQLiteRepository(db_path=":memory:"))
+    for svc in (memory, sql):
+        svc.add_job("Reconcile supplier invoices", None)
+    memory_study = memory.open_study(memory.get_jobs()[0].id, "Q3 sweep", wave=1)
+    sql_study = sql.open_study(sql.get_jobs()[0].id, "Q3 sweep", wave=1)
+
+    for svc, study in ((memory, memory_study), (sql, sql_study)):
+        svc.record_study_usage(
+            study.id,
+            model="gpt-test",
+            input_tokens=100,
+            output_tokens=40,
+            turn_id="turn-1",
+        )
+
+    assert [
+        (
+            usage.model,
+            usage.provider,
+            usage.input_tokens,
+            usage.output_tokens,
+            usage.duration_ms,
+            usage.turn_id,
+        )
+        for usage in memory.list_study_usage(memory_study.id)
+    ] == [
+        (
+            usage.model,
+            usage.provider,
+            usage.input_tokens,
+            usage.output_tokens,
+            usage.duration_ms,
+            usage.turn_id,
+        )
+        for usage in sql.list_study_usage(sql_study.id)
+    ]
+
+
+def test_study_usage_is_a_published_entity_schema() -> None:
+    schema = odi_schema()
+    assert "StudyUsage" in schema
+    assert "input_tokens" in schema["StudyUsage"]["properties"]
+    assert "duration_ms" in schema["StudyUsage"]["properties"]

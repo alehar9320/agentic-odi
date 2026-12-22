@@ -55,6 +55,7 @@ import type {
   Thesis,
   V2MOM,
   Study,
+  StudyUsageReport,
   Theme,
 } from "../types";
 import { createSseParser, type RawSseEvent } from "./sse";
@@ -659,6 +660,43 @@ export function updateOutcome(
   );
 }
 
+export interface OutcomeSearchParams {
+  text?: string;
+  stage?: string;
+  confidence?: string;
+  minScore?: number;
+  jobId?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface OutcomeSearchResult {
+  items: Outcome[];
+  total: number;
+  facets: {
+    stage: Record<string, number>;
+    stage_total?: number;
+    theme: Record<string, number>;
+    confidence: Record<string, number>;
+  };
+}
+
+/** Narrow the outcome library at the store (#680), not the loaded page. */
+export function searchOutcomes(
+  params: OutcomeSearchParams,
+  mcpUrl: string,
+): Promise<OutcomeSearchResult> {
+  const query = new URLSearchParams({ mcp_url: mcpUrl });
+  if (params.text) query.set("text", params.text);
+  if (params.stage) query.set("stage", params.stage);
+  if (params.confidence) query.set("confidence", params.confidence);
+  if (params.minScore !== undefined) query.set("min_score", String(params.minScore));
+  if (params.jobId) query.set("job_id", params.jobId);
+  if (params.limit !== undefined) query.set("limit", String(params.limit));
+  if (params.offset) query.set("offset", String(params.offset));
+  return getJson<OutcomeSearchResult>(`/api/outcomes/search?${query.toString()}`);
+}
+
 export function fetchOutcomeHistory(
   outcomeId: string,
   mcpUrl: string,
@@ -843,8 +881,15 @@ export function fetchOutcomeEvidence(
   mcpUrl?: string,
 ): Promise<{ ok: boolean; result: Evidence[] }> {
   const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
-  return getJson<{ ok: boolean; result: Evidence[] }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/evidence${query}`,
+  return withLocal(
+    () =>
+      getJson<{ ok: boolean; result: Evidence[] }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/evidence${query}`,
+      ),
+    async (bff) => ({
+      ok: true,
+      result: await bff.data.listOutcomeEvidence(outcomeId),
+    }),
   );
 }
 
@@ -1053,6 +1098,17 @@ export async function fetchStudies(mcpUrl: string, jobId?: string): Promise<Stud
   return getJson<Study[]>(`/api/studies?${params.toString()}`);
 }
 
+/** The recorded model runs for one wave, or an empty report when none. */
+export async function fetchStudyUsage(
+  mcpUrl: string,
+  studyId: string,
+): Promise<StudyUsageReport> {
+  const params = new URLSearchParams({ mcp_url: mcpUrl });
+  return getJson<StudyUsageReport>(
+    `/api/studies/${encodeURIComponent(studyId)}/usage?${params.toString()}`,
+  );
+}
+
 export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme[]> {
   const params = new URLSearchParams({ mcp_url: mcpUrl });
   if (jobId) {
@@ -1250,6 +1306,9 @@ function toBrief(stored: StoredBrief): StudioBrief {
   if (stored.job_id !== undefined) {
     brief.job_id = stored.job_id;
   }
+  if (stored.starter_reference !== undefined) {
+    brief.starter_reference = stored.starter_reference;
+  }
   return brief;
 }
 
@@ -1404,7 +1463,7 @@ export async function resolveApproval(
         `/api/approvals/${encodeURIComponent(approvalId)}`,
         { approved, reason },
       ),
-    async () => ({ ok: true, id: approvalId }),
+    async (bff) => bff.chat.resolveApproval(approvalId, approved, reason),
   );
 }
 
@@ -1494,12 +1553,17 @@ export function promoteEvidence(
     name?: string;
     importance?: number;
     satisfaction?: number;
+    force?: boolean;
     mcp_url: string;
   },
-): Promise<{ ok: boolean }> {
-  return postJson<{ ok: boolean }>(
-    `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
-    payload,
+): Promise<{ ok: boolean; result: Job | Outcome }> {
+  return queuedWrite(
+    () =>
+      postJson<{ ok: boolean; result: Job | Outcome }>(
+        `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
+        payload,
+      ),
+    (bff) => bff.promoteEvidence(evidenceId, payload),
   );
 }
 

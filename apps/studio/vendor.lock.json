@@ -10,6 +10,15 @@
       "integrity": "sha256-6a39a4bf858a78a952c9122a93bc5fd0891efd566fa7b517d43b33efdc128b07",
       "localEdits": "extracted only the CodeHeader component because Markdown.tsx owns the remaining markdown elements; replaced TooltipIconButton with a plain button using lucide-react icons and @/hooks/use-copy-to-clipboard; replaced shadcn/tw-animate-css classes with Studio md-code-header classes so it styles via theme.css; scoped the copied confirmation to the code value that was copied so a streaming block can still be copied again once more tokens arrive"
     },
+    "components/assistant/composer.tsx": {
+      "source": "https://r.assistant-ui.com/elements-composer.json",
+      "retrievedBy": "fetched the assistant-ui elements-composer registry item",
+      "retrieved": "2026-12-20",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item elements-composer",
+      "integrity": "sha256-0cca303b0ea1f5ab1623e41ec58141be2e72d60d10d2ff4bef95986610367753",
+      "localEdits": "kept only ComposerBar and ComposerActions, the shell/actions family the thread composer needs; the registry menu, voice, context, attachment-chip and model-item pieces are dropped because the Studio owns its slash palette, dictation, model picker and usage display; the registry shadcn/Tailwind surface utilities are replaced with the Studio composer classes so the visual baseline is preserved; props, data-slot markers, drag-active passthrough and composition are unchanged"
+    },
     "components/assistant/conversation-search.tsx": {
       "source": "https://r.assistant-ui.com/elements-conversation-search.json",
       "retrievedBy": "fetched the assistant-ui `elements-conversation-search` registry item",
@@ -36,6 +45,15 @@
       "upstreamIssue": "assistant-ui, registry item thread",
       "integrity": "sha256-5730679ac3e85e5fdf1f89647ec6ce689f4e1f490dbfc3b1382ced8bfcea4fd2",
       "localEdits": "only the frame is kept (root, viewport, viewport footer); the message, composer, attachment, markdown, reasoning, and tool-group sections are dropped because Conversation/parts.tsx and ThreadComposer render them, the frame keeps the Studio's classes, the viewport keeps auto-scroll, a float slot carries the jump-to-latest control, and the empty state is a prop rather than derived from the runtime"
+    },
+    "components/assistant/threadlist-sidebar.tsx": {
+      "source": "https://r.assistant-ui.com/thread-list.json",
+      "retrievedBy": "copied the item presentation from the assistant-ui `thread-list` registry item, reached through the `threadlist-sidebar` Element",
+      "retrieved": "2026-12-21",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item thread-list (Element threadlist-sidebar)",
+      "integrity": "sha256-3921072b0ff4737e8dae8bc8dc418aa741ecf209af06f1b75859b352159a766e",
+      "localEdits": "kept only the list item root, its trigger, the title line and an actions slot; dropped the search box, day grouping, skeleton, load-more, rename input and more-menu because the Studio drawer owns grouping, rename, delete and ordering; replaced shadcn/tailwind classes with the drawer's bar__history-* and drawer__thread-* classes; title, meta, active state, trigger ref and actions arrive as props instead of being read from the runtime"
     },
     "components/ui/button.tsx": {
       "source": "https://ui.shadcn.com/r/styles/new-york-v4/button.json",

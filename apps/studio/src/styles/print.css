@@ -18,6 +18,8 @@
   #root,
   .studio-app,
   .stage,
+  .workspace-stage,
+  .workspace-stage__body,
   .chat,
   .chat__scroll {
     height: auto;
@@ -156,7 +158,9 @@
   /* The decision brief is the document and everything around it is chrome.
      BriefLens marks the body only while the print dialog is open, so an
      ordinary print of the conversation is untouched. */
-  body.brief-printing .stage__thread,
+  body.brief-printing .workspace-stage__head,
+  body.brief-printing .workspace-stage__foot,
+  body.brief-printing .customize,
   body.brief-printing .chat,
   body.brief-printing .bar,
   body.brief-printing .drawer,
@@ -166,6 +170,17 @@
   body.brief-printing .lens__foot,
   body.brief-printing .brief__bar,
   body.brief-printing .brief__objection {
+    display: none !important;
+  }
+
+  body.brief-printing .workspace-stage {
+    background: #fff;
+  }
+
+  /* A stage holding anything but the brief is chrome too: without this the
+     view behind the brief prints above it. The stage names the view it holds
+     in `data-panel`, so the brief keeps its body wherever it is shown. */
+  body.brief-printing .workspace-stage:not([data-panel="brief"]) .workspace-stage__body {
     display: none !important;
   }
 
