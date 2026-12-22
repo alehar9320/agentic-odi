@@ -121,6 +121,7 @@ def test_save_writes_an_owner_only_file(tmp_path: Path) -> None:
     )
 
     assert stat.S_IMODE(registry.path.stat().st_mode) == 0o600
+    assert stat.S_IMODE((tmp_path / "connectors.json.lock").stat().st_mode) == 0o600
 
 
 def test_save_leaves_the_previous_file_intact_when_replace_fails(tmp_path, monkeypatch) -> None:
