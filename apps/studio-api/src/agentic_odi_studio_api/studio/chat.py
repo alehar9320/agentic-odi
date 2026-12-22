@@ -288,35 +288,43 @@ class TurnStreamBuffer:
     def __init__(self, assistant_id: str) -> None:
         self.assistant_id = assistant_id
         self.frames: list[tuple[int, str]] = []
+        self._last_seq = 0
         self.nbytes = 0
         self.done = False
         self.expired = False
         self.finished_at: float | None = None
         self.task: asyncio.Task[None] | None = None
         self._changed = asyncio.Condition()
+        self._subscribers: set[asyncio.Queue[tuple[int, str] | None]] = set()
 
     @property
     def last_seq(self) -> int:
-        return self.frames[-1][0] if self.frames else 0
+        return self._last_seq
 
     async def append(self, seq: int, rendered: str) -> None:
         async with self._changed:
-            self.frames.append((seq, rendered))
-            self.nbytes += len(rendered.encode())
-            if self.nbytes > RESUME_BUFFER_MAX_BYTES:
-                # Retention bound: past it the turn is no longer resumable,
-                # and the resume endpoint must say so instead of replaying
-                # a partial history as if it were whole.
-                self.expired = True
-                self.frames = []
-                self.nbytes = 0
-            self._changed.notify_all()
+            self._last_seq = seq
+            if not self.expired:
+                self.frames.append((seq, rendered))
+                self.nbytes += len(rendered.encode())
+                if self.nbytes > RESUME_BUFFER_MAX_BYTES:
+                    # Retention bound: past it the turn is no longer resumable,
+                    # and the resume endpoint must say so instead of replaying
+                    # a partial history as if it were whole — while live
+                    # readers keep receiving every remaining frame.
+                    self.expired = True
+                    self.frames = []
+                    self.nbytes = 0
+            for subscriber in self._subscribers:
+                subscriber.put_nowait((seq, rendered))
 
     async def finish(self) -> None:
         async with self._changed:
-            self.done = True
-            self.finished_at = time.monotonic()
-            self._changed.notify_all()
+            if not self.done:
+                self.done = True
+                self.finished_at = time.monotonic()
+                for subscriber in self._subscribers:
+                    subscriber.put_nowait(None)
 
     def is_expired(self, now: float | None = None) -> bool:
         if self.expired:
@@ -356,20 +364,28 @@ async def pump_turn(buffer: TurnStreamBuffer, frames: AsyncIterator[str]) -> Non
 
 async def drain_turn(buffer: TurnStreamBuffer, after_seq: int = 0) -> AsyncIterator[str]:
     """Yield buffered frames with ``seq > after_seq``, then tail until done."""
-    cursor = after_seq
-    while True:
-        pending = [(seq, text) for seq, text in buffer.frames if seq > cursor]
-        if pending:
-            for seq, text in pending:
+    queue: asyncio.Queue[tuple[int, str] | None] = asyncio.Queue()
+    async with buffer._changed:
+        initial = [(seq, text) for seq, text in buffer.frames if seq > after_seq]
+        cursor = initial[-1][0] if initial else after_seq
+        already_done = buffer.done
+        if not already_done:
+            buffer._subscribers.add(queue)
+    try:
+        for _seq, text in initial:
+            yield text
+        if already_done:
+            return
+        while True:
+            item = await queue.get()
+            if item is None:
+                return
+            seq, text = item
+            if seq > cursor:
                 cursor = seq
                 yield text
-            continue
-        if buffer.done or buffer.expired:
-            return
-        async with buffer._changed:
-            if any(seq > cursor for seq, _ in buffer.frames) or buffer.done or buffer.expired:
-                continue
-            await buffer._changed.wait()
+    finally:
+        buffer._subscribers.discard(queue)
 
 
 _TURN_STREAMS: dict[str, TurnStreamBuffer] = {}
@@ -407,6 +423,28 @@ def start_turn_stream(assistant_id: str, frames: AsyncIterator[str]) -> TurnStre
     return buffer
 
 
+async def cancel_turn_stream(assistant_id: str) -> bool:
+    """Cancel a running resumable turn task and mark its buffer non-resumable."""
+    buffer = _TURN_STREAMS.get(assistant_id)
+    if buffer is None:
+        return False
+    async with buffer._changed:
+        buffer.expired = True
+        buffer.frames = []
+        buffer.nbytes = 0
+    task = buffer.task
+    if task is None or task.done():
+        _TURN_STREAMS.pop(assistant_id, None)
+        return False
+    task.cancel()
+    try:
+        await asyncio.wait_for(asyncio.shield(task), timeout=2.0)
+    except (asyncio.TimeoutError, TimeoutError, asyncio.CancelledError):
+        pass
+    _TURN_STREAMS.pop(assistant_id, None)
+    return True
+
+
 def parse_last_event_seq(header: str | None, assistant_id: str) -> int:
     """Sequence in a ``Last-Event-ID: {assistant_id}:{seq}`` header, else 0."""
     if not header:
@@ -414,7 +452,7 @@ def parse_last_event_seq(header: str | None, assistant_id: str) -> int:
     prefix = f"{assistant_id}:"
     if header.startswith(prefix):
         tail = header[len(prefix) :]
-        if tail.isdigit():
+        if tail.isascii() and tail.isdigit() and len(tail) <= 18:
             return int(tail)
     return 0
 
@@ -721,7 +759,7 @@ def _persist_turn(
                 if claims:
                     memory.add_citations(existing, claims)
                 return existing
-        if turns and turns[-1].role == role and turns[-1].content == content:
+        if turns and content.strip() and turns[-1].role == role and turns[-1].content == content:
             if claims:
                 memory.add_citations(turns[-1], claims)
             return turns[-1]
@@ -1574,6 +1612,9 @@ async def stream_chat(
             outcome = "partial"
         if counters["rounds_exhausted"]:
             outcome = "rounds_exhausted"
+    except asyncio.CancelledError:
+        outcome = "cancelled"
+        raise
     except _TurnFailure as failure:
         yield _error_frame(failure.error, rid)
         outcome = "failed"
@@ -1603,11 +1644,12 @@ async def stream_chat(
             completion_tokens=usage["completion_tokens"],
             total_tokens=usage["total_tokens"],
         )
-        if outcome != "failed" and local_service is not None:
+        if outcome not in {"failed", "cancelled"} and local_service is not None:
             # The ledger is written once, after a terminal frame, and never
-            # for a failed turn: the answer is what happened, the tokens are
-            # what it cost. A retried stream carries the same assistant id,
-            # so the service returns the first record instead of doubling it.
+            # for a failed or cancelled turn: the answer is what happened, the
+            # tokens are what it cost. A retried stream carries the same
+            # assistant id, so the service returns the first record instead of
+            # doubling it.
             _record_study_usage(
                 service=local_service,
                 request=request,
@@ -1616,11 +1658,12 @@ async def stream_chat(
                 duration_ms=int((time.monotonic() - started) * 1000),
                 turn_id=request.assistant_id or rid,
             )
-        if outcome != "failed":
+        if outcome not in {"failed", "cancelled"}:
             # A turn that reached an ending is the first message of this
             # workspace's funnel. A partial or rounds-exhausted turn still
             # counts: the person did get an answer, which is what the counter
-            # is for. Failed turns do not, and neither path writes twice.
+            # is for. Failed and cancelled turns do not, and neither path
+            # writes twice.
             count_milestone(local_service, FIRST_MESSAGE)
 
 
@@ -1631,6 +1674,7 @@ __all__ = [
     "RESUME_RETRY_MS",
     "SYSTEM_PROMPT",
     "TurnStreamBuffer",
+    "cancel_turn_stream",
     "drain_turn",
     "get_turn_stream",
     "not_resumable_frame",

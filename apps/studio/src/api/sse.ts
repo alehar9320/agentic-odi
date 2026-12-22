@@ -21,6 +21,7 @@ export function createSseParser(): SseParser {
   let dataLines: string[] = [];
   let frameId: string | undefined;
   let frameRetry: number | undefined;
+  let frameChars = 0;
   let lastEventId: string | null = null;
   let retryMs: number | null = null;
   let ended = false;
@@ -37,6 +38,7 @@ export function createSseParser(): SseParser {
       eventType = "";
       frameId = undefined;
       frameRetry = undefined;
+      frameChars = 0;
       return;
     }
     const joined = dataLines.join("\n");
@@ -47,6 +49,7 @@ export function createSseParser(): SseParser {
     eventType = "";
     frameId = undefined;
     frameRetry = undefined;
+    frameChars = 0;
 
     if (joined === "[DONE]") {
       events.push({ event: "done", data: {}, ...idPart, ...retryPart });
@@ -64,6 +67,7 @@ export function createSseParser(): SseParser {
       dispatch(events);
       return;
     }
+    frameChars += line.length + 1;
     if (line.startsWith(":")) {
       return;
     }
@@ -126,16 +130,20 @@ export function createSseParser(): SseParser {
       const line = buffer.slice(0, end);
       buffer = buffer.slice(end + termLen);
       processLine(line, events);
+      if (checkOversized(events)) {
+        return;
+      }
     }
   }
 
   function checkOversized(events: RawSseEvent[]): boolean {
-    if (buffer.length > MAX_FRAME_CHARS) {
+    if (frameChars + buffer.length > MAX_FRAME_CHARS) {
       buffer = "";
       dataLines = [];
       eventType = "";
       frameId = undefined;
       frameRetry = undefined;
+      frameChars = 0;
       events.push({
         event: "error",
         data: { message: "SSE frame exceeded 1 MiB without a terminator; dropped." },

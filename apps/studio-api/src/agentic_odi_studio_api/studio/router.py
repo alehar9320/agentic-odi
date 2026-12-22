@@ -82,6 +82,7 @@ from agentic_odi_studio_api.studio.approvals import (
 )
 from agentic_odi_studio_api.studio.changelog import get_changelog
 from agentic_odi_studio_api.studio.chat import (
+    cancel_turn_stream,
     drain_turn,
     get_turn_stream,
     not_resumable_frame,
@@ -131,6 +132,7 @@ from agentic_odi_studio_api.studio.schemas import (
     CapabilitiesResponse,
     CapabilityItem,
     ChatRequest,
+    ChatStreamCancelResponse,
     ChooseStrategyRequest,
     ClaimOut,
     ConnectorListItem,
@@ -3501,6 +3503,13 @@ async def get_chat_stream(assistant_id: str, request: Request) -> StreamingRespo
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.post("/chat/streams/{assistant_id}/cancel", response_model=ChatStreamCancelResponse)
+async def cancel_chat_stream(assistant_id: str) -> ChatStreamCancelResponse:
+    """Cancel a running turn when the user deliberately chooses Stop."""
+    cancelled = await cancel_turn_stream(assistant_id)
+    return ChatStreamCancelResponse(ok=True, assistant_id=assistant_id, cancelled=cancelled)
 
 
 @router.get("/capabilities", response_model=CapabilitiesResponse)

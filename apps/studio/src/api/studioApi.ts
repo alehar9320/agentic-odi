@@ -976,13 +976,11 @@ export async function streamChat(
     return;
   }
 
-  // One decoder (and parser) spans the POST and any resume GETs; the parser is
-  // only ended once a terminal frame arrived or resumption is exhausted.
-  // A resume starts a clean parser: the server replays from the last complete
-  // frame and resends any frame the drop cut in half, so keeping that frame's
-  // partial lines here would merge them into the first replayed frame (#344).
+  // One parser per HTTP attempt: `resumeLoop` creates a fresh parser before
+  // every GET so a partial frame from a dropped connection is never merged into
+  // the next replay, and `drain` uses a fresh TextDecoder per HTTP response so
+  // partial UTF-8 bytes from a dropped socket never corrupt the next stream (#344).
   let parser = createSseParser();
-  const decoder = new TextDecoder();
   let sawTerminal = false;
   const emit = (event: RawSseEvent) => {
     if (event.event === "message" || event.event === "error") {
@@ -998,6 +996,7 @@ export async function streamChat(
     }
   };
   const drain = async (body: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder();
     const reader = body.getReader();
     for (;;) {
       const { value, done } = await reader.read();
@@ -1033,9 +1032,8 @@ export async function streamChat(
   };
   const resumeLoop = async (): Promise<void> => {
     const resumeId = request.assistant_id ?? "";
-    const resumeFrom = parser.lastEventId;
+    let resumeFrom = parser.lastEventId;
     const retryDelay = parser.retryMs ?? 1500;
-    parser = createSseParser();
     let failures = 0;
     for (;;) {
       if (signal?.aborted) {
@@ -1045,6 +1043,7 @@ export async function streamChat(
       if (signal?.aborted) {
         throw abortedError();
       }
+      parser = createSseParser();
       try {
         const response = await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(resumeId)}`), {
           headers: {
@@ -1059,30 +1058,36 @@ export async function streamChat(
         }
         ensureApiPayload(response);
         await drain(response.body);
-        flushEnd();
-        return;
+        if (sawTerminal) {
+          flushEnd();
+          return;
+        }
+        // A resume GET that closes before a terminal frame was still cut short;
+        // advance the cursor to the last complete frame and keep retrying.
+        resumeFrom = parser.lastEventId ?? resumeFrom;
+        failures += 1;
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") {
           throw error;
         }
+        resumeFrom = parser.lastEventId ?? resumeFrom;
         failures += 1;
-        if (failures >= 3) {
-          emit({
-            event: "error",
-            data: {
-              error: {
-                code: "internal",
-                message: "That reply could not be resumed.",
-                suggestion: "Ask again — your question is still here.",
-                retryable: true,
-                request_id: null,
-              },
-              request_id: "",
+      }
+      if (failures >= 3) {
+        emit({
+          event: "error",
+          data: {
+            error: {
+              code: "internal",
+              message: "That reply could not be resumed.",
+              suggestion: "Ask again — your question is still here.",
+              retryable: true,
+              request_id: null,
             },
-          });
-          flushEnd();
-          return;
-        }
+            request_id: "",
+          },
+        });
+        return;
       }
     }
   };
@@ -1147,6 +1152,10 @@ export async function streamChat(
     if (!isTransportFailure(error)) {
       throw error;
     }
+    if (sawTerminal) {
+      flushEnd();
+      return;
+    }
     if (resumable()) {
       // The sidecar turn is resumable; starting a second answer in the
       // browser BFF would give the person two replies to one question.
@@ -1155,6 +1164,26 @@ export async function streamChat(
     }
     const bff = await getStudioBff();
     await bff.chat.stream(request, onEvent, signal);
+  }
+}
+
+/**
+ * Tell the sidecar to cancel a running resumable turn after an explicit user Stop.
+ * Never called on passive socket drops so stream resumption stays intact (#344).
+ */
+export async function cancelChatStream(assistantId: string): Promise<void> {
+  if (!assistantId || workerHasNoSidecar) {
+    return;
+  }
+  try {
+    await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(assistantId)}/cancel`), {
+      method: "POST",
+      headers: { ...authHeaders() },
+      keepalive: true,
+    });
+  } catch {
+    // Client reader was already aborted; best-effort stop avoids surfacing a
+    // secondary error when the sidecar itself is unreachable.
   }
 }
 /**

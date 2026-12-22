@@ -72,6 +72,7 @@ import {
   setConversationHead as apiSetConversationHead,
   setActiveConversationId as apiSetActiveConversationId,
   saveModelKey as apiSaveModelKey,
+  cancelChatStream,
   streamChat,
   subscribeStorageFull,
   updateJob as apiUpdateJob,
@@ -1046,6 +1047,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const openRequestIdRef = useRef(0);
   /** The id of the newest turn on the wire; a steered cut-in takes it over (#410). */
   const liveTurnId = useRef<string | null>(null);
+  const abortLiveTurn = useCallback(() => {
+    const activeId = liveTurnId.current;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    if (activeId) {
+      void cancelChatStream(activeId);
+    }
+  }, []);
   /** The deferred connectivity probe, until the person speaks or the view unmounts. */
   const idleProbeRef = useRef<{ cancel: () => void } | null>(null);
   /**
@@ -1353,8 +1362,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         undoToastId: 0,
       };
 
-      abortRef.current?.abort();
-      abortRef.current = null;
+      abortLiveTurn();
       openRequestIdRef.current += 1;
       setMessages([]);
       setToolActivity([]);
@@ -1386,6 +1394,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       pushToast,
       undoNewThread,
       commitNewThread,
+      abortLiveTurn,
     ],
   );
 
@@ -2379,7 +2388,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   useEffect(() => {
     const controller = createTurnQueue({
       run: (message) => queueDispatch.current(message),
-      cancel: () => abortRef.current?.abort(),
+      cancel: () => abortLiveTurn(),
     });
     turnQueueRef.current = controller;
     setTurnQueue(controller);
@@ -2387,15 +2396,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       turnQueueRef.current = null;
       controller.clear();
     };
-  }, []);
+  }, [abortLiveTurn]);
 
   const stopStreaming = useCallback(() => {
     // Stop takes down the live turn (#410), not the lane: pausing the sequence
     // makes a queued follow-up wait for the next send instead of firing off
     // in the wake of the stop.
     turnQueueRef.current?.notifyCancelled();
-    abortRef.current?.abort();
-  }, []);
+    abortLiveTurn();
+  }, [abortLiveTurn]);
 
   /**
    * Re-read the history list: the switcher's rows, newest first.
@@ -3186,8 +3195,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const openConversation = useCallback(
     async (targetId: string) => {
       const requestId = ++openRequestIdRef.current;
-      abortRef.current?.abort();
-      abortRef.current = null;
+      abortLiveTurn();
       setStreaming(false);
       setThinkingPhase(null);
       setOfflineReplyFor(null);
@@ -3203,7 +3211,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setMessages(turnsToMessages(tree.messages, tree.head_id));
       void refreshConversations();
     },
-    [refreshConversations],
+    [abortLiveTurn, refreshConversations],
   );
 
   // A deep link is a promise: the thread named in the address bar is opened,
@@ -3238,8 +3246,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         // a turn that arrives while the sidecar is deleting would be appended
         // to a conversation that is about to be gone.
         openRequestIdRef.current += 1;
-        abortRef.current?.abort();
-        abortRef.current = null;
+        abortLiveTurn();
         turnQueueRef.current?.clear();
         setStreaming(false);
         setThinkingPhase(null);
@@ -3261,7 +3268,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       await refreshConversations();
       return true;
     },
-    [conversationId, pushToast, refreshConversations],
+    [abortLiveTurn, conversationId, pushToast, refreshConversations],
   );
 
   /**
@@ -3289,8 +3296,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const clearChat = useCallback(() => {
     openRequestIdRef.current += 1;
-    abortRef.current?.abort();
-    abortRef.current = null;
+    abortLiveTurn();
     // A fresh chat is also a fresh lane: follow-ups typed for the old
     // conversation must not fire into the new one.
     turnQueueRef.current?.clear();
@@ -3306,7 +3312,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         navigateTo({ name: "thread", threadId: conversation.id }, true);
       })
       .catch(() => undefined);
-  }, [navigateTo]);
+  }, [abortLiveTurn, navigateTo]);
 
   // First paint shows the person's own work; nothing that nobody asked for gets
   // to declare the studio broken. Boot order, and why nothing on the first

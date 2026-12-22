@@ -184,6 +184,23 @@ describe("createSseParser", () => {
     ]);
   });
 
+  it("drops repeated short data lines exceeding 1 MiB without a blank separator", () => {
+    const parser = createSseParser();
+    const line = "data: " + "x".repeat(94) + "\n"; // 101 chars including newline
+    const chunk = line.repeat(2000); // ~202 KB per chunk
+
+    const events = [];
+    for (let i = 0; i < 6; i++) {
+      events.push(...parser.push(chunk));
+    }
+
+    expect(events).toHaveLength(1);
+    expect(events[0].event).toBe("error");
+    expect(parser.push('event: delta\ndata: {"text":"ok"}\n\n')).toEqual([
+      { event: "delta", data: { text: "ok" } },
+    ]);
+  });
+
   it("parses memory frames, the agent's proposals", () => {
     const parser = createSseParser();
 

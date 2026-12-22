@@ -321,6 +321,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat/streams/{assistant_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Chat Stream
+         * @description Cancel a running turn when the user deliberately chooses Stop.
+         */
+        post: operations["cancel_chat_stream_api_chat_streams__assistant_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/compare": {
         parameters: {
             query?: never;
@@ -2629,6 +2649,18 @@ export interface components {
             /** Study Id */
             study_id?: string | null;
             ui_catalog?: components["schemas"]["UiCatalogRequest"] | null;
+        };
+        /** ChatStreamCancelResponse */
+        ChatStreamCancelResponse: {
+            /** Assistant Id */
+            assistant_id: string;
+            /** Cancelled */
+            cancelled: boolean;
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
         };
         /**
          * ChooseStrategyRequest
@@ -4942,6 +4974,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_chat_stream_api_chat_streams__assistant_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assistant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatStreamCancelResponse"];
                 };
             };
             /** @description Validation Error */

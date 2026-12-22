@@ -985,6 +985,29 @@
         "title": "ChatRequest",
         "type": "object"
       },
+      "ChatStreamCancelResponse": {
+        "properties": {
+          "assistant_id": {
+            "title": "Assistant Id",
+            "type": "string"
+          },
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "boolean"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "assistant_id",
+          "cancelled"
+        ],
+        "title": "ChatStreamCancelResponse",
+        "type": "object"
+      },
       "ChooseStrategyRequest": {
         "description": "Record a strategy for a segment.",
         "properties": {
@@ -5702,6 +5725,46 @@
           }
         },
         "summary": "Get Chat Stream"
+      }
+    },
+    "/api/chat/streams/{assistant_id}/cancel": {
+      "post": {
+        "description": "Cancel a running turn when the user deliberately chooses Stop.",
+        "operationId": "cancel_chat_stream_api_chat_streams__assistant_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatStreamCancelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Chat Stream"
       }
     },
     "/api/compare": {

@@ -104,6 +104,7 @@ vi.mock("./api/studioApi", () => ({
   updateObservation: vi.fn(),
   deleteObservation: vi.fn(async () => ({ ok: true })),
   clearMemory: vi.fn(async () => ({ ok: true })),
+  cancelChatStream: vi.fn(async () => undefined),
   streamChat: vi.fn(
     async (
       _request: unknown,
