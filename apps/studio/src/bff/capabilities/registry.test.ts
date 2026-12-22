@@ -130,6 +130,9 @@ describe("CapabilityRegistry", () => {
     // its runtime `typeof` is "function". A guard that only accepted objects
     // reported every real model as unavailable.
     class FakeLanguageModel {
+      static create() {
+        return Promise.resolve({});
+      }
       static availability() {
         return "downloadable";
       }

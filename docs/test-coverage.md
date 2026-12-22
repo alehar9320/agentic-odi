@@ -161,7 +161,6 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/banners/catalog.test.ts` | `apps/studio/src/banners/catalog.ts`<br>`apps/studio/src/banners/types.ts` |
 | `apps/studio/src/banners/store.test.ts` | `apps/studio/src/banners/store.ts` |
 | `apps/studio/src/bff/auth/session.test.ts` | `apps/studio/src/bff/auth/session.ts` |
-| `apps/studio/src/bff/capabilities/browserModel.test.ts` | `apps/studio/src/bff/capabilities/browserModel.ts` |
 | `apps/studio/src/bff/capabilities/catalog.test.ts` | `apps/studio/src/bff/capabilities/catalog.ts` |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | `apps/studio/src/bff/capabilities/registry.ts` |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | `apps/studio/src/bff/chat/browserModel.ts` |

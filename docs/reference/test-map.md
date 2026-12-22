@@ -217,7 +217,6 @@ isolation, and coverage rules stay in
 | `apps/studio/src/banners/catalog.test.ts` | A studio with no model chosen is the product working: the turn is carried |
 | `apps/studio/src/banners/store.test.ts` | — |
 | `apps/studio/src/bff/auth/session.test.ts` | — |
-| `apps/studio/src/bff/capabilities/browserModel.test.ts` | Chromium exposes `LanguageModel` as a Web IDL interface object: it is a |
 | `apps/studio/src/bff/capabilities/catalog.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | — |

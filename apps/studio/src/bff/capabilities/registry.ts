@@ -15,7 +15,7 @@ import {
 } from "../../lib/modelEndpoint";
 import { storagePersisted } from "../storageFacts";
 import type { StudioConfig } from "../../types";
-import { browserModelProbe } from "./browserModel";
+import { probeBrowserModel } from "../chat/browserModel";
 import { CAPABILITY_CATALOG, type CapabilityId, type CapabilityStatus } from "./catalog";
 
 // The catalog owns the ids, labels, and descriptions; re-exporting the id type
@@ -145,7 +145,7 @@ export class CapabilityRegistry {
     {
       id: "browser-model",
       check: async () => {
-        const result = await browserModelProbe().availability();
+        const result = await probeBrowserModel();
         return {
           ok: result.status === "available",
           status: result.status,

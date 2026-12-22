@@ -339,9 +339,10 @@ neither `available` nor `unknown`, so a downloadable browser model cannot be
 mistaken for a working one, while an unproven endpoint stays a wait rather than a
 refusal (#515).
 
-The browser model is probed through its real API. `browserModelProbe` in
-`apps/studio/src/bff/capabilities/browserModel.ts` resolves the modern
-`LanguageModel` global first, then the legacy `ai.languageModel`, and maps
+The browser model is probed through its real API. The shared `probeBrowserModel`
+in `apps/studio/src/bff/chat/browserModel.ts` reuses the same `LanguageModel` /
+`ai.languageModel` detection the chat router uses, resolves the modern global
+first, then the legacy one, and maps
 `availability()` values: `available`/`readily` become `available`;
 `downloadable`/`after-download`/`downloading` become `downloadable`; anything
 unknown, missing, or throwing becomes `unavailable` with a reason. A `navigator.gpu`
