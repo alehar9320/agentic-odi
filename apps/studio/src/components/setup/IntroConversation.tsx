@@ -32,6 +32,7 @@ import type { StarterReferenceMeta, StudioBrief, WorkspacePanelId } from "../../
 import { Composer } from "../chat/Composer";
 import { Markdown } from "../chat/Markdown";
 import { SparkIcon } from "../icons";
+import { StarterReferencePicker } from "./StarterReferencePicker";
 
 const PANEL_COMMANDS = new Set<string>([
   "landscape",
@@ -238,6 +239,14 @@ export function IntroConversation() {
   const [notice, setNotice] = useState<string | null>(null);
   const [editingRow, setEditingRow] = useState<IntroField | null>(null);
   const [rowValue, setRowValue] = useState("");
+  const [starterEntryDismissed, setStarterEntryDismissed] = useState(false);
+  const [prefilledFromStarter, setPrefilledFromStarter] = useState(false);
+  const showStarterEntry =
+    !editing &&
+    !starterEntryDismissed &&
+    effectiveDraft.turn === 0 &&
+    !effectiveDraft.starter_reference &&
+    !hasIntroAnswers(effectiveDraft.answers);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -319,6 +328,24 @@ export function IntroConversation() {
       return;
     }
     advance();
+  }
+
+  function chooseStarterReference(reference: StarterReference) {
+    setStarterEntryDismissed(true);
+    setPrefilledFromStarter(true);
+    applyDraft({
+      ...effectiveDraft,
+      turn: SUMMARY_INDEX,
+      answers: { ...reference.introAnswers },
+      quotes: { ...reference.introAnswers },
+      starter_reference: toStarterReferenceMeta(reference),
+    });
+    setNotice(null);
+  }
+
+  function enterOwnContext() {
+    setStarterEntryDismissed(true);
+    inputRef.current?.focus();
   }
 
   function submit(value: string) {
@@ -547,7 +574,9 @@ export function IntroConversation() {
       ? "Say “looks like me”, or change a line"
       : "In your own words…";
 
-  const history = INTRO_TURNS.slice(0, effectiveDraft.turn).flatMap((turn) => {
+  const history = prefilledFromStarter
+    ? []
+    : INTRO_TURNS.slice(0, effectiveDraft.turn).flatMap((turn) => {
     const answer = effectiveDraft.answers[turn.id];
     return [
       <AssistantTurn content={`**${turn.question}**`} key={`${turn.id}-question`} />,
@@ -570,6 +599,17 @@ export function IntroConversation() {
       </div>
       <div ref={scrollRef} className="chat__scroll">
         <div className="chat__thread setup">
+          {showStarterEntry ? (
+            <div className="intro__starters">
+              <p className="intro__starters-lead">
+                Start from a familiar problem, or answer in your own words.
+              </p>
+              <StarterReferencePicker
+                onSelect={chooseStarterReference}
+                onUseOwn={enterOwnContext}
+              />
+            </div>
+          ) : null}
           {starterReference ? (
             <p className="intro__reference" role="note">
               Starting from <strong>{starterReference.title}</strong> —{" "}
