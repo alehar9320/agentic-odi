@@ -127,6 +127,44 @@ def test_explicit_step_from_another_job_is_not_substituted():
     assert proposal is not None and proposal.step_id is None
 
 
+def test_explicit_missing_step_is_not_substituted():
+    strategy = HeuristicProposalStrategy()
+    jobs = [_job("Rotate production secrets")]
+    steps = [_step("Rotate production secrets", step_id="sB")]
+    evidence = _evidence(job_id="j1", step_id="s-step-MISSING")
+
+    proposal = strategy.propose(evidence, jobs, steps)
+    assert proposal is not None and proposal.step_id is None
+
+
+def test_step_only_explicit_link_is_honored_within_the_routed_job():
+    strategy = HeuristicProposalStrategy()
+    jobs = [_job("Rotate production secrets")]
+    steps = [
+        _step("Unrelated zebra gardening", step_id="sA"),
+        _step("Rotate production secrets", step_id="sB"),
+    ]
+    evidence = _evidence(step_id="sA")
+
+    proposal = strategy.propose(evidence, jobs, steps)
+    assert proposal is not None
+    assert (proposal.job_id, proposal.step_id) == ("j1", "sA")
+
+
+def test_step_only_explicit_link_from_another_job_is_not_substituted():
+    strategy = HeuristicProposalStrategy()
+    jobs = [_job("Rotate production secrets")]
+    steps = [
+        _step("Other job step", step_id="sX", job_id="other-job"),
+        _step("Rotate production secrets", step_id="sB"),
+    ]
+    evidence = _evidence(step_id="sX")
+
+    proposal = strategy.propose(evidence, jobs, steps)
+    assert proposal is not None
+    assert (proposal.job_id, proposal.step_id) == ("j1", None)
+
+
 def test_routes_to_job_by_term_overlap():
     strategy = HeuristicProposalStrategy()
     jobs = [_job("Secret rotation", "How teams rotate production credentials")]
