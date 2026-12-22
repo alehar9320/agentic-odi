@@ -524,11 +524,13 @@ class Repository(Protocol):
 
 
 class InMemoryRepository:
-    #: Guards the check-and-set in ``update_extracted_candidate_if_status``
-    #: so two deciders cannot both flip one candidate from ``proposed``.
+    #: Guards the check-and-set in ``update_extracted_candidate_if_status`` so
+    #: two deciders cannot both flip one candidate from ``proposed``, and
+    #: serializes in-memory transaction blocks so a concurrent rollback cannot
+    #: restore an older snapshot over another writer's committed work.
     #: Class-level: a lock is synchronization, not per-instance store state,
     #: so ``clear()`` parity over instance attributes must not see it.
-    _candidate_decision_lock = threading.Lock()
+    _candidate_decision_lock = threading.RLock()
 
     def __init__(self) -> None:
         self.jobs: dict[str, Job] = {}
@@ -1854,19 +1856,22 @@ class InMemoryRepository:
         """Snapshot the in-memory tables and restore them if the block fails.
 
         Uses a deep snapshot so in-place mutations to stored records (such as
-        ``Signal.read_at`` or ``Evidence.raw``) are also rolled back.
+        ``Signal.read_at`` or ``Evidence.raw``) are also rolled back. The
+        decision lock serializes snapshot/restore blocks so a concurrent
+        acceptance cannot overwrite committed state with an older snapshot.
         """
-        snapshot = {
-            name: copy.deepcopy(value) if isinstance(value, (dict, list, set)) else value
-            for name, value in vars(self).items()
-        }
-        try:
-            yield
-        except BaseException as exc:
-            log.warning(
-                "in-memory transaction rolled back (%s)",
-                type(exc).__name__,
-            )
-            vars(self).clear()
-            vars(self).update(snapshot)
-            raise
+        with self._candidate_decision_lock:
+            snapshot = {
+                name: copy.deepcopy(value) if isinstance(value, (dict, list, set)) else value
+                for name, value in vars(self).items()
+            }
+            try:
+                yield
+            except BaseException as exc:
+                log.warning(
+                    "in-memory transaction rolled back (%s)",
+                    type(exc).__name__,
+                )
+                vars(self).clear()
+                vars(self).update(snapshot)
+                raise

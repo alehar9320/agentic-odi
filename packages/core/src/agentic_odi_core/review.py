@@ -21,10 +21,8 @@ about the extractor, and a merge is information about duplicates.
 
 from __future__ import annotations
 
-import logging
-
 from agentic_odi_core.errors import StoreError, ValidationError
-from agentic_odi_core.models import CandidateStatus, Evidence, ExtractedCandidate, Outcome
+from agentic_odi_core.models import CandidateStatus, ExtractedCandidate, Outcome
 from agentic_odi_core.repository import Repository
 from agentic_odi_core.services import (
     CandidateNotFoundError,
@@ -32,8 +30,6 @@ from agentic_odi_core.services import (
     ODIService,
     OutcomeNotFoundError,
 )
-
-log = logging.getLogger(__name__)
 
 
 class CandidateAlreadyDecidedError(ValidationError):
@@ -63,13 +59,13 @@ def _record_quote_evidence(
     candidate: ExtractedCandidate,
     quote: str,
     outcome: Outcome,
-) -> Evidence:
+) -> None:
     """Write the candidate's verbatim quote as an evidence row on ``outcome``."""
     interview = repo.get_interview(candidate.interview_id) if candidate.interview_id else None
     raw = {"candidate_id": candidate.id, "quote_id": candidate.quote_id}
     if candidate.interview_id is not None:
         raw["interview_id"] = candidate.interview_id
-    return service.add_evidence(
+    service.add_evidence(
         source_name=interview.title if interview is not None else "Interview quote",
         source_kind="interview",
         name="quote",
@@ -78,14 +74,6 @@ def _record_quote_evidence(
         raw=raw,
         outcome_id=outcome.id,
     )
-
-
-def _rollback_acceptance(repo: Repository, outcome: Outcome, evidence: Evidence | None) -> None:
-    """Undo a half-finished acceptance: its evidence row (when this attempt
-    wrote the one tied to ``outcome``) and the outcome itself."""
-    if evidence is not None and evidence.outcome_id == outcome.id:
-        repo.delete_evidence(evidence.id)
-    repo.delete_outcome(outcome.id)
 
 
 def _flip_failure(repo: Repository, candidate_id: str) -> Exception:
@@ -137,16 +125,15 @@ def accept_candidate(
         )
 
     resolved_statement = statement if statement is not None else candidate.statement
-    outcome = service.add_outcome(
-        job_id=candidate.job_id,
-        statement=resolved_statement,
-        importance=importance,
-        satisfaction=satisfaction,
-        step_id=step_id if step_id is not None else candidate.step_id,
-    )
-    evidence: Evidence | None = None
-    try:
-        evidence = _record_quote_evidence(service, repo, candidate, quote, outcome)
+    with repo.transaction():
+        outcome = service.add_outcome(
+            job_id=candidate.job_id,
+            statement=resolved_statement,
+            importance=importance,
+            satisfaction=satisfaction,
+            step_id=step_id if step_id is not None else candidate.step_id,
+        )
+        _record_quote_evidence(service, repo, candidate, quote, outcome)
         flipped = repo.update_extracted_candidate_if_status(
             candidate_id,
             CandidateStatus.PROPOSED,
@@ -156,22 +143,8 @@ def accept_candidate(
                 "outcome_id": outcome.id,
             },
         )
-    except Exception as exc:
-        # An outcome with no evidence — or an accepted candidate whose flip
-        # never landed — is the state acceptance must never leave behind, so
-        # undo both writes and let the caller see the failure. A retry then
-        # starts from the clean proposed candidate, not from session debris.
-        log.warning(
-            "acceptance of candidate %s could not complete; rolling back outcome %s (%s)",
-            candidate_id,
-            outcome.id,
-            type(exc).__name__,
-        )
-        _rollback_acceptance(repo, outcome, evidence)
-        raise
-    if flipped is None:
-        _rollback_acceptance(repo, outcome, evidence)
-        raise _flip_failure(repo, candidate_id)
+        if flipped is None:
+            raise _flip_failure(repo, candidate_id)
     return outcome
 
 
