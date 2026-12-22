@@ -33,6 +33,7 @@ from agentic_odi_core.models import (
     CustomerOutcome,
     Decision,
     DecisionRecord,
+    EntityType,
     Evidence,
     ExtractedCandidate,
     Interview,
@@ -233,8 +234,15 @@ class SQLiteRepository(Repository):
         elif et == "SEGMENT_DELETED":
             segment_id = p["id"]
             self.segments.pop(segment_id, None)
-            for key in [k for k, v in self.strategies.items() if v.segment_id == segment_id]:
+            deleted_strategies = {
+                k for k, v in self.strategies.items() if v.segment_id == segment_id
+            }
+            for key in deleted_strategies:
                 del self.strategies[key]
+            self._drop_links_for_ids(
+                {(EntityType.SEGMENT, segment_id)}
+                | {(EntityType.STRATEGY, key) for key in deleted_strategies}
+            )
         elif et == "STRATEGY_RECORDED":
             self.strategies[p["id"]] = Strategy.model_validate(p)
         elif et == "SCORE_SNAPSHOT_RECORDED":
@@ -341,6 +349,11 @@ class SQLiteRepository(Repository):
                     c for c, v in self.outcome_candidates.items() if v.interview_id == key
                 ]:
                     del self.outcome_candidates[candidate_key]
+            self._drop_links_for_ids(
+                {(EntityType.JOB, job_id)}
+                | {(EntityType.STEP, key) for key in deleted_steps}
+                | {(EntityType.OUTCOME, key) for key in deleted_outcomes}
+            )
         elif et == "STEP_DELETED":
             step_id = p["id"]
             self.steps.pop(step_id, None)
@@ -352,6 +365,15 @@ class SQLiteRepository(Repository):
             for key in [k for k, v in self.extracted_candidates.items() if v.step_id == step_id]:
                 del self.extracted_candidates[key]
             self._cascade_decisions()
+            for key in [
+                k
+                for k, v in self.bets.items()
+                if v.decision_id not in self.decisions or v.outcome_id not in self.outcomes
+            ]:
+                del self.bets[key]
+            self.score_snapshots = [
+                s for s in self.score_snapshots if s.outcome_id in self.outcomes
+            ]
             self._drop_orphan_alternative_links()
             #: Unlink evidence instead of destroying it.
             for key, record in list(self.evidence.items()):
@@ -360,6 +382,10 @@ class SQLiteRepository(Repository):
                     current["step_id"] = None
                     self.evidence[key] = Evidence.model_validate(current)
             self._drop_orphan_survey_input_sets()
+            self._drop_links_for_ids(
+                {(EntityType.STEP, step_id)}
+                | {(EntityType.OUTCOME, key) for key in step_outcome_ids}
+            )
         elif et == "OUTCOME_DELETED":
             outcome_id = p["id"]
             self.outcomes.pop(outcome_id, None)
@@ -378,8 +404,11 @@ class SQLiteRepository(Repository):
             ]:
                 del self.extracted_candidates[key]
             self._cascade_decisions()
+            self._drop_links_for_ids({(EntityType.OUTCOME, outcome_id)})
         elif et == "EVIDENCE_DELETED":
-            self.evidence.pop(p["id"], None)
+            evidence_id = p["id"]
+            self.evidence.pop(evidence_id, None)
+            self._drop_links_for_ids({(EntityType.EVIDENCE, evidence_id)})
         elif et == "EVIDENCE_UPDATED":
             self._merge_updates(self.evidence, p, Evidence)
         elif et == "EXTRACTED_CANDIDATE_UPDATED":
@@ -578,6 +607,29 @@ class SQLiteRepository(Repository):
         ]:
             del self.alternative_links[key]
 
+    def _validate_update(self, model: type[BaseModel], current: dict[str, Any]) -> Any:
+        """Validate a merged update, raising the domain error callers can report."""
+        try:
+            return model.model_validate(current)
+        except ValidationError as exc:
+            raise OdiValidationError(str(exc)) from exc
+
+    def _drop_links_for_ids(self, deleted_endpoints: set[tuple[EntityType, str]]) -> None:
+        """Remove every link touching a deleted typed entity endpoint (#1420).
+
+        Matching both ``EntityType`` and ID avoids dropping an unrelated link
+        whose entity of a different type happens to share the same caller-chosen ID.
+        """
+        if not deleted_endpoints:
+            return
+        for key in [
+            k
+            for k, link in self.links.items()
+            if (link.source_type, link.source_id) in deleted_endpoints
+            or (link.target_type, link.target_id) in deleted_endpoints
+        ]:
+            del self.links[key]
+
     def _warn_merge_drop(self, model: type[BaseModel], entity_id: Any, reason: str) -> None:
         key = (model.__name__, str(entity_id), reason)
         if key in self._warned_merge_drops:
@@ -647,7 +699,7 @@ class SQLiteRepository(Repository):
                 return None
             current = job.model_dump(exclude_unset=True)
             current.update(updates)
-            new_job = job.model_validate(current)
+            new_job = self._validate_update(type(job), current)
             self.store.append(
                 "JOB_UPDATED",
                 {"id": job_id, "updates": updates},
@@ -703,7 +755,7 @@ class SQLiteRepository(Repository):
                 return None
             current = step.model_dump(exclude_unset=True)
             current.update(updates)
-            new_step = step.model_validate(current)
+            new_step = self._validate_update(type(step), current)
             self.store.append(
                 "STEP_UPDATED",
                 {"id": step_id, "updates": updates},
@@ -764,7 +816,7 @@ class SQLiteRepository(Repository):
                 return None
             current = proposal.model_dump(mode="json", exclude_unset=True)
             current.update(updates)
-            new_proposal = OutcomeProposal.model_validate(current)
+            new_proposal = self._validate_update(OutcomeProposal, current)
             self.store.append(
                 "PROPOSAL_UPDATED",
                 {"id": proposal_id, "updates": updates},
@@ -813,7 +865,7 @@ class SQLiteRepository(Repository):
                 return None
             current = outcome.model_dump(exclude_unset=True)
             current.update(updates)
-            new_outcome = outcome.model_validate(current)
+            new_outcome = self._validate_update(type(outcome), current)
             self.store.append(
                 "OUTCOME_UPDATED",
                 {"id": outcome_id, "updates": updates},
@@ -877,10 +929,7 @@ class SQLiteRepository(Repository):
                 return None
             current = co.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_co = co.model_validate(current)
-            except ValidationError:
-                return None
+            new_co = self._validate_update(type(co), current)
             self.store.append(
                 "CUSTOMER_OUTCOME_UPDATED",
                 {"id": outcome_id, "updates": updates},
@@ -976,10 +1025,7 @@ class SQLiteRepository(Repository):
                 return None
             current = evidence.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_evidence = evidence.model_validate(current)
-            except ValidationError:
-                return None
+            new_evidence = self._validate_update(type(evidence), current)
             self.store.append(
                 "EVIDENCE_UPDATED",
                 {"id": evidence_id, "updates": updates},
@@ -1223,7 +1269,7 @@ class SQLiteRepository(Repository):
             # Full dump so the generated id is preserved, never regenerated.
             current = candidate.model_dump()
             current.update(updates)
-            new_candidate = candidate.model_validate(current)
+            new_candidate = self._validate_update(type(candidate), current)
             self.store.append(
                 "EXTRACTED_CANDIDATE_UPDATED",
                 {"id": candidate_id, "updates": updates},
@@ -1484,10 +1530,7 @@ class SQLiteRepository(Repository):
                 return None
             current = work.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_work = work.model_validate(current)
-            except ValidationError:
-                return None
+            new_work = self._validate_update(type(work), current)
             self.store.append(
                 "SCHEDULED_WORK_UPDATED",
                 {"id": work_id, "updates": updates},
@@ -1543,10 +1586,7 @@ class SQLiteRepository(Repository):
                 return None
             current = segment.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_segment = segment.model_validate(current)
-            except ValidationError:
-                return None
+            new_segment = self._validate_update(type(segment), current)
             self.store.append(
                 "SEGMENT_UPDATED",
                 {"id": segment_id, "updates": updates},
@@ -1591,10 +1631,7 @@ class SQLiteRepository(Repository):
                 return None
             current = conversation.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                Conversation.model_validate(current)
-            except ValidationError:
-                return None
+            self._validate_update(Conversation, current)
             self.store.append(
                 "CONVERSATION_UPDATED",
                 {"id": conversation_id, "updates": updates},
@@ -1706,10 +1743,7 @@ class SQLiteRepository(Repository):
                 return None
             current = observation.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                Observation.model_validate(current)
-            except ValidationError:
-                return None
+            self._validate_update(Observation, current)
             self.store.append(
                 "OBSERVATION_UPDATED",
                 {"id": observation_id, "updates": updates},
@@ -1765,10 +1799,7 @@ class SQLiteRepository(Repository):
                 return None
             current = study.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_study = study.model_validate(current)
-            except ValidationError:
-                return None
+            new_study = self._validate_update(type(study), current)
             self.store.append(
                 "STUDY_UPDATED",
                 {"id": study_id, "updates": updates},
@@ -1892,10 +1923,7 @@ class SQLiteRepository(Repository):
                 return None
             current = theme.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_theme = theme.model_validate(current)
-            except ValidationError:
-                return None
+            new_theme = self._validate_update(type(theme), current)
             self.store.append(
                 "THEME_UPDATED",
                 {"id": theme_id, "updates": updates},
@@ -1974,10 +2002,7 @@ class SQLiteRepository(Repository):
                 return None
             current = strategy.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_strategy = strategy.model_validate(current)
-            except ValidationError:
-                return None
+            new_strategy = self._validate_update(type(strategy), current)
             self.store.append(
                 "STRATEGY_UPDATED",
                 {"id": strategy_id, "updates": updates},
@@ -2025,7 +2050,7 @@ class SQLiteRepository(Repository):
                 return None
             current = interview.model_dump(exclude_unset=True)
             current.update(updates)
-            new_interview = interview.model_validate(current)
+            new_interview = self._validate_update(type(interview), current)
             self.store.append(
                 "INTERVIEW_UPDATED",
                 {"id": interview_id, "updates": updates},
@@ -2116,10 +2141,7 @@ class SQLiteRepository(Repository):
                 return None
             current = candidate.model_dump(exclude_unset=True)
             current.update(updates)
-            try:
-                new_candidate = candidate.model_validate(current)
-            except ValidationError:
-                return None
+            new_candidate = self._validate_update(type(candidate), current)
             self.store.append(
                 "CANDIDATE_UPDATED",
                 {"id": candidate_id, "updates": updates},
@@ -2185,7 +2207,7 @@ class SQLiteRepository(Repository):
                 return None
             current = candidate.model_dump(exclude_unset=True)
             current.update(updates)
-            new_candidate = candidate.model_validate(current)
+            new_candidate = self._validate_update(type(candidate), current)
             serialised = {
                 key: value.value if isinstance(value, CandidateStatus) else value
                 for key, value in updates.items()
