@@ -27,6 +27,7 @@ import { ShareAction } from "../ShareAction";
 import { GhostMetrics, GhostOpportunityCards } from "../Skeletons";
 import { CompassIcon, FileIcon, SearchIcon } from "../icons";
 import { OutcomeCard } from "./OutcomeCard";
+import { ScorePopover } from "./ScorePopover";
 
 type ViewMode = "matrix" | "cards" | "table";
 
@@ -60,6 +61,7 @@ export function OpportunityLandscape() {
   // the reader lands on the one control that fixes a missing score.
   const [scoringOutcomeId, setScoringOutcomeId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("matrix");
+  const [popOutcome, setPopOutcome] = useState<Outcome | null>(null);
   const [hoveredOutcome, setHoveredOutcome] = useState<Outcome | null>(null);
   const [showAllPoints, setShowAllPoints] = useState(false);
   // Every alternative recorded for the job(s) on screen, read once per job so
@@ -515,6 +517,9 @@ export function OpportunityLandscape() {
           selectedOutcomeId={selectedOutcomeId}
           sourceCounts={sourceCounts}
           onSelectOutcome={toggleOutcome}
+          onExplainScore={setPopOutcome}
+          explainOpenForId={popOutcome?.id ?? null}
+          sample={sample}
         />
       ) : (
         <div className="landscape-cards">
@@ -613,6 +618,15 @@ export function OpportunityLandscape() {
           </div>
         </section>
       )}
+
+      {popOutcome ? (
+        <ScorePopover
+          outcome={popOutcome}
+          evidenceCount={evidence.filter((item) => item.outcome_id === popOutcome.id).length}
+          readOnly
+          onClose={() => setPopOutcome(null)}
+        />
+      ) : null}
     </section>
   );
 }
@@ -1179,12 +1193,19 @@ function OpportunityTableView({
   selectedOutcomeId,
   sourceCounts,
   onSelectOutcome,
+  onExplainScore,
+  explainOpenForId,
+  sample = false,
 }: {
   outcomes: Outcome[];
   evidence: Evidence[];
   selectedOutcomeId: string | null;
   sourceCounts: Map<string, number>;
   onSelectOutcome: (id: string) => void;
+  onExplainScore: (outcome: Outcome) => void;
+  explainOpenForId: string | null;
+  /** Seed rows explain nothing: the card keeps them as plain badges too. */
+  sample?: boolean;
 }) {
   return (
     <div className="landscape-table" role="region" aria-label="Outcomes table">
@@ -1242,6 +1263,9 @@ function OpportunityTableView({
                 title={outcome.id ?? undefined}
                 onClick={() => outcome.id && onSelectOutcome(outcome.id)}
                 onKeyDown={(event) => {
+                  if (event.target !== event.currentTarget) {
+                    return;
+                  }
                   if ((event.key === "Enter" || event.key === " ") && outcome.id) {
                     event.preventDefault();
                     onSelectOutcome(outcome.id);
@@ -1275,7 +1299,31 @@ function OpportunityTableView({
                     underserved ? " is-underserved" : ""
                   }`}
                 >
-                  {scored ? formatOpportunityScore(outcome.opportunity_score) : "—"}
+                  {scored && outcome.id && !sample ? (
+                    <button
+                      type="button"
+                      className="quiet-action"
+                      aria-haspopup="dialog"
+                      aria-expanded={explainOpenForId === outcome.id}
+                      aria-controls="score-popover"
+                      aria-label={`Explain score ${formatOpportunityScore(outcome.opportunity_score)} for ${outcome.statement ?? outcome.id}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onExplainScore(outcome);
+                      }}
+                      onKeyDown={(event) => {
+                        // Enter/Space must activate this button, not select
+                        // the row: keep the keydown from the row handler.
+                        event.stopPropagation();
+                      }}
+                    >
+                      {formatOpportunityScore(outcome.opportunity_score)}
+                    </button>
+                  ) : scored ? (
+                    formatOpportunityScore(outcome.opportunity_score)
+                  ) : (
+                    "—"
+                  )}
                 </td>
                 <td
                   className="landscape-table__muted landscape-table__col--band"
