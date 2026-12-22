@@ -179,9 +179,10 @@ def test_failed_lock_acquisition_does_not_unlock_or_leak_descriptor(
     import os
     import sys
     import types
+    from typing import Any
 
     calls: list[tuple[int, int]] = []
-    fake_msvcrt = types.ModuleType("msvcrt")
+    fake_msvcrt: Any = types.ModuleType("msvcrt")
     fake_msvcrt.LK_LOCK = 1
     fake_msvcrt.LK_UNLCK = 2
 
