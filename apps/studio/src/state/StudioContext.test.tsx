@@ -129,6 +129,9 @@ let featuredFetches = 0;
 let capabilityProbes = 0;
 let approvalCalls: Record<string, unknown>[] = [];
 let cancelCalls: string[] = [];
+/** Manual rejoin (#424): the GETs a Resume makes and the id each carried. */
+let resumeRequests: { url: string; lastEventId: string | null }[] = [];
+let resumedStream: string | null = null;
 let scoreCalls: unknown[] = [];
 let headPatches: Record<string, unknown>[] = [];
 /** When true, a memory write never reaches the sidecar and falls to the BFF. */
@@ -514,6 +517,13 @@ function route(
     cancelCalls.push(url);
     return json({ ok: true, assistant_id: "x", cancelled: true });
   }
+  if (url.startsWith("/api/chat/streams/")) {
+    resumeRequests.push({
+      url,
+      lastEventId: new Headers(init?.headers).get("Last-Event-ID"),
+    });
+    return sse(resumedStream ?? DEFAULT_CHAT_STREAM);
+  }
   return json({});
 }
 
@@ -688,6 +698,54 @@ describe("StudioContext memory and resume", () => {
       { id: "t-2", parent_id: "t-1", role: "assistant", content: "Tell me more." },
       expect.objectContaining({ role: "user", content: "What should I do next?", parent_id: "t-2" }),
     ]);
+  });
+
+  it("keeps a dropped answer and rejoins it from the last event (#424)", async () => {
+    chatStream =
+      Array.from(
+        { length: 5 },
+        (_unused, index) => `id: a1:${index + 1}\nevent: delta\ndata: {"text":"w${index} "}\n\n`,
+      ).join("") +
+      'id: a1:6\nevent: error\ndata: {"error":{"code":"internal","message":"The reply was cut off.","retryable":true}}\n\n';
+    resumedStream =
+      'id: a1:7\nevent: delta\ndata: {"text":"!"}\n\n' +
+      'id: a1:8\nevent: message\ndata: {"content":"w0 w1 w2 w3 w4 !"}\n\n';
+    resumeRequests = [];
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+    await act(async () => {
+      await result.current.sendMessage("hello");
+    });
+    await waitFor(() => expect(result.current.messages.at(-1)?.error).toBeDefined());
+
+    const partial = result.current.messages.at(-1)!;
+    expect(partial.role).toBe("assistant");
+    expect(partial.content).toBe("w0 w1 w2 w3 w4 ");
+    expect(partial.resumeFrom).toBe("a1:6");
+
+    await act(async () => {
+      await result.current.resumeTurn(partial.id);
+    });
+
+    const resumed = result.current.messages.at(-1)!;
+    // The same reply continues: no second assistant row, no duplicated text.
+    expect(resumed.id).toBe(partial.id);
+    expect(resumed.content).toBe("w0 w1 w2 w3 w4 !");
+    expect(resumed.error).toBeUndefined();
+    expect(resumed.resumeFrom).toBeUndefined();
+    // A rejoin is a GET, never a second POST: one question, one answer.
+    expect(chatAttempts).toBe(1);
+    expect(resumeRequests).toHaveLength(1);
+    expect(resumeRequests[0].url).toContain(`/api/chat/streams/${partial.id}`);
+    expect(resumeRequests[0].lastEventId).toBe("a1:6");
   });
 
   it("regenerates an answer from its existing user turn without duplicating it", async () => {

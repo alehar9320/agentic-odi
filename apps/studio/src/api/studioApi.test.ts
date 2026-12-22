@@ -37,6 +37,7 @@ import {
   healthLlm,
   healthMcp,
   cancelChatStream,
+  resumeChatStream,
   streamChat,
   asStudioError,
   StudioApiError,
@@ -312,6 +313,38 @@ describe("streamChat", () => {
     expect(calls).toHaveLength(2);
     expect(calls[1].url).toContain("/api/chat/streams/a1");
     expect(calls[1].lastEventId).toBe("a1:2");
+  });
+
+  it("rejoins by hand from a known event id without posting a second turn", async () => {
+    const rest =
+      'id: a1:6\nevent: delta\ndata: {"text":"lo"}\n\n' +
+      'id: a1:7\nevent: message\ndata: {"content":"Hello"}\n\n';
+    const calls: { url: string; method: string; lastEventId: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({
+          url: String(input),
+          method: String(init?.method ?? "GET"),
+          lastEventId: (init?.headers as Record<string, string> | undefined)?.["Last-Event-ID"],
+        });
+        return new Response(rest, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const seen: string[] = [];
+    await resumeChatStream("a1", "a1:5", (event) =>
+      seen.push(`${event.event}:${String(event.data.text ?? event.data.content ?? "")}`),
+    );
+
+    expect(seen).toEqual(["delta:lo", "message:Hello"]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain("/api/chat/streams/a1");
+    expect(calls[0].method).toBe("GET");
+    expect(calls[0].lastEventId).toBe("a1:5");
   });
 
   it("resumes from the last complete frame when the drop splits a frame", async () => {

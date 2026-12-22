@@ -1206,6 +1206,46 @@ export async function streamChat(
 }
 
 /**
+ * Rejoin a turn from the last event the client received (#424). It is a GET,
+ * never a second POST: the sidecar replays only the frames after `lastEventId`,
+ * so the accumulated answer continues instead of starting over.
+ */
+export async function resumeChatStream(
+  assistantId: string,
+  lastEventId: string,
+  onEvent: ChatEventHandler,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(assistantId)}`), {
+    headers: {
+      Accept: "text/event-stream",
+      "Last-Event-ID": lastEventId,
+      ...authHeaders(),
+    },
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    throw await studioError(response);
+  }
+  ensureApiPayload(response);
+  const parser = createSseParser();
+  const decoder = new TextDecoder();
+  const reader = response.body.getReader();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) {
+      break;
+    }
+    for (const event of parser.push(decoder.decode(value, { stream: true }))) {
+      onEvent(event);
+    }
+  }
+  for (const event of parser.push(decoder.decode())) {
+    onEvent(event);
+  }
+}
+
+/**
  * Tell the sidecar to cancel a running resumable turn after an explicit user Stop.
  * Never called on passive socket drops so stream resumption stays intact (#344).
  */

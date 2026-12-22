@@ -73,6 +73,7 @@ import {
   setActiveConversationId as apiSetActiveConversationId,
   saveModelKey as apiSaveModelKey,
   cancelChatStream,
+  resumeChatStream,
   streamChat,
   subscribeStorageFull,
   updateJob as apiUpdateJob,
@@ -302,6 +303,11 @@ function isArguments(raw: unknown): raw is Record<string, unknown> {
   return raw !== null && typeof raw === "object" && !Array.isArray(raw);
 }
 
+/** The sequence in an SSE frame id, `{assistant_id}:{seq}` (#344). */
+function seqOfEventId(id: string): number {
+  return Number(id.slice(id.lastIndexOf(":") + 1));
+}
+
 /** Read the failure the sidecar reported on an SSE `error` event. */
 function readStudioError(raw: unknown): StudioError {
   if (raw && typeof raw === "object" && "code" in raw) {
@@ -520,6 +526,11 @@ export interface StudioContextValue {
    * the caller's to restore to the composer.
    */
   dismissFailedTurn: (messageId: string | null) => void;
+  /**
+   * Rejoin a dropped reply from the last event it received (#424). A no-op
+   * unless the failed turn carries a resume point.
+   */
+  resumeTurn: (messageId: string | null) => Promise<void>;
   /** Take the branch the runtime switched to as the visible conversation. */
   switchBranch: (messages: ChatMessage[]) => void;
   /** Answer a paused write. The turn resumes on its own stream. */
@@ -2639,6 +2650,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       attachments: ChatAttachment[] = [],
       existingUserMessage?: ChatMessage,
       studyId: string | null = null,
+      resume?: { assistantId: string; lastEventId: string; message: ChatMessage },
     ) => {
       const trimmed = text.trim();
       // Starting a turn is separate from a turn being running (#410): the
@@ -2673,26 +2685,45 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         createdAt: startedAt,
         ...(attachments.length ? { attachments } : {}),
       };
-      const assistantId = crypto.randomUUID();
+      const assistantId = resume?.assistantId ?? crypto.randomUUID();
       const turnStartedAt = Date.now();
       let streamFrames = 0;
-      let lastSeq = 0;
+      let lastSeq = resume ? seqOfEventId(resume.lastEventId) : 0;
+      let lastEventId: string | null = resume?.lastEventId ?? null;
       const history: ChatMessage[] =
         existingUserMessage && base.at(-1)?.id === existingUserMessage.id
           ? base
           : [...base, userMessage];
 
-      setMessages([
-        ...history,
-        {
-          id: assistantId,
-          parentId: userMessage.id,
-          role: "assistant",
-          content: "",
-          parts: [],
-          createdAt: startedAt,
-        },
-      ]);
+      if (resume) {
+        // A resumed turn is the same message continuing: it keeps its id, its
+        // text, and its parts, and the failure it carried is cleared.
+        setMessages((prev) =>
+          prev.map((message) =>
+            message.id === assistantId
+              ? {
+                  ...message,
+                  content: resume.message.content,
+                  parts: [...(resume.message.parts ?? [])],
+                  error: undefined,
+                  resumeFrom: undefined,
+                }
+              : message,
+          ),
+        );
+      } else {
+        setMessages([
+          ...history,
+          {
+            id: assistantId,
+            parentId: userMessage.id,
+            role: "assistant",
+            content: "",
+            parts: [],
+            createdAt: startedAt,
+          },
+        ]);
+      }
       setStreaming(true);
       setThinkingPhase("health_check");
       setOfflineReplyFor(null);
@@ -2702,9 +2733,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       liveTurnId.current = assistantId;
       abortRef.current = controller;
 
-      let content = "";
-      let parts: ChatPart[] = [];
+      let content = resume?.message.content ?? "";
+      let parts: ChatPart[] = [...(resume?.message.parts ?? [])];
       let failure: StudioError | null = null;
+      let resumeFrom: string | null = null;
       let terminal = false;
       let stopped = false;
       let toolSeq = 0;
@@ -2815,6 +2847,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             content,
             parts: [...parts],
             ...(failure ? { error: failure, retryText: trimmed } : {}),
+            ...(resumeFrom ? { resumeFrom } : {}),
           };
           return next;
         });
@@ -2860,12 +2893,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         // A resumed stream may overlap frames already applied; sequence
         // numbers in the frame id make replay safe to apply twice (#344).
         if (event.id) {
-          const seq = Number(event.id.slice(event.id.lastIndexOf(":") + 1));
+          const seq = seqOfEventId(event.id);
           if (Number.isInteger(seq)) {
             if (seq <= lastSeq) {
               return;
             }
             lastSeq = seq;
+            lastEventId = event.id;
           }
         }
         streamFrames += 1;
@@ -3042,6 +3076,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           case "error": {
             terminal = true;
             failure = readStudioError(event.data.error);
+            // A retryable failure whose turn still has a resume point can be
+            // rejoined by hand. The frame ids are the sidecar's advertisement:
+            // a stream without them (the browser BFF) never reaches this.
+            if (!resume && failure.retryable && lastEventId) {
+              resumeFrom = lastEventId;
+            }
             publish();
             break;
           }
@@ -3051,25 +3091,28 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       };
 
       try {
-        await streamChat(
-          {
-            base_url: settings.base_url,
-            api_key: settings.api_key,
-            model: settings.model_name,
-            mcp_url: settings.mcp_url,
-            messages: history,
-            brief,
-            ui_catalog: catalogManifest(),
-            conversation_id: conversationId,
-            attachments,
-            approvals: true,
-            assistant_id: assistantId,
-            focus: focusPointer(focusedSubject),
-            study_id: studyId,
-          },
-          handleEvent,
-          controller.signal,
-        );
+        const stream = resume
+          ? resumeChatStream(assistantId, resume.lastEventId, handleEvent, controller.signal)
+          : streamChat(
+              {
+                base_url: settings.base_url,
+                api_key: settings.api_key,
+                model: settings.model_name,
+                mcp_url: settings.mcp_url,
+                messages: history,
+                brief,
+                ui_catalog: catalogManifest(),
+                conversation_id: conversationId,
+                attachments,
+                approvals: true,
+                assistant_id: assistantId,
+                focus: focusPointer(focusedSubject),
+                study_id: studyId,
+              },
+              handleEvent,
+              controller.signal,
+            );
+        await stream;
       } catch (error) {
         const aborted = (error as Error).name === "AbortError";
         if (aborted) {
@@ -3088,6 +3131,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           terminal = true;
           failure = asStudioError(error);
           recordStudioError(failure, "/api/chat");
+          // A dropped turn stays resumable only where the client knows the last
+          // event it applied; a stream without frame ids leaves no resume
+          // point. One resume attempt per drop: a second failure keeps the
+          // answer and shows the panel rather than offering a dead rejoin.
+          if (!resume && lastEventId) {
+            resumeFrom = lastEventId;
+          }
           publish();
         }
       } finally {
@@ -3101,6 +3151,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             retryable: true,
           };
           recordStudioError(failure, "/api/chat");
+          if (!resume && lastEventId) {
+            resumeFrom = lastEventId;
+          }
           publish();
         }
         recordStream({
@@ -3273,6 +3326,46 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       });
     },
     [],
+  );
+
+  /**
+   * Continue a dropped reply from the last event it received (#424).
+   *
+   * The assistant message is the same one: its text and parts stay, the failure
+   * clears, and only the frames after `resumeFrom` are applied. Nothing here
+   * starts a second answer.
+   */
+  const resumeTurn = useCallback(
+    async (messageId: string | null) => {
+      if (!messageId || streaming) {
+        return;
+      }
+      const index = messages.findIndex((message) => message.id === messageId);
+      const failed = messages[index];
+      if (!failed || failed.role !== "assistant" || !failed.resumeFrom) {
+        return;
+      }
+      const questionIndex = failed.parentId
+        ? messages.findIndex((message) => message.id === failed.parentId)
+        : index - 1;
+      const question = messages[questionIndex];
+      if (!question || question.role !== "user") {
+        return;
+      }
+      await runTurn(
+        messages.slice(0, questionIndex + 1),
+        question.content,
+        question.attachments ?? [],
+        question,
+        null,
+        {
+          assistantId: failed.id,
+          lastEventId: failed.resumeFrom,
+          message: failed,
+        },
+      );
+    },
+    [messages, runTurn, streaming],
   );
 
   const switchBranch = useCallback(
@@ -3991,6 +4084,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       regenerateFrom,
       editFrom,
       dismissFailedTurn,
+      resumeTurn,
       switchBranch,
       respondToApproval,
       stopStreaming,
@@ -4135,6 +4229,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       regenerateFrom,
       editFrom,
       dismissFailedTurn,
+      resumeTurn,
       switchBranch,
       respondToApproval,
       stopStreaming,

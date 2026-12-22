@@ -116,7 +116,8 @@ function DayDivider() {
 }
 
 function AssistantMessage() {
-  const { messages, thinkingPhase, offlineReplyFor, sendMessage, dismissFailedTurn } = useStudio();
+  const { messages, thinkingPhase, offlineReplyFor, sendMessage, dismissFailedTurn, resumeTurn } =
+    useStudio();
   const aui = useAui();
   const id = useAuiState((state) => state.message.id);
   const stamp = useMessageStamp();
@@ -132,6 +133,11 @@ function AssistantMessage() {
   );
   const retryText = useAuiState(
     (state) => state.message.metadata.custom?.retryText as string | undefined,
+  );
+  // Only a turn the sidecar can rejoin carries this, so the control is absent
+  // wherever the capability is (#424).
+  const resumeFrom = useAuiState(
+    (state) => state.message.metadata.custom?.resumeFrom as string | undefined,
   );
 
   return (
@@ -206,7 +212,8 @@ function AssistantMessage() {
           <FailurePanel
             error={error}
             retryText={retryText}
-            onRetry={(text) => void sendMessage(text)}
+            onResume={resumeFrom ? () => void resumeTurn(id) : undefined}
+            onRetry={resumeFrom ? undefined : (text) => void sendMessage(text)}
             onDelete={() => dismissFailedTurn(id)}
           />
         ) : null}
