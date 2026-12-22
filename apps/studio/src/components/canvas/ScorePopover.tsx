@@ -26,7 +26,7 @@ function clampScore(value: number): number {
 /** A crossing point at the precision the arithmetic carries, trimmed: 7.2
  * stays "7.2" while a true 7.45 is not rounded into a false 7.5. */
 function fmtCrossing(value: number): string {
-  return String(Math.round(value * 100) / 100);
+  return String(Math.round(value * 10000) / 10000);
 }
 
 /** The one "what moves it" sentence, true in both regimes and at the edges:
@@ -35,8 +35,11 @@ function fmtCrossing(value: number): string {
 function movesText(importance: number, satisfaction: number, threshold: number): string {
   if (importance > satisfaction) {
     const crossing = satisfactionAtThreshold(importance);
-    if (crossing < MIN_SCORE) {
+    if (crossing <= MIN_SCORE) {
       return `+2 per importance point, −1 per satisfaction point. At this importance the score cannot cross ${threshold} for satisfaction between 1 and 10.`;
+    }
+    if (crossing > MAX_SCORE) {
+      return `+2 per importance point, −1 per satisfaction point. At this importance the score stays above ${threshold} across satisfaction 1 to 10.`;
     }
     const score = opportunityScore(importance, satisfaction);
     return score > threshold

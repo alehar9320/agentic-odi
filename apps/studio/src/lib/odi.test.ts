@@ -817,4 +817,12 @@ describe("explainOpportunityScore mirrors the core algebra (#499)", () => {
     expect(opportunityScore(9.9, 12)).toBeLessThanOrEqual(10);
     expect(opportunityScore(10.1, 12)).toBeGreaterThan(10);
   });
+
+  it("classifies underserved from the unrounded score before rounding", async () => {
+    const { explainOpportunityScore } = await import("./odi");
+    // 2 * 7.50001 - 5 = 10.00002 -> rounds to 10 at 4dp, but unrounded is > 10.
+    const explained = explainOpportunityScore(7.50001, 5);
+    expect(explained.score).toBe(10);
+    expect(explained.underserved).toBe(true);
+  });
 });

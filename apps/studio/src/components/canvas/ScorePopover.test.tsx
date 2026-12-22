@@ -286,4 +286,17 @@ describe("ScorePopover read-only (#499 explain path)", () => {
 
     expect(screen.getByText(/importance rises above 7\.45/i)).toBeInTheDocument();
   });
+
+  it("treats crossing at the minimum satisfaction input (1.0) as unreachable", () => {
+    // At importance 5.5, satisfaction = 1 yields 10.0 (not > 10), so it cannot cross 10 in 1–10.
+    render(
+      <ScorePopover
+        outcome={{ ...outcome, importance: 5.5, satisfaction: 2, opportunity_score: 9 }}
+        readOnly
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/cannot cross 10/i)).toBeInTheDocument();
+  });
 });

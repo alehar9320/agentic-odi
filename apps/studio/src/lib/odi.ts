@@ -76,17 +76,17 @@ export function explainOpportunityScore(
 ): OpportunityScoreExplanation {
   let gap: number | null = null;
   let score: number | null = null;
+  let rawScore: number | null = null;
   if (importance != null && satisfaction != null) {
     gap = round4(Math.max(importance - satisfaction, 0));
-    score = round4(
-      importance > satisfaction ? 2 * importance - satisfaction : importance,
-    );
+    rawScore = importance > satisfaction ? 2 * importance - satisfaction : importance;
+    score = round4(rawScore);
   }
   return {
     gap,
     score,
     threshold: UNDERSERVED_THRESHOLD,
-    underserved: score !== null && score > UNDERSERVED_THRESHOLD,
+    underserved: isUnderserved(rawScore),
     min_score: 1,
     max_score: 19,
   };

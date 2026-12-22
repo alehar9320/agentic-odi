@@ -1263,6 +1263,9 @@ function OpportunityTableView({
                 title={outcome.id ?? undefined}
                 onClick={() => outcome.id && onSelectOutcome(outcome.id)}
                 onKeyDown={(event) => {
+                  if (event.target !== event.currentTarget) {
+                    return;
+                  }
                   if ((event.key === "Enter" || event.key === " ") && outcome.id) {
                     event.preventDefault();
                     onSelectOutcome(outcome.id);
