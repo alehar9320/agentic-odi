@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { greetingCandidates } from "../../lib/greeting";
 import { isUnderserved } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import { StarterReferencePicker } from "../setup/StarterReferencePicker";
 
 /**
@@ -14,7 +15,8 @@ import { StarterReferencePicker } from "../setup/StarterReferencePicker";
  * they have a brief or any work of their own.
  */
 export function Hero() {
-  const { displayName, canvas, llmHealth, brief, openSetup } = useStudio();
+  const { displayName, llmHealth, brief, openSetup } = useStudio();
+  const { canvas } = useCanvasState();
 
   const jobs = canvas?.jobs.length ?? 0;
   const outcomes = canvas?.outcomes.length ?? 0;

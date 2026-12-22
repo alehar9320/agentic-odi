@@ -913,6 +913,21 @@ async def test_links_traverse_bounds_both_directions_with_one_limit():
     assert len(rows) == 4
 
 
+@pytest.mark.asyncio
+async def test_links_traverse_returns_the_newest_window_not_the_oldest():
+    async with Client(mcp) as client:
+        for index in range(6):
+            await _add_link(client, source_id="ev-1", target_id=f"out-{index}")
+
+        res = await client.call_tool(
+            "links_traverse",
+            {"source_type": "evidence", "source_id": "ev-1", "limit": 3},
+        )
+        rows = json.loads(res.content[0].text)
+
+    assert [row["entity_id"] for row in rows] == ["out-5", "out-4", "out-3"]
+
+
 def test_links_traverse_is_a_read_tool():
     assert TOOL_SPECS["links_traverse"].effect is ToolEffect.READ
 

@@ -1,5 +1,19 @@
 @import "./print.css";
 
+/* ------------------------------------------------------------------ */
+/* Breakpoint contract (#578)                                          */
+/*                                                                     */
+/* Three named widths, documented once and used by the shell and the   */
+/* stylesheet's layout rules:                                          */
+/*   --shell-mobile: 1023px — the drawer becomes a sheet and the       */
+/*     primary destinations move to the bottom bar                     */
+/*   --compact: 640px — single-column composer and full-width text     */
+/*   --small-phone: 390px — small-phone safety, no horizontal overflow */
+/*                                                                     */
+/* Components read the same widths from breakpoints.ts; layout rules   */
+/* must not invent a fourth width.                                     */
+/* ------------------------------------------------------------------ */
+
 @property --studio-aura-angle {
   syntax: "<angle>";
   inherits: false;
@@ -1298,10 +1312,11 @@ a {
 }
 
 .suggestion--card {
-  align-items: flex-start;
-  min-width: min(210px, 100%);
-  max-width: 260px;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
   min-height: 132px;
+  align-items: flex-start;
   padding: 11px 14px;
   border-radius: 14px;
   text-align: left;
@@ -1326,6 +1341,7 @@ a {
   line-height: 1.3;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
@@ -1336,6 +1352,10 @@ a {
   color: var(--faint);
   font-size: 0.71rem;
   line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .suggestion__produces {
@@ -1900,13 +1920,27 @@ html.theme-light .composer__shell[data-state="offline"] {
 }
 
 .composer__starters {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
+  gap: 10px;
   list-style: none;
   margin: 12px 0 0 0;
   padding: 0;
+}
+
+/* Three equal cards once the stage has room; one card per row below that, so
+ * the row never breaks into uneven widths. */
+@media (min-width: 720px) {
+  .composer__starters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.composer__starters-aside {
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
 }
 
 .composer__starter--link {
@@ -1916,10 +1950,15 @@ html.theme-light .composer__shell[data-state="offline"] {
   padding: 0;
   border: none;
   background: none;
-  color: var(--text);
+  color: var(--faint);
   font: inherit;
+  font-size: var(--text-sm);
   cursor: pointer;
   text-decoration: none;
+}
+
+.composer__starter--link:hover {
+  color: var(--text);
 }
 
 .composer__hint {
@@ -4625,11 +4664,6 @@ button.message__tag:hover {
     display: none;
   }
 
-  .suggestion--card {
-    flex: 1 1 100%;
-    max-width: 360px;
-  }
-
   .composer__status {
     max-width: 100%;
   }
@@ -4710,6 +4744,7 @@ button.message__tag:hover {
   }
 
   .composer__starters {
+    display: flex;
     flex-wrap: nowrap;
     justify-content: flex-start;
     gap: var(--space-2);
@@ -4729,6 +4764,27 @@ button.message__tag:hover {
   .composer__starters > li {
     flex: 0 0 auto;
     scroll-snap-align: start;
+  }
+
+  /* On a phone the rail stays one compact row; the artifact preview returns
+   * with the wider grid, where there is room for it. */
+  .suggestion--card {
+    width: auto;
+    min-height: 36px;
+    align-items: center;
+    padding: 7px 13px;
+    white-space: nowrap;
+  }
+
+  .suggestion--card .suggestion__description {
+    display: none;
+  }
+
+  .suggestion--card .suggestion__title {
+    display: inline;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+    white-space: nowrap;
   }
 
   .suggestion--pill {
@@ -6583,6 +6639,59 @@ details[open] summary {
 .lens__view-count {
   color: var(--faint);
   font-variant-numeric: tabular-nums;
+}
+
+/* The docked lens header keeps the same chip language as the center stage:
+   a quiet conversation line, the title, then one scrollable row of sibling
+   views. Without these aliases the new markup falls back to native buttons. */
+.lens__where {
+  flex: 1 0 100%;
+  margin: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 0.7rem;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lens__siblings {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lens__siblings::-webkit-scrollbar {
+  display: none;
+}
+
+.lens__sibling {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lens__sibling:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+.lens__sibling:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .lens__controls {
@@ -9079,6 +9188,78 @@ textarea,
   overflow: hidden;
 }
 
+/* Mobile shell (#578): below the shell breakpoint the drawer is a sheet and
+   the shell becomes a column, so the composer stays above the primary bar
+   instead of underneath it. The bar itself is rendered only on mobile. */
+.shell--mobile {
+  flex-direction: column;
+}
+
+.mobile-bottom-nav {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: 2px;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--line);
+  background: var(--bg-raised);
+}
+
+.mobile-bottom-nav__item {
+  display: inline-flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.1;
+  cursor: pointer;
+}
+
+.mobile-bottom-nav__item:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.mobile-bottom-nav__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mobile-bottom-nav__item.is-active {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.mobile-bottom-nav__item.is-active .mobile-bottom-nav__icon {
+  color: var(--accent);
+}
+
+.mobile-bottom-nav__icon,
+.mobile-bottom-nav__label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.mobile-bottom-nav__label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .shell__center {
   display: flex;
   flex-direction: column;
@@ -10637,4 +10818,1435 @@ textarea,
   font-size: 0.76rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ */
+/* Where to focus · the opportunity landscape lens                    */
+/* ------------------------------------------------------------------ */
+
+.lens__body:has(.landscape) {
+  padding: 10px 16px 16px;
+}
+
+.landscape {
+  container-type: inline-size;
+  container-name: landscape;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.landscape__topline,
+.landscape__decision {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.landscape__topline .canvas-provenance,
+.landscape__topline .canvas-saved {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.3;
+}
+
+.landscape__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.landscape__views {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+.landscape__view {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 550;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.landscape__view:hover {
+  color: var(--text);
+}
+
+.landscape__view[aria-pressed="true"] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 11%, transparent);
+}
+
+html.theme-light .landscape__view[aria-pressed="true"] {
+  background: var(--bg-raised);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1), inset 0 0 0 1px var(--line);
+}
+
+.landscape__view:focus-visible,
+.landscape__action:focus-visible,
+.landscape-clear:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.landscape__view-icon {
+  display: inline-flex;
+  color: currentColor;
+  opacity: 0.82;
+}
+
+.landscape__actions {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.landscape__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+.landscape__action:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.landscape__action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.landscape__actions .share-action {
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.landscape__actions .share-action__reason {
+  max-width: 190px;
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
+.landscape-insight {
+  padding: 0;
+}
+
+.landscape-insight__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.landscape-insight__copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.landscape-insight__line {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+
+.landscape-insight__line strong {
+  margin-right: 2px;
+  color: var(--text);
+  font-size: 1.16rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.landscape-insight__bar {
+  height: 3px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  overflow: hidden;
+}
+
+.landscape-insight__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--amber);
+  transition: width var(--motion-base) var(--ease-out);
+}
+
+.landscape-insight__avg {
+  flex: none;
+  min-width: 54px;
+  text-align: right;
+}
+
+.landscape-insight__value {
+  display: block;
+  color: var(--text);
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.landscape-insight__label {
+  display: block;
+  margin-top: 1px;
+  color: var(--faint);
+  font-size: 0.68rem;
+}
+
+.landscape-insight__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 4px 0 0;
+  color: var(--faint);
+  font-size: 0.68rem;
+  line-height: 1.3;
+}
+
+.landscape-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.landscape-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+  color: var(--faint);
+  transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+}
+
+.landscape-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.landscape-search:has(.landscape-search__input:disabled) {
+  opacity: 0.55;
+}
+
+.landscape-search__input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.78rem;
+}
+
+.landscape-search__input::placeholder {
+  color: var(--faint);
+  opacity: 0.9;
+}
+
+.landscape-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.landscape-filter {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 550;
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+.landscape-filter:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+
+.landscape-filter__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.landscape-filter:has(.landscape-filter__input:checked),
+.landscape-filter--select[data-active="true"],
+.landscape-stage-pill[aria-pressed="true"] {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.landscape-filter:has(.landscape-filter__input:focus-visible),
+.landscape-filter:has(.landscape-filter__select:focus-visible),
+.landscape-stage-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.landscape-filter:has(.landscape-filter__input:disabled),
+.landscape-filter:has(.landscape-filter__select:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.landscape-filter:has(.landscape-filter__input:disabled) .landscape-filter__input,
+.landscape-filter:has(.landscape-filter__select:disabled) .landscape-filter__select {
+  cursor: not-allowed;
+}
+
+.landscape-filter--select {
+  padding: 0 7px;
+}
+
+.landscape-filter__select {
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+}
+
+.landscape-filter__select option {
+  background: var(--bg-raised);
+  color: var(--text);
+}
+
+.landscape-clear {
+  height: 28px;
+  padding: 0 8px;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--faint);
+  font-family: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.landscape-clear:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.landscape-stage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.landscape-stage-bar__label,
+.landscape-pager__meta {
+  color: var(--faint);
+  font-size: 0.72rem;
+}
+
+.landscape-stage-pill {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+.landscape-stage-pill:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+
+.landscape-stage-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.landscape-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.landscape-figure {
+  width: 100%;
+  max-width: 360px;
+  margin-inline: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background:
+    radial-gradient(
+      120% 90% at 0% 0%,
+      color-mix(in srgb, var(--amber) 8%, transparent),
+      transparent 55%
+    ),
+    color-mix(in srgb, var(--text) 2%, transparent);
+}
+
+.landscape-figure__caption {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
+  margin-bottom: 2px;
+  color: var(--faint);
+  font-size: 0.66rem;
+  line-height: 1.3;
+}
+
+.landscape-legend {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.landscape-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.landscape-legend__dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.landscape-legend__dot--underserved {
+  background: var(--amber);
+}
+
+.landscape-legend__dot--served {
+  background: var(--accent);
+}
+
+.landscape-figure__axes {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.opportunity-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.opportunity-matrix__plot {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 500 / 360;
+  min-height: 0;
+}
+
+.opportunity-matrix__plot {
+  max-width: 292px;
+  margin-inline: auto;
+}
+
+@container landscape (min-width: 620px) {
+  .opportunity-matrix {
+    display: grid;
+    grid-template-columns: minmax(300px, 330px) minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+  }
+
+  .landscape-figure {
+    max-width: none;
+    margin-inline: 0;
+  }
+}
+
+@container landscape (min-width: 700px) {
+  .landscape__topline {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px 12px;
+  }
+
+  .landscape__topline .landscape__toolbar {
+    flex: 1 1 320px;
+  }
+
+  .landscape__topline .canvas-provenance,
+  .landscape__topline .canvas-saved {
+    flex: 0 1 auto;
+    margin-left: auto;
+    text-align: right;
+  }
+
+  .landscape__decision {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: 16px;
+  }
+
+  .landscape__decision:has(> .landscape-insight):has(> .landscape-controls) {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  }
+}
+
+.landscape-chart {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.landscape-plot__field {
+  fill: color-mix(in srgb, var(--text) 2%, transparent);
+  stroke: var(--line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.landscape-plot__grid {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  opacity: 0.55;
+  vector-effect: non-scaling-stroke;
+}
+
+.landscape-plot__zone {
+  fill: color-mix(in srgb, var(--amber) 12%, transparent);
+  stroke: color-mix(in srgb, var(--amber) 30%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.landscape-plot__boundary {
+  stroke: color-mix(in srgb, var(--amber) 62%, var(--line-strong));
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.landscape-point__ring {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 1.5;
+  opacity: 0.38;
+  vector-effect: non-scaling-stroke;
+}
+
+.landscape-point__ring--served {
+  stroke: var(--accent);
+  opacity: 0.28;
+}
+
+.landscape-point__ring.is-active {
+  stroke-width: 2;
+  opacity: 0.6;
+}
+
+.landscape-point__ring.is-highlighted {
+  stroke: var(--text);
+  opacity: 0.9;
+}
+
+.landscape-point__dot {
+  stroke: var(--bg-raised);
+  stroke-width: 2;
+  transition: fill var(--motion-fast) ease;
+}
+
+.landscape-point__dot--underserved {
+  fill: var(--amber);
+}
+
+.landscape-point__dot--served {
+  fill: var(--accent);
+}
+
+.landscape-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: var(--faint);
+  font-size: 0.72rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.landscape-ticks__x {
+  position: absolute;
+  bottom: 2%;
+  transform: translateX(-50%);
+}
+
+.landscape-ticks__y {
+  position: absolute;
+  left: 0;
+  width: 6%;
+  transform: translateY(-50%);
+  text-align: right;
+}
+
+.landscape-point-label {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(150px, calc(56% - 4px));
+  padding: 3px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+  color: var(--text);
+  font-size: 0.72rem;
+  line-height: 1.25;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 13px));
+}
+
+.landscape-point-label__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.landscape-point-label__score {
+  flex: none;
+  color: var(--accent);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.landscape-point-label[data-underserved="true"] .landscape-point-label__score {
+  color: var(--amber);
+}
+
+.landscape-point-label[data-side="start"] {
+  transform: translate(0, calc(-100% - 13px));
+}
+
+.landscape-point-label[data-side="end"] {
+  transform: translate(-100%, calc(-100% - 13px));
+}
+
+.landscape-point-label[data-vertical="below"] {
+  transform: translate(-50%, 15px);
+}
+
+.landscape-point-label[data-vertical="below"][data-side="start"] {
+  transform: translate(0, 15px);
+}
+
+.landscape-point-label[data-vertical="below"][data-side="end"] {
+  transform: translate(-100%, 15px);
+}
+
+.matrix-node {
+  position: absolute;
+  z-index: 2;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+
+.matrix-node:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.matrix-node:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.matrix-node--selected {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 24%, transparent);
+}
+
+.matrix-node--highlighted {
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.landscape-plot-empty {
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  padding: 24px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.landscape-plot-empty p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.landscape-figure__cap {
+  margin: 10px 0 0;
+  color: var(--faint);
+  font-size: 0.75rem;
+}
+
+.landscape-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.landscape-detail__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.landscape-detail__eyebrow {
+  margin: 0;
+  color: var(--faint);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.landscape-detail__hint {
+  color: var(--faint);
+  font-size: 0.72rem;
+}
+
+.landscape-detail .card {
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--text) 2%, transparent);
+}
+
+.landscape-detail .card--hot {
+  background: color-mix(in srgb, var(--amber) 5%, transparent);
+}
+
+.landscape-detail .card__head {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.landscape-detail .card__id {
+  order: 2;
+  max-width: 27%;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 0.66rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.landscape-detail .detail-block {
+  margin-bottom: 10px;
+}
+
+.landscape-detail .detail-block__eyebrow {
+  margin-bottom: 4px;
+  font-size: 0.64rem;
+}
+
+.landscape-detail .card__statement {
+  margin: 0;
+}
+
+.landscape-detail .card__meta {
+  margin-bottom: 4px;
+}
+
+.landscape-detail .card__actions {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.landscape-detail__empty {
+  padding: 22px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.landscape-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.landscape-cards .detail-block {
+  margin-bottom: 0;
+}
+
+.landscape-cards .detail-block__eyebrow {
+  display: none;
+}
+
+.landscape-cards .card__statement {
+  margin: 6px 0 8px;
+}
+
+.landscape-cards .card__actions {
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.landscape-table {
+  container-type: inline-size;
+  container-name: landscape-table;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 2%, transparent);
+  overflow-x: auto;
+}
+
+.landscape-table table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.landscape-table th {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--faint);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.landscape-table td {
+  padding: 9px 10px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+
+.landscape-table .landscape-table__num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.landscape-table__row {
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  cursor: pointer;
+  transition: background var(--motion-fast) ease;
+}
+
+.landscape-table__row:last-child {
+  border-bottom: 0;
+}
+
+.landscape-table__row:hover {
+  background: var(--surface-hover);
+}
+
+.landscape-table__row[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.landscape-table__row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.landscape-table td.landscape-table__statement {
+  color: var(--text);
+  min-width: 120px;
+  line-height: 1.35;
+}
+
+.landscape-table td.landscape-table__score {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.landscape-table td.landscape-table__score.is-underserved {
+  color: var(--amber);
+}
+
+.landscape-table__muted {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.landscape-table__status {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.landscape-table__status.is-underserved {
+  background: color-mix(in srgb, var(--amber) 15%, transparent);
+  color: var(--amber);
+}
+
+.landscape-table__status.is-served {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.landscape-table__status.is-unscored {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--muted);
+}
+
+.landscape-table__advisory {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amber) 16%, transparent);
+  color: var(--amber);
+  font-size: 0.66rem;
+  font-weight: 650;
+}
+
+.landscape-table__compact-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 3px;
+  color: var(--faint);
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
+.landscape-table__compact-meta .landscape-table__advisory {
+  margin-left: 0;
+}
+
+.landscape-table__compact-advisory {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.card__advisory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+
+.card__advisory .landscape-table__advisory {
+  margin-left: 0;
+}
+
+.landscape-table__col--ratings,
+.landscape-table__col--band,
+.landscape-table__col--sample,
+.landscape-table__col--sources,
+.landscape-table__col--backed,
+.landscape-table__col--advances {
+  display: none;
+}
+
+@container landscape-table (max-width: 420px) {
+  .landscape-table th,
+  .landscape-table td {
+    padding: 8px;
+  }
+
+  .landscape-table__statement {
+    min-width: 0;
+    font-size: 0.76rem;
+  }
+
+  .landscape-table__status {
+    padding: 0 6px;
+  }
+}
+
+@container landscape-table (min-width: 520px) {
+  .landscape-table__col--ratings {
+    display: table-cell;
+  }
+}
+
+@container landscape-table (min-width: 640px) {
+  .landscape-table__compact-meta {
+    display: none;
+  }
+
+  .landscape-table__col--sample,
+  .landscape-table__col--backed {
+    display: table-cell;
+  }
+}
+
+@container landscape-table (min-width: 760px) {
+  .landscape-table__col--band,
+  .landscape-table__col--sources {
+    display: table-cell;
+  }
+}
+
+@container landscape-table (min-width: 960px) {
+  .landscape-table__col--advances {
+    display: table-cell;
+  }
+}
+
+.landscape-no-results {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 18px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  text-align: center;
+}
+
+.landscape-no-results p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.landscape-unplotted {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.landscape-unplotted .caption {
+  margin: 0;
+}
+
+.landscape-unplotted__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landscape-unplotted__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 2%, transparent);
+}
+
+.landscape-unplotted__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.landscape-unplotted__statement {
+  color: var(--text);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.landscape-unplotted__missing {
+  color: var(--faint);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.landscape-score-action {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.landscape-score-action:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.landscape-score-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.landscape-theses {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.landscape-theses .caption {
+  margin: 0;
+}
+
+.landscape-theses__list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.studio-empty__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin: 0 auto 10px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--accent);
+}
+
+/* ------------------------------------------------------------------ */
+/* Micro-delight: tactile presses, hover lifts, and small rewards      */
+/* ------------------------------------------------------------------ */
+/* Every duration is a motion token, so reduced motion collapses the
+   whole set with the rest of the scale. Finite only: no new loops. */
+.button {
+  transition:
+    background var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) ease;
+}
+
+.quiet-action {
+  transition:
+    background var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.icon-button {
+  transition:
+    background var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.banner__action,
+.banner__dismiss {
+  transition:
+    background var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.chip {
+  transition:
+    color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    background var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.rail__chip {
+  transition:
+    color var(--motion-fast) ease,
+    background var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    transform var(--motion-base) var(--ease-spring);
+}
+
+.profile-segmented__btn {
+  transition:
+    background var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-spring);
+}
+
+.profile-popover__action {
+  transition:
+    background var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.views-menu__trigger {
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+/* A press answers back: a small settle, never a jump. */
+.button:active:not(:disabled),
+.quiet-action:active:not(:disabled),
+.icon-button:active:not(:disabled),
+.banner__action:active,
+.banner__dismiss:active,
+.chip:active,
+.profile-segmented__btn:active,
+.profile-popover__action:active:not(:disabled),
+.views-menu__trigger:active {
+  transform: translateY(1px) scale(0.97);
+}
+
+/* The send button launches on hover and squishes on press. */
+.composer__send {
+  transition:
+    opacity var(--motion-fast) ease,
+    transform var(--motion-base) var(--ease-spring),
+    box-shadow var(--motion-base) var(--ease-out);
+}
+
+.composer__send > svg {
+  transition: transform var(--motion-base) var(--ease-spring);
+}
+
+.composer__send:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.05);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.3),
+    0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.composer__send:hover:not(:disabled) > svg {
+  transform: translateY(-1px);
+}
+
+.composer__send:active:not(:disabled) {
+  transform: translateY(0) scale(0.88);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+/* A copied action gets a green check that pops and settles. */
+.quiet-action[data-copied="true"] svg {
+  animation: check-pop var(--motion-base) var(--ease-spring);
+}
+
+/* A success banner stamps its check medallion in. */
+.banner__mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--green) 18%, transparent);
+  color: var(--green);
+  animation: banner-mark-pop var(--motion-base) var(--ease-spring);
+}
+
+.banner:has(.banner__mark) .banner__text {
+  flex: 1;
+}
+
+/* A busy dot breathes twice, then rests; a ready dot arrives with a pop. */
+.status-dot.is-busy {
+  animation: status-dot-breathe var(--motion-loop) var(--ease-in-out) 2;
+}
+
+.status-dot.is-ready {
+  animation: status-dot-pop var(--motion-base) var(--ease-spring);
+}
+
+/* The workbench rail: icons lift on hover and counts pop when they change. */
+.rail__chip:hover,
+.rail__chip.is-open {
+  transform: translateY(-1px);
+}
+
+.rail__chip:active {
+  transform: translateY(1px) scale(0.96);
+}
+
+.rail__icon {
+  transition:
+    transform var(--motion-base) var(--ease-spring),
+    opacity var(--motion-fast) ease;
+}
+
+.rail__chip:hover .rail__icon,
+.rail__chip.is-open .rail__icon {
+  opacity: 1;
+  transform: translateY(-1px) scale(1.1);
+}
+
+.rail__count {
+  animation: rail-count-pop var(--motion-base) var(--ease-spring);
+}
+
+/* The opportunity matrix point grows under the pointer and pops when chosen. */
+.matrix-node {
+  transition:
+    transform var(--motion-base) var(--ease-spring),
+    background var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease;
+}
+
+.matrix-node--selected {
+  transform: translate(-50%, -50%) scale(1.08);
+  animation: matrix-node-pop var(--motion-base) var(--ease-spring);
+}
+
+.matrix-node:hover,
+.matrix-node:focus-visible {
+  transform: translate(-50%, -50%) scale(1.12);
+}
+
+/* A chosen segment pill lifts with a spring. */
+.profile-segmented__btn:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.profile-segmented__btn:active {
+  transform: scale(0.94);
+}
+
+.profile-segmented__btn[aria-pressed="true"] {
+  animation: segmented-pop var(--motion-base) var(--ease-spring);
+}
+
+@keyframes check-pop {
+  0% { transform: scale(0.6) rotate(-12deg); }
+  60% { transform: scale(1.18) rotate(4deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes banner-mark-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  65% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes status-dot-breathe {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 3px rgba(139, 140, 248, 0.16); }
+  50% { transform: scale(1.35); box-shadow: 0 0 0 6px rgba(139, 140, 248, 0.05); }
+}
+
+@keyframes status-dot-pop {
+  0% { transform: scale(0.4); }
+  65% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+
+@keyframes rail-count-pop {
+  0% { transform: scale(0.82); }
+  60% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+
+@keyframes matrix-node-pop {
+  0% { transform: translate(-50%, -50%) scale(1); }
+  55% { transform: translate(-50%, -50%) scale(1.2); }
+  100% { transform: translate(-50%, -50%) scale(1.08); }
+}
+
+@keyframes segmented-pop {
+  0% { transform: scale(0.95); }
+  60% { transform: scale(1.03); }
+  100% { transform: scale(1); }
 }

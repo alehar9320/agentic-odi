@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { LOCAL_BOARD_NOTE } from "../../lib/canvasProvenance";
+import { LOCAL_BOARD_NOTE, isSimulatedCanvas } from "../../lib/canvasProvenance";
 import { HELP_TEXT, type StudioCommand } from "../../lib/commands";
 import {
   INTRO_TURNS,
@@ -23,10 +23,12 @@ import {
   type IntroField,
 } from "../../lib/intro";
 import { isSavePhrase } from "../../lib/setup";
-import { starterReferenceById } from "../../lib/starterReferences";
+import { canLoadStarterCanvas, starterCanvasFor } from "../../lib/starterCanvases";
+import { starterReferenceById, type StarterReference } from "../../lib/starterReferences";
+import { isStarterRecordId } from "../../onboarding/sampleCleanup";
 import { useStudio } from "../../state/StudioContext";
 import { addPaletteRecent } from "../../lib/paletteRecents";
-import type { StudioBrief, WorkspacePanelId } from "../../types";
+import type { StarterReferenceMeta, StudioBrief, WorkspacePanelId } from "../../types";
 import { Composer } from "../chat/Composer";
 import { Markdown } from "../chat/Markdown";
 import { SparkIcon } from "../icons";
@@ -56,6 +58,16 @@ function phaseOf(draft: IntroDraft): TurnState {
   return draft.turn >= SUMMARY_INDEX
     ? { kind: "summary" }
     : { kind: "question", index: draft.turn };
+}
+
+function toStarterReferenceMeta(reference: StarterReference): StarterReferenceMeta {
+  return {
+    id: reference.id,
+    title: reference.title,
+    source_label: reference.source.label,
+    source_url: reference.source.url,
+    batch: reference.source.batch,
+  };
 }
 
 export interface IntroSummaryProps {
@@ -195,14 +207,32 @@ export function IntroConversation() {
   } = useStudio();
 
   const editing = Boolean(brief);
-  const starterReference = editing ? null : starterReferenceById(pendingStarterReferenceId);
+  const pendingStarterReference = editing
+    ? null
+    : starterReferenceById(pendingStarterReferenceId);
   const [draft, setDraft] = useState<IntroDraft>(() => {
     if (brief) {
       return draftFromBrief(brief);
     }
     migrateLegacyDraft();
-    return loadIntroDraft();
+    const loaded = loadIntroDraft();
+    if (pendingStarterReference) {
+      return {
+        ...loaded,
+        starter_reference: toStarterReferenceMeta(pendingStarterReference),
+      };
+    }
+    return loaded;
   });
+  const effectiveDraft: IntroDraft =
+    !editing &&
+    pendingStarterReference &&
+    draft.starter_reference?.id !== pendingStarterReference.id
+      ? { ...draft, starter_reference: toStarterReferenceMeta(pendingStarterReference) }
+      : draft;
+  const starterReference = editing
+    ? null
+    : (pendingStarterReference ?? starterReferenceById(effectiveDraft.starter_reference?.id));
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -211,16 +241,35 @@ export function IntroConversation() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  const phase = phaseOf(draft);
+  const phase = phaseOf(effectiveDraft);
   const current = phase.kind === "question" ? INTRO_TURNS[phase.index] : null;
-  const team = deriveTeam(draft.answers.role);
+  const team = deriveTeam(effectiveDraft.answers.role);
+
+  useEffect(() => {
+    if (editing || !pendingStarterReference) {
+      return;
+    }
+    const existing = loadIntroDraft();
+    const meta = toStarterReferenceMeta(pendingStarterReference);
+    if (existing.starter_reference?.id !== meta.id) {
+      saveIntroDraft({ ...existing, starter_reference: meta });
+    }
+  }, [editing, pendingStarterReference]);
 
   useEffect(() => {
     const element = scrollRef.current;
     if (element) {
       element.scrollTop = element.scrollHeight;
     }
-  }, [draft.turn, editingRow, notice]);
+  }, [effectiveDraft.turn, editingRow, notice]);
+
+  function leaveSetup() {
+    if (!editing && !hasIntroAnswers(effectiveDraft.answers)) {
+      clearPendingStarterReference();
+      clearIntroDraft();
+    }
+    closeSetup();
+  }
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -233,11 +282,15 @@ export function IntroConversation() {
         setEditingRow(null);
         return;
       }
+      if (!editing && !hasIntroAnswers(effectiveDraft.answers)) {
+        clearPendingStarterReference();
+        clearIntroDraft();
+      }
       closeSetup();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [closeSetup, editingRow]);
+  }, [clearPendingStarterReference, closeSetup, editing, editingRow, effectiveDraft.answers]);
 
   function applyDraft(next: IntroDraft) {
     setDraft(next);
@@ -247,16 +300,16 @@ export function IntroConversation() {
   }
 
   function advance(answer?: { field: IntroField; value: string; quote: string }) {
-    const nextTurn = Math.min(draft.turn + 1, SUMMARY_INDEX);
+    const nextTurn = Math.min(effectiveDraft.turn + 1, SUMMARY_INDEX);
     applyDraft(
       answer
         ? {
-            ...draft,
+            ...effectiveDraft,
             turn: nextTurn,
-            answers: { ...draft.answers, [answer.field]: answer.value },
-            quotes: { ...draft.quotes, [answer.field]: answer.quote },
+            answers: { ...effectiveDraft.answers, [answer.field]: answer.value },
+            quotes: { ...effectiveDraft.quotes, [answer.field]: answer.quote },
           }
-        : { ...draft, turn: nextTurn },
+        : { ...effectiveDraft, turn: nextTurn },
     );
     setNotice(null);
   }
@@ -280,7 +333,7 @@ export function IntroConversation() {
         return;
       }
       // Anything else belongs in the conversation, not in the summary.
-      closeSetup();
+      leaveSetup();
       void sendMessage(text);
       return;
     }
@@ -289,7 +342,7 @@ export function IntroConversation() {
       return;
     }
     if (isExploreReply(text)) {
-      closeSetup();
+      leaveSetup();
       return;
     }
     if (isSkipReply(text)) {
@@ -299,7 +352,7 @@ export function IntroConversation() {
     // A question is a turn in the conversation, not an answer that would make
     // the brief wrong. Narrow on purpose: an answer is never rejected.
     if (QUESTION_REPLY.test(text)) {
-      closeSetup();
+      leaveSetup();
       void sendMessage(text);
       return;
     }
@@ -315,7 +368,7 @@ export function IntroConversation() {
         ? introReflection(previous.id)
         : "No problem — we can come back to that."
       : "";
-    const defaults = proposeDefaults(draft.answers);
+    const defaults = proposeDefaults(effectiveDraft.answers);
     const proposals: string[] = [];
     if (turn.id === "win" && defaults.customerLabel) {
       proposals.push(`I'll call them **${defaults.customerLabel}** — say if that's wrong.`);
@@ -333,7 +386,7 @@ export function IntroConversation() {
 
   function beginRow(field: IntroField) {
     setEditingRow(field);
-    setRowValue(draft.answers[field] ?? "");
+    setRowValue(effectiveDraft.answers[field] ?? "");
   }
 
   function commitRow() {
@@ -342,8 +395,8 @@ export function IntroConversation() {
     }
     const field = editingRow;
     const text = rowValue.trim();
-    const answers = { ...draft.answers };
-    const quotes = { ...draft.quotes };
+    const answers = { ...effectiveDraft.answers };
+    const quotes = { ...effectiveDraft.quotes };
     if (text) {
       const parsed = parseIntroReply(field, text);
       answers[field] = parsed.value;
@@ -352,7 +405,7 @@ export function IntroConversation() {
       delete answers[field];
       delete quotes[field];
     }
-    applyDraft({ ...draft, answers, quotes });
+    applyDraft({ ...effectiveDraft, answers, quotes });
     setEditingRow(null);
   }
 
@@ -360,13 +413,24 @@ export function IntroConversation() {
     if (busy) {
       return;
     }
-    if (!hasIntroAnswers(draft.answers)) {
-      closeSetup();
+    const savedStarterReference = editing
+      ? brief?.starter_reference
+      : pendingStarterReference
+        ? toStarterReferenceMeta(pendingStarterReference)
+        : effectiveDraft.starter_reference;
+    const effectiveStarter = savedStarterReference
+      ? starterReferenceById(savedStarterReference.id)
+      : null;
+    const answers = hasIntroAnswers(effectiveDraft.answers)
+      ? effectiveDraft.answers
+      : (effectiveStarter?.introAnswers ?? effectiveDraft.answers);
+    if (!hasIntroAnswers(answers)) {
+      leaveSetup();
       return;
     }
     setBusy(true);
 
-    const fields = briefFromAnswers(draft.answers);
+    const fields = briefFromAnswers(answers);
     const context: StudioBrief = {
       product_name: fields.product_name,
       product_url: brief?.product_url,
@@ -376,47 +440,55 @@ export function IntroConversation() {
       role: fields.role,
       team: fields.team,
       evidence_at_hand: fields.evidence_at_hand,
-      v2mom: draft.note ? { ...brief?.v2mom, vision: draft.note } : brief?.v2mom,
+      v2mom: effectiveDraft.note ? { ...brief?.v2mom, vision: effectiveDraft.note } : brief?.v2mom,
     };
+    const starterCanvas = savedStarterReference
+      ? starterCanvasFor(savedStarterReference.id)
+      : null;
+    const loadsStarterCanvas = Boolean(starterCanvas && canLoadStarterCanvas(canvas));
     const jobName = context.job_statement || context.product_name;
     const description = [context.target_user, context.core_problem]
       .filter(Boolean)
       .join(" — ");
-    let jobId = brief?.job_id ?? canvas?.jobs.find((job) => job.name === jobName)?.id ?? null;
-    if (jobName && jobId) {
-      // A job write that fails must not cost the person their context: the
-      // brief is saved either way.
-      try {
-        await updateJob(jobId, { name: jobName, description: description || undefined });
-      } catch {
-        /* keep the existing job id */
-      }
-    } else if (jobName) {
-      try {
-        jobId = await createJob({ name: jobName, description: description || undefined });
-      } catch {
+    let jobId: string | null;
+    if (loadsStarterCanvas) {
+      jobId = starterCanvas?.jobs[0]?.id ?? null;
+    } else if (savedStarterReference) {
+      // A live canvas already holds user-created jobs; never overwrite or mutate it.
+      jobId = brief?.job_id ?? null;
+    } else {
+      const nonStarterJobs = isSimulatedCanvas(canvas) ? [] : (canvas?.jobs ?? []);
+      const candidateJobId =
+        brief?.job_id ?? nonStarterJobs.find((job) => job.name === jobName)?.id ?? null;
+      jobId =
+        candidateJobId &&
+        !isStarterRecordId(candidateJobId) &&
+        nonStarterJobs.some((job) => job.id === candidateJobId)
+          ? candidateJobId
+          : null;
+      if (jobName && jobId) {
+        // A job write that fails must not cost the person their context: the
+        // brief is saved either way.
+        try {
+          await updateJob(jobId, { name: jobName, description: description || undefined });
+        } catch {
+          /* keep the existing job id */
+        }
+      } else if (jobName) {
+        try {
+          jobId = await createJob({ name: jobName, description: description || undefined });
+        } catch {
+          jobId = null;
+        }
+      } else {
         jobId = null;
       }
-    } else {
-      jobId = null;
     }
 
     saveBrief({
       ...context,
       job_id: jobId ?? undefined,
-      ...(starterReference
-        ? {
-            starter_reference: {
-              id: starterReference.id,
-              title: starterReference.title,
-              source_label: starterReference.source.label,
-              source_url: starterReference.source.url,
-              batch: starterReference.source.batch,
-            },
-          }
-        : brief?.starter_reference
-          ? { starter_reference: brief.starter_reference }
-          : {}),
+      ...(savedStarterReference ? { starter_reference: savedStarterReference } : {}),
     });
     clearPendingStarterReference();
     clearIntroDraft();
@@ -427,9 +499,11 @@ export function IntroConversation() {
       "success",
       editing
         ? "Context updated — I will use it from here."
-        : boardStoredLocally
-          ? `Context saved. ${LOCAL_BOARD_NOTE} Every reply now starts from what you told me.`
-          : "Context saved. Every reply now starts from what you told me.",
+        : loadsStarterCanvas && savedStarterReference
+          ? `Starter canvas loaded for ${savedStarterReference.title}. Sample data — never counted in a decision brief.`
+          : boardStoredLocally
+            ? `Context saved. ${LOCAL_BOARD_NOTE} Every reply now starts from what you told me.`
+            : "Context saved. Every reply now starts from what you told me.",
     );
   }
 
@@ -452,7 +526,7 @@ export function IntroConversation() {
       return;
     }
     if (command.id === "new" || command.id === "home") {
-      closeSetup();
+      leaveSetup();
       return;
     }
     if (command.id === "status") {
@@ -473,8 +547,8 @@ export function IntroConversation() {
       ? "Say “looks like me”, or change a line"
       : "In your own words…";
 
-  const history = INTRO_TURNS.slice(0, draft.turn).flatMap((turn) => {
-    const answer = draft.answers[turn.id];
+  const history = INTRO_TURNS.slice(0, effectiveDraft.turn).flatMap((turn) => {
+    const answer = effectiveDraft.answers[turn.id];
     return [
       <AssistantTurn content={`**${turn.question}**`} key={`${turn.id}-question`} />,
       <article className="message message--user" key={`${turn.id}-answer`}>
@@ -490,7 +564,7 @@ export function IntroConversation() {
           {progress}
           {llmHealth.healthy === false ? " · model offline, the introduction still works" : ""}
         </span>
-        <button type="button" className="quiet-action" onClick={closeSetup}>
+        <button type="button" className="quiet-action" onClick={leaveSetup}>
           {editing ? "Back to conversation" : "Explore on my own"}
         </button>
       </div>
@@ -511,7 +585,7 @@ export function IntroConversation() {
           ) : null}
           <div className="setup__turns" role="log" aria-live="polite">
             {history}
-            {current ? <AssistantTurn content={questionContent(draft.turn)} /> : null}
+            {current ? <AssistantTurn content={questionContent(effectiveDraft.turn)} /> : null}
             {notice ? <AssistantTurn content={notice} /> : null}
           </div>
 
@@ -528,9 +602,9 @@ export function IntroConversation() {
             </div>
           ) : (
             <IntroSummary
-              answers={draft.answers}
+              answers={effectiveDraft.answers}
               team={team}
-              note={draft.note}
+              note={effectiveDraft.note}
               editing={editingRow}
               editValue={rowValue}
               busy={busy}

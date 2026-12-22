@@ -6,6 +6,8 @@ import type {
   DrainLease,
   InterviewDraft,
   OutboxRecord,
+  StoredAlternative,
+  StoredAlternativeLink,
   StoredConversation,
   StoredEvidence,
   StoredJob,
@@ -95,6 +97,17 @@ export interface StudioDb extends DBSchema {
     key: string;
     value: StoredNotice;
     indexes: { "by-at": string };
+  };
+  alternatives: {
+    key: string;
+    value: StoredAlternative;
+    indexes: { "by-job": string; "by-seq": number };
+  };
+  alternative_links: {
+    key: [string, string];
+    value: StoredAlternativeLink;
+    indexes: { "by-outcome": string; "by-alternative": string; "by-seq": number };
+  };
   };
 }
 
@@ -209,6 +222,18 @@ export const MIGRATIONS: Record<number, Migration> = {
     // so history reads render newest-first without a full scan.
     const notices = db.createObjectStore("notices", { keyPath: "id" });
     notices.createIndex("by-at", "at");
+    // "What do customers use today?" (#1289) needs its own stores: alternatives
+    // are a job-level inventory, and a link rates one alternative against one
+    // outcome. The compound key makes a second link for the same pair an update.
+    const alternatives = db.createObjectStore("alternatives", { keyPath: "id" });
+    alternatives.createIndex("by-job", "job_id");
+    alternatives.createIndex("by-seq", "seq");
+    const links = db.createObjectStore("alternative_links", {
+      keyPath: ["outcome_id", "alternative_id"],
+    });
+    links.createIndex("by-outcome", "outcome_id");
+    links.createIndex("by-alternative", "alternative_id");
+    links.createIndex("by-seq", "seq");
   },
 };
 

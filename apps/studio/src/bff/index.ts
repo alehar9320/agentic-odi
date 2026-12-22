@@ -3,9 +3,10 @@ import { newId, nowIso } from "./id";
 import type { CanvasData, ChangelogData, Evidence, Job, Observation, Outcome, Step } from "../types";
 import type { LocalStore, OutboxEntity, OutboxKind, OutboxRecord, StoredNotice } from "./store/types";
 import { authHeaders } from "../api/studioApi";
-import type { WorkspaceSnapshot } from "./store/types";
+import { assertWorkspaceSnapshotShape, type WorkspaceSnapshot } from "./store/types";
 import { openLocalStore } from "./store/openStore";
 import { LocalDataService } from "./data/localDataService";
+import { LocalAlternativesService } from "./data/localAlternativesService";
 import { LocalMemoryService } from "./memory/localMemoryService";
 import { ChatOrchestrator } from "./chat/orchestrator";
 import { CapabilityRegistry, capabilityRegistry } from "./capabilities/registry";
@@ -23,6 +24,7 @@ interface QueuedWriteInput {
 export class StudioBff {
   readonly store: LocalStore;
   readonly data: LocalDataService;
+  readonly alternatives: LocalAlternativesService;
   readonly memory: LocalMemoryService;
   readonly chat: ChatOrchestrator;
   readonly capabilities: CapabilityRegistry;
@@ -30,6 +32,7 @@ export class StudioBff {
   constructor(store: LocalStore) {
     this.store = store;
     this.data = new LocalDataService(store);
+    this.alternatives = new LocalAlternativesService(store);
     this.memory = new LocalMemoryService(store);
     this.chat = new ChatOrchestrator(store, this.data, this.memory);
     this.capabilities = capabilityRegistry;
@@ -83,21 +86,28 @@ export class StudioBff {
     return this.store.clearNotices();
   }
 
-  private async enqueue(input: QueuedWriteInput): Promise<OutboxRecord> {
-    const record: OutboxRecord = {
+  private buildOutboxRecord(
+    input: QueuedWriteInput,
+    dependsOn: string[] = [],
+  ): OutboxRecord {
+    return {
       id: newId(),
       kind: input.kind,
       entity: input.entity,
       local_id: input.local_id,
       server_id: null,
       payload: input.payload,
-      depends_on: [],
+      depends_on: dependsOn,
       state: "pending",
       attempts: 0,
       last_error: null,
       created_at: nowIso(),
       acknowledged_at: null,
     };
+  }
+
+  private async enqueue(input: QueuedWriteInput): Promise<OutboxRecord> {
+    const record = this.buildOutboxRecord(input);
     await this.store.enqueueOutbox(record);
     return record;
   }
@@ -252,6 +262,63 @@ export class StudioBff {
     return result;
   }
 
+  async promoteEvidence(
+    evidenceId: string,
+    payload: {
+      target: "job" | "outcome";
+      job_id?: string;
+      statement?: string;
+      name?: string;
+      importance?: number;
+      satisfaction?: number;
+      force?: boolean;
+    },
+  ): Promise<{ ok: boolean; result: Job | Outcome }> {
+    return this.data.promoteEvidence(evidenceId, payload, async (tx, change) => {
+      if (change.target === "job") {
+        await tx.enqueueOutbox(
+          this.buildOutboxRecord({
+            kind: "create",
+            entity: "job",
+            local_id: change.job.id,
+            payload: { name: change.job.name, description: change.job.description },
+          }),
+        );
+        return;
+      }
+      const dependsOn: string[] = [];
+      if (change.created) {
+        const outcomeRecord = this.buildOutboxRecord({
+          kind: "create",
+          entity: "outcome",
+          local_id: change.outcome.id ?? null,
+          payload: {
+            job_id: change.outcome.job_id,
+            statement: change.outcome.statement,
+            importance: change.outcome.importance,
+            satisfaction: change.outcome.satisfaction,
+            step_id: change.step_id,
+          },
+        });
+        await tx.enqueueOutbox(outcomeRecord);
+        dependsOn.push(outcomeRecord.id);
+      }
+      if (change.evidence_linked) {
+        await tx.enqueueOutbox(
+          this.buildOutboxRecord(
+            {
+              kind: "update",
+              entity: "evidence",
+              local_id: change.evidence_id,
+              payload: { outcome_id: change.outcome.id },
+            },
+            dependsOn,
+          ),
+        );
+      }
+    });
+  }
+
   /**
    * The changelog comes from the sidecar's release data. Without it there is
    * nothing honest to show, so return an empty list rather than inventing notes.
@@ -282,6 +349,19 @@ export class StudioBff {
       throw new BffError(
         "validation",
         `Unsupported workspace version ${snapshot?.version}.`,
+        { suggestion: "Export the workspace again and try importing the file unchanged." },
+      );
+    }
+    try {
+      assertWorkspaceSnapshotShape(snapshot);
+    } catch (err) {
+      throw new BffError(
+        "validation",
+        `The workspace file is not a valid version 1 workspace snapshot: ${
+          err instanceof Error
+            ? err.message.replace(/^workspace snapshot: /, "")
+            : String(err)
+        }`,
         { suggestion: "Export the workspace again and try importing the file unchanged." },
       );
     }

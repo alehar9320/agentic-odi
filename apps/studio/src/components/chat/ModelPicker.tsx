@@ -24,6 +24,9 @@ export function ModelPicker() {
 
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  // Set when a close should hand focus back to the trigger; the effect below
+  // acts on it once the menu has left the DOM.
+  const restoreFocus = useRef(false);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   // One probe per backend+key, not one per open: reopening a menu the user has
   // already seen must not hit the model server again.
@@ -117,6 +120,22 @@ export function ModelPicker() {
     optionRefs.current[active]?.focus();
   }, [open, active, options.length]);
 
+  // Focus goes back to the trigger once the menu is gone. Restoring it from the
+  // key handler races the unmount of the row that holds focus: when the row is
+  // removed the browser drops focus to the body, so the restore is lost.
+  useEffect(() => {
+    if (open || !restoreFocus.current) {
+      return;
+    }
+    restoreFocus.current = false;
+    triggerRef.current?.focus();
+  }, [open]);
+
+  function closeAndRestoreFocus() {
+    restoreFocus.current = true;
+    setOpen(false);
+  }
+
   function openMenu(position: "selected" | "last") {
     removeErrorToRetry();
     const selected = Math.max(options.indexOf(settings.model_name), 0);
@@ -136,15 +155,13 @@ export function ModelPicker() {
       saveSettings({ ...settings, model_name: model });
       setAnnouncement(`Model set to ${model}`);
     }
-    setOpen(false);
-    triggerRef.current?.focus();
+    closeAndRestoreFocus();
   }
 
   function onMenuKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
-      setOpen(false);
-      triggerRef.current?.focus();
+      closeAndRestoreFocus();
       return;
     }
     if (event.key === "Tab") {

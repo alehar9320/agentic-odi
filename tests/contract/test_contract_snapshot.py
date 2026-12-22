@@ -1298,6 +1298,12 @@ async def test_live_registry_snapshot() -> None:
                 },
                 "type": "object",
             },
+            "list_study_usage": {
+                "additionalProperties": False,
+                "properties": {"study_id": {"type": "string"}},
+                "required": ["study_id"],
+                "type": "object",
+            },
             "list_theme_rollups": {
                 "additionalProperties": False,
                 "properties": {
@@ -2837,6 +2843,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "A list of Studies. Empty until a study has been opened.",
                 "stage": None,
                 "summary": "List the studies opened for a Job.",
+            },
+            "list_study_usage": {
+                "arguments": ["study_id"],
+                "effect": "read",
+                "required": ["study_id"],
+                "returns": "The wave's recorded runs and their totals. Empty when no run reported usage; a missing total means not recorded, never zero.",
+                "stage": None,
+                "summary": "List the recorded model runs for one study wave, with their totals.",
             },
             "list_theme_rollups": {
                 "arguments": ["job_id"],
@@ -4837,12 +4851,25 @@ whether the evidence changed or the estimate did.\
             },
             "Segment": {
                 "$defs": {
+                    "SegmentBasis": {
+                        "description": """\
+What a segment rests on (#475): a shared job step, or linked evidence.
+
+``job_step_inference`` means outcomes were grouped by the step they
+attach to — a hypothesis to investigate, not an observed market.
+``research_evidence`` means every outcome in the group is supported
+by a stored Evidence row and the people were supplied, not derived.\
+""",
+                        "enum": ["job_step_inference", "research_evidence"],
+                        "title": "SegmentBasis",
+                        "type": "string",
+                    },
                     "SegmentVerdict": {
                         "description": "Stage 5's verdict on a group of people, computed from their outcomes.",
                         "enum": ["appropriately_served", "overserved", "underserved"],
                         "title": "SegmentVerdict",
                         "type": "string",
-                    }
+                    },
                 },
                 "description": """\
 A group of people plus the functional job they are trying to do.
@@ -4853,6 +4880,11 @@ an outcome in the group has no score, because a segment cannot be classified
 from partial evidence. No demographic attribute appears here by design.\
 """,
                 "properties": {
+                    "basis": {
+                        "$ref": "#/$defs/SegmentBasis",
+                        "default": "job_step_inference",
+                        "description": "What the group rests on (#475): evidence-linked outcomes, or a job-step pattern that is a hypothesis until researched",
+                    },
                     "computed_at_event_id": {
                         "anyOf": [{"type": "integer"}, {"type": "null"}],
                         "default": None,
@@ -4995,12 +5027,25 @@ from partial evidence. No demographic attribute appears here by design.\
             },
             "Strategy": {
                 "$defs": {
+                    "SegmentBasis": {
+                        "description": """\
+What a segment rests on (#475): a shared job step, or linked evidence.
+
+``job_step_inference`` means outcomes were grouped by the step they
+attach to — a hypothesis to investigate, not an observed market.
+``research_evidence`` means every outcome in the group is supported
+by a stored Evidence row and the people were supplied, not derived.\
+""",
+                        "enum": ["job_step_inference", "research_evidence"],
+                        "title": "SegmentBasis",
+                        "type": "string",
+                    },
                     "StrategyKind": {
                         "description": "Stage 6's three strategic paths.",
                         "enum": ["differentiated", "disruptive", "new_market"],
                         "title": "StrategyKind",
                         "type": "string",
-                    }
+                    },
                 },
                 "description": """\
 One recommended innovation path, with the paths it beat recorded.
@@ -5009,6 +5054,11 @@ A strategy without its rejections is a conclusion, not a recommendation, so
 ``rejected`` carries one entry for every kind that was not chosen.\
 """,
                 "properties": {
+                    "basis": {
+                        "$ref": "#/$defs/SegmentBasis",
+                        "default": "job_step_inference",
+                        "description": "The chosen segment's basis (#475); inference for an orphan-driven bet",
+                    },
                     "bets": {
                         "description": "The proposed moves",
                         "items": {"type": "string"},
@@ -5121,6 +5171,68 @@ and only if the study is closed.\
                 },
                 "required": ["job_id", "name", "wave"],
                 "title": "Study",
+                "type": "object",
+            },
+            "StudyUsage": {
+                "description": """\
+One completed model run recorded against a study wave.
+
+Every field the provider did not report stays ``None`` and renders as
+"Not recorded": nothing is inferred and no cost is computed. Usage is
+append-only, and a turn carries one record per ``turn_id`` so a retry of
+the same stream cannot double-count it.\
+""",
+                "properties": {
+                    "created_at": {
+                        "description": "When the record was written",
+                        "format": "date-time",
+                        "title": "Created At",
+                        "type": "string",
+                    },
+                    "duration_ms": {
+                        "anyOf": [{"minimum": 0, "type": "integer"}, {"type": "null"}],
+                        "default": None,
+                        "description": "Measured wall-clock time for the run, in milliseconds",
+                        "title": "Duration Ms",
+                    },
+                    "id": {"title": "Id", "type": "string"},
+                    "input_tokens": {
+                        "anyOf": [{"minimum": 0, "type": "integer"}, {"type": "null"}],
+                        "default": None,
+                        "description": "Prompt tokens the provider reported, if any",
+                        "title": "Input Tokens",
+                    },
+                    "model": {
+                        "description": "The model identifier the provider reported",
+                        "title": "Model",
+                        "type": "string",
+                    },
+                    "output_tokens": {
+                        "anyOf": [{"minimum": 0, "type": "integer"}, {"type": "null"}],
+                        "default": None,
+                        "description": "Completion tokens the provider reported, if any",
+                        "title": "Output Tokens",
+                    },
+                    "provider": {
+                        "default": "unknown",
+                        "description": "The endpoint family the run used; never guessed from a key",
+                        "title": "Provider",
+                        "type": "string",
+                    },
+                    "study_id": {
+                        "description": "The wave this run measured",
+                        "title": "Study Id",
+                        "type": "string",
+                    },
+                    "turn_id": {
+                        "anyOf": [{"type": "null"}, {"type": "string"}],
+                        "default": None,
+                        "description": "The assistant turn this run belongs to; one record per turn",
+                        "title": "Turn Id",
+                    },
+                },
+                "required": ["model", "study_id"],
+                "title": "StudyUsage",
                 "type": "object",
             },
             "SurveyInputSet": {
