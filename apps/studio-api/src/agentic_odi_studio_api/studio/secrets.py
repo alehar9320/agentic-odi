@@ -12,13 +12,11 @@ closed: the caller sees an error rather than a silently dropped key.
 from __future__ import annotations
 
 import json
-import os
-import stat
-import tempfile
-from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from agentic_odi_core.settings import write_private_json
 
 from agentic_odi_studio_api.studio.paths import profile_path
 
@@ -57,28 +55,11 @@ def _read() -> dict[str, Any]:
 def _write(payload: dict[str, Any]) -> None:
     path = secrets_path()
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        os.chmod(path.parent, stat.S_IRWXU)
-        # A unique temporary file per write so concurrent writers cannot clobber
-        # each other's key: two writers sharing one tmp pathname could install
-        # the wrong key and report success for it. The destination is replaced
-        # only after the write completes, and the temp file is removed on any
-        # failure so a partial write can never be mistaken for the store.
-        fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
-        installed = False
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as tmp:
-                tmp.write(json.dumps(payload))
-            os.chmod(tmp_name, stat.S_IRUSR | stat.S_IWUSR)
-            os.replace(tmp_name, path)
-            installed = True
-        finally:
-            # Best effort on any failure, including cancellation: the write is
-            # already being abandoned, so a cleanup that cannot unlink must not
-            # mask the original error.
-            if not installed:
-                with suppress(OSError):
-                    os.unlink(tmp_name)
+        # Core's one owner-only atomic writer: unique temp file per write (two
+        # writers sharing one tmp pathname could install the wrong key and
+        # report success for it), fsync, 0600, then replace. A failure removes
+        # the temp, so a partial write can never be mistaken for the store.
+        write_private_json(path, payload)
     except OSError as exc:
         raise SecretStoreError("The secret store is not writable.") from exc
 
