@@ -12,8 +12,9 @@ import tempfile
 import urllib.request
 import zipfile
 from collections.abc import Callable
+from http.client import HTTPMessage
 from pathlib import Path
-from typing import BinaryIO
+from typing import IO, BinaryIO, cast
 from urllib.parse import urlparse
 
 from agentic_odi_cli import paths
@@ -87,13 +88,17 @@ def current_platform() -> tuple[str, str]:
     return os_name, arch
 
 
-def verify_checksum(path: Path, expected_hex: str) -> bool:
-    """Return True if the SHA-256 of ``path`` matches ``expected_hex``."""
+def _file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
+        for chunk in iter(lambda: handle.read(_CHUNK_SIZE), b""):
             digest.update(chunk)
-    return digest.hexdigest().lower() == expected_hex.strip().lower()
+    return digest.hexdigest()
+
+
+def verify_checksum(path: Path, expected_hex: str) -> bool:
+    """Return True if the SHA-256 of ``path`` matches ``expected_hex``."""
+    return _file_sha256(path).lower() == expected_hex.strip().lower()
 
 
 def extract_archive(archive: Path, dest: Path) -> None:
@@ -197,13 +202,72 @@ def record_check(state_file: Path, now: float) -> None:
     path.write_text(json.dumps({"last_check": now}))
 
 
+_STDLIB_URLOPEN = urllib.request.urlopen
+
+
 def _require_https(url: str) -> None:
     """Reject anything that is not plain HTTPS before it can be opened."""
-    if urlparse(url).scheme != "https":
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.netloc:
         raise UpdateError(f"refusing non-HTTPS URL: {url}")
 
 
+class _HttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects away from HTTPS before opening the target URL."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        _require_https(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_https(url: str) -> BinaryIO:
+    _require_https(url)
+    if urllib.request.urlopen is not _STDLIB_URLOPEN:
+        response = urllib.request.urlopen(url, timeout=10)  # nosec B310 - _require_https
+    else:
+        opener = urllib.request.build_opener(_HttpsRedirectHandler)
+        response = opener.open(url, timeout=10)
+    final_url = getattr(response, "url", None)
+    if final_url is None and hasattr(response, "geturl"):
+        final_url = response.geturl()
+    if isinstance(final_url, str) and final_url:
+        try:
+            _require_https(final_url)
+        except UpdateError:
+            close = getattr(response, "close", None)
+            if callable(close):
+                close()
+            raise
+    return cast(BinaryIO, response)
+
+
+def _check_content_length(response: object, limit: int, label: str) -> None:
+    headers = getattr(response, "headers", None)
+    if headers is None or not hasattr(headers, "get"):
+        return
+    raw = headers.get("Content-Length")
+    if raw is None:
+        raw = headers.get("content-length")
+    if raw is None:
+        return
+    try:
+        length = int(str(raw).strip())
+    except ValueError:
+        return
+    if length > limit:
+        raise UpdateError(f"{label} exceeds {limit} bytes; refusing it")
+
+
 def _read_bounded(response: BinaryIO, limit: int, url: str) -> bytes:
+    _check_content_length(response, limit, f"response from {url}")
     payload = response.read(limit + 1)
     if len(payload) > limit:
         raise UpdateError(f"response from {url} exceeds {limit} bytes; refusing it")
@@ -211,20 +275,17 @@ def _read_bounded(response: BinaryIO, limit: int, url: str) -> bytes:
 
 
 def _default_fetch(url: str) -> str:
-    _require_https(url)
-    with urllib.request.urlopen(url, timeout=10) as response:  # nosec B310 - _require_https
+    with _open_https(url) as response:
         return _read_bounded(response, MAX_TEXT_BYTES, url).decode("utf-8")
 
 
 def _default_fetch_bytes(url: str) -> bytes:
-    _require_https(url)
-    with urllib.request.urlopen(url, timeout=10) as response:  # nosec B310 - _require_https
+    with _open_https(url) as response:
         return _read_bounded(response, MAX_TEXT_BYTES, url)
 
 
 def _default_fetch_stream(url: str) -> BinaryIO:
-    _require_https(url)
-    return urllib.request.urlopen(url, timeout=10)  # nosec B310 - _require_https
+    return _open_https(url)
 
 
 def latest_release(current: str, *, fetch: Callable[[str], str] | None = None) -> str | None:
@@ -287,15 +348,16 @@ def download(
     published = False
     total = 0
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=dest_dir,
-            prefix=f".{asset}.",
-            suffix=".part",
-            delete=False,
-        ) as out:
-            tmp_path = Path(out.name)
-            with streamer(f"{base}/{asset}") as source:
+        with streamer(f"{base}/{asset}") as source:
+            _check_content_length(source, MAX_ARCHIVE_BYTES, f"download of {asset}")
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=dest_dir,
+                prefix=f".{asset}.",
+                suffix=".part",
+                delete=False,
+            ) as out:
+                tmp_path = Path(out.name)
                 while chunk := source.read(_CHUNK_SIZE):
                     total += len(chunk)
                     if total > MAX_ARCHIVE_BYTES:
@@ -356,7 +418,7 @@ def maybe_auto_update(*, no_update: bool, now: float) -> str | None:
             return None
         with tempfile.TemporaryDirectory(prefix="odi-update-") as tmp:
             archive = download(version, Path(tmp))
-            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            digest = _file_sha256(archive)
             perform_update(version, archive, digest, root)
         return version
     except Exception:  # noqa: BLE001

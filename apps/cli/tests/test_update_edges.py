@@ -7,6 +7,8 @@ import io
 import json
 import os
 import tarfile
+import urllib.request
+from http.client import HTTPMessage
 from pathlib import Path
 
 import pytest
@@ -189,9 +191,21 @@ def test_activate_version_replaces_a_stale_symlink(tmp_path: Path) -> None:
 
 
 class _Response:
-    def __init__(self, payload: bytes) -> None:
+    def __init__(
+        self,
+        payload: bytes,
+        *,
+        headers: dict[str, str] | None = None,
+        url: str | None = None,
+    ) -> None:
         self._payload = payload
         self._offset = 0
+        self.headers = headers or {}
+        self.url = url
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
 
     def __enter__(self) -> _Response:
         return self
@@ -280,6 +294,64 @@ def test_default_fetch_refuses_an_oversized_text_body(monkeypatch) -> None:
         update._default_fetch("https://example.test/data")
     with pytest.raises(update.UpdateError, match="exceeds"):
         update._default_fetch_bytes("https://example.test/data")
+
+
+def test_default_fetch_refuses_oversized_content_length_before_reading(monkeypatch) -> None:
+    class _UnreadResponse(_Response):
+        def read(self, size: int = -1) -> bytes:
+            raise AssertionError("body should not be read when Content-Length exceeds limit")
+
+    monkeypatch.setattr(
+        update.urllib.request,
+        "urlopen",
+        lambda url, timeout: _UnreadResponse(
+            b"small",
+            headers={"Content-Length": str(update.MAX_TEXT_BYTES + 1)},
+        ),
+    )
+
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update._default_fetch("https://example.test/data")
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update._default_fetch_bytes("https://example.test/data")
+
+
+def test_https_redirect_handler_refuses_non_https_redirect() -> None:
+    handler = update._HttpsRedirectHandler()
+    req = urllib.request.Request("https://github.com/release.tar.gz")
+    with pytest.raises(update.UpdateError, match="refusing non-HTTPS URL"):
+        handler.redirect_request(
+            req,
+            io.BytesIO(),
+            302,
+            "Found",
+            HTTPMessage(),
+            "http://insecure.example.test/release.tar.gz",
+        )
+
+
+def test_https_redirect_handler_allows_https_redirect() -> None:
+    handler = update._HttpsRedirectHandler()
+    req = urllib.request.Request("https://github.com/release.tar.gz")
+    redirected = handler.redirect_request(
+        req,
+        io.BytesIO(),
+        302,
+        "Found",
+        HTTPMessage(),
+        "https://objects.githubusercontent.com/release.tar.gz",
+    )
+    assert redirected is not None
+    assert redirected.full_url == "https://objects.githubusercontent.com/release.tar.gz"
+
+
+def test_open_https_refuses_downgraded_final_response_url(monkeypatch) -> None:
+    response = _Response(b"body", url="http://insecure.example.test/data")
+    monkeypatch.setattr(update.urllib.request, "urlopen", lambda url, timeout: response)
+
+    with pytest.raises(update.UpdateError, match="refusing non-HTTPS URL"):
+        update._default_fetch("https://example.test/data")
+    assert response.closed is True
 
 
 def test_download_refuses_an_oversized_archive_stream(tmp_path: Path, monkeypatch) -> None:
@@ -417,6 +489,87 @@ def test_download_removes_the_temporary_archive_on_interrupt(tmp_path: Path) -> 
             tmp_path,
             fetch_bytes=_fetch_bytes,
             fetch_stream=lambda url: _InterruptingStream(),
+        )
+    assert dest.read_bytes() == existing
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_download_refuses_oversized_content_length_before_reading(
+    tmp_path: Path, monkeypatch
+) -> None:
+    asset = _asset("0.2.0")
+    existing = b"previous verified archive"
+    dest = tmp_path / asset
+    dest.write_bytes(existing)
+    monkeypatch.setattr(update, "MAX_ARCHIVE_BYTES", 1024)
+
+    class _UnreadStream(io.BytesIO):
+        def __init__(self) -> None:
+            super().__init__(b"x" * 2048)
+            self.headers = {"Content-Length": "1025"}
+
+        def read(self, size: int | None = -1) -> bytes:
+            raise AssertionError("stream should not be read when Content-Length exceeds limit")
+
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=lambda url: f"{'0' * 64}  {asset}\n".encode(),
+            fetch_stream=lambda url: _UnreadStream(),
+        )
+    assert dest.read_bytes() == existing
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_download_refuses_spoofed_small_content_length_on_stream_overflow(
+    tmp_path: Path, monkeypatch
+) -> None:
+    asset = _asset("0.2.0")
+    payload = b"x" * 2048
+    monkeypatch.setattr(update, "MAX_ARCHIVE_BYTES", 1024)
+
+    class _LyingStream(io.BytesIO):
+        def __init__(self) -> None:
+            super().__init__(payload)
+            self.headers = {"Content-Length": "512"}
+
+        def read(self, size: int | None = -1) -> bytes:
+            return super().read(min(size, 512) if size is not None and size >= 0 else size)
+
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=lambda url: f"{'0' * 64}  {asset}\n".encode(),
+            fetch_stream=lambda url: _LyingStream(),
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_download_removes_the_temporary_archive_on_timeout(tmp_path: Path) -> None:
+    asset = _asset("0.2.0")
+    existing = b"previous verified archive"
+    dest = tmp_path / asset
+    dest.write_bytes(existing)
+
+    class _TimeoutStream(io.BytesIO):
+        def __init__(self) -> None:
+            super().__init__(b"part")
+            self._sent = False
+
+        def read(self, size: int | None = -1) -> bytes:
+            if self._sent:
+                raise TimeoutError("read timed out")
+            self._sent = True
+            return super().read(size)
+
+    with pytest.raises(update.UpdateError, match=f"failed to fetch {asset}"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=lambda url: f"{'0' * 64}  {asset}\n".encode(),
+            fetch_stream=lambda url: _TimeoutStream(),
         )
     assert dest.read_bytes() == existing
     assert list(tmp_path.iterdir()) == [dest]
