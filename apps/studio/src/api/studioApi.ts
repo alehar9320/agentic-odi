@@ -1354,11 +1354,18 @@ export function deleteObservation(observationId: string): Promise<{ ok: boolean 
   );
 }
 
-export function clearMemory(): Promise<{ ok: boolean }> {
-  return withLocal(
+export async function clearMemory(): Promise<{ ok: boolean }> {
+  const result = await withLocal(
     () => deleteJson<{ ok: boolean }>("/api/memory"),
     async (bff) => bff.memory.clearMemory(),
   );
+  try {
+    globalThis.localStorage?.removeItem(LOCAL_BRIEF_KEY);
+    globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+  } catch {
+    /* best-effort cleanup */
+  }
+  return result;
 }
 
 /** Every thread the PM can reopen, most recently touched first. */

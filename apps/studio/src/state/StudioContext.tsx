@@ -3385,16 +3385,36 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const clearMemory = useCallback(async () => {
     try {
       await apiClearMemory();
+      openRequestIdRef.current += 1;
+      abortLiveTurn();
+      turnQueueRef.current?.clear();
+      setStreaming(false);
+      setThinkingPhase(null);
+      setOfflineReplyFor(null);
       setMemory([]);
+      setConversations([]);
       setConversationId(null);
+      saveConversationId(null);
       setMessages([]);
       setToolActivity([]);
+      briefRef.current = null;
+      setBrief(null);
+      setTheses([]);
+      try {
+        localStorage.removeItem(BRIEF_KEY);
+        localStorage.removeItem(THESES_KEY);
+      } catch {
+        /* storage unavailable */
+      }
+      if (isStarterCanvas(canvasDataRef.current)) {
+        void refreshCanvasRef.current();
+      }
     } catch (error) {
       const problem = asStudioError(error);
       recordStudioError(problem, "/api/memory");
       reportWriteFailure(error, "I couldn't clear what I've learned.");
     }
-  }, [reportWriteFailure]);
+  }, [abortLiveTurn, reportWriteFailure]);
 
   const openConversation = useCallback(
     async (targetId: string) => {
