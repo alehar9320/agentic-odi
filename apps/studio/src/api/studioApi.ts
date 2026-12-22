@@ -576,7 +576,7 @@ export function addOutcome(payload: AddOutcomePayload): Promise<Outcome> {
         statement: payload.statement,
         importance: payload.importance,
         satisfaction: payload.satisfaction,
-        step_id: payload.step_id ?? null,
+        ...(payload.step_id !== undefined ? { step_id: payload.step_id } : {}),
       }),
   );
 }
