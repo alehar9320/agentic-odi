@@ -136,15 +136,14 @@ function expectAliasResolution() {
 }
 
 function expectLandscapePaint(container: HTMLElement) {
-  // The selected view button is a gradient fill; `none` means the aliases broke.
-  const primary = painted(container, ".studio-button--primary");
-  expect(primary.backgroundImage).toContain("linear-gradient(");
+  // The selected view is a filled segment; transparent means the token broke.
+  const activeView = painted(container, '.landscape__view[aria-pressed="true"]');
+  expect(activeView.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
 
-  // The metric cards are cards: a 1px solid border, not the shorthand's initial
-  // `none` that a dropped `var(--studio-border)` leaves behind.
-  const metric = painted(container, ".studio-metric");
-  expect(metric.borderTopStyle).toBe("solid");
-  expect(metric.borderTopWidth).toBe("1px");
+  // The chart card draws a 1px solid border; `none` means the token broke.
+  const figure = painted(container, ".landscape-figure");
+  expect(figure.borderTopStyle).toBe("solid");
+  expect(figure.borderTopWidth).toBe("1px");
 }
 
 it("paints the landscape in the dark theme", async () => {
@@ -152,7 +151,7 @@ it("paints the landscape in the dark theme", async () => {
   themed("dark");
   const screen = await render(<OpportunityLandscape />);
 
-  await expect.element(screen.getByRole("button", { name: /Visual Cards/ })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Cards" })).toBeVisible();
   expectAliasResolution();
   expectLandscapePaint(screen.container);
 });
@@ -162,7 +161,7 @@ it("paints the landscape in the light theme", async () => {
   themed("light");
   const screen = await render(<OpportunityLandscape />);
 
-  await expect.element(screen.getByRole("button", { name: /Visual Cards/ })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Cards" })).toBeVisible();
   expectAliasResolution();
   expectLandscapePaint(screen.container);
 });
