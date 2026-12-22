@@ -128,6 +128,7 @@ let catalogFetches = 0;
 let featuredFetches = 0;
 let capabilityProbes = 0;
 let approvalCalls: Record<string, unknown>[] = [];
+let cancelCalls: string[] = [];
 let scoreCalls: unknown[] = [];
 let headPatches: Record<string, unknown>[] = [];
 /** When true, a memory write never reaches the sidecar and falls to the BFF. */
@@ -509,6 +510,10 @@ function route(
     signalFetches += 1;
     return json([]);
   }
+  if (url.startsWith("/api/chat/streams/") && url.endsWith("/cancel")) {
+    cancelCalls.push(url);
+    return json({ ok: true, assistant_id: "x", cancelled: true });
+  }
   return json({});
 }
 
@@ -531,6 +536,7 @@ describe("StudioContext memory and resume", () => {
     llmTransportFails = false;
     llmHealthFetches = 0;
     approvalCalls = [];
+    cancelCalls = [];
     headPatches = [];
     activeConversationPreference = null;
     latestConversationFetches = 0;
@@ -3299,6 +3305,7 @@ describe("Studio render budget (#502)", () => {
     canvasRecords = {};
     bootCorrupt = false;
     llmUnhealthy = false;
+    cancelCalls = [];
     inFlight = 0;
     resetCounts();
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -3460,6 +3467,9 @@ describe("Studio render budget (#502)", () => {
     await waitFor(() => expect(live.current!.streaming).toBe(false));
 
     expect(live.current!.messages.at(-1)?.content).toBe("half an answer");
+    expect(cancelCalls).toEqual([
+      `/api/chat/streams/${encodeURIComponent(String(gatedTurns[0].body.assistant_id))}/cancel`,
+    ]);
     gateChats = false;
     gatedTurns = [];
   });
