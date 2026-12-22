@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from agentic_odi_core import ODIService, configure_logging
+from agentic_odi_core import settings as core_settings
 from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_core.funnel import count_launch, start_session
 from agentic_odi_core.messages import CAPABILITIES
@@ -275,6 +276,7 @@ def create_app(
     # paths log the same way; it is idempotent, so a process that took the first
     # path does not log twice.
     configure_logging()
+    disable_spa = core_settings.disable_spa()
     owns_store = repo is None
     # A damaged file must not reach the person as a traceback. The store is
     # gated on open; when it fails, the app still starts and answers with the
@@ -404,7 +406,7 @@ def create_app(
 
     app.include_router(studio_router)
 
-    if SPA_DIST.is_dir() and not os.getenv("AGENTIC_ODI_DISABLE_SPA"):
+    if not disable_spa and SPA_DIST.is_dir():
         assets_dir = SPA_DIST / "assets"
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")

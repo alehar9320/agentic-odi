@@ -268,13 +268,26 @@ def download(
 
 def auto_update_enabled(no_update: bool) -> bool:
     """Return whether auto-update is enabled by the flag/env opt-outs."""
-    return (not no_update) and (not os.environ.get("AGENTIC_ODI_NO_UPDATE"))
+    if no_update:
+        return False
+    # Imported here, not at module load: ``--version`` and ``--help`` must not
+    # pull the core domain layer in (test_startup_perf).
+    from agentic_odi_core import settings  # noqa: PLC0415
+
+    return not settings.no_update()
 
 
 def maybe_auto_update(*, no_update: bool, now: float) -> str | None:
-    """Best-effort background update; never raises, returns new version or None."""
+    """Best-effort background update; never raises, returns new version or None.
+
+    The opt-out is resolved before the best-effort block below: a malformed
+    ``AGENTIC_ODI_NO_UPDATE`` must reach the caller as a
+    :class:`~agentic_odi_core.errors.ConfigurationError`, not be swallowed here
+    and read as "updates off".
+    """
+    enabled = auto_update_enabled(no_update)
     try:
-        if not auto_update_enabled(no_update):
+        if not enabled:
             return None
         root = paths.install_root()
         if not paths.is_frozen():
