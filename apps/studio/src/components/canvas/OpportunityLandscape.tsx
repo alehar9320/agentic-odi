@@ -61,6 +61,7 @@ export function OpportunityLandscape() {
   const [scoringOutcomeId, setScoringOutcomeId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("matrix");
   const [hoveredOutcome, setHoveredOutcome] = useState<Outcome | null>(null);
+  const [showAllPoints, setShowAllPoints] = useState(false);
   // Every alternative recorded for the job(s) on screen, read once per job so
   // the facet never issues a request per row. Both the links and the failure are
   // keyed by the job set they were read for, so a stale page is ignored and a
@@ -503,6 +504,8 @@ export function OpportunityLandscape() {
           activeOutcome={activeOutcome}
           inspectedOutcome={plotInspectedOutcome}
           scoringOutcomeId={scoringOutcomeId}
+          showAll={showAllPoints}
+          onShowAll={() => setShowAllPoints(true)}
           sample={sample}
         />
       ) : viewMode === "table" ? (
@@ -627,6 +630,9 @@ interface MatrixViewProps {
   scoringOutcomeId?: string | null;
   /** The one outcome the tour points at, ringed apart from the rest. */
   highlightedOutcomeId?: string | null;
+  /** Controlled override for lifting the Plot all choice above filter unmounts. */
+  showAll?: boolean;
+  onShowAll?: () => void;
   sample?: boolean;
   /** Drops the detail sidebar and stacks the plot, for a narrow container. */
   compact?: boolean;
@@ -714,12 +720,16 @@ export function OpportunityPlot({
   activeOutcome,
   inspectedOutcome = null,
   scoringOutcomeId = null,
+  showAll,
+  onShowAll,
   sample = false,
   highlightedOutcomeId = null,
   compact = false,
 }: MatrixViewProps) {
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [showAll, setShowAll] = useState(false);
+  const [internalShowAll, setInternalShowAll] = useState(false);
+  const effectiveShowAll = showAll ?? internalShowAll;
+  const plotRef = useRef<HTMLDivElement>(null);
   const nodeRefs = useRef(new Map<string, HTMLButtonElement>());
 
   const plotted: PlottedOutcome[] = outcomes
@@ -749,7 +759,7 @@ export function OpportunityPlot({
   // Above the fold: the highest-opportunity outcomes, which is what the
   // landscape exists to show. The tail is one click away rather than in the
   // first render.
-  const capped = !showAll && plotted.length > MATRIX_POINT_LIMIT;
+  const capped = !effectiveShowAll && plotted.length > MATRIX_POINT_LIMIT;
   const rendered = capped
     ? [...plotted].sort((a, b) => b.score - a.score).slice(0, MATRIX_POINT_LIMIT)
     : plotted;
@@ -833,6 +843,45 @@ export function OpportunityPlot({
     }
   }
 
+  function resolveOutcomeAtPointer(
+    clientX: number,
+    clientY: number,
+    fallback: Outcome,
+  ): Outcome {
+    const box = plotRef.current?.getBoundingClientRect();
+    if (!box || box.width <= 0 || box.height <= 0 || (clientX === 0 && clientY === 0)) {
+      return fallback;
+    }
+    const svgX = ((clientX - box.left) / box.width) * 500;
+    const svgY = ((clientY - box.top) / box.height) * 360;
+    let nearest = fallback;
+    let nearestDistance = Infinity;
+    for (const candidate of rendered) {
+      if (!candidate.outcome.id) {
+        continue;
+      }
+      const distance = Math.hypot(candidate.cx - svgX, candidate.cy - svgY);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = candidate.outcome;
+      }
+    }
+    return nearest;
+  }
+
+  const detailKind =
+    activeOutcome && selectedOutcomeId && activeOutcome.id === selectedOutcomeId
+      ? "selected"
+      : activeOutcome && inspectedOutcome && activeOutcome.id === inspectedOutcome.id
+        ? "inspected"
+        : "top";
+  const detailHeading =
+    detailKind === "selected"
+      ? "Selected outcome"
+      : detailKind === "inspected"
+        ? "Inspected outcome"
+        : "Top opportunity";
+
   return (
     <div
       className={`opportunity-matrix${compact ? " opportunity-matrix--compact" : ""}`}
@@ -859,7 +908,7 @@ export function OpportunityPlot({
         </div>
 
         {!nothingPlottable ? (
-          <div className="opportunity-matrix__plot">
+          <div ref={plotRef} className="opportunity-matrix__plot">
             <svg
               className="landscape-chart"
               role="img"
@@ -923,39 +972,39 @@ export function OpportunityPlot({
                   x2={plotX(10)}
                   y2={plotY(underservedBoundaryImportance(10))}
                 />
+              </g>
 
-                {rendered.map((plot) => {
-                  const { outcome, cx, cy } = plot;
-                  const isSelected = selectedOutcomeId === outcome.id;
-                  const isActive = inspectedOutcome?.id === outcome.id;
-                  const isHovered = isActive;
-                  const isHighlighted = highlightedOutcomeId === outcome.id;
-                  return (
-                    <g key={outcome.id}>
-                      {(plot.underserved || isSelected || isActive) && (
-                        <circle
-                          className={`landscape-point__ring${
-                            plot.underserved ? "" : " landscape-point__ring--served"
-                          }${isActive ? " is-active" : ""}${isHighlighted ? " is-highlighted" : ""}`}
-                          cx={cx}
-                          cy={cy}
-                          r={isSelected ? 15 : 11.5}
-                        />
-                      )}
+              {rendered.map((plot) => {
+                const { outcome, cx, cy } = plot;
+                const isSelected = selectedOutcomeId === outcome.id;
+                const isActive = inspectedOutcome?.id === outcome.id;
+                const isHovered = isActive;
+                const isHighlighted = highlightedOutcomeId === outcome.id;
+                return (
+                  <g key={outcome.id}>
+                    {(plot.underserved || isSelected || isActive) && (
                       <circle
-                        className={`landscape-point__dot landscape-point__dot--${
-                          plot.underserved ? "underserved" : "served"
-                        }${isSelected ? " is-selected" : ""}${isActive ? " is-active" : ""}`}
+                        className={`landscape-point__ring${
+                          plot.underserved ? "" : " landscape-point__ring--served"
+                        }${isActive ? " is-active" : ""}${isHighlighted ? " is-highlighted" : ""}`}
                         cx={cx}
                         cy={cy}
-                        r={isSelected ? 8 : isHovered ? 7 : 6}
-                      >
-                        <title>{`${outcome.id} · ${formatSample(outcome)}`}</title>
-                      </circle>
-                    </g>
-                  );
-                })}
-              </g>
+                        r={isSelected ? 15 : 11.5}
+                      />
+                    )}
+                    <circle
+                      className={`landscape-point__dot landscape-point__dot--${
+                        plot.underserved ? "underserved" : "served"
+                      }${isSelected ? " is-selected" : ""}${isActive ? " is-active" : ""}`}
+                      cx={cx}
+                      cy={cy}
+                      r={isSelected ? 8 : isHovered ? 7 : 6}
+                    >
+                      <title>{`${outcome.id} · ${formatSample(outcome)}`}</title>
+                    </circle>
+                  </g>
+                );
+              })}
             </svg>
 
             <div className="landscape-ticks" aria-hidden="true">
@@ -1008,13 +1057,30 @@ export function OpportunityPlot({
                   tabIndex={id === rovingId ? 0 : -1}
                   aria-pressed={isSelected}
                   aria-label={`${id}, ${outcome.statement ?? "Outcome"}, opportunity score ${formatOpportunityScore(plot.score)}, ${plot.underserved ? "underserved" : "served"}`}
-                  onClick={() => onSelectOutcome(id)}
+                  onClick={(event) => {
+                    const target =
+                      event.detail === 0
+                        ? outcome
+                        : resolveOutcomeAtPointer(event.clientX, event.clientY, outcome);
+                    if (target.id) {
+                      onSelectOutcome(target.id);
+                    }
+                  }}
                   onFocus={() => {
                     setFocusedId(id);
                     onHoverOutcome(outcome);
                   }}
                   onBlur={() => onHoverOutcome(null)}
-                  onMouseEnter={() => onHoverOutcome(outcome)}
+                  onMouseEnter={(event) =>
+                    onHoverOutcome(
+                      resolveOutcomeAtPointer(event.clientX, event.clientY, outcome),
+                    )
+                  }
+                  onMouseMove={(event) =>
+                    onHoverOutcome(
+                      resolveOutcomeAtPointer(event.clientX, event.clientY, outcome),
+                    )
+                  }
                   onMouseLeave={() => onHoverOutcome(null)}
                   onKeyDown={(event) => onNodeKeyDown(event, plot)}
                 />
@@ -1065,7 +1131,7 @@ export function OpportunityPlot({
             <button
               type="button"
               className="quiet-action"
-              onClick={() => setShowAll(true)}
+              onClick={() => (onShowAll ? onShowAll() : setInternalShowAll(true))}
             >
               Plot all {plotted.length}
             </button>
@@ -1075,11 +1141,9 @@ export function OpportunityPlot({
 
       {/* Selected / hovered outcome: full width below the plot, never a squeezed
           sidebar that steals the chart's room. */}
-      <section className="landscape-detail" aria-label="Selected outcome">
+      <section className="landscape-detail" aria-label={detailHeading}>
         <div className="landscape-detail__head">
-          <span className="landscape-detail__eyebrow">
-            {selectedOutcomeId ? "Selected outcome" : "Top opportunity"}
-          </span>
+          <span className="landscape-detail__eyebrow">{detailHeading}</span>
           {activeOutcome ? (
             <span className="landscape-detail__hint">Hover or click a point to inspect</span>
           ) : null}
@@ -1184,7 +1248,22 @@ function OpportunityTableView({
                   }
                 }}
               >
-                <td className="landscape-table__statement">{outcome.statement}</td>
+                <td className="landscape-table__statement">
+                  <div>{outcome.statement}</div>
+                  {scored ? (
+                    <div className="landscape-table__compact-meta">
+                      <span>Sample: {formatSample(outcome)}</span>
+                      {advisory ? (
+                        <span className="landscape-table__compact-advisory">
+                          <span className="landscape-table__advisory">
+                            n&lt;{advisory.threshold}
+                          </span>{" "}
+                          {advisory.message}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </td>
                 <td className="landscape-table__num landscape-table__col--ratings">
                   {outcome.importance ?? "—"}
                 </td>

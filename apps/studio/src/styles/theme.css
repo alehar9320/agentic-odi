@@ -11313,8 +11313,8 @@ html.theme-light .landscape__view[aria-pressed="true"] {
 .matrix-node {
   position: absolute;
   z-index: 2;
-  width: 34px;
-  height: 34px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -11592,6 +11592,39 @@ html.theme-light .landscape__view[aria-pressed="true"] {
   font-weight: 650;
 }
 
+.landscape-table__compact-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 3px;
+  color: var(--faint);
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
+.landscape-table__compact-meta .landscape-table__advisory {
+  margin-left: 0;
+}
+
+.landscape-table__compact-advisory {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.card__advisory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+
+.card__advisory .landscape-table__advisory {
+  margin-left: 0;
+}
+
 .landscape-table__col--ratings,
 .landscape-table__col--band,
 .landscape-table__col--sample,
@@ -11624,6 +11657,10 @@ html.theme-light .landscape__view[aria-pressed="true"] {
 }
 
 @container landscape-table (min-width: 640px) {
+  .landscape-table__compact-meta {
+    display: none;
+  }
+
   .landscape-table__col--sample,
   .landscape-table__col--backed {
     display: table-cell;

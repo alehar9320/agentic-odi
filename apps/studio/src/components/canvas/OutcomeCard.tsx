@@ -12,8 +12,10 @@ import {
   formatAdvances,
   formatBandProvenance,
   formatOpportunityScore,
+  formatSample,
   hasScore,
   isUnderserved,
+  nAdvisory,
   opportunityPill,
   scoreConfidence,
 } from "../../lib/odi";
@@ -154,6 +156,7 @@ export function OutcomeCard({
   const statement = outcome.statement ?? "Untitled outcome";
   const scored = hasScore(opp);
   const underserved = scored && isUnderserved(opp);
+  const advisory = scored ? nAdvisory(outcome) : null;
   const pill = scored
     ? opportunityPill(opp)
     : { label: "Not scored — no ratings recorded", variant: "blue" };
@@ -226,7 +229,20 @@ export function OutcomeCard({
         Satisfaction <b>{outcome.satisfaction ?? "—"}</b>
         <span aria-hidden="true"> · </span>
         Opportunity <b>{formatOpportunityScore(opp)}</b>
+        {scored ? (
+          <>
+            <span aria-hidden="true"> · </span>
+            Sample: <b>{formatSample(outcome)}</b>
+          </>
+        ) : null}
       </p>
+
+      {advisory ? (
+        <p className="card__meta card__advisory" data-testid="outcome-advisory">
+          <span className="landscape-table__advisory">n&lt;{advisory.threshold}</span>{" "}
+          <span>{advisory.message}</span>
+        </p>
+      ) : null}
 
       <p className="card__advances">{formatAdvances(outcome)}</p>
 

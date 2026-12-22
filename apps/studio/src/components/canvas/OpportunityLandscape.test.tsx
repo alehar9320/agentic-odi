@@ -1303,3 +1303,182 @@ describe("OpportunityPlot highlight", () => {
     expect(container.querySelectorAll(".matrix-node--highlighted")).toHaveLength(0);
   });
 });
+
+describe("OpportunityLandscape review fixes", () => {
+  beforeEach(() => {
+    harness.state.canvasState = { kind: "ready", data: mockCanvasData } as unknown as CanvasState;
+    harness.state.focusedSubject = null;
+    harness.state.focusSubject.mockClear();
+  });
+
+  it("preserves the Plot all choice when a search temporarily matches nothing", () => {
+    const many = Array.from({ length: 201 }, (_, i) => ({
+      id: `O-${i}`,
+      statement: `Outcome number ${i}`,
+      importance: 9,
+      satisfaction: 2,
+      opportunity_score: 16 - i * 0.01,
+    }));
+    renderWith(many);
+
+    const { container } = render(<OpportunityLandscape />);
+    expect(container.querySelectorAll(".matrix-node")).toHaveLength(200);
+
+    fireEvent.click(screen.getByRole("button", { name: /plot all 201/i }));
+    expect(container.querySelectorAll(".matrix-node")).toHaveLength(201);
+
+    const search = screen.getByPlaceholderText(/search outcomes/i);
+    fireEvent.change(search, { target: { value: "zzzz-no-match" } });
+    expect(screen.getByText(/no opportunities match/i)).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "" } });
+    expect(container.querySelectorAll(".matrix-node")).toHaveLength(201);
+  });
+
+  it("keeps the default 200-point cap after an empty search when Plot all was not selected", () => {
+    const many = Array.from({ length: 201 }, (_, i) => ({
+      id: `O-${i}`,
+      statement: `Outcome number ${i}`,
+      importance: 9,
+      satisfaction: 2,
+      opportunity_score: 16 - i * 0.01,
+    }));
+    renderWith(many);
+
+    const { container } = render(<OpportunityLandscape />);
+    expect(container.querySelectorAll(".matrix-node")).toHaveLength(200);
+
+    const search = screen.getByPlaceholderText(/search outcomes/i);
+    fireEvent.change(search, { target: { value: "zzzz-no-match" } });
+    fireEvent.change(search, { target: { value: "" } });
+    expect(container.querySelectorAll(".matrix-node")).toHaveLength(200);
+  });
+
+  it("clips the grid and underserved zone without clipping endpoint markers at satisfaction 10", () => {
+    renderWith([
+      { id: "O-EDGE", statement: "Edge outcome", importance: 10, satisfaction: 10, opportunity_score: 10 },
+    ]);
+
+    const { container } = render(<OpportunityLandscape />);
+    const dot = container.querySelector(".landscape-point__dot");
+    const zone = container.querySelector(".landscape-plot__zone");
+    expect(dot).not.toBeNull();
+    expect(zone).not.toBeNull();
+    expect(zone?.closest("[clip-path]")).not.toBeNull();
+    expect(dot?.closest("[clip-path]")).toBeNull();
+  });
+
+  it("updates the detail heading to match the resolved outcome while retaining selection across filters", () => {
+    renderWith([
+      { id: "O-A", statement: "Alpha workflow", importance: 9, satisfaction: 2, opportunity_score: 16 },
+      { id: "O-B", statement: "Beta workflow", importance: 8, satisfaction: 3, opportunity_score: 13 },
+    ]);
+
+    const { container } = render(<OpportunityLandscape />);
+    const eyebrow = () => container.querySelector(".landscape-detail__eyebrow")?.textContent;
+
+    expect(eyebrow()).toBe("Top opportunity");
+
+    fireEvent.mouseEnter(screen.getByRole("button", { name: /^O-B,/ }));
+    expect(eyebrow()).toBe("Inspected outcome");
+    fireEvent.mouseLeave(screen.getByRole("button", { name: /^O-B,/ }));
+    expect(eyebrow()).toBe("Top opportunity");
+
+    fireEvent.click(screen.getByRole("button", { name: /^O-A,/ }));
+    expect(eyebrow()).toBe("Selected outcome");
+
+    const search = screen.getByPlaceholderText(/search outcomes/i);
+    fireEvent.change(search, { target: { value: "Beta" } });
+    expect(eyebrow()).toBe("Top opportunity");
+    expect(container.querySelector(".landscape-detail .card__statement")).toHaveTextContent(
+      "Beta workflow",
+    );
+
+    fireEvent.change(search, { target: { value: "" } });
+    expect(eyebrow()).toBe("Selected outcome");
+    expect(container.querySelector(".landscape-detail .card__statement")).toHaveTextContent(
+      "Alpha workflow",
+    );
+  });
+
+  it("selects the point whose center was clicked even when nearby points are under 17px apart", () => {
+    const onSelect = vi.fn();
+    const first = {
+      id: "O-NEAR-1",
+      statement: "First nearby outcome",
+      importance: 5,
+      satisfaction: 5.0,
+      opportunity_score: 5,
+    };
+    const second = {
+      id: "O-NEAR-2",
+      statement: "Second nearby outcome",
+      importance: 5,
+      satisfaction: 5.6,
+      opportunity_score: 5,
+    };
+    const { container } = render(
+      <OpportunityPlot
+        outcomes={[first, second]}
+        selectedOutcomeId={null}
+        onSelectOutcome={onSelect}
+        onHoverOutcome={() => {}}
+        activeOutcome={null}
+      />,
+    );
+
+    const plot = container.querySelector(".opportunity-matrix__plot") as HTMLElement;
+    vi.spyOn(plot, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 292,
+      height: (292 * 360) / 500,
+      right: 292,
+      bottom: (292 * 360) / 500,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+
+    // Click at O-NEAR-1's exact center even though the click event lands on O-NEAR-2.
+    const secondButton = screen.getByRole("button", { name: /^O-NEAR-2,/ });
+    const centerX = (plotX(5.0) / 500) * 292;
+    const centerY = (plotY(5) / 360) * ((292 * 360) / 500);
+    fireEvent.click(secondButton, { detail: 1, clientX: centerX, clientY: centerY });
+    expect(onSelect).toHaveBeenLastCalledWith("O-NEAR-1");
+
+    // Keyboard activation (detail=0) always selects the focused button's own outcome.
+    fireEvent.click(secondButton, { detail: 0, clientX: centerX, clientY: centerY });
+    expect(onSelect).toHaveBeenLastCalledWith("O-NEAR-2");
+  });
+
+  it("exposes sample count and low-sample advisory without pointer hover in compact tables and detail cards", () => {
+    renderWith([
+      {
+        id: "O-THIN",
+        statement: "Thin survey outcome",
+        importance: 9,
+        satisfaction: 2,
+        opportunity_score: 16,
+        score_method: "survey",
+        importance_n: 4,
+        satisfaction_n: 4,
+      },
+    ]);
+
+    const { container } = render(<OpportunityLandscape />);
+    expect(screen.getByTestId("outcome-advisory")).toHaveTextContent("n<20");
+    expect(screen.getByTestId("outcome-advisory")).toHaveTextContent(
+      "below the advisory threshold of 20",
+    );
+    expect(container.querySelector(".landscape-detail")).toHaveTextContent("n=4 (survey)");
+
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    const compactMeta = container.querySelector(".landscape-table__compact-meta");
+    expect(compactMeta).not.toBeNull();
+    expect(compactMeta).toHaveTextContent("Sample: n=4 (survey)");
+    expect(compactMeta).toHaveTextContent("n<20");
+    expect(compactMeta).toHaveTextContent("below the advisory threshold of 20");
+  });
+});
+
