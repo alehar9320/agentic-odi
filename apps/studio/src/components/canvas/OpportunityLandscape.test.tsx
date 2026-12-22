@@ -1745,4 +1745,176 @@ describe("OpportunityLandscape store-backed narrowing (#680)", () => {
 
     expect(await screen.findByRole("button", { name: "All (2)" })).toBeInTheDocument();
   });
+
+  it("refreshes the store search when refreshed canvas data arrives after a warm refresh", async () => {
+    const initialData = { ...mockCanvasData, source: "mcp" as const };
+    const refreshedData = {
+      ...initialData,
+      outcomes: [initialData.outcomes[1]],
+    };
+    const deletedItem = {
+      id: "O-DEL",
+      statement: "Outcome slated for removal",
+      importance: 9,
+      satisfaction: 2,
+      opportunity_score: 16,
+    };
+    const keptItem = {
+      id: "O-KEEP",
+      statement: "Outcome kept after refresh",
+      importance: 8,
+      satisfaction: 3,
+      opportunity_score: 13,
+    };
+
+    searchMock
+      .mockResolvedValueOnce({ items: [deletedItem, keptItem], total: 2, facets })
+      .mockResolvedValueOnce({ items: [keptItem], total: 1, facets });
+
+    harness.state.canvasState = { kind: "ready", data: initialData } as unknown as CanvasState;
+    const { rerender } = render(<OpportunityLandscape />);
+
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+    expect((await screen.findAllByText(/Outcome slated for removal/i)).length).toBeGreaterThan(0);
+    expect(searchMock).toHaveBeenCalledTimes(1);
+
+    // Warm refresh enters loading with the previous canvas reference: retain the
+    // matching page and do not issue a premature extra search.
+    harness.state.canvasState = { kind: "loading", data: initialData } as unknown as CanvasState;
+    rerender(<OpportunityLandscape />);
+    expect(screen.getAllByText(/Outcome slated for removal/i).length).toBeGreaterThan(0);
+    expect(searchMock).toHaveBeenCalledTimes(1);
+
+    // When the refresh completes with new canvas data, re-query the store.
+    harness.state.canvasState = { kind: "ready", data: refreshedData } as unknown as CanvasState;
+    rerender(<OpportunityLandscape />);
+
+    await vi.waitFor(() => expect(searchMock).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() =>
+      expect(screen.queryByText(/Outcome slated for removal/i)).toBeNull(),
+    );
+    expect(screen.getAllByText(/Outcome kept after refresh/i).length).toBeGreaterThan(0);
+  });
+
+  it("includes score 10 in the local 10+ score band on browser boards", () => {
+    renderWith(
+      [
+        {
+          id: "O-EXACT-10",
+          statement: "Boundary score ten outcome",
+          importance: 6,
+          satisfaction: 2,
+          opportunity_score: 10,
+        },
+        {
+          id: "O-BELOW-10",
+          statement: "Served outcome below ten",
+          importance: 8,
+          satisfaction: 7,
+          opportunity_score: 9,
+        },
+      ],
+      "browser",
+    );
+
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    fireEvent.change(screen.getByLabelText(/Score band/i), {
+      target: { value: "underserved" },
+    });
+
+    expect(searchMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/Boundary score ten outcome/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Served outcome below ten/i)).toBeNull();
+  });
+
+  it("applies the recorded-score filter locally on browser boards", () => {
+    renderWith(
+      [
+        {
+          id: "O-SCORED",
+          statement: "Recorded ratings outcome",
+          importance: 9,
+          satisfaction: 2,
+          opportunity_score: 16,
+        },
+        {
+          id: "O-UNSCORED",
+          statement: "Missing ratings outcome",
+          importance: null,
+          satisfaction: null,
+          opportunity_score: null,
+        },
+      ],
+      "browser",
+    );
+
+    render(<OpportunityLandscape />);
+    fireEvent.click(screen.getByRole("button", { name: "Cards" }));
+    fireEvent.change(screen.getByLabelText(/Score recorded/i), {
+      target: { value: "unscored" },
+    });
+
+    expect(searchMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/Missing ratings outcome/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Recorded ratings outcome/i)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(/Score recorded/i), {
+      target: { value: "scored" },
+    });
+    expect(screen.getByText(/Recorded ratings outcome/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Missing ratings outcome/i)).toBeNull();
+  });
+
+  it("exposes stage filter pills on an unnarrowed live board before any other filter is active", async () => {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        jobs: [{ id: "JOB-1", name: "Deploy Service" }],
+        steps: [
+          { id: "STEP-DEF", job_id: "JOB-1", name: "Define goals", order: 1, stage: "define" },
+          { id: "STEP-EXE", job_id: "JOB-1", name: "Execute deploy", order: 2, stage: "execute" },
+        ],
+        outcomes: [
+          {
+            id: "O-101",
+            job_id: "JOB-1",
+            step_id: "STEP-DEF",
+            statement: "Minimize time to define deploy criteria",
+            importance: 9,
+            satisfaction: 2,
+            opportunity_score: 16,
+          },
+          {
+            id: "O-102",
+            job_id: "JOB-1",
+            step_id: null,
+            statement: "Minimize risk of configuration drift",
+            importance: 8,
+            satisfaction: 7,
+            opportunity_score: 9,
+          },
+        ],
+        source: "mcp",
+      },
+    } as unknown as CanvasState;
+
+    render(<OpportunityLandscape />);
+
+    expect(screen.getByRole("button", { name: "All (2)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "define (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "execute (0)" })).toBeInTheDocument();
+    expect(searchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "define (1)" }));
+
+    await vi.waitFor(() =>
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ stage: "define" }),
+        expect.any(String),
+      ),
+    );
+  });
 });

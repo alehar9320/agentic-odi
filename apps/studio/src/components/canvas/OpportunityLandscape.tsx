@@ -5,6 +5,7 @@ import {
   searchOutcomes,
   type OutcomeSearchResult,
 } from "../../api/studioApi";
+import { JOB_STAGES } from "../../domain/jobStages";
 import {
   canvasHasRecords,
   canvasStatus,
@@ -199,13 +200,97 @@ export function OpportunityLandscape() {
   const underservedShare =
     scoredCount > 0 ? Math.min(100, Math.max(0, (underservedCount / scoredCount) * 100)) : 0;
 
+  const stepStageById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const step of canvas?.steps ?? []) {
+      if (step.id && step.stage) {
+        map.set(step.id, step.stage);
+      }
+    }
+    return map;
+  }, [canvas?.steps]);
+
+  const localStageFacets = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const step of canvas?.steps ?? []) {
+      if (step.stage) {
+        counts[step.stage] = counts[step.stage] ?? 0;
+      }
+    }
+    let stageTotal = 0;
+    for (const outcome of outcomes) {
+      if (!sample) {
+        if (
+          scoreBand === "underserved" &&
+          (!hasScore(outcome.opportunity_score) ||
+            outcome.opportunity_score < UNDERSERVED_THRESHOLD)
+        ) {
+          continue;
+        }
+        if (confidenceFacet) {
+          const recorded = hasScore(outcome.importance) && hasScore(outcome.satisfaction);
+          if (confidenceFacet === "scored" && !recorded) {
+            continue;
+          }
+          if (confidenceFacet === "unscored" && recorded) {
+            continue;
+          }
+        }
+        if (searchQuery.trim()) {
+          const query = searchQuery.toLowerCase();
+          const stmt = outcome.statement?.toLowerCase() ?? "";
+          const id = outcome.id?.toLowerCase() ?? "";
+          if (!(stmt.includes(query) || id.includes(query))) {
+            continue;
+          }
+        }
+      }
+      stageTotal += 1;
+      if (outcome.step_id) {
+        const stage = stepStageById.get(outcome.step_id);
+        if (stage) {
+          counts[stage] = (counts[stage] ?? 0) + 1;
+        }
+      }
+    }
+    const stageOrder = new Map(JOB_STAGES.map((stage, index) => [stage.id, index]));
+    const entries = Object.entries(counts).sort(([a], [b]) => {
+      const indexA = stageOrder.get(a.toLowerCase());
+      const indexB = stageOrder.get(b.toLowerCase());
+      if (indexA !== undefined && indexB !== undefined) return indexA - indexB;
+      if (indexA !== undefined) return -1;
+      if (indexB !== undefined) return 1;
+      return a.localeCompare(b);
+    });
+    return { entries, total: stageTotal };
+  }, [canvas?.steps, outcomes, sample, scoreBand, confidenceFacet, searchQuery, stepStageById]);
+
   const localFiltered = useMemo(() => {
     return outcomes.filter((outcome) => {
       // A demonstration board cannot be narrowed (#680): on seed data the
       // text/band controls explain instead of pretending to filter a store.
       if (!sample) {
-        if (scoreBand === "underserved" && !isUnderserved(outcome.opportunity_score)) {
+        if (
+          scoreBand === "underserved" &&
+          (!hasScore(outcome.opportunity_score) ||
+            outcome.opportunity_score < UNDERSERVED_THRESHOLD)
+        ) {
           return false;
+        }
+        if (confidenceFacet) {
+          const recorded = hasScore(outcome.importance) && hasScore(outcome.satisfaction);
+          if (confidenceFacet === "scored" && !recorded) {
+            return false;
+          }
+          if (confidenceFacet === "unscored" && recorded) {
+            return false;
+          }
+        }
+        if (stageFacet) {
+          const stage = outcome.step_id ? stepStageById.get(outcome.step_id) : undefined;
+          if (stage !== stageFacet) {
+            return false;
+          }
         }
         if (searchQuery.trim()) {
           const query = searchQuery.toLowerCase();
@@ -224,7 +309,17 @@ export function OpportunityLandscape() {
       }
       return true;
     });
-  }, [outcomes, sample, scoreBand, workaroundOnly, linksByOutcome, searchQuery]);
+  }, [
+    outcomes,
+    sample,
+    scoreBand,
+    confidenceFacet,
+    stageFacet,
+    stepStageById,
+    workaroundOnly,
+    linksByOutcome,
+    searchQuery,
+  ]);
 
   const narrowing =
     searchQuery.trim() !== "" || scoreBand !== "all" || stageFacet !== "" || confidenceFacet !== "";
@@ -284,9 +379,11 @@ export function OpportunityLandscape() {
     return () => {
       cancelled = true;
     };
-    // searchKey already stringifies every input this fetch reads.
+    // searchKey already stringifies every query input; canvas is included so a
+    // completed warm refresh re-queries the store while retaining the matching
+    // page in serverRead until the refreshed response arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverMode, searchKey]);
+  }, [serverMode, searchKey, canvas]);
 
   const serverResult = serverMode && serverRead?.key === searchKey ? serverRead.result : null;
   const serverSearchFailed = serverMode && serverFailure?.key === searchKey;
@@ -655,7 +752,8 @@ export function OpportunityLandscape() {
         </p>
       ) : null}
 
-      {serverMode && serverResult ? (
+      {(serverMode && serverResult) ||
+      (!sample && hasRecords && localStageFacets.entries.length > 0) ? (
         <div className="landscape-stage-bar">
           <span className="landscape-stage-bar__label">Stage:</span>
           <button
@@ -667,9 +765,12 @@ export function OpportunityLandscape() {
               setSearchPage(0);
             }}
           >
-            All ({stageAllCount})
+            All ({serverMode && serverResult ? stageAllCount : localStageFacets.total})
           </button>
-          {Object.entries(serverResult.facets.stage).map(([stage, count]) => (
+          {(serverMode && serverResult
+            ? Object.entries(serverResult.facets.stage)
+            : localStageFacets.entries
+          ).map(([stage, count]) => (
             <button
               key={stage}
               type="button"
@@ -683,30 +784,33 @@ export function OpportunityLandscape() {
               {stage} ({count})
             </button>
           ))}
-          <span className="landscape-pager">
-            <span className="landscape-pager__meta">
-              Page {searchPage + 1} of {Math.max(1, Math.ceil(serverResult.total / SEARCH_PAGE_SIZE))}{" "}
-              · {serverResult.total} outcomes
+          {serverMode && serverResult ? (
+            <span className="landscape-pager">
+              <span className="landscape-pager__meta">
+                Page {searchPage + 1} of{" "}
+                {Math.max(1, Math.ceil(serverResult.total / SEARCH_PAGE_SIZE))} ·{" "}
+                {serverResult.total} outcomes
+              </span>
+              <button
+                type="button"
+                className="landscape-stage-pill"
+                aria-label="Previous page"
+                disabled={searchPage === 0}
+                onClick={() => setSearchPage((page) => Math.max(0, page - 1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="landscape-stage-pill"
+                aria-label="Next page"
+                disabled={(searchPage + 1) * SEARCH_PAGE_SIZE >= serverResult.total}
+                onClick={() => setSearchPage((page) => page + 1)}
+              >
+                Next
+              </button>
             </span>
-            <button
-              type="button"
-              className="landscape-stage-pill"
-              aria-label="Previous page"
-              disabled={searchPage === 0}
-              onClick={() => setSearchPage((page) => Math.max(0, page - 1))}
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              className="landscape-stage-pill"
-              aria-label="Next page"
-              disabled={(searchPage + 1) * SEARCH_PAGE_SIZE >= serverResult.total}
-              onClick={() => setSearchPage((page) => page + 1)}
-            >
-              Next
-            </button>
-          </span>
+          ) : null}
         </div>
       ) : null}
 
