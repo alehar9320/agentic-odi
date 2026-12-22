@@ -153,6 +153,7 @@ from agentic_odi_core.memo import (
 )
 from agentic_odi_core.messages import (
     CAPABILITIES,
+    MAX_TOOL_ROUNDS,
     ODI_ASSISTANT_PROMPT,
     ODI_FRAMEWORK_GUIDELINES,
     alternative_not_found,
@@ -169,6 +170,7 @@ from agentic_odi_core.messages import (
     segment_not_found,
     step_not_found,
     strategy_not_found,
+    tool_rounds_exhausted_note,
 )
 from agentic_odi_core.models import (
     ALTERNATIVE_SOURCE_KINDS,
@@ -573,6 +575,7 @@ __all__ = [
     "JobStage",
     "LocalOpenAIEngine",
     "MAX_COMPARE_OUTCOMES",
+    "MAX_TOOL_ROUNDS",
     "MCPConnectionConfig",
     "MIN_COMPARE_OUTCOMES",
     "ExternalSystem",
@@ -774,5 +777,6 @@ __all__ = [
     "strategy_not_found",
     "suggest_segment_candidates",
     "tool_result_text",
+    "tool_rounds_exhausted_note",
     "utc_now_iso",
 ]

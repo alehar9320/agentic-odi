@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 
 import openai
 from agentic_odi_core import (
+    MAX_TOOL_ROUNDS,
     Brief,
     ModelRouter,
     ModelTier,
@@ -34,6 +35,7 @@ from agentic_odi_core import (
     Outcome,
     RoutingMode,
     StudyNotFoundError,
+    tool_rounds_exhausted_note,
 )
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect, ToolSpec
 from agentic_odi_core.funnel import FIRST_MESSAGE, count_milestone
@@ -73,10 +75,6 @@ from agentic_odi_studio_api.studio.schemas import (
 from agentic_odi_studio_api.studio.ui_spec import RENDER_UI_TOOL, UiCatalog
 
 log = logging.getLogger(__name__)
-
-#: A rejected surface is corrected in the same reply, but a model that keeps
-#: missing must not be able to loop forever.
-MAX_TOOL_ROUNDS = 3
 
 #: Bounds on MCP calls inside a turn (#1421): a hung server must surface a
 #: clean error frame instead of pinning the SSE stream forever.
@@ -1551,10 +1549,7 @@ async def _turn_frames(
 
         counters["rounds_exhausted"] = 1
         final = "".join(spoken)
-        note = (
-            f"I reached the limit of {MAX_TOOL_ROUNDS} tool rounds for this turn. "
-            "Ask me to continue and I will pick up where I left off."
-        )
+        note = tool_rounds_exhausted_note()
         content = f"{final}\n\n{note}".strip() if final else note
         claims = split_claims(content, evidence)
         _persist_turn(

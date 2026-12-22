@@ -19,10 +19,12 @@ from typing import Any, Literal, Protocol
 
 import typer
 from agentic_odi_core import (
+    MAX_TOOL_ROUNDS,
     ODI_ASSISTANT_PROMPT,
     LocalOpenAIEngine,
     ModelRouter,
     RoutingMode,
+    tool_rounds_exhausted_note,
 )
 from fastmcp import Client
 from openai import AsyncOpenAI
@@ -33,11 +35,6 @@ DEFAULT_BASE_URL = "http://localhost:8001/v1"
 DEFAULT_API_KEY = "local"
 DEFAULT_MODEL = "local-tools-model"
 DEFAULT_MCP_URL = "http://localhost:8000/mcp"
-
-#: Per-turn tool-round budget, mirroring the Studio chat loop. Without it a
-#: model that keeps emitting tool calls re-executes them (and re-sends the
-#: growing history) forever; with it the turn ends with an honest note.
-MAX_TOOL_ROUNDS = 3
 
 SYSTEM_PROMPT = (
     ODI_ASSISTANT_PROMPT
@@ -442,11 +439,11 @@ class ChatSession:
             # The model was still calling tools when the budget ran out:
             # end the turn honestly (valid history, no further model call)
             # instead of re-executing its calls forever.
-            note = (
-                f"I reached the limit of {MAX_TOOL_ROUNDS} tool rounds for this turn. "
-                "Ask me to continue and I will pick up where I left off."
-            )
             final = "".join(streamed)
+            note = tool_rounds_exhausted_note()
+            if on_delta is not None:
+                # The REPL prints only streamed deltas once any content arrived.
+                on_delta(f"\n\n{note}" if final else note)
             exhausted = f"{final}\n\n{note}".strip() if final else note
             self.messages.append({"role": "assistant", "content": exhausted})
             return exhausted
