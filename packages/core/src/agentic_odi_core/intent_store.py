@@ -1,4 +1,11 @@
-"""Append-only event store backed by SQLite."""
+"""Append-only event store backed by SQLite.
+
+One logical operation is one SQLite transaction (#473): multi-event
+service writes run inside ``write_transaction`` (via
+``Repository.transaction()``), so the log either gains every event of
+the operation or none of them. The single writer serializes concurrent
+batches under ``BEGIN IMMEDIATE``; nested blocks use savepoints.
+"""
 
 from __future__ import annotations
 
