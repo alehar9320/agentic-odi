@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
 from pathlib import Path
@@ -425,6 +426,34 @@ def test_add_step_surfaces_mcp_failure_as_502() -> None:
 
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "mcp_unreachable"
+
+
+def test_get_steps_fetches_jobs_concurrently_and_keeps_job_order(monkeypatch) -> None:
+    from agentic_odi_studio_api.studio import router as studio_router
+
+    in_flight = 0
+    max_in_flight = 0
+
+    async def _call_mcp_tool(mcp_url: str, tool: str, arguments: dict[str, Any]) -> str:
+        nonlocal in_flight, max_in_flight
+        if tool == "get_jobs":
+            return json.dumps([{"id": "j1"}, {"id": "j2"}, {"id": "j3"}])
+        in_flight += 1
+        max_in_flight = max(max_in_flight, in_flight)
+        try:
+            await asyncio.sleep(0.02)
+            return json.dumps([{"id": f"step-{arguments['job_id']}"}])
+        finally:
+            in_flight -= 1
+
+    monkeypatch.setattr(studio_router, "call_mcp_tool", _call_mcp_tool)
+
+    response = _mcp_client().get("/api/steps", params={"mcp_url": "http://mcp"})
+
+    assert response.status_code == 200
+    # Job order decides step order even though the per-job calls race.
+    assert [step["id"] for step in response.json()["result"]] == ["step-j1", "step-j2", "step-j3"]
+    assert max_in_flight > 1
 
 
 def test_add_outcome_surfaces_mcp_failure_as_502() -> None:
