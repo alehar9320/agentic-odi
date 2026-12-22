@@ -153,6 +153,9 @@ def _base_branch(facts) -> str | None:
 
 def compute_ai_merge_label(facts: dict, protected_files_text: str | None = None) -> set[str]:
     """Return ``{ai-merge-safe}`` iff every gate passes, else ``set()``."""
+    if not isinstance(facts, dict):
+        return set()
+
     if protected_files_text is None:
         protected_files_text = _load_protected_files()
 
@@ -160,14 +163,51 @@ def compute_ai_merge_label(facts: dict, protected_files_text: str | None = None)
     # ([[...], [...]]), possibly a single flat page. Flatten exactly as
     # pr-risk does via pr_labels._pages, or every entry is filtered out as
     # a non-dict and the size/sensitive/protected gates pass vacuously.
-    files = _pages(facts.get("files") or [])
-    filenames = [e.get("filename", "") for e in files if isinstance(e, dict)]
+    # Missing, non-list, mixed, or non-dict file entries fail closed so a
+    # malformed payload can never skip the size/sensitive/protected gates.
+    raw_files = facts.get("files")
+    if not isinstance(raw_files, list):
+        return set()
+    files = _pages(raw_files)
+    if any(not isinstance(entry, dict) for entry in files):
+        return set()
+
+    filenames: list[str] = []
+    previous_filenames: list[str] = []
+    for entry in files:
+        filename = entry.get("filename")
+        if filename is None:
+            filename = ""
+        elif not isinstance(filename, str):
+            return set()
+        previous_filename = entry.get("previous_filename")
+        if previous_filename is None:
+            previous_filename = ""
+        elif not isinstance(previous_filename, str):
+            return set()
+        for count_key in ("additions", "deletions"):
+            raw_count = entry.get(count_key)
+            if raw_count is not None and (
+                isinstance(raw_count, bool) or not isinstance(raw_count, int) or raw_count < 0
+            ):
+                return set()
+        filenames.append(filename)
+        previous_filenames.append(previous_filename)
+
     # Previous (rename-source) paths participate in path-based gates:
     # renaming pyproject.toml or a workflow away must not dodge them by
     # changing the current filename.
-    previous_filenames = [e.get("previous_filename", "") for e in files if isinstance(e, dict)]
     all_filenames = filenames + previous_filenames
-    labels = set(facts.get("labels") or [])
+
+    raw_labels = facts.get("labels")
+    if raw_labels is None:
+        labels: set[str] = set()
+    elif isinstance(raw_labels, (list, tuple, set, frozenset)) and all(
+        isinstance(item, str) for item in raw_labels
+    ):
+        labels = set(raw_labels)
+    else:
+        return set()
 
     # Gate 6: hygiene — open, targets main, not a draft.
     # ``state`` may arrive as uppercase "OPEN" from gh; normalize before
@@ -238,6 +278,10 @@ def main(argv: list[str] | None = None) -> int:
         except json.JSONDecodeError as error:
             print(f"could not read pull request facts: {error}", file=sys.stderr)
             return 1
+
+    if not isinstance(facts, dict):
+        print("could not read pull request facts: expected a JSON object", file=sys.stderr)
+        return 1
 
     result = compute_ai_merge_label(facts)
     for label in sorted(result):
