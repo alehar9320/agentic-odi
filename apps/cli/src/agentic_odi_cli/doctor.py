@@ -32,6 +32,7 @@ import typer
 from agentic_odi_connectors.paths import config_path as connectors_config_path
 from agentic_odi_core.paths import default_odi_db_path
 from agentic_odi_core.settings import api_key, present_variable_names
+from agentic_odi_core.sidecar_token import sidecar_auth_headers
 
 from agentic_odi_cli import paths, version
 
@@ -252,21 +253,15 @@ def _tcp(host: str, port: int, timeout: float) -> tuple[bool, str]:
         return False, f"{type(exc).__name__}: {exc}"
 
 
-def _studio_token() -> str | None:
-    """The issued studio token, or ``None`` when none has been written.
+def _studio_token(url: str) -> str | None:
+    """The bearer token doctor sends to ``url``, or ``None`` when unavailable.
 
-    Load-only (doctor never mints): reads the same env/path convention as
-    every other local client. PR #1463 moves this into
-    ``agentic_odi_core.settings.load_studio_token``; doctor swaps to it on
-    rebase.
+    Reuses the shared sidecar-token helper: load-only, loopback-only, and an
+    unreadable or non-UTF-8 token file is treated as absent so doctor can still
+    report its checks.
     """
-    env = os.environ.get("AGENTIC_ODI_STUDIO_TOKEN")
-    path = Path(env) if env else Path.home() / ".config" / "agentic-odi" / "studio-token"
-    try:
-        token = path.read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    return token or None
+    auth = (sidecar_auth_headers(url) or {}).get("Authorization", "")
+    return auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else None
 
 
 def _studio_headers(token: str | None) -> dict[str, str]:
@@ -302,9 +297,12 @@ def _unwrap(response: httpx.Response, token: str | None = None) -> tuple[bool, A
                 detail = str(error["message"])
             elif payload.get("message"):
                 detail = str(payload["message"])
-        if not detail:
-            detail = (response.text or "").strip()[:200]
-        detail = _scrub(detail, token)
+        if detail:
+            detail = _scrub(detail, token)
+        else:
+            # Scrub the whole body before the 200-character cap: truncating
+            # first can leave a token prefix that exact matching no longer sees.
+            detail = _scrub((response.text or "").strip(), token)[:200]
         suffix = f": {detail}" if detail else ""
         return False, f"HTTP {response.status_code}{suffix}"
     try:
@@ -315,7 +313,7 @@ def _unwrap(response: httpx.Response, token: str | None = None) -> tuple[bool, A
 
 
 def _get(url: str, timeout: float) -> tuple[bool, Any]:
-    token = _studio_token()
+    token = _studio_token(url)
     try:
         response = httpx.get(url, headers=_studio_headers(token), timeout=timeout)
     except httpx.HTTPError as exc:
@@ -324,7 +322,7 @@ def _get(url: str, timeout: float) -> tuple[bool, Any]:
 
 
 def _post(url: str, body: dict[str, Any], timeout: float) -> tuple[bool, Any]:
-    token = _studio_token()
+    token = _studio_token(url)
     try:
         response = httpx.post(url, json=body, headers=_studio_headers(token), timeout=timeout)
     except httpx.HTTPError as exc:

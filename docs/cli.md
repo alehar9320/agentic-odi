@@ -1311,8 +1311,11 @@ odi doctor --timeout 5     # seconds per network check (default 2)
 ```
 
 Exit code `0` means every check passed or warned, `1` means at least one failed,
-and `2` means doctor could not run. Credentials are never printed: the value of
-`AGENTIC_ODI_API_KEY` is redacted, and URL userinfo is stripped.
+and `2` means doctor could not run. Failed HTTP probes report `HTTP <code>: <detail>`,
+using the response's error message or a short excerpt of the body. Credentials
+are never printed: the values of `AGENTIC_ODI_API_KEY` and the studio token are
+redacted, and URL userinfo is stripped. Doctor reads the shared sidecar token
+(load-only) and sends it only to loopback probes.
 
 ## Updates
 
