@@ -116,6 +116,21 @@ import {
 } from "../lib/session";
 import { parseRoute, routeToPath, type Route, withSearch } from "../lib/routes";
 import { downloadJson, workspaceExportFilename } from "../lib/export";
+import {
+  addStarterOutcome,
+  addStarterStep,
+  canLoadStarterCanvas,
+  isStarterCanvas,
+  isStarterCanvasFor,
+  promoteStarterEvidence,
+  removeStarterRecord,
+  resolveStarterCanvas,
+  starterCanvasFor,
+  updateStarterJob,
+  updateStarterOutcome,
+  updateStarterStep,
+} from "../lib/starterCanvases";
+import { isStarterRecordId } from "../onboarding/sampleCleanup";
 import type {
   AddConnectorPayload,
   AddOutcomePayload,
@@ -888,6 +903,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     return cached ? { kind: "loading", data: cached } : { kind: "loading", data: null };
   });
   const [canvasCached, setCanvasCached] = useState(() => loadCanvasCache() !== null);
+  const briefRef = useRef<StudioBrief | null>(brief);
+  const canvasDataRef = useRef<CanvasData | null>(canvasState.data);
+  useEffect(() => {
+    briefRef.current = brief;
+  }, [brief]);
+  useEffect(() => {
+    canvasDataRef.current = canvasState.data;
+  }, [canvasState.data]);
   // Which store is keeping this board. On the hosted studio nothing else holds
   // a copy, so a receipt that just says "saved" promises a server that isn't
   // there — and a person who next opens the studio somewhere else reads it as
@@ -1633,15 +1656,44 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const saveBrief = useCallback((next: StudioBrief) => {
-    setBrief(next);
-    setSetupOpen(false);
+  const refreshCanvasRef = useRef<() => Promise<void>>(async () => {});
+
+  const commitStarterCanvas = useCallback((next: CanvasData) => {
+    const isEmpty = !next.jobs.length && !next.steps.length && !next.outcomes.length;
+    canvasDataRef.current = next;
+    setCanvasState({ kind: isEmpty ? "empty" : "ready", data: next });
+    setCanvasCached(false);
     try {
-      localStorage.setItem(BRIEF_KEY, JSON.stringify(next));
+      localStorage.setItem(CANVAS_KEY, JSON.stringify(next));
     } catch {
       /* storage unavailable */
     }
   }, []);
+
+  const saveBrief = useCallback(
+    (next: StudioBrief) => {
+      briefRef.current = next;
+      setBrief(next);
+      setSetupOpen(false);
+      try {
+        localStorage.setItem(BRIEF_KEY, JSON.stringify(next));
+      } catch {
+        /* storage unavailable */
+      }
+      const starterId = next.starter_reference?.id;
+      if (starterId) {
+        if (!isStarterCanvasFor(canvasDataRef.current, starterId)) {
+          const starter = starterCanvasFor(starterId);
+          if (starter && canLoadStarterCanvas(canvasDataRef.current)) {
+            commitStarterCanvas(starter);
+          }
+        }
+      } else if (isStarterCanvas(canvasDataRef.current)) {
+        void refreshCanvasRef.current();
+      }
+    },
+    [commitStarterCanvas],
+  );
 
   const openSetup = useCallback((starterReferenceId?: string) => {
     // Setup is a full conversation, so it cannot open under a stage view; the
@@ -1917,8 +1969,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       void refreshSegments();
       setCanvasState((prev) => ({ kind: "loading", data: prev.data }));
       try {
-        const data = await fetchCanvas(settings.mcp_url);
+        const fetched = await fetchCanvas(settings.mcp_url);
+        const retained = canvasDataRef.current ?? loadCanvasCache();
+        const data = resolveStarterCanvas(
+          fetched,
+          briefRef.current?.starter_reference?.id,
+          retained,
+        );
         const isEmpty = !data.jobs.length && !data.steps.length && !data.outcomes.length;
+        canvasDataRef.current = data;
         setCanvasState({ kind: isEmpty ? "empty" : "ready", data });
         setCanvasCached(false);
         try {
@@ -1943,8 +2002,26 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     }
   }, [settings.mcp_url, refreshSignals, refreshSegments]);
 
+  useEffect(() => {
+    refreshCanvasRef.current = refreshCanvas;
+  }, [refreshCanvas]);
+
   const addStep = useCallback(
     async (payload: Omit<AddStepPayload, "mcp_url">) => {
+      const current = canvasDataRef.current;
+      if (current && isStarterCanvas(current) && isStarterRecordId(payload.job_id)) {
+        const next = addStarterStep(current, payload);
+        if (!next) {
+          reportWriteFailure(
+            new Error(`Job ${payload.job_id} not found.`),
+            `Error adding step: Job ${payload.job_id} not found.`,
+          );
+          return;
+        }
+        commitStarterCanvas(next);
+        pushToast("success", "Step added to Job Map!");
+        return;
+      }
       try {
         const step = await apiAddStep({ ...payload, mcp_url: settings.mcp_url });
         pushToast(
@@ -1961,11 +2038,28 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         reportWriteFailure(error, `Error adding step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, boardStoredLocally],
+    [
+      settings.mcp_url,
+      pushToast,
+      reportWriteFailure,
+      refreshCanvas,
+      boardStoredLocally,
+      commitStarterCanvas,
+    ],
   );
 
   const addOutcome = useCallback(
     async (payload: Omit<AddOutcomePayload, "mcp_url">) => {
+      const current = canvasDataRef.current;
+      if (current && isStarterCanvas(current) && isStarterRecordId(payload.job_id)) {
+        const added = addStarterOutcome(current, payload);
+        if (!added) {
+          throw new Error(`Job ${payload.job_id} not found.`);
+        }
+        commitStarterCanvas(added.canvas);
+        pushToast("success", "Outcome captured successfully!");
+        return;
+      }
       // The form that asked for this shows the failure where the user typed
       // it, so the error travels up instead of disappearing into a toast. A
       // transport failure does not travel up: the write is queued locally and
@@ -1982,7 +2076,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       );
       await refreshCanvas();
     },
-    [settings.mcp_url, pushToast, refreshCanvas, boardStoredLocally],
+    [settings.mcp_url, pushToast, refreshCanvas, boardStoredLocally, commitStarterCanvas],
   );
 
   const createJob = useCallback(
@@ -2005,6 +2099,20 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const updateJob = useCallback(
     async (jobId: string, payload: { name?: string; description?: string }) => {
+      const current = canvasDataRef.current;
+      if (current && isStarterCanvas(current) && isStarterRecordId(jobId)) {
+        const next = updateStarterJob(current, jobId, payload);
+        if (!next) {
+          reportWriteFailure(
+            new Error(`Job ${jobId} not found.`),
+            `Could not update the job: Job ${jobId} not found.`,
+          );
+          return;
+        }
+        commitStarterCanvas(next);
+        pushToast("success", "Job updated.");
+        return;
+      }
       try {
         const job = await apiUpdateJob(jobId, { ...payload, mcp_url: settings.mcp_url });
         pushToast("success", receiptFor(job, "Job updated."));
@@ -2013,11 +2121,26 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         reportWriteFailure(error, `Could not update the job: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, commitStarterCanvas],
+  );
+
+  const removeInMemoryStarterRecord = useCallback(
+    (kind: "job" | "step" | "outcome" | "evidence", id: string): boolean => {
+      const current = canvasDataRef.current;
+      if (!current || !isStarterCanvas(current) || !isStarterRecordId(id)) {
+        return false;
+      }
+      commitStarterCanvas(removeStarterRecord(current, kind, id));
+      return true;
+    },
+    [commitStarterCanvas],
   );
 
   const deleteJob = useCallback(
     async (jobId: string) => {
+      if (removeInMemoryStarterRecord("job", jobId)) {
+        return;
+      }
       try {
         const result = await apiDeleteJob(jobId, settings.mcp_url);
         pushToast("success", receiptFor(result, "Job removed."));
@@ -2026,11 +2149,25 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         reportWriteFailure(error, `Could not remove the job: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, removeInMemoryStarterRecord],
   );
 
   const updateStep = useCallback(
     async (stepId: string, payload: { name?: string; order?: number }) => {
+      const current = canvasDataRef.current;
+      if (current && isStarterCanvas(current) && isStarterRecordId(stepId)) {
+        const next = updateStarterStep(current, stepId, payload);
+        if (!next) {
+          reportWriteFailure(
+            new Error(`Step ${stepId} not found.`),
+            `Could not update the step: Step ${stepId} not found.`,
+          );
+          return;
+        }
+        commitStarterCanvas(next);
+        pushToast("success", "Step updated.");
+        return;
+      }
       try {
         const step = await apiUpdateStep(stepId, { ...payload, mcp_url: settings.mcp_url });
         pushToast("success", receiptFor(step, "Step updated."));
@@ -2039,11 +2176,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         reportWriteFailure(error, `Could not update the step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, commitStarterCanvas],
   );
 
   const deleteStep = useCallback(
     async (stepId: string) => {
+      if (removeInMemoryStarterRecord("step", stepId)) {
+        return;
+      }
       try {
         const result = await apiDeleteStep(stepId, settings.mcp_url);
         pushToast("success", receiptFor(result, "Step removed."));
@@ -2052,7 +2192,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         reportWriteFailure(error, `Could not remove the step: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, removeInMemoryStarterRecord],
   );
 
   const updateOutcome = useCallback(
@@ -2060,6 +2200,20 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       outcomeId: string,
       payload: { statement?: string; importance?: number; satisfaction?: number },
     ): Promise<Outcome | null> => {
+      const current = canvasDataRef.current;
+      if (current && isStarterCanvas(current) && isStarterRecordId(outcomeId)) {
+        const updated = updateStarterOutcome(current, outcomeId, payload);
+        if (!updated) {
+          reportWriteFailure(
+            new Error(`Outcome ${outcomeId} not found.`),
+            `Could not update the outcome: Outcome ${outcomeId} not found.`,
+          );
+          return null;
+        }
+        commitStarterCanvas(updated.canvas);
+        pushToast("success", "Outcome updated.");
+        return updated.outcome;
+      }
       try {
         const outcome = await apiUpdateOutcome(outcomeId, {
           ...payload,
@@ -2073,11 +2227,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         return null;
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, commitStarterCanvas],
   );
 
   const deleteOutcome = useCallback(
     async (outcomeId: string) => {
+      if (removeInMemoryStarterRecord("outcome", outcomeId)) {
+        return;
+      }
       try {
         const result = await apiDeleteOutcome(outcomeId, settings.mcp_url);
         pushToast("success", receiptFor(result, "Outcome removed."));
@@ -2086,11 +2243,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         reportWriteFailure(error, `Could not remove the outcome: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, removeInMemoryStarterRecord],
   );
 
   const deleteEvidence = useCallback(
     async (evidenceId: string) => {
+      if (removeInMemoryStarterRecord("evidence", evidenceId)) {
+        return;
+      }
       try {
         const result = await apiDeleteEvidence(evidenceId, settings.mcp_url);
         pushToast("success", receiptFor(result, "Evidence removed."));
@@ -2099,7 +2259,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         reportWriteFailure(error, `Could not remove the evidence: ${(error as Error).message}`);
       }
     },
-    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas],
+    [settings.mcp_url, pushToast, reportWriteFailure, refreshCanvas, removeInMemoryStarterRecord],
   );
 
   const promoteEvidence = useCallback(
@@ -2114,6 +2274,16 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         satisfaction?: number;
       },
     ) => {
+      const current = canvasDataRef.current;
+      if (current && isStarterCanvas(current) && isStarterRecordId(evidenceId)) {
+        const next = promoteStarterEvidence(current, evidenceId, payload);
+        if (!next) {
+          throw new Error(`Evidence ${evidenceId} not found.`);
+        }
+        commitStarterCanvas(next);
+        pushToast("success", `Promoted the evidence to a ${payload.target}.`);
+        return;
+      }
       // The form keeps the error beside the quote it came from.
       const result = await apiPromoteEvidence(evidenceId, {
         ...payload,
@@ -2122,12 +2292,42 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       pushToast("success", receiptFor(result, `Promoted the evidence to a ${payload.target}.`));
       await refreshCanvas();
     },
-    [settings.mcp_url, pushToast, refreshCanvas],
+    [settings.mcp_url, pushToast, refreshCanvas, commitStarterCanvas],
   );
   const closeStageView = useCallback(() => regions.closeStageView(), [regions.closeStageView]);
 
   const scoreOutcome = useCallback(
     async (item: ScoreOutcomePayload): Promise<ScoreBatchItemResult> => {
+      const current = canvasDataRef.current;
+      if (current && isStarterCanvas(current) && isStarterRecordId(item.outcome_id)) {
+        const updated = updateStarterOutcome(current, item.outcome_id, {
+          importance: item.importance,
+          satisfaction: item.satisfaction,
+        });
+        if (!updated) {
+          return {
+            outcome_id: item.outcome_id,
+            importance: item.importance,
+            satisfaction: item.satisfaction,
+            ok: false,
+            error: `Outcome ${item.outcome_id} not found.`,
+          };
+        }
+        commitStarterCanvas(updated.canvas);
+        return {
+          outcome_id: item.outcome_id,
+          importance: item.importance,
+          satisfaction: item.satisfaction,
+          why: item.why,
+          ok: true,
+          outcome: {
+            id: updated.outcome.id,
+            importance: updated.outcome.importance,
+            satisfaction: updated.outcome.satisfaction,
+            opportunity_score: updated.outcome.opportunity_score,
+          },
+        };
+      }
       const response = await apiScoreOutcomes([item], settings.mcp_url);
       const [result] = response.results;
       if (!result) {
@@ -2140,11 +2340,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       }
       return result;
     },
-    [settings.mcp_url, refreshCanvas],
+    [settings.mcp_url, refreshCanvas, commitStarterCanvas],
   );
 
   const fetchOutcomeEvidence = useCallback(
     async (outcomeId: string): Promise<Evidence[]> => {
+      const current = canvasDataRef.current;
+      if (current && isStarterCanvas(current) && isStarterRecordId(outcomeId)) {
+        return (current.evidence ?? []).filter((row) => row.outcome_id === outcomeId);
+      }
       const response = await apiFetchOutcomeEvidence(outcomeId, settings.mcp_url);
       return response.result;
     },
