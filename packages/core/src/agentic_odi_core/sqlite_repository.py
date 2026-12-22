@@ -1326,7 +1326,8 @@ class SQLiteRepository(Repository):
                 # Full dump so the generated id is preserved, never regenerated.
                 current = candidate.model_dump()
                 current.update(updates)
-                new_candidate = candidate.model_validate(current)
+                current["id"] = candidate_id
+                new_candidate = self._validate_update(type(candidate), current)
                 self.store.append(
                     "EXTRACTED_CANDIDATE_UPDATED",
                     {"id": candidate_id, "updates": updates},

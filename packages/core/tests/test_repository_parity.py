@@ -21,6 +21,7 @@ from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
     CandidateSolution,
+    CandidateStatus,
     Conversation,
     CustomerOutcome,
     CustomerValue,
@@ -365,6 +366,14 @@ def test_every_invalid_update_raises_domain_error_without_advancing_revision(
         (
             "update_extracted_candidate",
             lambda: repo.update_extracted_candidate("ec-1", {"confidence": 999.0}),
+            lambda: repo.get_extracted_candidate("ec-1"),
+            "confidence",
+        ),
+        (
+            "update_extracted_candidate_if_status",
+            lambda: repo.update_extracted_candidate_if_status(
+                "ec-1", CandidateStatus.PROPOSED, {"confidence": 999.0}
+            ),
             lambda: repo.get_extracted_candidate("ec-1"),
             "confidence",
         ),
