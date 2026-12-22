@@ -126,6 +126,21 @@
       "id": "unicode_i_dot_matches_ascii_case_folding",
       "input": "\u0130 need to reconcile invoices",
       "expected": "Need to reconcile invoices"
+    },
+    {
+      "id": "help_me_to_framing_only",
+      "input": "Help me to ...",
+      "expected": "Help me to"
+    },
+    {
+      "id": "bom_wrapped_quoted_contraction",
+      "input": "\ufeff'I'm trying to reconcile invoices'\ufeff",
+      "expected": "Reconcile invoices"
+    },
+    {
+      "id": "minimum_stored_name_length_preserved",
+      "input": "I want to go",
+      "expected": "I want to go"
     }
   ]
 }

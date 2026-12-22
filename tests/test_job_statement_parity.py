@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 from agentic_odi_core.job_statements import JOB_STATEMENT_EXAMPLE, JOB_STATEMENT_FORMAT
-from agentic_odi_core.models import JOB_NAME_MAX_LENGTH
+from agentic_odi_core.models import JOB_NAME_MAX_LENGTH, JOB_NAME_MIN_LENGTH
 
 JOB_STATEMENT_TS = Path(__file__).resolve().parents[1] / "apps/studio/src/lib/jobStatement.ts"
 
@@ -22,9 +22,13 @@ def _ts_source() -> str:
 
 
 def test_both_languages_share_the_stored_job_name_bound() -> None:
-    match = re.search(r"^export const JOB_NAME_MAX_LENGTH = (\d+);", _ts_source(), re.MULTILINE)
-    assert match is not None, f"{JOB_STATEMENT_TS} does not export JOB_NAME_MAX_LENGTH"
-    assert int(match.group(1)) == JOB_NAME_MAX_LENGTH
+    min_match = re.search(r"^export const JOB_NAME_MIN_LENGTH = (\d+);", _ts_source(), re.MULTILINE)
+    assert min_match is not None, f"{JOB_STATEMENT_TS} does not export JOB_NAME_MIN_LENGTH"
+    assert int(min_match.group(1)) == JOB_NAME_MIN_LENGTH
+
+    max_match = re.search(r"^export const JOB_NAME_MAX_LENGTH = (\d+);", _ts_source(), re.MULTILINE)
+    assert max_match is not None, f"{JOB_STATEMENT_TS} does not export JOB_NAME_MAX_LENGTH"
+    assert int(max_match.group(1)) == JOB_NAME_MAX_LENGTH
 
 
 def test_both_languages_state_the_same_job_statement_format() -> None:

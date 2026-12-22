@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   JOB_NAME_MAX_LENGTH,
+  JOB_NAME_MIN_LENGTH,
   JOB_STATEMENT_EXAMPLE,
   JOB_STATEMENT_FORMAT,
   toJobStatement,
@@ -43,6 +44,7 @@ describe("the shared job statement fixture", () => {
     const fixture = loadFixture();
     expect(fixture.format).toBe(JOB_STATEMENT_FORMAT);
     expect(fixture.example).toBe(JOB_STATEMENT_EXAMPLE);
+    expect(JOB_NAME_MIN_LENGTH).toBe(3);
     expect(JOB_NAME_MAX_LENGTH).toBe(64);
   });
 
@@ -88,10 +90,23 @@ describe("toJobStatement", () => {
       "Okay, I need to reconcile invoices",
       "I'm trying to ...",
       "Please, help me!",
+      "Help me to ...",
+      "I want to go",
+      "\ufeff'I'm trying to reconcile invoices'\ufeff",
     ]) {
       const once = toJobStatement(raw);
       expect(toJobStatement(once), raw).toBe(once);
     }
+  });
+
+  it("strips repeated framing prefixes in linear time", () => {
+    const raw = `${"I want to ".repeat(2000)}reconcile invoices`;
+    const started = performance.now();
+    const result = toJobStatement(raw);
+    const elapsedMs = performance.now() - started;
+
+    expect(result).toBe("Reconcile invoices");
+    expect(elapsedMs).toBeLessThan(200);
   });
 
   it("returns an empty string for blank input rather than a placeholder", () => {

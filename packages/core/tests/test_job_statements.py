@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -82,11 +83,24 @@ def test_existing_clean_job_names_are_left_alone(name: str) -> None:
         "Okay, I need to reconcile invoices",
         "I'm trying to ...",
         "Please, help me!",
+        "Help me to ...",
+        "I want to go",
+        "\ufeff'I'm trying to reconcile invoices'\ufeff",
     ],
 )
 def test_massage_is_idempotent_when_punctuation_exposes_framing(raw: str) -> None:
     once = massage_job_statement(raw)
     assert massage_job_statement(once) == once
+
+
+def test_repeated_framing_prefixes_strip_in_linear_time() -> None:
+    raw = ("I want to " * 2000) + "reconcile invoices"
+    started = time.perf_counter()
+    result = massage_job_statement(raw)
+    elapsed = time.perf_counter() - started
+
+    assert result == "Reconcile invoices"
+    assert elapsed < 0.2
 
 
 def test_add_job_stores_the_massaged_statement_not_the_sentence() -> None:
@@ -108,6 +122,14 @@ def test_update_job_massages_a_conversational_rename() -> None:
     updated = service.update_job(job.id, {"name": "We want to onboard a new supplier"})
 
     assert updated.name == "Onboard a new supplier"
+
+
+def test_add_job_preserves_minimum_stored_length_for_short_tail() -> None:
+    service = ODIService(InMemoryRepository())
+
+    job = service.add_job("I want to go")
+
+    assert job.name == "I want to go"
 
 
 def test_a_blank_name_is_still_rejected() -> None:
