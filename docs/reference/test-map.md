@@ -389,7 +389,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/onboarding/guidedTour/GuidedTourProvider.test.tsx` | Manual replay still works even after dismissal. |
 | `apps/studio/src/onboarding/guidedTour/driverAdapter.test.ts` | — |
 | `apps/studio/src/onboarding/machine.test.ts` | The neutral default lead must neither claim connection nor claim unreachability. |
-| `apps/studio/src/onboarding/sampleCleanup.test.ts` | — |
+| `apps/studio/src/onboarding/sampleCleanup.test.ts` | The sample's own leaf records are still removed. |
 | `apps/studio/src/state/StudioContext.test.tsx` | The browser BFF is the first-run answer path, and it lives in IndexedDB. |
 | `apps/studio/src/state/canvas/CanvasContext.test.tsx` | The split (#505) is only real if the two values move independently: a canvas |
 | `apps/studio/src/state/connection.test.ts` | A rejected key arrives from the sidecar's probe as the SDK's own text. It is |
@@ -594,6 +594,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_label_merge_conflicts.py` | The merge-conflict labeler, pinned against the failures that silenced it. |
 | `tests/scripts/test_migrations_registry.py` | The migration registries are contracts, and these are their guards. |
 | `tests/scripts/test_openapi_contract_ci.py` | The Studio OpenAPI drift check runs in CI and can fail the merge. |
+| `tests/scripts/test_packaging_spec.py` | The PyInstaller spec must never exclude a module bundled code imports. |
 | `tests/scripts/test_pr_ai_authorize.py` | Test the AI merge authorization and the check-suite gate it reads. |
 | `tests/scripts/test_pr_ai_merge.py` | The AI merge trust labeler, pinned so a silent gate failure cannot ship. |
 | `tests/scripts/test_pr_ai_merge_act.py` | Test the AI merge act workflow (``.github/workflows/pr-ai-merge-act.yml``). |

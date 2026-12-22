@@ -44,9 +44,13 @@ LEDGERED_SUFFIXES = (".ts", ".tsx", ".css", ".md")
 IMPORTING_SUFFIXES = (".ts", ".tsx", ".css")
 
 _TEST_FILE = re.compile(r"\.test\.tsx?$")
-#: `from "x"`, `import x from "y"`, `import "z"` and CSS `@import "w"`, but not
-#: a sentence that happens to contain the word import.
-_SPECIFIER = re.compile(r"""(?:^|[^.\w])(?:from|import)\s*\(?\s*["']([^"']+)["']""")
+#: `from "x"`, `import x from "y"`, `import "z"`, CSS `@import "w"`,
+#: `require("v")`, and backtick dynamic imports — but not a sentence that
+#: happens to contain the word import.
+_SPECIFIER = re.compile(
+    r"(?:^|[^.\w])(?:(?:from|import|require)\s*\(?\s*[\"']([^\"']+)[\"']"
+    r"|(?:import|require)\s*\(\s*`([^`]+)`)"
+)
 _SEPARATOR = re.compile(r":?-{2,}:?")
 
 
@@ -71,10 +75,15 @@ def imported_packages(sources: dict[str, str]) -> set[str]:
     for path, text in sources.items():
         if not path.endswith(IMPORTING_SUFFIXES):
             continue
-        for specifier in _SPECIFIER.findall(text):
-            name = package_name(specifier)
-            if name is not None:
-                names.add(name)
+        for match in _SPECIFIER.findall(text):
+            # Two capture groups: quoted specifier, or backtick specifier.
+            # findall yields a tuple per match; only one alternative fills.
+            for specifier in match:
+                if not specifier:
+                    continue
+                name = package_name(specifier)
+                if name is not None:
+                    names.add(name)
     return names
 
 
