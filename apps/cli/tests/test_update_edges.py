@@ -289,8 +289,8 @@ def test_download_refuses_an_oversized_archive_stream(tmp_path: Path, monkeypatc
     monkeypatch.setattr(update, "MAX_ARCHIVE_BYTES", 1024)
 
     class _ChunkedStream(io.BytesIO):
-        def read(self, size: int = -1) -> bytes:
-            return super().read(min(size, 512) if size >= 0 else size)
+        def read(self, size: int | None = -1) -> bytes:
+            return super().read(min(size, 512) if size is not None and size >= 0 else size)
 
     def _fetch_bytes(url: str) -> bytes:
         return f"{digest}  {asset}\n".encode()
