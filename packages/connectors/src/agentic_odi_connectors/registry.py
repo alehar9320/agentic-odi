@@ -91,6 +91,7 @@ class ConnectorRegistry:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = self.path.parent / (self.path.name + ".lock")
         fd = os.open(lock_path, os.O_CREAT | os.O_RDWR)
+        locked = False
         try:
             if os.name == "nt":
                 import msvcrt
@@ -102,18 +103,20 @@ class ConnectorRegistry:
                 import fcntl
 
                 fcntl.flock(fd, fcntl.LOCK_EX)
+            locked = True
             yield
         finally:
             try:
-                if os.name == "nt":
-                    import msvcrt
+                if locked:
+                    if os.name == "nt":
+                        import msvcrt
 
-                    lock_api = cast(Any, msvcrt)
-                    lock_api.locking(fd, lock_api.LK_UNLCK, 1)
-                else:
-                    import fcntl
+                        lock_api = cast(Any, msvcrt)
+                        lock_api.locking(fd, lock_api.LK_UNLCK, 1)
+                    else:
+                        import fcntl
 
-                    fcntl.flock(fd, fcntl.LOCK_UN)
+                        fcntl.flock(fd, fcntl.LOCK_UN)
             finally:
                 os.close(fd)
 

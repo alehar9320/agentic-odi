@@ -173,6 +173,44 @@ def test_save_closes_descriptor_when_chmod_fails(tmp_path, monkeypatch) -> None:
     assert list(tmp_path.glob(".connectors-*.tmp")) == []
 
 
+def test_failed_lock_acquisition_does_not_unlock_or_leak_descriptor(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import os
+    import sys
+    import types
+
+    calls: list[tuple[int, int]] = []
+    fake_msvcrt = types.ModuleType("msvcrt")
+    fake_msvcrt.LK_LOCK = 1
+    fake_msvcrt.LK_UNLCK = 2
+
+    def fake_locking(fd: int, mode: int, nbytes: int) -> None:
+        calls.append((mode, nbytes))
+        if mode == fake_msvcrt.LK_LOCK:
+            raise OSError("lock busy")
+
+    fake_msvcrt.locking = fake_locking
+    monkeypatch.setattr("agentic_odi_connectors.registry.os.name", "nt")
+    monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+
+    closed: list[int] = []
+    real_close = os.close
+
+    def tracking_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    monkeypatch.setattr(os, "close", tracking_close)
+
+    with pytest.raises(OSError, match="lock busy"):
+        with ConnectorRegistry(tmp_path / "connectors.json")._locked():
+            pass
+
+    assert calls == [(fake_msvcrt.LK_LOCK, 1)]
+    assert len(closed) == 1
+
+
 def test_concurrent_adds_do_not_lose_registrations(tmp_path: Path, monkeypatch) -> None:
     path = tmp_path / "connectors.json"
     original_load = ConnectorRegistry._load
@@ -218,3 +256,67 @@ def test_failed_save_leaves_the_previous_file_intact(tmp_path: Path, monkeypatch
     # No temp litter is left behind in the registry directory.
     leftovers = [p.name for p in tmp_path.iterdir() if p.name != "connectors.json"]
     assert leftovers == [] or set(leftovers) == {"connectors.json.lock"}
+
+
+@pytest.mark.client_process
+def test_concurrent_adds_from_separate_processes_do_not_lose_registrations(
+    tmp_path: Path,
+) -> None:
+    import subprocess
+    import sys
+
+    path = tmp_path / "connectors.json"
+    start = tmp_path / "start"
+    ready_files = [tmp_path / f"ready-{index}" for index in range(2)]
+    script = """
+import sys, time
+from pathlib import Path
+from agentic_odi_connectors.models import ConnectorConfig
+from agentic_odi_connectors.registry import ConnectorRegistry
+
+path, name, ready, start = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
+original_load = ConnectorRegistry._load
+
+def slow_load(self):
+    loaded = original_load(self)
+    time.sleep(0.15)
+    return loaded
+
+ConnectorRegistry._load = slow_load
+ready.write_text("ready")
+deadline = time.time() + 15
+while not start.exists():
+    if time.time() > deadline:
+        raise SystemExit("start timeout")
+    time.sleep(0.01)
+ConnectorRegistry(path).add(
+    ConnectorConfig(name=name, kind="mcp", settings={"url": "http://x"})
+)
+"""
+    processes: list[subprocess.Popen] = []
+    try:
+        for name, ready in zip(("from-a", "from-b"), ready_files, strict=True):
+            processes.append(
+                subprocess.Popen(  # nosec B603 - fixed argv, no shell
+                    [sys.executable, "-c", script, str(path), name, str(ready), str(start)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+            )
+        deadline = time.monotonic() + 15
+        while not all(ready.exists() for ready in ready_files):
+            assert all(proc.poll() is None for proc in processes), "helper exited early"
+            assert time.monotonic() < deadline, "helper processes did not become ready"
+            time.sleep(0.01)
+        start.write_text("go")
+        for proc in processes:
+            _, err = proc.communicate(timeout=30)
+            assert proc.returncode == 0, err
+    finally:
+        for proc in processes:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+
+    assert {c.name for c in ConnectorRegistry(path).list_all()} == {"from-a", "from-b"}
