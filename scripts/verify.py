@@ -12,12 +12,16 @@ this file and `.github/workflows/ci.yml` disagree about which jobs exist.
 
 A diff that selects no check is a failure. The gate used to print PASSED after
 running nothing for a studio-only or website-only diff, which made it report on
-work it had never looked at.
+work it had never looked at. An unresolvable ref or a failed diff is a failure
+too, and every command runs under the per-command ceiling with its process tree
+stopped on timeout.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
+import signal
 import subprocess  # nosec B404 - fixed argv, no shell (see B603 notes)
 import sys
 import time
@@ -136,27 +140,78 @@ class Step:
         return " ".join(self.argv)
 
 
+def _terminate_process_tree(proc: subprocess.Popen) -> None:
+    """Stop a timed-out command and the descendants it started.
+
+    Commands run in their own process group so an npm/uv child cannot keep
+    writing shared build output after the tier moves on.
+    """
+    if os.name == "nt":
+        try:
+            subprocess.run(  # nosec B603, B607 - fixed argv, no shell
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                capture_output=True,
+                check=False,
+            )
+        except (subprocess.SubprocessError, OSError):
+            proc.kill()
+        proc.wait()
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        proc.wait()
+        return
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
+
+
 def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, float]:
     start = time.time()
     print(f"  $ {' '.join(cmd)}")
     try:
-        result = subprocess.run(  # nosec B603 - fixed argv, no shell
-            cmd, env=env, timeout=BUDGET_CEILING_SECONDS
-        )
-        elapsed = time.time() - start
-        print(f"    elapsed: {elapsed:.1f}s")
-        return result.returncode, elapsed
-    except subprocess.TimeoutExpired:
-        elapsed = time.time() - start
-        print(
-            f"    elapsed: {elapsed:.1f}s (error: timed out after "
-            f"{BUDGET_CEILING_SECONDS}s per-command ceiling)"
-        )
-        return 124, elapsed
+        if os.name == "nt":
+            proc = subprocess.Popen(  # nosec B603 - fixed argv, no shell
+                cmd,
+                env=env,
+                creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+            )
+        else:
+            proc = subprocess.Popen(  # nosec B603 - fixed argv, no shell
+                cmd, env=env, start_new_session=True
+            )
     except (subprocess.SubprocessError, OSError, ValueError) as e:
         elapsed = time.time() - start
         print(f"    elapsed: {elapsed:.1f}s (error: {e})")
         return 127, elapsed
+    try:
+        returncode = proc.wait(timeout=BUDGET_CEILING_SECONDS)
+    except KeyboardInterrupt:
+        _terminate_process_tree(proc)
+        raise
+    except subprocess.TimeoutExpired:
+        _terminate_process_tree(proc)
+        elapsed = time.time() - start
+        print(
+            f"    elapsed: {elapsed:.1f}s (error: timed out after "
+            f"{BUDGET_CEILING_SECONDS}s per-command ceiling; process tree stopped)"
+        )
+        return 124, elapsed
+    except (subprocess.SubprocessError, OSError, ValueError) as e:
+        _terminate_process_tree(proc)
+        elapsed = time.time() - start
+        print(f"    elapsed: {elapsed:.1f}s (error: {e})")
+        return 127, elapsed
+    elapsed = time.time() - start
+    print(f"    elapsed: {elapsed:.1f}s")
+    return returncode, elapsed
 
 
 def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str]:
@@ -174,6 +229,7 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
                 capture_output=True,
                 text=True,
                 check=False,
+                timeout=BUDGET_CEILING_SECONDS,
             )
         except (subprocess.SubprocessError, OSError) as exc:
             raise ValueError(f"cannot resolve ref {ref!r}: {exc}") from exc
@@ -187,6 +243,7 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
             capture_output=True,
             text=True,
             check=False,
+            timeout=BUDGET_CEILING_SECONDS,
         )
     except (subprocess.SubprocessError, OSError) as exc:
         raise ValueError(f"cannot diff {base!r}...{head!r}: {exc}") from exc
