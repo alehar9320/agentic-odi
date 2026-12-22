@@ -1,4 +1,5 @@
 import type { CanvasData, Evidence, Job, Outcome, Step } from "../types";
+import { isSimulatedCanvas } from "./canvasProvenance";
 import { opportunityScore } from "./odi";
 import { STARTER_REFERENCES, starterReferenceById, type StarterReference } from "./starterReferences";
 
@@ -474,10 +475,7 @@ export function canLoadStarterCanvas(canvas: CanvasData | null | undefined): boo
   if (!canvas) {
     return true;
   }
-  if (canvas.provenance ? canvas.provenance.kind === "seed" : canvas.source === "seed") {
-    return true;
-  }
-  return canvas.jobs.length === 0;
+  return isSimulatedCanvas(canvas) || canvas.jobs.length === 0;
 }
 
 /** Every reference this build can build a starter canvas for. */
