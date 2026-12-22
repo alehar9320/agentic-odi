@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from agentic_odi_cli.cli import app
 from typer.testing import CliRunner
 
 runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_home(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
 
 def test_profile_path(tmp_path, monkeypatch) -> None:

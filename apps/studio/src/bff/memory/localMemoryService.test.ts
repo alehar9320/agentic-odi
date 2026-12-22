@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MemoryLocalStore } from "../store/memoryStore";
 import { LocalMemoryService } from "./localMemoryService";
@@ -233,15 +233,21 @@ describe("LocalMemoryService conversations", () => {
   });
 
   it("latestConversation returns the most recent conversation", async () => {
-    const store = makeStore();
-    const memory = new LocalMemoryService(store);
-    const first = await memory.createConversation("First");
-    await memory.appendTurn(first.id, "user", "hello", "m-1", null);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    const second = await memory.createConversation("Second");
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-02-09T00:00:00Z"));
+      const store = makeStore();
+      const memory = new LocalMemoryService(store);
+      const first = await memory.createConversation("First");
+      await memory.appendTurn(first.id, "user", "hello", "m-1", null);
+      vi.setSystemTime(new Date("2026-02-09T00:00:01Z"));
+      const second = await memory.createConversation("Second");
 
-    const latest = await memory.latestConversation();
-    expect([first.id, second.id]).toContain(latest.conversation?.id);
+      const latest = await memory.latestConversation();
+      expect(latest.conversation?.id).toBe(second.id);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lists conversations by the touch that came last", async () => {

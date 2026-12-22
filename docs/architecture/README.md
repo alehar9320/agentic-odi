@@ -185,6 +185,9 @@ module belongs to no group, which is how the table above would rot.
   (`config_dir()`, `0600`), beside the non-secret connection fields in
   `studio.json` (also `0600`, moved by `AGENTIC_ODI_STUDIO_SETTINGS`), and the
   SPA only ever receives a mask.
+- `profile.py` reuses `paths.config_dir()`, so `~/.config/agentic-odi` is the
+  only config directory: the CLI's `baseline.json` and `llm_profile.json`, the
+  connectors catalog, and the Studio token all share it.
 - Every event carries a `workspace_id` (`AGENTIC_ODI_WORKSPACE`, default `local`)
   and threads carry a real `device_id`, created once at `~/.agentic-odi/device_id`
   or set with `AGENTIC_ODI_DEVICE_ID`. Sync is deliberately not implemented; the
