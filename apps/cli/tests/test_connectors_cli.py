@@ -503,7 +503,8 @@ def test_connectors_ingest_reports_a_rate_limit_instead_of_a_traceback(
 
 class _SlowConnector:
     async def health(self) -> HealthStatus:
-        await asyncio.sleep(5)
+        # Never resolves; the timeout cancels this wait instead of racing a timer.
+        await asyncio.Event().wait()
         return HealthStatus(ok=True, message="reachable")
 
 

@@ -284,7 +284,7 @@ describe("mobile first-impression layout", () => {
     expect(block).toContain("flex-wrap: nowrap");
     expect(block).toContain("overflow-x: auto");
     expect(block).toContain("scroll-snap-type: x proximity");
-    expect(block).toContain(".suggestion--pill");
+    expect(block).toContain(".suggestion--card");
     expect(block).toContain("white-space: nowrap");
   });
 
