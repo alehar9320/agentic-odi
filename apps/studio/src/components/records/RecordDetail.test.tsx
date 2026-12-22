@@ -11,6 +11,9 @@ const studio = vi.hoisted(() => ({
   canvas: null as CanvasData | null,
   updateOutcome: vi.fn(),
 }));
+const announce = vi.hoisted(() => vi.fn());
+
+vi.mock("../../lib/announce", () => ({ announce }));
 
 // The canvas slice hooks (#1089) read the same mocked studio, so a component
 // that migrated to `useCanvasState` sees the canvas its test already sets up.
@@ -247,6 +250,7 @@ describe("RecordDetail copy id", () => {
   let writeText: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    announce.mockClear();
     writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -264,6 +268,7 @@ describe("RecordDetail copy id", () => {
     });
 
     expect(writeText).toHaveBeenCalledWith("J-1");
+    expect(announce).toHaveBeenCalledWith("Record id copied");
     expect(screen.getByText("Copied")).toBeInTheDocument();
 
     act(() => {
@@ -284,6 +289,7 @@ describe("RecordDetail copy id", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy id" }));
 
     await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(announce).not.toHaveBeenCalled();
     expect(screen.queryByText("Copied")).toBeNull();
   });
 });

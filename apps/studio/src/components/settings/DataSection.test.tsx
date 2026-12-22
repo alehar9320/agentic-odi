@@ -287,6 +287,32 @@ describe("DataSection (storage)", () => {
     });
   });
 
+  it("renders the visible storage times as <time dateTime> elements", async () => {
+    const lastWrittenAt = "2026-01-15T10:30:00.000Z";
+    getStorageFacts.mockResolvedValue({
+      kind: "browser",
+      bytes: 512000,
+      lastWrittenAt,
+    });
+    getDataStatus.mockResolvedValue({
+      stores: [
+        {
+          id: "odi",
+          path: "/home/user/.agentic-odi/odi.db",
+          bytes: 4096,
+          lastModified: lastWrittenAt,
+        },
+      ],
+    });
+
+    renderSection();
+
+    const lastWritten = await screen.findByText(/last written/i);
+    expect(lastWritten.querySelector("time")).toHaveAttribute("datetime", lastWrittenAt);
+    const lastModified = await screen.findByText(/last modified/i);
+    expect(lastModified.querySelector("time")).toHaveAttribute("datetime", lastWrittenAt);
+  });
+
   it("shows a store as not connected when its file is missing", async () => {
     getStorageFacts.mockResolvedValue({
       kind: "browser",

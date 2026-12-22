@@ -1217,6 +1217,7 @@ describe("StudioBar export (#695 D20)", () => {
     expect(screen.queryByRole("menuitem", { name: /export.*markdown/i })).toBeNull();
     const menu = await openStudioMenu();
     const item = within(menu).getByRole("menuitem", { name: /export.*markdown/i });
+    expect(item).toHaveAttribute("aria-keyshortcuts", "Meta+Shift+E");
     expect(item).not.toHaveAttribute("aria-disabled", "true");
   });
 
@@ -1227,6 +1228,18 @@ describe("StudioBar export (#695 D20)", () => {
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
     fireEvent.keyDown(window, { key: "e", metaKey: true, shiftKey: true });
 
+    expect(createObjectURL).toHaveBeenCalledOnce();
+  });
+
+  it("ignores held-key repeats so one press downloads once", () => {
+    const createObjectURL = stubDownload();
+    vi.mocked(useStudio).mockReturnValue(stubContext(aThread) as never);
+
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+    fireEvent.keyDown(window, { key: "e", metaKey: true, shiftKey: true, repeat: true });
+    expect(createObjectURL).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "e", metaKey: true, shiftKey: true });
     expect(createObjectURL).toHaveBeenCalledOnce();
   });
 

@@ -605,7 +605,6 @@ export function LeftDrawer({
                             />
                           ) : index !== undefined ? (
                             <ThreadListItemByIndexProvider index={index} archived={false}>
-
                               <ThreadListSidebarItem
                                 title={label}
                                 // A thread with no turns has nothing to count, so
@@ -658,7 +657,6 @@ export function LeftDrawer({
                                   ) : null
                                 }
                               />
-
                             </ThreadListItemByIndexProvider>
                           ) : null}
                           {confirming ? (
