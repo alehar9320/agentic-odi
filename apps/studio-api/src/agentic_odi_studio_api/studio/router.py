@@ -49,6 +49,7 @@ from agentic_odi_core import (
     ServiceImportTarget,
     Step,
     StepNotFoundError,
+    StudyNotFoundError,
     Theme,
     ToolName,
     ValueOutOfRangeError,
@@ -178,6 +179,7 @@ from agentic_odi_studio_api.studio.schemas import (
     StoreObservationResponse,
     StoreObservationUpdateRequest,
     StudioBrief,
+    StudyUsageReportResponse,
     ThesisEnvelope,
     ThesisListEnvelope,
     ThesisRequest,
@@ -2375,6 +2377,45 @@ async def get_studies(
     return [
         study.model_dump(mode="json") for study in _service(request).list_studies(job_id=job_id)
     ]
+
+
+@router.get(
+    "/studies/{study_id}/usage",
+    response_model=StudyUsageReportResponse,
+)
+async def get_study_usage(
+    study_id: str,
+    request: Request,
+    mcp_url: str | None = Query(None),
+) -> dict[str, Any]:
+    """The recorded model runs for one wave, and their totals.
+
+    Same records under both backends. A run the provider did not report usage
+    for is absent, so a missing total means "not recorded" — never zero.
+    """
+    if _uses_mcp(request):
+        result = await call_mcp_tool(
+            _require_mcp_url(mcp_url or ""),
+            ToolName.LIST_STUDY_USAGE.value,
+            {"study_id": study_id},
+        )
+        parsed = _json_or_raw(result)
+        if not isinstance(parsed, dict) or "records" not in parsed:
+            if isinstance(parsed, dict) and "error" in parsed:
+                raise HTTPException(
+                    status_code=404, detail=parsed["error"].get("message", "Study not found.")
+                )
+            raise HTTPException(status_code=502, detail="Study usage could not be read.")
+        return parsed
+    service = _service(request)
+    try:
+        service.get_study(study_id)
+    except StudyNotFoundError:
+        raise HTTPException(status_code=404, detail="Study not found.") from None
+    return {
+        "records": [usage.model_dump(mode="json") for usage in service.list_study_usage(study_id)],
+        "totals": service.study_usage_totals(study_id),
+    }
 
 
 @router.get("/themes", response_model=list[Theme])

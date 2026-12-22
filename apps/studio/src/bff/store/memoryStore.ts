@@ -9,6 +9,7 @@ import {
   type InterviewDraft,
   type LocalStore,
   type OutboxRecord,
+  type StoreWriteTx,
   type StoredConversation,
   type StoredEvidence,
   type StoredJob,
@@ -37,6 +38,7 @@ export class MemoryLocalStore implements LocalStore {
   private lease: DrainLease | null = null;
   private readonly preferences = new Map<string, string>();
   private readonly guard = new StorageWriteGuard();
+  private txChain: Promise<void> = Promise.resolve();
 
   // A Map-backed store has no second connection to lose, so it never asks for a
   // reload. The accessors exist to satisfy `LocalStore`.
@@ -485,6 +487,56 @@ export class MemoryLocalStore implements LocalStore {
       );
       this.turnId = Math.max(0, ...snapshot.turns.map((turn) => Number(turn.id) || 0));
     });
+  }
+
+  async writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T> {
+    const previous = this.txChain;
+    let release!: () => void;
+    this.txChain = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    try {
+      return await this.write(async () => {
+        const savedSeq = this.seq;
+        const savedJobs = new Map(this.jobs);
+        const savedOutcomes = new Map(this.outcomes);
+        const savedScoreSnapshots = new Map(this.scoreSnapshots);
+        const savedEvidence = new Map(this.evidence);
+        const savedOutbox = new Map(this.outbox);
+        const tx: StoreWriteTx = {
+          nextSeq: () => this.nextSeq(),
+          getJob: (id) => this.getJob(id),
+          putJob: (job) => this.putJob(job),
+          getStep: (id) => this.getStep(id),
+          getOutcome: (id) => this.getOutcome(id),
+          putOutcome: (outcome) => this.putOutcome(outcome),
+          putScoreSnapshot: (snapshot) => this.putScoreSnapshot(snapshot),
+          getEvidence: (id) => this.getEvidence(id),
+          listEvidence: () => this.listEvidence(),
+          putEvidence: (evidence) => this.putEvidence(evidence),
+          enqueueOutbox: (record) => this.enqueueOutbox(record),
+        };
+        try {
+          return await run(tx);
+        } catch (error) {
+          this.seq = savedSeq;
+          this.jobs.clear();
+          for (const [k, v] of savedJobs) this.jobs.set(k, v);
+          this.outcomes.clear();
+          for (const [k, v] of savedOutcomes) this.outcomes.set(k, v);
+          this.scoreSnapshots.clear();
+          for (const [k, v] of savedScoreSnapshots) this.scoreSnapshots.set(k, v);
+          this.evidence.clear();
+          for (const [k, v] of savedEvidence) this.evidence.set(k, v);
+          this.outbox.clear();
+          for (const [k, v] of savedOutbox) this.outbox.set(k, v);
+          throw error;
+        }
+      });
+    } finally {
+      release();
+    }
   }
 
   async clearAll(): Promise<void> {

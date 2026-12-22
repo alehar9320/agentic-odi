@@ -51,6 +51,7 @@ from agentic_odi_core.models import (
     Step,
     Strategy,
     Study,
+    StudyUsage,
     SurveyInputSet,
     Theme,
     parse_iso_timestamp,
@@ -101,6 +102,13 @@ class SQLiteRepository(Repository):
         workspace_id: str | None = None,
         device_id: str | None = None,
     ) -> None:
+        if db_path is not None and not str(db_path).strip():
+            # "" would open SQLite's anonymous temp DB: writes succeed and
+            # vanish on close. Refuse loudly instead (round 56).
+            raise OdiValidationError(
+                "db_path must not be blank: pass a file path, ':memory:', "
+                "or omit it for the default store"
+            )
         if db_path is None:
             db_path = str(default_odi_db_path())
         os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
@@ -142,6 +150,7 @@ class SQLiteRepository(Repository):
         self.candidates: dict[str, CandidateSolution] = {}
         self.v2mom: dict[str, V2MOM] = {}
         self.studies: dict[str, Study] = {}
+        self.study_usage: dict[str, StudyUsage] = {}
         self.conversations: dict[str, Conversation] = {}
         self.messages: dict[str, Message] = {}
         self.observations: dict[str, Observation] = {}
@@ -481,6 +490,8 @@ class SQLiteRepository(Repository):
             self.studies[p["id"]] = Study.model_validate(p)
         elif et == "STUDY_UPDATED":
             self._merge_updates(self.studies, p, Study)
+        elif et == "STUDY_USAGE_RECORDED":
+            self.study_usage[p["id"]] = StudyUsage.model_validate(p)
         elif et == "LINK_CREATED":
             self.links[p["id"]] = Link.model_validate(p)
         elif et == "LINK_DELETED":
@@ -1766,6 +1777,23 @@ class SQLiteRepository(Repository):
             )
             self._sync()
             return new_study
+
+    def add_study_usage(self, usage: StudyUsage) -> StudyUsage:
+        with self._lock:
+            self.store.append(
+                "STUDY_USAGE_RECORDED",
+                usage.model_dump(mode="json"),
+                workspace_id=self._workspace_id,
+                device_id=self._device_id,
+            )
+            self._sync()
+            return usage
+
+    def list_study_usage(self, study_id: str) -> list[StudyUsage]:
+        with self._lock:
+            self._sync()
+            items = [item for item in self.study_usage.values() if item.study_id == study_id]
+            return sorted(items, key=lambda item: (item.created_at, item.id))
 
     def add_link(self, link: Link) -> Link:
         with self._lock:

@@ -1,4 +1,11 @@
-"""Append-only event store backed by SQLite."""
+"""Append-only event store backed by SQLite.
+
+One logical operation is one SQLite transaction (#473): multi-event
+service writes run inside ``write_transaction`` (via
+``Repository.transaction()``), so the log either gains every event of
+the operation or none of them. The single writer serializes concurrent
+batches under ``BEGIN IMMEDIATE``; nested blocks use savepoints.
+"""
 
 from __future__ import annotations
 
@@ -14,6 +21,7 @@ from agentic_odi_core.errors import (
     SchemaVersionError,
     StoreCorrupt,
     StoreError,
+    ValidationError,
 )
 from agentic_odi_core.events import (
     DEFAULT_DEVICE,
@@ -41,6 +49,10 @@ class IntentStore:
         *,
         label: str = "Your database",
     ) -> None:
+        if not str(db_path).strip():
+            # "" would open SQLite's anonymous temp DB: writes succeed and
+            # vanish on close. Refuse loudly instead (round 56).
+            raise ValidationError("db_path must not be blank: pass a file path or ':memory:'")
         self._db_path = db_path
         self._label = label
         self.conn = sqlite3.connect(db_path, check_same_thread=check_same_thread)
