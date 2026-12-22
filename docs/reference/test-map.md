@@ -122,6 +122,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_app_spa.py` | Tests for the static SPA fallback and the local server entrypoint. |
 | `apps/studio-api/tests/test_boot_integrity.py` | Boot integrity and clean-shutdown tests for the Studio sidecar (issue #598). |
 | `apps/studio-api/tests/test_capability_routes.py` | The MCP health route and the capability probe must agree on one method. |
+| `apps/studio-api/tests/test_idempotency.py` | The sidecar replays a repeated Idempotency-Key instead of writing twice. |
 | `apps/studio-api/tests/test_interview_import.py` | Router tests for importing a transcript from the thread (A2.2 / ALH-152). |
 | `apps/studio-api/tests/test_local_path_conformance.py` | The browser's local write path must produce the same canvas as the service. |
 | `apps/studio-api/tests/test_openapi_contract.py` | The committed Studio contract is generated, and its holes only close. |
@@ -239,6 +240,8 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/store/indexedDbStore.test.ts` | Every store and index the v2 schema declares, read from a live connection. */ |
 | `apps/studio/src/bff/store/migrations.test.ts` | The registry is the contract that keeps a version bump honest. These tests |
 | `apps/studio/src/bff/store/storageFull.test.ts` | Each shape a browser uses for the same full-disk condition. */ |
+| `apps/studio/src/bff/sync/sidecarSyncTarget.test.ts` | — |
+| `apps/studio/src/bff/sync/startOutboxSync.test.ts` | A second drain sends nothing: acknowledged records are skipped, so the |
 | `apps/studio/src/bridge/desktopBridge.test.ts` | — |
 | `apps/studio/src/bridge/runtime.test.ts` | The four hosts the Studio can run in, as a table. |
 | `apps/studio/src/components/BlockedReasonNote.test.tsx` | Setup renders in the chat stage, which Customize replaces while it is |
