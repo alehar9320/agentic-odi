@@ -46,6 +46,7 @@ from agentic_odi_core.evaluation import (
 )
 from agentic_odi_core.freshness import is_stale
 from agentic_odi_core.funnel import FIRST_OUTCOME, FIRST_SCORE, count_milestone
+from agentic_odi_core.job_statements import massage_job_statement
 from agentic_odi_core.mapping import (
     HeuristicProposalStrategy,
     OutcomeProposal,
@@ -769,7 +770,10 @@ class ODIService:
         # Build (and so validate) the record before the transaction opens: a
         # rejected name is a user-answerable error, not a rollback incident, and
         # a rollback warning here showed up in the CLI as a logging traceback.
-        job = Job(name=name, description=description)
+        # Conversational input is massaged into the Job-to-be-Done format here,
+        # whichever adapter (MCP, CLI, API) the sentence arrived through; an
+        # already-clean statement passes through unchanged.
+        job = Job(name=massage_job_statement(name), description=description)
         with self.repo.transaction():
             job = self.repo.add_job(job)
             self.record_signal(
@@ -897,6 +901,8 @@ class ODIService:
         }
 
     def update_job(self, job_id: str, updates: dict[str, Any]) -> Job:
+        if isinstance(updates.get("name"), str):
+            updates = {**updates, "name": massage_job_statement(updates["name"])}
         res = self.repo.update_job(job_id, updates)
         if not res:
             raise JobNotFoundError(job_id)

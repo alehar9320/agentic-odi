@@ -57,8 +57,12 @@ analysis is the job, not the product you already sell.
 ### What good looks like
 
 A job statement that survives being handed to a colleague who cannot tell which
-product you build. Outcomes at this stage are about scope and intent: the customer's
-own metrics for choosing what to work on, phrased as an outcome rather than a task.
+product you build, written as `[Verb] + [Object] + [Contextual Clarifier]` — for
+example, "Pass on life lessons to children". When you describe the job
+conversationally, the system massages your sentence into that format instead of
+copying it; your own words belong in the description. Outcomes at this stage are
+about scope and intent: the customer's own metrics for choosing what to work on,
+phrased as an outcome rather than a task.
 
 Example: `Minimize the time it takes to choose which accounts to reconcile before the
 close opens` — a direction, a unit of measure, an object of control, and a context.

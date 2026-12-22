@@ -1,0 +1,96 @@
+{
+  "format": "[Verb] + [Object] + [Contextual Clarifier]",
+  "example": "Pass on life lessons to children",
+  "cases": [
+    {
+      "id": "already_formatted",
+      "input": "Pass on life lessons to children",
+      "expected": "Pass on life lessons to children"
+    },
+    {
+      "id": "first_person_need",
+      "input": "I need to reconcile supplier invoices before the close",
+      "expected": "Reconcile supplier invoices before the close"
+    },
+    {
+      "id": "contraction_and_period",
+      "input": "I'm trying to pass on life lessons to children.",
+      "expected": "Pass on life lessons to children"
+    },
+    {
+      "id": "we_really_want",
+      "input": "We really want to ship a hotfix without breaking the rollout",
+      "expected": "Ship a hotfix without breaking the rollout"
+    },
+    {
+      "id": "my_team_is_trying",
+      "input": "My team is trying to cut the month-end close from five days",
+      "expected": "Cut the month-end close from five days"
+    },
+    {
+      "id": "help_me_frame",
+      "input": "Help me plan a trip with two toddlers",
+      "expected": "Plan a trip with two toddlers"
+    },
+    {
+      "id": "the_job_is_to",
+      "input": "the job is to listen to music while traveling",
+      "expected": "Listen to music while traveling"
+    },
+    {
+      "id": "wrapped_in_curly_quotes",
+      "input": "“I want to prepare a monthly close checklist”",
+      "expected": "Prepare a monthly close checklist"
+    },
+    {
+      "id": "fits_the_name_bound_at_a_word_boundary",
+      "input": "I want to reconcile every supplier invoice across all regional ledgers before the close",
+      "expected": "Reconcile every supplier invoice across all regional ledgers"
+    },
+    {
+      "id": "punctuation_becomes_a_separator",
+      "input": "I want to onboard customers, fast!",
+      "expected": "Onboard customers fast"
+    },
+    {
+      "id": "blank_input_stays_blank",
+      "input": "   ",
+      "expected": ""
+    },
+    {
+      "id": "framing_only_keeps_the_cleaned_sentence",
+      "input": "I want to",
+      "expected": "I want to"
+    },
+    {
+      "id": "customers_are_trying",
+      "input": "Customers are trying to compare plans before buying.",
+      "expected": "Compare plans before buying"
+    },
+    {
+      "id": "stacked_filler_and_frame",
+      "input": "So, I'm just trying to figure out who owes us money before month end",
+      "expected": "Figure out who owes us money before month end"
+    },
+    {
+      "id": "single_quoted_contraction",
+      "input": "'We'd like to rotate a leaked secret at 3am'",
+      "expected": "Rotate a leaked secret at 3am"
+    },
+    {
+      "id": "a_way_to_frame",
+      "input": "I want a way to send invoices from my phone",
+      "expected": "Send invoices from my phone"
+    },
+    {
+      "id": "bare_infinitive_opener",
+      "input": "To onboard a new supplier before the quarter starts",
+      "expected": "Onboard a new supplier before the quarter starts"
+    },
+    {
+      "id": "already_clean_passes_through",
+      "input": "Reconcile supplier invoices",
+      "expected": "Reconcile supplier invoices"
+    }
+  ]
+}

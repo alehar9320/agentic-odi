@@ -12,6 +12,14 @@ def test_the_system_prompt_puts_three_questions_before_a_score() -> None:
     assert "never answer your own question" in chat.SYSTEM_PROMPT
 
 
+def test_the_system_prompt_asks_for_a_job_statement_not_a_transcript() -> None:
+    #: The prompt carries the rewrite rule; the service carries the deterministic
+    #: backstop, so a conversational sentence never lands as the stored job name.
+    assert "[Verb] + [Object] + [Contextual Clarifier]" in chat.SYSTEM_PROMPT
+    assert "Pass on life lessons to children" in chat.SYSTEM_PROMPT
+    assert "never a copy of their sentence" in chat.SYSTEM_PROMPT
+
+
 def test_the_system_prompt_separates_a_detail_action_from_an_intent() -> None:
     #: A card action either comes back as a message or opens the record beside
     #: the thread. The catalog carries the types; the prompt carries the contract.

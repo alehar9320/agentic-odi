@@ -313,9 +313,14 @@ first — three questions to the customer before any number, and their replies a
 the answers.
 
 Job names are validated by the core model: 3–64 characters drawn from letters,
-digits, spaces, underscores, and hyphens. Descriptions may be up to 500
-characters. The CLI prints the first validation message instead of a traceback,
-and the Studio API returns a 422 with the same message.
+digits, spaces, underscores, and hyphens. Before validation, `jobs add` and
+`jobs update` massage a conversational name into the Job-to-be-Done format
+(`[Verb] + [Object] + [Contextual Clarifier]`), so first-person framing such as
+"I need to reconcile supplier invoices" is stored as "Reconcile supplier
+invoices"; a name that is already in the format passes through unchanged.
+Descriptions may be up to 500 characters. The CLI prints the first validation
+message instead of a traceback, and the Studio API returns a 422 with the same
+message.
 
 `summary` shows how many of the eight job-map phases the Job covers, which are
 still missing, and the underserved outcomes (score above 10) in descending
