@@ -1,4 +1,11 @@
-import type { Evidence, ExistingSolution, Outcome, OutcomeAlternativeLink, OutcomeInterval } from "../types";
+import type {
+  Evidence,
+  ExistingSolution,
+  Outcome,
+  OutcomeAlternativeLink,
+  OutcomeInterval,
+  SegmentBasis,
+} from "../types";
 export interface PillDescriptor {
   label: string;
   variant: "amber" | "green" | "blue";
@@ -47,6 +54,60 @@ export function confidenceWeightedInputs(
     importance: Math.max(importance * weight, OUTCOME_INPUT_MIN),
     satisfaction: Math.max(satisfaction * weight, OUTCOME_INPUT_MIN),
   };
+}
+
+export interface OpportunityScoreExplanation {
+  gap: number | null;
+  score: number | null;
+  threshold: number;
+  underserved: boolean;
+  min_score: number;
+  max_score: number;
+}
+
+const round4 = (value: number): number => Math.round(value * 10000) / 10000;
+
+/** The algebra behind a score, mirroring core's `explain_opportunity_score`
+ * for the keys the panel reads (#499): absent inputs report as absent, never
+ * as zeros. */
+export function explainOpportunityScore(
+  importance: number | null | undefined,
+  satisfaction: number | null | undefined,
+): OpportunityScoreExplanation {
+  let gap: number | null = null;
+  let score: number | null = null;
+  let rawScore: number | null = null;
+  if (importance != null && satisfaction != null) {
+    gap = round4(Math.max(importance - satisfaction, 0));
+    rawScore = importance > satisfaction ? 2 * importance - satisfaction : importance;
+    score = round4(rawScore);
+  }
+  return {
+    gap,
+    score,
+    threshold: UNDERSERVED_THRESHOLD,
+    underserved: isUnderserved(rawScore),
+    min_score: 1,
+    max_score: 19,
+  };
+}
+
+/** Satisfaction at which the score crosses the threshold, importance fixed. */
+export function satisfactionAtThreshold(importance: number): number {
+  return 2 * importance - UNDERSERVED_THRESHOLD;
+}
+
+/** Importance at which the score crosses the threshold, satisfaction fixed.
+ *
+ * Below the threshold the crossing sits in the gap regime, at the midpoint of
+ * satisfaction and the threshold. At or above it, satisfaction no longer lifts
+ * the score — the score is the importance itself — so the crossing is the
+ * threshold, not a point above it. */
+export function importanceForThreshold(satisfaction: number): number {
+  if (satisfaction >= UNDERSERVED_THRESHOLD) {
+    return UNDERSERVED_THRESHOLD;
+  }
+  return (UNDERSERVED_THRESHOLD + satisfaction) / 2;
 }
 
 export function isUnderserved(score: number | null | undefined): boolean {
@@ -354,14 +415,22 @@ export function formatMemberMean(summary: MemberScoreSummary): string {
 }
 
 /**
- * The one line a segment shows about where its people came from. An inferred
- * group is a candidate, not a researched market, and the board says so rather
- * than letting the two read alike.
+ * The one line a segment shows about what it rests on (#475). Core derives
+ * `basis`; this only reads it, so the card and the board never word the same
+ * fact twice. A supplied `people` string alone is still a candidate: naming
+ * the group does not evidence its outcomes, and the old line that said
+ * "People named from your evidence" claimed exactly that.
  */
-export function segmentBasisLine(peopleInferred: boolean): string {
+export function segmentBasisLine(
+  basis: SegmentBasis | undefined,
+  peopleInferred: boolean,
+): string {
+  if (basis === "research_evidence") {
+    return "Supported by evidence: every outcome in this group has a stored evidence record.";
+  }
   return peopleInferred
     ? "Candidate segment — grouped by the job it serves, not by researched people."
-    : "People named from your evidence.";
+    : "Candidate segment — the people are named by you, but not every outcome is backed by evidence yet.";
 }
 
 /**

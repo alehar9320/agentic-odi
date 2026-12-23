@@ -25,7 +25,7 @@ The protocol has four layers:
    SSE frame `event: ui` with `{id, spec}` (`chat.py:762-786`), and does **not**
    forward the call to MCP. An invalid spec produces no frame; the exact
    violation is returned to the model as a tool result, so it can repair the tree
-   within its tool rounds (`MAX_TOOL_ROUNDS = 3`).
+   within its tool rounds (`MAX_TOOL_ROUNDS` in `agentic_odi_core.messages`).
 4. **The client** — every `ui` frame goes through `parseUiSpec` against the same
    manifest (`protocol.ts:281-286`). The renderer maps each type to a React
    component through `NODE_COMPONENTS` (`registry.ts:30-48`).

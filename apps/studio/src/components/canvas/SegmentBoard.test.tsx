@@ -143,7 +143,7 @@ describe("SegmentBoard", () => {
     ).toBeInTheDocument();
   });
 
-  it("calls an inferred group a candidate and a named group named", () => {
+  it("calls an inferred and a merely named group candidates, and says which", () => {
     harness.state.segments = [
       segment({ id: "SEG-INF", name: "Inferred group", people_inferred: true }),
       segment({ id: "SEG-NAMED", name: "Named group", people_inferred: false }),
@@ -151,18 +151,19 @@ describe("SegmentBoard", () => {
 
     render(<SegmentBoard />);
 
-    const candidate = screen.getByText(
-      "Candidate segment — grouped by the job it serves, not by researched people.",
-    );
-    expect(candidate).toBeInTheDocument();
+    expect(
+      screen.getByText("Candidate segment — grouped by the job it serves, not by researched people."),
+    ).toBeInTheDocument();
 
     const named = screen.getByLabelText("Segment: Named group");
-    expect(within(named).getByText("People named from your evidence.")).toBeInTheDocument();
+    // Naming the group does not evidence its outcomes, and the store holds no
+    // evidence for them, so it is still a candidate (#475).
     expect(
-      within(named).queryByText(
-        "Candidate segment — grouped by the job it serves, not by researched people.",
+      within(named).getByText(
+        "Candidate segment — the people are named by you, but not every outcome is backed by evidence yet.",
       ),
-    ).toBeNull();
+    ).toBeInTheDocument();
+    expect(within(named).queryByText(/People named from your evidence/)).toBeNull();
   });
 
   it("says there are no segments yet rather than drawing an empty box", () => {
@@ -210,5 +211,26 @@ describe("SegmentBoard", () => {
         "Unclustered — 1 outcome(s) joined no segment. One outcome is a hypothesis, not a market.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("SegmentBoard basis label (#475)", () => {
+  beforeEach(() => {
+    harness.state.segments = [];
+    harness.state.strategy = null;
+    harness.state.segmentsError = null;
+    harness.state.canvas = CANVAS;
+  });
+
+  it("calls an inferred segment a candidate, not a researched group", () => {
+    harness.state.segments = [segment({ basis: "job_step_inference" })];
+    render(<SegmentBoard />);
+    expect(screen.getByText(/Candidate segment — grouped by the job it serves/)).toBeInTheDocument();
+  });
+
+  it("says supported by evidence for a research-backed segment", () => {
+    harness.state.segments = [segment({ basis: "research_evidence" })];
+    render(<SegmentBoard />);
+    expect(screen.getByText(/Supported by evidence/)).toBeInTheDocument();
   });
 });

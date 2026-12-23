@@ -190,7 +190,9 @@ today for each Job — a product, a service, a workaround, a manual process, or
 nothing" from "we have not asked", so an un-inventoried outcome is never rendered
 as "no solution". Record it with `odi alternatives add|list|link|show`, the
 `add_alternative` / `link_alternative` / `get_outcome_alternatives` tools, or the
-Studio API. Read a whole Job's inventory in one call with `odi alternatives
+Studio API. The browser-only Studio records and reads the same inventory from
+its local store, so the outcome card and landscape facets work without a
+sidecar. Read a whole Job's inventory in one call with `odi alternatives
 links`, the `list_alternative_links` tool, or `GET /api/alternative-links`, and
 one outcome's solution state with `get_has_existing_solution` or `GET
 /api/outcomes/{id}/existing-solution`. The Studio shows the recorded
