@@ -65,7 +65,9 @@ with:
 
 - `odi update` — explicit check and update
 - `--no-update` flag — skip auto-update for this run
-- `AGENTIC_ODI_NO_UPDATE=1` — disable auto-update globally
+- `AGENTIC_ODI_NO_UPDATE=1` — disable auto-update globally. It accepts
+  `1`/`true`/`yes`/`on` and `0`/`false`/`no`/`off`, so a bare `=0` leaves
+  updates on; any other value is reported once and never read as "updates off".
 
 When running from a non-frozen source install, auto-update is suppressed
 automatically.
@@ -95,6 +97,25 @@ downgraded and no data is rewritten while a store is refused.
 Environment variables: `AGENTIC_ODI_INSTALL_DIR` (override install root),
 `XDG_DATA_HOME`, `XDG_BIN_HOME`. The default backend is `local`
 (`--backend local`); no MCP server is required.
+
+## Bundled desktop sidecars
+
+The downloaded desktop bundles (`.dmg`, `.deb`, `.AppImage`, `.msi`) ship both
+Python sidecars frozen with PyInstaller under
+`Contents/Resources/sidecars/<target-triple>/` (or the install dir on Linux and
+Windows). The shell launches them in this order:
+
+1. the bundled `agentic-odi-studio-api` and `agentic-odi-mcp-server` executables;
+2. otherwise `AGENTIC_ODI_REPO_ROOT`, run with `uv`;
+3. otherwise a repository checkout found by walking up from the cwd;
+4. otherwise standalone (browser-first) mode, with the missing sidecar logged.
+
+Bundled mode sets `AGENTIC_ODI_DB` and `AGENTIC_ODI_STUDIO_DB` to the OS
+app-data directory, so an installed app never writes a cwd-relative store. If
+only one bundled binary is present, the shell logs which one is missing and
+falls back rather than running a half-set. Build them with
+`TARGET=<triple> scripts/build_sidecars.sh`; the release workflow proves the
+result with `scripts/verify_bundled_sidecar.sh`.
 
 ## Unsigned binaries
 
