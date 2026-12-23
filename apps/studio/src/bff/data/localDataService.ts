@@ -1,9 +1,20 @@
-import type { CanvasData, Evidence, Job, Outcome, ScoreSnapshot, Step } from "../../types";
+import type {
+  CanvasData,
+  Evidence,
+  Job,
+  Outcome,
+  ScoreSnapshot,
+  Segment,
+  Step,
+  Strategy,
+} from "../../types";
 import { toJobStatement } from "../../lib/jobStatement";
 import { confidenceWeightedInputs, opportunityScore } from "../../lib/odi";
 import { LocalAnonymousSession, type AuthSession } from "../auth/session";
-import { notFound, validation } from "../errors";
+import { BffError, notFound, validation } from "../errors";
 import { newId, nowIso } from "../id";
+import { clusterStrategy, type SegmentationStep } from "../../domain/segmentation";
+import { proposeStrategy as proposeStrategyFor } from "../../domain/strategy";
 import type {
   LocalStore,
   OwnedRecord,
@@ -816,4 +827,95 @@ export class LocalDataService {
       validateScore(satisfaction, "Satisfaction") ?? satisfaction,
     );
   }
+
+  // -- segments and the strategy they imply (#1291) -------------------------
+
+  /**
+   * Segments computed from the canvas on read — never stored, so a rescored
+   * outcome cannot leave a stale segment behind. Same rules as core's
+   * `list_segments`; `jobId` narrows the result, it never changes the grouping.
+   */
+  async listSegments(jobId?: string): Promise<Segment[]> {
+    const now = nowIso();
+    const [jobs, steps, outcomes] = await Promise.all([
+      this.store.listJobs(),
+      this.store.listSteps(),
+      this.store.listOutcomes(),
+    ]);
+    if (jobId !== undefined && !jobs.some((job) => job.id === jobId)) {
+      throw notFound("Job", jobId);
+    }
+    const segmentationSteps: SegmentationStep[] = steps.map((step) => ({
+      id: step.id,
+      job_id: step.job_id,
+      name: step.name,
+    }));
+    const segments = clusterStrategy(jobs, outcomes, {
+      steps: segmentationSteps,
+      now,
+    });
+    return jobId === undefined ? segments : segments.filter((segment) => segment.job_id === jobId);
+  }
+
+  /** The strategy last proposed for this scope, or null before any proposal. */
+  async getStrategy(jobId?: string): Promise<Strategy | null> {
+    const stored = await this.store.getPreference(strategyKey(jobId));
+    if (stored === null) {
+      return null;
+    }
+    try {
+      return JSON.parse(stored) as Strategy;
+    } catch {
+      // A record this module cannot read is absent, not a crash: re-propose.
+      return null;
+    }
+  }
+
+  /**
+   * Propose and record the one path the evidence supports. Throws rather than
+   * inventing a bet when no path has evidence, exactly as core refuses.
+   */
+  async proposeStrategy(jobId?: string): Promise<Strategy> {
+    const now = nowIso();
+    const [jobs, steps, outcomes] = await Promise.all([
+      this.store.listJobs(),
+      this.store.listSteps(),
+      this.store.listOutcomes(),
+    ]);
+    if (jobId !== undefined && !jobs.some((job) => job.id === jobId)) {
+      throw notFound("Job", jobId);
+    }
+    const segmentationSteps: SegmentationStep[] = steps.map((step) => ({
+      id: step.id,
+      job_id: step.job_id,
+      name: step.name,
+    }));
+    const allSegments = clusterStrategy(jobs, outcomes, { steps: segmentationSteps, now });
+    const segments =
+      jobId === undefined ? allSegments : allSegments.filter((segment) => segment.job_id === jobId);
+    const strategy = proposeStrategyFor(
+      segments,
+      jobs.map((job) => ({ id: job.id, name: job.name, description: job.description })),
+      outcomes,
+      { now },
+    );
+    if (strategy === null) {
+      const underserved = segments.filter((segment) => segment.verdict === "underserved").length;
+      const overserved = segments.filter((segment) => segment.verdict === "overserved").length;
+      throw new BffError(
+        "no_strategy_evidence",
+        `No path is supported yet: ${segments.length} segment(s) in scope, ` +
+          `${underserved} underserved, ${overserved} overserved. ` +
+          "Score outcomes against a job map before asking for a strategy.",
+        { suggestion: "Score the outcomes on a job, then propose a strategy again." },
+      );
+    }
+    await this.store.setPreference(strategyKey(jobId), JSON.stringify(strategy));
+    return strategy;
+  }
+}
+
+/** One recorded strategy per scope, in the store's existing key/value space. */
+function strategyKey(jobId?: string): string {
+  return `strategy:${jobId ?? "all"}`;
 }

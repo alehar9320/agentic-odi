@@ -1266,7 +1266,10 @@ export async function fetchSegments(mcpUrl: string, jobId?: string): Promise<Seg
   if (jobId) {
     params.set("job_id", jobId);
   }
-  return getJson<Segment[]>(`/api/segments?${params.toString()}`);
+  return withLocal(
+    () => getJson<Segment[]>(`/api/segments?${params.toString()}`),
+    (bff) => bff.data.listSegments(jobId),
+  );
 }
 
 /** The opened studies, or an empty list before any study has been opened. */
@@ -1298,16 +1301,29 @@ export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme
 }
 
 /** The recorded Stage 6 path, or null when no strategy has been proposed yet. */
-export async function fetchStrategy(mcpUrl: string): Promise<Strategy | null> {
+export async function fetchStrategy(
+  mcpUrl: string,
+  jobId?: string,
+): Promise<Strategy | null> {
   const params = new URLSearchParams({ mcp_url: mcpUrl });
-  return getJson<Strategy | null>(`/api/strategy?${params.toString()}`);
+  if (jobId) {
+    params.set("job_id", jobId);
+  }
+  return withLocal(
+    () => getJson<Strategy | null>(`/api/strategy?${params.toString()}`),
+    (bff) => bff.data.getStrategy(jobId),
+  );
 }
 
 export async function proposeStrategy(mcpUrl: string, jobId?: string): Promise<Strategy> {
-  return sendJson<Strategy>("POST", "/api/strategy/propose", {
-    mcp_url: mcpUrl,
-    job_id: jobId ?? null,
-  });
+  return withLocal(
+    () =>
+      sendJson<Strategy>("POST", "/api/strategy/propose", {
+        mcp_url: mcpUrl,
+        job_id: jobId ?? null,
+      }),
+    (bff) => bff.data.proposeStrategy(jobId),
+  );
 }
 
 
