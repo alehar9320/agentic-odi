@@ -1,7 +1,7 @@
-import { CompassIcon, HomeIcon, MoreIcon, TableIcon } from "../icons";
+import { CaptureIcon, CompassIcon, HomeIcon, MoreIcon, TableIcon } from "../icons";
 
 /**
- * The four primary destinations on a phone (#578).
+ * The five primary destinations on a phone (#578, #579).
  *
  * The drawer is a sheet on mobile, so the destinations that matter most stay
  * one tap from the composer without opening it: Home, Records, Where to focus,
@@ -23,6 +23,7 @@ export function MobileBottomNav({
   moreExpanded,
   onHome,
   onRecords,
+  onCapture,
   onFocus,
   onMore,
 }: {
@@ -33,6 +34,7 @@ export function MobileBottomNav({
   moreExpanded: boolean;
   onHome: () => void;
   onRecords: () => void;
+  onCapture: () => void;
   onFocus: () => void;
   onMore: () => void;
 }) {
@@ -64,6 +66,18 @@ export function MobileBottomNav({
           <TableIcon size={20} />
         </span>
         <span className="mobile-bottom-nav__label">Records</span>
+      </button>
+
+      <button
+        type="button"
+        className="mobile-bottom-nav__item"
+        aria-label="Capture a quote"
+        onClick={onCapture}
+      >
+        <span className="mobile-bottom-nav__icon" aria-hidden="true">
+          <CaptureIcon size={20} />
+        </span>
+        <span className="mobile-bottom-nav__label">Capture</span>
       </button>
 
       <button

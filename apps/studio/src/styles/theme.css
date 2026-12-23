@@ -10576,7 +10576,8 @@ textarea,
   cursor: default;
 }
 
-.search-box {
+.search-box,
+.capture-sheet {
   position: relative;
   width: 100%;
   max-width: 640px;
@@ -12132,4 +12133,49 @@ html.theme-light .landscape__view[aria-pressed="true"] {
   0% { transform: scale(0.95); }
   60% { transform: scale(1.03); }
   100% { transform: scale(1); }
+}
+
+/* Capture a quote on a phone (#579). The sheet shares the search dialog's
+   frame; these rules lay out the two steps inside it. */
+.capture-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.capture-sheet__head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.capture-sheet__record,
+.capture-sheet__review,
+.capture-sheet__confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.capture-sheet__live {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.capture-sheet__actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.capture-sheet .button.is-listening {
+  border-color: var(--accent);
 }
