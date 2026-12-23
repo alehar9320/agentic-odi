@@ -509,9 +509,7 @@ def test_download_preserves_an_existing_archive_on_checksum_mismatch(
     assert list(tmp_path.iterdir()) == [dest]
 
 
-def test_download_removes_the_temporary_archive_on_interrupt(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_download_removes_the_temporary_archive_on_interrupt(tmp_path: Path, monkeypatch) -> None:
     asset = _asset("0.2.0")
     existing = b"previous verified archive"
     dest = tmp_path / asset
@@ -595,9 +593,7 @@ def test_download_refuses_spoofed_small_content_length_on_stream_overflow(
     assert list(tmp_path.iterdir()) == []
 
 
-def test_download_removes_the_temporary_archive_on_timeout(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_download_removes_the_temporary_archive_on_timeout(tmp_path: Path, monkeypatch) -> None:
     asset = _asset("0.2.0")
     existing = b"previous verified archive"
     dest = tmp_path / asset
