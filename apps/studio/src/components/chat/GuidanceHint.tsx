@@ -8,6 +8,7 @@ import {
   type GuidanceId,
 } from "../../lib/guidance";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 
 /**
  * One quiet sentence that teaches the next thing, after the first exchange.
@@ -17,8 +18,8 @@ import { useStudio } from "../../state/StudioContext";
  * explain itself in place, not in front of itself.
  */
 export function GuidanceHint() {
-  const { brief, messages, canvas, llmHealth, openSetup, openPanel, sendMessage } =
-    useStudio();
+  const { brief, messages, llmHealth, openSetup, openPanel, sendMessage } = useStudio();
+  const { canvas } = useCanvasState();
   const [dismissed, setDismissed] = useState<GuidanceId[]>(readDismissedGuidance);
 
   const outcomes = canvas?.outcomes ?? [];
