@@ -10,8 +10,9 @@ import shutil
 import tarfile
 import tempfile
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
+from typing import BinaryIO, cast
 from urllib.parse import urlparse
 
 import httpx
@@ -22,6 +23,14 @@ from agentic_odi_cli.version import __version__
 RELEASES_API = "https://api.github.com/repos/alehar9320/agentic-odi/releases/latest"
 CHECK_INTERVAL_SECONDS = 86400
 _RELEASES_DOWNLOAD = "https://github.com/alehar9320/agentic-odi/releases/download"
+
+#: Text payloads (release JSON, checksums.txt) are kilobytes; anything near
+#: this bound is not a release document.
+MAX_TEXT_BYTES = 1_000_000
+#: CLI archives were ~37 MB at 0.14.0; the archive streams to disk under
+#: this bound (~7x headroom) instead of being read whole into memory.
+MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
+_CHUNK_SIZE = 64 * 1024
 
 _SYSTEM_MAP = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}
 _ARCH_MAP = {
@@ -79,13 +88,17 @@ def current_platform() -> tuple[str, str]:
     return os_name, arch
 
 
-def verify_checksum(path: Path, expected_hex: str) -> bool:
-    """Return True if the SHA-256 of ``path`` matches ``expected_hex``."""
+def _file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
+        for chunk in iter(lambda: handle.read(_CHUNK_SIZE), b""):
             digest.update(chunk)
-    return digest.hexdigest().lower() == expected_hex.strip().lower()
+    return digest.hexdigest()
+
+
+def verify_checksum(path: Path, expected_hex: str) -> bool:
+    """Return True if the SHA-256 of ``path`` matches ``expected_hex``."""
+    return _file_sha256(path).lower() == expected_hex.strip().lower()
 
 
 def extract_archive(archive: Path, dest: Path) -> None:
@@ -191,22 +204,128 @@ def record_check(state_file: Path, now: float) -> None:
 
 def _require_https(url: str) -> None:
     """Reject anything that is not plain HTTPS before it can be opened."""
-    if urlparse(url).scheme != "https":
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.netloc:
         raise UpdateError(f"refusing non-HTTPS URL: {url}")
 
 
+class _HttpxStream:
+    """File-like, single-pass view over an httpx streaming response.
+
+    ``_open_https`` returns one so the bounded text reader and the archive
+    downloader keep their ``read(size)`` contract while the transport is
+    httpx. Redirects are followed and the final URL is re-checked, so a
+    downgrade away from HTTPS is refused as soon as the response headers
+    reveal it.
+    """
+
+    def __init__(self, url: str) -> None:
+        _require_https(url)
+        self._url = url
+        self._context: object | None = None
+        self._response: httpx.Response | None = None
+        self._chunks: Iterator[bytes] | None = None
+        self._pending = bytearray()
+        self._eof = False
+
+    def __enter__(self) -> _HttpxStream:
+        context = httpx.stream("GET", self._url, timeout=10, follow_redirects=True)
+        response = context.__enter__()
+        try:
+            response.raise_for_status()
+            _require_https(str(response.url))
+        except (httpx.HTTPError, UpdateError):
+            response.close()
+            context.__exit__(None, None, None)
+            raise
+        self._context = context
+        self._response = response
+        self._chunks = response.iter_bytes()
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        if self._response is not None:
+            self._response.close()
+            self._response = None
+        if self._context is not None:
+            self._context.__exit__(None, None, None)  # type: ignore[attr-defined]
+            self._context = None
+
+    @property
+    def headers(self) -> Mapping[str, str]:
+        return self._response.headers if self._response is not None else {}
+
+    @property
+    def url(self) -> str:
+        return str(self._response.url) if self._response is not None else ""
+
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            while not self._eof:
+                self._fill()
+            data = bytes(self._pending)
+            self._pending.clear()
+            return data
+        while len(self._pending) < size and not self._eof:
+            self._fill()
+        data = bytes(self._pending[:size])
+        del self._pending[:size]
+        return data
+
+    def _fill(self) -> None:
+        if self._chunks is None:
+            self._eof = True
+            return
+        try:
+            self._pending.extend(next(self._chunks))
+        except StopIteration:
+            self._eof = True
+
+    def close(self) -> None:
+        self.__exit__(None, None, None)
+
+
+def _open_https(url: str) -> BinaryIO:
+    return cast(BinaryIO, _HttpxStream(url))
+
+
+def _check_content_length(response: object, limit: int, label: str) -> None:
+    headers = getattr(response, "headers", None)
+    if headers is None or not hasattr(headers, "get"):
+        return
+    raw = headers.get("Content-Length")
+    if raw is None:
+        raw = headers.get("content-length")
+    if raw is None:
+        return
+    try:
+        length = int(str(raw).strip())
+    except ValueError:
+        return
+    if length > limit:
+        raise UpdateError(f"{label} exceeds {limit} bytes; refusing it")
+
+
+def _read_bounded(response: BinaryIO, limit: int, url: str) -> bytes:
+    _check_content_length(response, limit, f"response from {url}")
+    payload = response.read(limit + 1)
+    if len(payload) > limit:
+        raise UpdateError(f"response from {url} exceeds {limit} bytes; refusing it")
+    return payload
+
+
 def _default_fetch(url: str) -> str:
-    _require_https(url)
-    response = httpx.get(url, timeout=10, follow_redirects=True)
-    response.raise_for_status()
-    return response.content.decode("utf-8")
+    with _open_https(url) as response:
+        return _read_bounded(response, MAX_TEXT_BYTES, url).decode("utf-8")
 
 
 def _default_fetch_bytes(url: str) -> bytes:
-    _require_https(url)
-    response = httpx.get(url, timeout=10, follow_redirects=True)
-    response.raise_for_status()
-    return response.content
+    with _open_https(url) as response:
+        return _read_bounded(response, MAX_TEXT_BYTES, url)
+
+
+def _default_fetch_stream(url: str) -> BinaryIO:
+    return _open_https(url)
 
 
 def latest_release(current: str, *, fetch: Callable[[str], str] | None = None) -> str | None:
@@ -237,9 +356,19 @@ def download(
     dest_dir: Path,
     *,
     fetch_bytes: Callable[[str], bytes] | None = None,
+    fetch_stream: Callable[[str], BinaryIO] | None = None,
 ) -> Path:
-    """Download and verify the release archive for ``version``."""
+    """Download and verify the release archive for ``version``.
+
+    The archive streams into a temporary file beside ``dest`` in chunks
+    under ``MAX_ARCHIVE_BYTES`` — it is never held whole in memory. The
+    destination is replaced atomically only after the checksum verifies;
+    a pre-existing destination is untouched on any failure, and the
+    temporary file is removed even on interruption. Checksums still come
+    through the bounded ``fetch_bytes`` seam.
+    """
     fetcher = fetch_bytes if fetch_bytes is not None else _default_fetch_bytes
+    streamer = fetch_stream if fetch_stream is not None else _default_fetch_stream
     base = f"{_RELEASES_DOWNLOAD}/v{version}"
     asset = asset_name(version, *current_platform())
 
@@ -252,17 +381,41 @@ def download(
     if expected is None:
         raise UpdateError(f"no checksum entry for {asset}")
 
-    try:
-        payload = fetcher(f"{base}/{asset}")
-    except Exception as exc:  # noqa: BLE001
-        raise UpdateError(f"failed to fetch {asset}: {exc}") from exc
-
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / asset
-    dest.write_bytes(payload)
-    if not verify_checksum(dest, expected):
-        raise UpdateError(f"checksum mismatch for {asset}")
+    tmp_path: Path | None = None
+    published = False
+    total = 0
+    try:
+        with streamer(f"{base}/{asset}") as source:
+            _check_content_length(source, MAX_ARCHIVE_BYTES, f"download of {asset}")
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=dest_dir,
+                prefix=f".{asset}.",
+                suffix=".part",
+                delete=False,
+            ) as out:
+                tmp_path = Path(out.name)
+                while chunk := source.read(_CHUNK_SIZE):
+                    total += len(chunk)
+                    if total > MAX_ARCHIVE_BYTES:
+                        raise UpdateError(
+                            f"download of {asset} exceeds {MAX_ARCHIVE_BYTES} bytes; refusing it"
+                        )
+                    out.write(chunk)
+        if not verify_checksum(tmp_path, expected):
+            raise UpdateError(f"checksum mismatch for {asset}")
+        os.replace(tmp_path, dest)
+        published = True
+    except UpdateError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise UpdateError(f"failed to fetch {asset}: {exc}") from exc
+    finally:
+        if tmp_path is not None and not published:
+            tmp_path.unlink(missing_ok=True)
     return dest
 
 
@@ -305,7 +458,7 @@ def maybe_auto_update(*, no_update: bool, now: float) -> str | None:
             return None
         with tempfile.TemporaryDirectory(prefix="odi-update-") as tmp:
             archive = download(version, Path(tmp))
-            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            digest = _file_sha256(archive)
             perform_update(version, archive, digest, root)
         return version
     except Exception:  # noqa: BLE001

@@ -357,10 +357,10 @@ def delivered_references(subjects: list[str]) -> set[str]:
 
 
 def git_subjects(root: Path = ROOT) -> list[str] | None:
-    import subprocess
+    import subprocess  # nosec B404 - fixed argv, no shell (see B603 notes)
 
     try:
-        shallow = subprocess.run(
+        shallow = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
             ["git", "rev-parse", "--is-shallow-repository"],
             cwd=root,
             capture_output=True,
@@ -369,7 +369,7 @@ def git_subjects(root: Path = ROOT) -> list[str] | None:
         )
         if shallow.stdout.strip() == "true":
             return None
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
             ["git", "log", "--format=%s", "HEAD"],
             cwd=root,
             capture_output=True,
