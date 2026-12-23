@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 
 import { canvasStatus } from "../../lib/canvasProvenance";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import { useNavigationCounts } from "../../state/useNavigationCounts";
 import type { WorkspacePanelId } from "../../types";
 import {
@@ -40,12 +41,8 @@ export function WorkbenchRail({
   variant?: "bar" | "drawer";
   onSelect?: () => void;
 } = {}) {
-  const {
-    canvas,
-    activePanel,
-    openPanel,
-    closePanel,
-  } = useStudio();
+  const { activePanel, openPanel, closePanel, closeStageView } = useStudio();
+  const { canvas } = useCanvasState();
   const counts = useNavigationCounts();
   // One tooltip at a time: the chip under the pointer or the keyboard (#696).
   const [openTip, setOpenTip] = useState<WorkspacePanelId | null>(null);
@@ -140,7 +137,7 @@ export function WorkbenchRail({
                   // and closing a lens would drop the caret into the reply box.
                   event.currentTarget.focus();
                   if (open) {
-                    closePanel();
+                    (closeStageView ?? closePanel)();
                   } else {
                     openPanel(item.id);
                   }
@@ -151,7 +148,9 @@ export function WorkbenchRail({
                   {item.icon}
                 </span>
                 {item.label}{" "}
-                <span className="rail__count">{item.count}</span>
+                <span className="rail__count" key={item.count}>
+                  {item.count}
+                </span>
                 {showing && (
                   <span id={`rail-tip-${item.id}`} className="rail__tip" role="tooltip">
                     {blurb}
