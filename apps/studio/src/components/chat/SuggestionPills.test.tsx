@@ -77,15 +77,42 @@ describe("SuggestionPills starters", () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it("renders the starters as compact pills in a list with data-tour", () => {
+  it("renders the starters as cards in a list with data-tour", () => {
     renderPills();
 
     const list = screen.getByRole("list");
     expect(list).toHaveClass("composer__starters");
     expect(list).toHaveAttribute("data-tour", "starters");
-    expect(list.querySelectorAll("li")).toHaveLength(3);
+    const items = Array.from(list.querySelectorAll("li"));
+    expect(items).toHaveLength(3);
+    for (const item of items) {
+      expect(item.querySelector(".suggestion--card")).not.toBeNull();
+      expect(item.querySelector(".suggestion--pill")).toBeNull();
+    }
     expect(screen.queryByText("Produces")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Where to focus" })).toBeNull();
+  });
+
+  it("shows each starter's artifact preview instead of hiding it", () => {
+    renderPills();
+
+    expect(screen.getByText("Example: One outcome · its score · the evidence still missing")).toBeVisible();
+  });
+
+  it("keeps the landscape opener outside the starter grid", () => {
+    const openPanel = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(stubContext({ openPanel }));
+
+    renderPills();
+
+    const list = screen.getByRole("list");
+    const opener = screen.getByRole("button", {
+      name: /review the opportunity landscape/i,
+    });
+    expect(list.contains(opener)).toBe(false);
+    expect(opener).toHaveAttribute("type", "button");
+
+    fireEvent.click(opener);
+    expect(openPanel).toHaveBeenCalledWith("landscape");
   });
 
   it("hides starter pills once a conversation has messages", () => {
@@ -97,11 +124,11 @@ describe("SuggestionPills starters", () => {
     expect(screen.queryByRole("list")).toBeNull();
   });
 
-  it("names each pill with its title and accessible example", () => {
+  it("names each card with its title and artifact preview", () => {
     renderPills();
 
-    const pill = screen.getByRole("button", { name: new RegExp(FIRST_STARTER) });
-    expect(pill).toHaveAccessibleName(/Turn 40 interview notes into one bet/);
-    expect(pill).toHaveAccessibleName(/Example: One outcome/);
+    const card = screen.getByRole("button", { name: new RegExp(FIRST_STARTER) });
+    expect(card).toHaveAccessibleName(/Turn 40 interview notes into one bet/);
+    expect(card).toHaveAccessibleName(/Example: One outcome/);
   });
 });

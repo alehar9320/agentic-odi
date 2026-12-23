@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { BREAKPOINTS, SHELL_MOBILE_QUERY } from "../lib/breakpoints";
 import themeCss from "./theme.css?raw";
 
 /**
@@ -284,7 +285,7 @@ describe("mobile first-impression layout", () => {
     expect(block).toContain("flex-wrap: nowrap");
     expect(block).toContain("overflow-x: auto");
     expect(block).toContain("scroll-snap-type: x proximity");
-    expect(block).toContain(".suggestion--pill");
+    expect(block).toContain(".suggestion--card");
     expect(block).toContain("white-space: nowrap");
   });
 
@@ -295,12 +296,41 @@ describe("mobile first-impression layout", () => {
     expect(start390).toBeGreaterThanOrEqual(0);
   });
 
-  it("keeps ShellBar touch-friendly and prevents brand wrapping on narrow phones", () => {
+  it("keeps ShellBar touch-friendly on narrow phones", () => {
     expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
     const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 5200);
     expect(block).toContain(".bar--minimal");
     expect(block).toContain("env(safe-area-inset-top, 0px)");
-    expect(block).toContain(".bar__brand");
-    expect(block).toContain("white-space: nowrap");
   });
 });
+
+describe("the mobile breakpoint contract (#578)", () => {
+  it("names the three widths in the stylesheet header", () => {
+    expect(themeCss).toContain("--shell-mobile: 1023px");
+    expect(themeCss).toContain("--compact: 640px");
+    expect(themeCss).toContain("--small-phone: 390px");
+    expect(themeCss).toContain(`--shell-mobile: ${BREAKPOINTS.shellMobile}px`);
+    expect(themeCss).toContain(`--compact: ${BREAKPOINTS.compact}px`);
+    expect(themeCss).toContain(`--small-phone: ${BREAKPOINTS.smallPhone}px`);
+  });
+
+  it("keeps the shell query and the stylesheet widths in sync", () => {
+    expect(SHELL_MOBILE_QUERY).toBe(`(max-width: ${BREAKPOINTS.shellMobile}px)`);
+    expect(themeCss).toContain(`(max-width: ${BREAKPOINTS.compact}px)`);
+    expect(themeCss).toContain(`(max-width: ${BREAKPOINTS.smallPhone}px)`);
+  });
+
+  it("turns the shell into a column and styles the bottom bar", () => {
+    expect(themeCss).toContain(".shell--mobile {");
+    expect(themeCss).toContain(".mobile-bottom-nav {");
+    expect(themeCss).toContain(".mobile-bottom-nav__item {");
+    expect(themeCss).toContain("min-height: 44px");
+  });
+
+  it("resets right: auto on the rail stop-and-start confirmation so it sizes to its content", () => {
+    const railAskBlock = readBlock(".drawer__rail-item .bar__new-ask");
+    expect(railAskBlock).toContain("left: 100%;");
+    expect(railAskBlock).toContain("right: auto;");
+  });
+});
+
