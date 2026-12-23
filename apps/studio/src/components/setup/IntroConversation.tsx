@@ -234,6 +234,16 @@ export function IntroConversation() {
       // The actual pre-loading will be implemented in #1391
     }
   }, [pendingStarterReferenceId, editing]);
+
+  const effectiveDraft: IntroDraft =
+    !editing &&
+    pendingStarterReference &&
+    draft.starter_reference?.id !== pendingStarterReference.id
+      ? { ...draft, starter_reference: toStarterReferenceMeta(pendingStarterReference) }
+      : draft;
+  const starterReference = editing
+    ? null
+    : (pendingStarterReference ?? starterReferenceById(effectiveDraft.starter_reference?.id));
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
