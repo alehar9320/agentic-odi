@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { greetingCandidates } from "../../lib/greeting";
 import { isUnderserved } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import { StarterReferencePicker } from "./StarterReferencePicker";
 
 /**
@@ -13,7 +14,8 @@ import { StarterReferencePicker } from "./StarterReferencePicker";
  * exists or jobs are present, show the quiet single-sentence state.
  */
 export function Hero() {
-  const { displayName, canvas, llmHealth, brief, openSetup } = useStudio();
+  const { displayName, llmHealth, brief, openSetup } = useStudio();
+  const { canvas } = useCanvasState();
 
   const jobs = canvas?.jobs.length ?? 0;
   const outcomes = canvas?.outcomes.length ?? 0;
