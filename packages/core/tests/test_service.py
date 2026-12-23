@@ -475,7 +475,9 @@ def test_evidence_delete_and_promote(service: ODIService) -> None:
 
     job = service.promote_evidence(evidence.id, "job")
     assert isinstance(job, Job)
-    assert job.name == "quote"
+    # Promotion goes through the same job write path, so the label is massaged
+    # into the job statement format.
+    assert job.name == "Quote"
 
     outcome = service.promote_evidence(
         evidence.id,
@@ -753,3 +755,51 @@ def test_update_solution_persists_the_transition_and_refuses_bad_input(service: 
         service.update_solution(solution.id, {})
     with pytest.raises(CandidateNotFoundError):
         service.update_solution("missing-solution", {"status": "accepted"})
+
+
+def test_failed_promotion_leaves_no_partial_state_and_retry_makes_one(
+    service: ODIService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#473 step 3: promotion is all-or-nothing, and a retry is singular."""
+    evidence = service.add_evidence(
+        source_name="gong",
+        source_kind="rest",
+        item_type="tool_result",
+        name="quote",
+        content="Lost 2 hours on deploy",
+        confidence="verified",
+    )
+    job = service.promote_evidence(evidence.id, "job")
+
+    def _boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("evidence link write failed")
+
+    monkeypatch.setattr(service.repo, "update_evidence", _boom)
+    with pytest.raises(RuntimeError, match="evidence link write failed"):
+        service.promote_evidence(
+            evidence.id,
+            "outcome",
+            job_id=job.id,
+            statement="Minimize the time to review a quote when feedback arrives",
+            importance=8,
+            satisfaction=4,
+        )
+
+    assert service.get_outcomes(job.id) == []
+    stored = service.get_evidence(evidence.id)
+    assert stored is not None
+    assert stored.outcome_id is None
+
+    monkeypatch.undo()
+    outcome = service.promote_evidence(
+        evidence.id,
+        "outcome",
+        job_id=job.id,
+        statement="Minimize the time to review a quote when feedback arrives",
+        importance=8,
+        satisfaction=4,
+    )
+    assert [o.id for o in service.get_outcomes(job.id)] == [outcome.id]
+    linked = service.get_evidence(evidence.id)
+    assert linked is not None
+    assert linked.outcome_id == outcome.id

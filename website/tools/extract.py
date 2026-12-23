@@ -361,56 +361,34 @@ def _read_params(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[dict[str,
 
 
 def read_cli(cli_py: Path) -> list[dict[str, Any]]:
-    """The CLI command tree: top-level commands and their sub-commands."""
-    tree = ast.parse(cli_py.read_text(encoding="utf-8"))
+    """The CLI command tree: top-level commands and their sub-commands.
+
+    Built from the live Typer application (the same oracle
+    ``doc_check.cli_command_tree`` uses), not an AST walk of ``cli.py``:
+    registrations are spread across ~20 modules via ``add_typer``, and a
+    single-file walk missed every group while inventing phantom commands.
+    ``cli_py`` is retained for call-site compatibility; the registered
+    app object is the source of truth.
+    """
+    from agentic_odi_cli.cli import app
+    from typer.main import get_command
+
+    root_command = get_command(app)
     commands: list[dict[str, Any]] = []
-    subapps: dict[str, list[dict[str, Any]]] = {}
-
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        if not isinstance(func, ast.Attribute):
-            continue
-
-        if func.attr == "command" and isinstance(func.value, ast.Name):
-            name = _kwarg(node, "name")
-            if not name:
-                continue
-            commands.append({"name": name, "help": _kwarg(node, "help") or ""})
-        elif func.attr == "add_typer" and isinstance(func.value, ast.Name):
-            name = _kwarg(node, "name")
-            if not name:
-                continue
-            subapps.setdefault(name, [])
-
-    # Sub-commands hang off the typer objects registered with add_typer.
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Call):
-            continue
-        call = node.value
-        if not isinstance(call.func, ast.Attribute) or call.func.attr != "command":
-            continue
-        if not isinstance(call.func.value, ast.Name):
-            continue
-        parent = call.func.value.id
-        if parent not in subapps:
-            continue
-        name = _kwarg(call, "name")
-        if not name:
-            continue
-        subapps[parent].append({"name": name, "help": _kwarg(call, "help") or ""})
-
-    for command in commands:
-        command["subcommands"] = subapps.get(command["name"], [])
-    return sorted(commands, key=lambda item: item["name"])
-
-
-def _kwarg(call: ast.Call, name: str) -> str | None:
-    for keyword in call.keywords:
-        if keyword.arg == name and isinstance(keyword.value, ast.Constant):
-            return str(keyword.value.value)
-    return None
+    root_commands = getattr(root_command, "commands", None) or {}
+    for name, command in sorted(root_commands.items()):
+        subcommands = [
+            {"name": sub_name, "help": getattr(sub, "help", None) or ""}
+            for sub_name, sub in sorted((getattr(command, "commands", None) or {}).items())
+        ]
+        commands.append(
+            {
+                "name": name,
+                "help": getattr(command, "help", None) or "",
+                "subcommands": subcommands,
+            }
+        )
+    return commands
 
 
 # A one-line purpose for every tool the MCP server exposes. Kept here, next to

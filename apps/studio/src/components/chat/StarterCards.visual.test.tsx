@@ -4,7 +4,7 @@ import { render } from "vitest-browser-react";
 
 import "../../styles/theme.css";
 
-/** The empty-state starter pills, pinned above the composer input. */
+/** The empty-state starter cards, pinned above the composer input. */
 configure({ title: "Starter cards" });
 
 const previousTheme = document.documentElement.className;
