@@ -76,4 +76,13 @@ describe("the stylesheet that used to inject a second dot", () => {
       /@media\s*\(forced-colors:\s*active\s*\)\s*\{\s*\.status-dot\s*\{[^}]*border:[^}]*CanvasText/,
     );
   });
+
+  it("breathes twice when busy and pops in when ready", () => {
+    expect(themeCss).toMatch(
+      /\.status-dot\.is-busy\s*\{[^}]*animation:\s*status-dot-breathe\s+var\(--motion-loop\)[^;]*\s2;/s,
+    );
+    expect(themeCss).toMatch(
+      /\.status-dot\.is-ready\s*\{[^}]*animation:\s*status-dot-pop\s+var\(--motion-base\)/s,
+    );
+  });
 });

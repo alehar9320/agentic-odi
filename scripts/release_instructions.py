@@ -16,7 +16,7 @@ import argparse
 import json
 import os
 import shlex
-import subprocess
+import subprocess  # nosec B404 - fixed argv, no shell (see B603 notes)
 import sys
 import tempfile
 from pathlib import Path
@@ -369,7 +369,7 @@ def apply_instructions(body: str | None, section: str) -> str:
 
 
 def _run(cmd: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, check=True)
+    return subprocess.run(cmd, capture_output=True, text=True, check=True)  # nosec B603 - fixed argv, no shell
 
 
 def main(argv: list[str] | None = None) -> int:

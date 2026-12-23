@@ -29,6 +29,7 @@ const harness = vi.hoisted(() => ({
     canvas: null as unknown,
     displayName: "",
     brief: null as unknown,
+    saveBrief: vi.fn(),
     settings: { base_url: "http://llm", api_key: "k", model_name: "m", mcp_url: "http://mcp" },
     mcpReachable: true,
     llmHealth: { healthy: true, message: "ok" },
@@ -42,8 +43,32 @@ const harness = vi.hoisted(() => ({
     refreshConnectors: vi.fn(),
     pushToast: vi.fn(),
     importInterview: vi.fn<(payload: unknown) => Promise<unknown>>(),
+    deleteEvidence: vi.fn<(id: string) => Promise<void>>(),
+    deleteOutcome: vi.fn<(id: string) => Promise<void>>(),
+    deleteStep: vi.fn<(id: string) => Promise<void>>(),
+    deleteJob: vi.fn<(id: string) => Promise<void>>(),
   },
 }));
+
+// The canvas slice hooks (#1089) read the same mocked studio, so a component
+// that migrated to `useCanvasState` sees the canvas its test already sets up.
+vi.mock("../../state/canvas/CanvasContext", async () => {
+  const { useStudio } = await import("../../state/StudioContext");
+  const useCanvasState = () => {
+    const studio = useStudio() as unknown as Record<string, unknown>;
+    const canvasState = studio.canvasState as { data?: unknown } | undefined;
+    const canvas = studio.canvas ?? canvasState?.data ?? null;
+    return {
+      canvas,
+      canvasLoading: studio.canvasLoading === true,
+      canvasCached: studio.canvasCached === true,
+      canvasState: canvasState ?? { kind: "ready", data: canvas },
+      canvasError: studio.canvasError ?? null,
+    };
+  };
+  const useCanvasActions = () => useStudio();
+  return { useCanvasState, useCanvasActions };
+});
 
 vi.mock("../../state/StudioContext", () => ({
   useStudio: () => harness.state,
@@ -84,6 +109,11 @@ describe("ChatStage", () => {
     harness.state.brief = null;
     harness.state.canvas = null;
     harness.state.hostPolicyReason = null;
+    vi.mocked(harness.state.saveBrief).mockClear();
+    vi.mocked(harness.state.deleteEvidence).mockClear();
+    vi.mocked(harness.state.deleteOutcome).mockClear();
+    vi.mocked(harness.state.deleteStep).mockClear();
+    vi.mocked(harness.state.deleteJob).mockClear();
     vi.restoreAllMocks();
   });
 
@@ -633,6 +663,119 @@ describe("ChatStage", () => {
       const { container } = renderWithTurn();
 
       expect(container.querySelector(".mainstage__provenance")).toBeNull();
+    });
+  });
+
+  describe("starter reference strip (#1394)", () => {
+    function renderWithStarterReference() {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        job_statement: "Get invoices out the door",
+        starter_reference: {
+          id: "REF-yc-rfs-winter-2027",
+          title: "YC RFS · Winter 2027",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      };
+      return render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+    }
+
+    it("renders the strip with the reference title, source link, and both actions", () => {
+      renderWithStarterReference();
+
+      const strip = document.querySelector(".mainstage__starter-reference");
+      expect(strip).not.toBeNull();
+      expect(strip?.textContent).toContain("Starter reference");
+      expect(strip?.textContent).toContain("YC RFS · Winter 2027");
+      expect(screen.getByRole("button", { name: "Try another reference" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Start with my own context" })).toBeInTheDocument();
+      const link = strip?.querySelector("a");
+      expect(link?.getAttribute("href")).toBe("https://www.ycombinator.com/rfs");
+      expect(link?.getAttribute("target")).toBe("_blank");
+      expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    });
+
+    it("hides the strip when the brief has no starter_reference", () => {
+      harness.state.brief = { product_name: "Invoice sweep" };
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      expect(document.querySelector(".mainstage__starter-reference")).toBeNull();
+    });
+
+    it("hides the strip when there is no brief at all", () => {
+      harness.state.brief = null;
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      expect(document.querySelector(".mainstage__starter-reference")).toBeNull();
+    });
+
+    it("'Start with my own context' clears starter_reference and starter job_id, then opens setup", async () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        job_statement: "Get invoices out the door",
+        job_id: "REF-yc-rfs-winter-2027-JOB",
+        starter_reference: {
+          id: "REF-yc-rfs-winter-2027",
+          title: "YC RFS · Winter 2027",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      };
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      const button = screen.getByRole("button", { name: "Start with my own context" });
+      fireEvent.click(button);
+
+      await waitFor(() =>
+        expect(vi.mocked(harness.state.saveBrief)).toHaveBeenCalledWith(
+          expect.objectContaining({ starter_reference: undefined, job_id: undefined }),
+        ),
+      );
+      expect(vi.mocked(harness.state.openSetup)).toHaveBeenCalledTimes(1);
+    });
+
+    it("'Try another reference' opens setup", async () => {
+      renderWithStarterReference();
+
+      const button = screen.getByRole("button", { name: "Try another reference" });
+      fireEvent.click(button);
+
+      expect(vi.mocked(harness.state.openSetup)).toHaveBeenCalledTimes(1);
     });
   });
 

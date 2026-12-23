@@ -75,9 +75,11 @@ export function blockedReason(capability: CapabilityId): BlockedReason {
  * rejected; the action opens model settings, where a supported provider is
  * one click away.
  */
+export const HOST_POLICY_PREFIX = "This page's security policy can only call approved model providers.";
+
 export function hostPolicyBlockedReason(origin: string): BlockedReason {
   return {
-    sentence: `This page's security policy can only call approved model providers. ${origin} isn't one of them.`,
+    sentence: `${HOST_POLICY_PREFIX} ${origin} isn't one of them.`,
     action: { label: "Use a supported provider", kind: "add-model" },
   };
 }

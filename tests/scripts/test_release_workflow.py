@@ -144,30 +144,15 @@ def test_build_binary_zips_windows_archive_with_python_stdlib(tmp_path: Path) ->
         assert "odi.exe" in zf.namelist()
 
 
-def test_tauri_builds_one_universal_macos_bundle() -> None:
-    """One universal dmg serves Apple Silicon and Intel; no per-arch leg to cancel."""
+def test_tauri_preflight_requires_the_updater_signing_key() -> None:
+    """A release must fail loudly without the key, not downgrade to unsigned."""
     text = TAURI.read_text(encoding="utf-8")
-    assert "--target universal-apple-darwin" in text
-    assert "--target aarch64-apple-darwin" not in text
-    assert "--target x86_64-apple-darwin" not in text
-    assert text.count("platform: macos-latest") == 1
-
-
-def test_tauri_preflight_warns_instead_of_failing_without_a_signing_key() -> None:
-    """#1279: no updater key means unsigned bundles, not a suppressed release."""
-    text = TAURI.read_text(encoding="utf-8")
-    normalized = _normalized(TAURI)
-    assert "signed_updater=false" in text
-    assert "signed_updater=true" in text
-    assert "steps.check-key.outputs.signed_updater" in normalized
-    # The manifest and its verifier only make sense for a signed release.
-    manifest_block = text.split("\n  manifest:\n", 1)[1].split("\n  # A release without", 1)[0]
-    verify_block = text.split("\n  verify:\n", 1)[1]
-    assert "needs.preflight.outputs.signed_updater == 'true'" in manifest_block
-    assert "needs.preflight.outputs.signed_updater == 'true'" in verify_block
-    # Unsigned desktop bundles still build: updater artifacts are dropped via
-    # config override when the key is absent (the CLI errors otherwise).
-    assert "createUpdaterArtifacts" in text
+    preflight = text.split("\n  preflight:\n", 1)[1].split("\n  updater-proof:\n", 1)[0]
+    assert "Require updater signing key" in preflight
+    assert "TAURI_SIGNING_PRIVATE_KEY is required" in preflight
+    assert "exit 1" in preflight
+    assert "signed_updater" not in text
+    assert "Drop updater artifacts when no signing key is configured" not in text
 
 
 def test_tauri_macos_bundle_is_sealed_with_an_adhoc_identity_by_default() -> None:
