@@ -643,6 +643,7 @@ isolation, and coverage rules stay in
 | `tests/test_integration_example.py` | ALH-129 — the integration guide is executed, not just written. |
 | `tests/test_job_statement_parity.py` | The job statement rule is one rule in two languages, not two rules. |
 | `tests/test_score_tolerance_parity.py` | The score-mismatch tolerance is one number, not two. |
+| `tests/test_studio_preview_workflow.py` | Studio fallback previews run on GitHub Actions and Netlify, not Cloudflare. |
 | `tests/test_timeout_ceiling.py` | — |
 | `tests/test_tour.py` | The ninety-second tour is generated, executed, and stays current. |
 | `tests/test_underserved_threshold_parity.py` | The boundary between "served" and "underserved" is one number, not two. |

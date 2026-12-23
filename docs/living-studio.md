@@ -1079,7 +1079,9 @@ The built SPA is also served from Cloudflare Workers at
 The UI loads without a backend. With no sidecar, chat is answered by the browser
 BFF and captures are saved to IndexedDB; live MCP data needs the local sidecar
 and MCP server. Pull requests get preview URLs from the `Deploy Worker` GitHub
-Actions workflow. See [Deployment](deployment.md) for the Worker setup.
+Actions workflow; when Cloudflare is unavailable, the `Studio fallback preview`
+workflow posts a static Netlify preview instead. See [Deployment](deployment.md)
+for both setups.
 
 ## 1. Web — production build (recommended for a quick look)
 

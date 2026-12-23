@@ -63,8 +63,7 @@
 
 ## Deployment
 
-The `Deploy Worker` workflow (GitHub Actions) posts the preview URL on this PR.
-If it is missing, paste it here:
+The `Deploy Worker` workflow (GitHub Actions) posts the Cloudflare preview URL on this PR. When Netlify secrets are configured, the `Studio fallback preview` workflow also posts a static Netlify preview URL. If a preview is missing, paste it here:
 
 - Preview URL:
 - [ ] Docs-only, fork PR, or Cloudflare secrets not configured, so no preview is expected.
