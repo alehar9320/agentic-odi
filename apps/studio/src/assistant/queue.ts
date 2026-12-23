@@ -95,14 +95,22 @@ export function queuedUserMessage(
   text: string,
   parentId: string | null = null,
   attachments: ChatAttachment[] = [],
+  studyId?: string | null,
 ): AppendMessage {
+  const custom: { attachments?: ChatAttachment[]; studyId?: string } = {};
+  if (attachments.length) {
+    custom.attachments = attachments;
+  }
+  if (studyId) {
+    custom.studyId = studyId;
+  }
   return {
     role: "user",
     content: [{ type: "text", text }],
     parentId,
     sourceId: null,
     runConfig: undefined,
-    metadata: { custom: attachments.length ? { attachments } : {} },
+    metadata: { custom },
     createdAt: new Date(),
   };
 }

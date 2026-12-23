@@ -30,6 +30,12 @@ ODI_DB_ENV = "AGENTIC_ODI_DB"
 #: Environment variable that overrides the Studio database path.
 STUDIO_DB_ENV = "AGENTIC_ODI_STUDIO_DB"
 
+#: Environment variable that overrides the sidecar token file (#704).
+STUDIO_TOKEN_ENV = "AGENTIC_ODI_STUDIO_TOKEN"  # nosec B105 - env var name, not a secret
+
+#: Default filename for the per-install sidecar token.
+STUDIO_TOKEN_NAME = "studio-token"  # nosec B105 - file name, not a secret
+
 
 def default_data_dir() -> Path:
     """Resolve the directory ODI data files live under."""
@@ -77,3 +83,18 @@ def default_studio_db_path() -> Path:
     if configured is not None:
         return configured
     return default_data_dir() / DEFAULT_STUDIO_DB_NAME
+
+
+def sidecar_token_path() -> Path:
+    """Resolve the per-install sidecar token file (#704).
+
+    Resolution order:
+
+    1. ``AGENTIC_ODI_STUDIO_TOKEN`` environment variable
+    2. ``~/.config/agentic-odi/studio-token`` (the historical location,
+       kept so already-issued tokens keep working)
+    """
+    configured = _configured_path(STUDIO_TOKEN_ENV)
+    if configured is not None:
+        return configured
+    return Path(os.path.expanduser("~")) / ".config" / "agentic-odi" / STUDIO_TOKEN_NAME
