@@ -879,7 +879,7 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
 
     expect(refetchCapability).toBe(true);
     await reloadFn!();
-    expect(openConversation).toHaveBeenCalledWith("conv-9");
+    expect(openConversation).toHaveBeenCalledWith("conv-9", { syncRoute: false });
   });
 
   it("never refetches the thread mid-reply, so a running answer is not aborted", async () => {
