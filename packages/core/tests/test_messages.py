@@ -20,6 +20,15 @@ def test_the_guidelines_put_three_questions_before_a_score() -> None:
     assert "three questions" in TOOL_SPECS["add_outcome"].summary
 
 
+def test_the_guidelines_ask_for_the_job_statement_format() -> None:
+    """Conversational job input is rewritten, not copied, before add_job."""
+    guidelines = messages.get_odi_framework_guidelines()
+
+    assert messages.JOB_STATEMENT_FORMAT in guidelines
+    assert messages.JOB_STATEMENT_EXAMPLE in guidelines
+    assert "never store their sentence verbatim" in guidelines
+
+
 def test_framework_guidelines_cover_segmentation_and_strategy() -> None:
     """Stages 5 and 6 are in the prompt, not only in the tools."""
     guidelines = messages.get_odi_framework_guidelines()
@@ -52,3 +61,14 @@ def test_invalid_strategy_request_uses_the_one_spelling() -> None:
 def test_not_found_helpers_include_the_id() -> None:
     assert messages.job_not_found("job-1") == "Job not found: job-1"
     assert messages.customer_outcome_not_found("co-1") == "Customer outcome not found: co-1"
+
+
+def test_tool_round_limit_is_one_shared_value() -> None:
+    assert messages.MAX_TOOL_ROUNDS == 3
+
+
+def test_tool_round_limit_note_names_the_limit() -> None:
+    assert messages.tool_rounds_exhausted_note() == (
+        "I reached the limit of 3 tool rounds for this turn. "
+        "Ask me to continue and I will pick up where I left off."
+    )
