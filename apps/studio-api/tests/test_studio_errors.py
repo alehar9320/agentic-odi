@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+
+from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_core.remote import StudioError, StudioErrorCode
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_studio_api.app import create_app
@@ -83,6 +86,34 @@ def test_unhandled_exception_returns_the_error_shape(monkeypatch) -> None:
     assert body["error"]["request_id"]
     assert response.headers["X-Request-ID"] == body["error"]["request_id"]
     assert "secret internal detail" not in response.text
+
+
+def test_unhandled_store_corrupt_returns_store_corrupt_without_leaking_detail(
+    monkeypatch, caplog
+) -> None:
+    monkeypatch.setenv("AGENTIC_ODI_DISABLE_SPA", "1")
+    app = create_app(InMemoryRepository())
+    path = "/tmp/private/odi.db"
+    problem = "database disk image is malformed"
+
+    @app.get("/api/corrupt")
+    def corrupt():
+        raise StoreCorrupt(path, [problem])
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.remote"):
+        response = _client(app).get("/api/corrupt")
+
+    assert response.status_code == 500
+    error = response.json()["error"]
+    assert error["code"] == "store_corrupt"
+    assert error["message"] == "The database failed its integrity check."
+    assert error["suggestion"] == (
+        "Restore a backup, then restart. The damaged file was left untouched."
+    )
+    assert path not in response.text
+    assert problem not in response.text
+    assert path in caplog.text
+    assert problem in caplog.text
 
 
 def test_unhandled_exception_does_not_claim_anyone_was_notified(monkeypatch) -> None:

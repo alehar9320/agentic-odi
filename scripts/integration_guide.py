@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import TypedDict
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GUIDE = REPO_ROOT / "docs" / "integration.md"
@@ -43,7 +44,17 @@ def _extract_module():
     return extract
 
 
-def tool_rows() -> list[dict[str, object]]:
+class ToolRow(TypedDict):
+    """One row of the generated tool table."""
+
+    name: str
+    purpose: str
+    effect: str
+    required: list[str]
+    stage: str | None
+
+
+def tool_rows() -> list[ToolRow]:
     """One row per tool: its name, purpose, effect, required args, and stage.
 
     The names, purposes and parameters come from the site's extractor (which
@@ -56,7 +67,7 @@ def tool_rows() -> list[dict[str, object]]:
     extract = _extract_module()
     tools = extract.read_tools(MCP_SERVER_PY, CONTRACT_PY)
 
-    rows: list[dict[str, object]] = []
+    rows: list[ToolRow] = []
     for tool in tools:
         spec = TOOL_SPECS[tool["name"]]
         rows.append(
