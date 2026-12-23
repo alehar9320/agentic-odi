@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
 from enum import Enum
 from typing import Any
 
@@ -14,10 +16,13 @@ from agentic_odi_core.errors import (
     NotFoundError,
     RateLimitError,
     SerializationError,
+    StoreCorrupt,
     StoreError,
     ValidationError,
 )
 from agentic_odi_core.services import ValueOutOfRangeError
+
+log = logging.getLogger(__name__)
 
 
 class StudioErrorCode(str, Enum):
@@ -153,6 +158,10 @@ _CODE_BY_ERROR: tuple[tuple[type[BaseException], StudioErrorCode], ...] = (
     (ConflictError, StudioErrorCode.CONFLICT),
     (RateLimitError, StudioErrorCode.RATE_LIMITED),
     (ConsentRequired, StudioErrorCode.CONSENT_REQUIRED),
+    # ``StoreCorrupt`` is a ``StoreError`` with its own wire code and
+    # restore-from-backup guidance; it must precede the generic rung below,
+    # or corruption crosses the wire as an unremarkable internal failure.
+    (StoreCorrupt, StudioErrorCode.STORE_CORRUPT),
     (StoreError, StudioErrorCode.INTERNAL),
     (SerializationError, StudioErrorCode.INTERNAL),
     # Last, because every domain validation error above is also a ValueError
@@ -172,6 +181,33 @@ _VALIDATION_MARKERS = (
     "must not be empty",
     "invalid ",
 )
+
+#: The bare pre-envelope not-found shape, anchored at the message start:
+#: ``NotFoundError`` renders as ``"{Kind} not found: {id}"``. Anchoring keeps
+#: successful payloads that merely mention the phrase mid-text (inside JSON
+#: string values or quoted notes) from being read as errors. A single-token
+#: kind may carry digits or an underscore (``customer_outcome``); a multiword
+#: kind must be one the in-tree peers actually emit, so a success sentence
+#: such as "Outcome created successfully but theme not found: ..." is not
+#: mistaken for a resource named "Outcome created successfully but theme".
+_NOT_FOUND_MESSAGE = re.compile(r"^([A-Za-z][A-Za-z0-9_' -]*?) not found:", re.IGNORECASE)
+
+#: Multiword kinds rendered by ``NotFoundError`` subclasses in ``services.py``
+#: and the human message helpers in ``messages.py``. Keep this list in step
+#: with those owners; a new multiword kind must be added here or its bare
+#: legacy message will read as success unless it carries an ``Error:`` prefix.
+_LEGACY_NOT_FOUND_MULTIWORD_KINDS = frozenset(
+    {"customer outcome", "outcome candidate", "scheduled work"}
+)
+
+
+def _is_legacy_not_found(message: str) -> bool:
+    """Whether ``message`` is a supported bare ``NotFoundError`` sentence."""
+    match = _NOT_FOUND_MESSAGE.match(message)
+    if match is None:
+        return False
+    kind = " ".join(match.group(1).lower().split())
+    return " " not in kind or kind in _LEGACY_NOT_FOUND_MULTIWORD_KINDS
 
 
 def message_for_code(code: StudioErrorCode) -> str:
@@ -204,11 +240,24 @@ def error_envelope(exc: BaseException) -> dict[str, Any]:
     handler never has to choose a code and a caller never has to read English
     to get one back. ``message`` is the exception's own sentence — it is the
     human half of the pair and carries no meaning a client should depend on.
+
+    ``StoreCorrupt`` is special-cased: its raw sentence names the database
+    path and integrity-check problems, so that detail stays in the server log
+    while the wire carries the code's fixed message.
     """
     code = code_for_error(exc)
+    if isinstance(exc, StoreCorrupt):
+        log.warning(
+            "store corrupt; wire response redacted: %s (problems: %s)",
+            exc,
+            "; ".join(exc.problems) or "none reported",
+        )
+        message = message_for_code(code)
+    else:
+        message = str(exc)
     return {
         "code": code.value,
-        "message": str(exc),
+        "message": message,
         "suggestion": suggestion_for_code(code),
         "retryable": retryable_for_code(code),
     }
@@ -280,13 +329,11 @@ def parse_tool_result(text: str) -> StudioError | None:
         return envelope
 
     lowered = stripped.lower()
-    is_error = lowered.startswith("error:") or " not found:" in lowered
+    has_error_prefix = lowered.startswith("error:")
+    message = stripped[len("error:") :].strip() if has_error_prefix else stripped
+    is_error = has_error_prefix or _is_legacy_not_found(message)
     if not is_error:
         return None
-
-    message = stripped
-    if lowered.startswith("error:"):
-        message = stripped[len("error:") :].strip()
 
     lowered_message = message.lower()
     if "not found" in lowered_message:
