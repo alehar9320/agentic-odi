@@ -157,11 +157,14 @@ export function ChatStage({
         // Cleanup failed but we still transition; a failed cleanup must not trap the person.
       }
     }
-    // Clear starter_reference from brief and save
+    // Clear starter_reference (and any starter REF-*-JOB id) from brief and save.
     if (brief && starterReference) {
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { starter_reference: _starterReference, ...briefWithoutStarter } = brief;
-      saveBrief(briefWithoutStarter);
+      const { starter_reference: _starterReference, ...rest } = brief;
+      saveBrief(
+        brief.job_id && isStarterRecordId(brief.job_id)
+          ? { ...rest, job_id: undefined }
+          : rest,
+      );
     }
     // Open IntroConversation directly on question 1 (own-context mode)
     closePanel();
@@ -335,39 +338,6 @@ export function ChatStage({
   const hostPolicyNote = hostPolicyReason ? (
     <BlockedReasonNote capability="endpoint-model" />
   ) : null;
-
-  // Starter-reference strip handlers, only relevant when the brief came from
-  // a starter reference (#1394).
-  const showStarterStrip = Boolean(brief?.starter_reference);
-  const onTryAnotherReference = () => {
-    openSetup();
-  };
-  const onStartOwnContext = async () => {
-    if (!brief) {
-      return;
-    }
-    // Remove only starter-reference and sample records; user records survive.
-    const records = starterRecordsIn(canvas);
-    if (records.length) {
-      try {
-        await removeSampleRecords(
-          planSampleRemoval(records),
-          { deleteEvidence, deleteOutcome, deleteStep, deleteJob },
-        );
-      } catch {
-        // A failed cleanup must not trap the person; continue to own context.
-      }
-    }
-    // Clear the starter-reference marker so the strip no longer shows.
-    // Drop any starter REF-*-JOB id so the next intro creates a real job
-    // instead of trying to update a removed starter record.
-    saveBrief({
-      ...brief,
-      starter_reference: undefined,
-      ...(brief.job_id && isStarterRecordId(brief.job_id) ? { job_id: undefined } : {}),
-    });
-    openSetup();
-  };
 
   const auraBackdrop = (
     <div className="chat__aura" aria-hidden="true">
