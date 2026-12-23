@@ -13,6 +13,7 @@
  * edge: it runs the plan in order and reports what the store said back.
  */
 
+import { JOB_STATEMENT_EXAMPLE, toJobStatement } from "../../lib/jobStatement";
 import type { Question } from "../../components/interview/types";
 
 export type AnswerValue = string | number;
@@ -189,6 +190,7 @@ export const INTERVIEW_QUESTIONS: Question[] = [
     id: "job",
     kind: "statement",
     prompt: "In one sentence, what job is this market trying to get done?",
+    help: `Start with a verb: Verb + object + contextual clarifier, e.g. ${JOB_STATEMENT_EXAMPLE}.`,
     required: true,
   },
   {
@@ -269,7 +271,9 @@ export function planFromAnswers(answers: Answers): InterviewPlan {
       ]
     : [];
   return {
-    job: { name: text(answers.job) || "Untitled job" },
+    // Conversational phrasing is massaged into the Job-to-be-Done format rather
+    // than copied; an already-formatted answer passes through unchanged.
+    job: { name: toJobStatement(text(answers.job)) || "Untitled job" },
     outcomes,
     evidence: heard
       ? [{ name: "Interview note", content: heard, sourceName: "interview", outcomeIndex: 0 }]

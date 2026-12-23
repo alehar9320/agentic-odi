@@ -1,4 +1,11 @@
-"""Append-only event store backed by SQLite."""
+"""Append-only event store backed by SQLite.
+
+One logical operation is one SQLite transaction (#473): multi-event
+service writes run inside ``write_transaction`` (via
+``Repository.transaction()``), so the log either gains every event of
+the operation or none of them. The single writer serializes concurrent
+batches under ``BEGIN IMMEDIATE``; nested blocks use savepoints.
+"""
 
 from __future__ import annotations
 
@@ -14,6 +21,7 @@ from agentic_odi_core.errors import (
     SchemaVersionError,
     StoreCorrupt,
     StoreError,
+    ValidationError,
 )
 from agentic_odi_core.events import (
     DEFAULT_DEVICE,
@@ -41,6 +49,10 @@ class IntentStore:
         *,
         label: str = "Your database",
     ) -> None:
+        if not str(db_path).strip():
+            # "" would open SQLite's anonymous temp DB: writes succeed and
+            # vanish on close. Refuse loudly instead (round 56).
+            raise ValidationError("db_path must not be blank: pass a file path or ':memory:'")
         self._db_path = db_path
         self._label = label
         self.conn = sqlite3.connect(db_path, check_same_thread=check_same_thread)
@@ -200,15 +212,26 @@ class IntentStore:
         timestamp: str,
         event_type: str,
         payload_json: str,
-    ) -> None:
-        self.conn.execute(
+        server_seq: int | None = None,
+    ) -> int:
+        cursor = self.conn.execute(
             """
             INSERT OR IGNORE INTO events
-                (event_id, workspace_id, device_id, timestamp, event_type, payload)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (event_id, workspace_id, device_id, timestamp,
+                 event_type, payload, server_seq)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (event_id, workspace_id, device_id, timestamp, event_type, payload_json),
+            (
+                event_id,
+                workspace_id,
+                device_id,
+                timestamp,
+                event_type,
+                payload_json,
+                server_seq,
+            ),
         )
+        return cursor.rowcount
 
     def _select_event(self, event_id: str) -> tuple[Any, ...] | None:
         return self.conn.execute(
@@ -339,37 +362,61 @@ class IntentStore:
 
     def insert_remote(self, events: list[Event]) -> int:
         inserted = 0
-        with self.conn:
+        with self.write_transaction():
             for event in events:
-                self.conn.execute(
-                    """
-                    INSERT OR IGNORE INTO events
-                        (event_id, workspace_id, device_id, timestamp,
-                         event_type, payload, server_seq)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        event["event_id"],
-                        event["workspace_id"],
-                        event["device_id"],
-                        event["timestamp"],
-                        event["type"],
-                        json.dumps(event["payload"]),
-                        event.get("server_seq"),
-                    ),
+                rowcount = self._insert_event(
+                    event["event_id"],
+                    event["workspace_id"],
+                    event["device_id"],
+                    event["timestamp"],
+                    event["type"],
+                    json.dumps(event["payload"]),
+                    event.get("server_seq"),
                 )
+                if rowcount == 1:
+                    inserted += 1
+                    continue
+                # The insert was ignored: the event_id already exists. Verify
+                # the stored row the way append() does, instead of counting a
+                # dropped event as inserted. A different workspace owns the
+                # id, or the stored sequenced row disagrees on server_seq,
+                # event type, or payload - all are divergent copies, not
+                # re-deliveries. Raising inside write_transaction() rolls the
+                # batch back.
+                stored = self._select_event(event["event_id"])
+                if stored is None:
+                    raise StoreError(f"event {event['event_id']} could not be stored")
+                if stored[2] != event["workspace_id"]:
+                    raise ConflictError(
+                        f"event_id {event['event_id']} already belongs to another workspace"
+                    )
+                incoming_seq = event.get("server_seq")
+                if stored[7] is not None:
+                    if incoming_seq is not None and stored[7] != incoming_seq:
+                        raise ConflictError(
+                            f"event_id {event['event_id']} was already assigned "
+                            f"server_seq {stored[7]}, not {incoming_seq}"
+                        )
+                    stored_event = self._to_event(stored)
+                    if (
+                        stored_event["type"] != event["type"]
+                        or stored_event["payload"] != event["payload"]
+                    ):
+                        raise ConflictError(
+                            f"event_id {event['event_id']} already exists with different content"
+                        )
+                    continue
                 self.conn.execute(
                     """
                     UPDATE events SET server_seq = ?
                     WHERE event_id = ? AND server_seq IS NULL AND workspace_id = ?
                     """,
                     (
-                        event.get("server_seq"),
+                        incoming_seq,
                         event["event_id"],
                         event["workspace_id"],
                     ),
                 )
-                inserted += 1
         return inserted
 
     def mark_synced(self, server_seqs: dict[str, int]) -> int:

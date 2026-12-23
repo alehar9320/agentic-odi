@@ -1,3 +1,4 @@
+import { blockedReason } from "../lib/blockedReason";
 import type { WorkspacePanelId } from "../types";
 
 /**
@@ -9,7 +10,8 @@ export type GoalId =
   | "have-opportunity"
   | "boss-priority"
   | "find-opportunity"
-  | "pressure-test";
+  | "pressure-test"
+  | "try-reference";
 
 export type GoalDestination =
   | { kind: "setup" }
@@ -33,6 +35,11 @@ export interface OnboardingStep {
   label: string;
   title: string;
   lead: string;
+  /** Shown when the step's subject has been confirmed available (#517). */
+  connectedLead?: string;
+  /** Shown instead of ``lead`` when the step's own subject is not available,
+   * so a step never states a condition the probe has not confirmed (#517). */
+  blockedLead?: string;
 }
 
 export const STEPS: OnboardingStep[] = [
@@ -55,8 +62,15 @@ export const STEPS: OnboardingStep[] = [
     label: "Instruments",
     title: "A quick look at your instruments.",
     lead:
-      "The studio runs locally. The copilot needs an OpenAI-compatible model to " +
-      "answer; everything else works by hand.",
+      "The studio runs locally. Checking whether a model can answer; " +
+      "everything else works by hand.",
+    connectedLead:
+      "The studio runs locally. A model is connected, so the copilot can answer; " +
+      "everything else works by hand.",
+    blockedLead:
+      "The studio runs locally. " +
+      blockedReason("endpoint-model").sentence +
+      " Everything else works by hand.",
   },
   {
     id: "land",
@@ -112,6 +126,14 @@ export const GOALS: OnboardingGoal[] = [
         "I have a bet I'm about to make. Pressure-test it with me: ask what it is, then tell me what would have to be true and what evidence I'm missing.",
     },
     icon: "signal",
+  },
+  {
+    id: "try-reference",
+    title: "Explore a starter problem",
+    blurb:
+      "Start from a problem you already know and see how ODI scores it, before you spend a call on your own.",
+    destination: { kind: "setup" },
+    icon: "compass",
   },
 ];
 

@@ -107,7 +107,9 @@ describe("ModelPicker", () => {
     fireEvent.keyDown(option, { key: "Escape" });
 
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-    expect(document.activeElement).toBe(trigger());
+    // The menu leaves the DOM before focus returns, so the trigger is the
+    // active element a tick later, not on the line that closed it.
+    await waitFor(() => expect(document.activeElement).toBe(trigger()));
   });
 
   it("keeps the configured model selectable when the backend omits it", async () => {

@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from agentic_odi_core.errors import ConflictError
+from agentic_odi_core.errors import ConflictError, ValidationError
 from agentic_odi_core.models import (
     BusinessImpactCategory,
     BusinessValue,
@@ -15,6 +15,7 @@ from agentic_odi_core.models import (
     CustomerValue,
     Decision,
     Direction,
+    EntityType,
     Evidence,
     Job,
     Link,
@@ -24,9 +25,12 @@ from agentic_odi_core.models import (
     SignalKind,
     Step,
     StrategyKind,
+    Study,
+    StudyStatus,
+    SurveyInputSet,
     Theme,
 )
-from agentic_odi_core.repository import InMemoryRepository
+from agentic_odi_core.repository import InMemoryRepository, validate_model_update
 
 
 def _link(
@@ -519,3 +523,68 @@ def test_updating_a_candidate_keeps_its_id_and_creation_time() -> None:
     assert updated.id == created.id
     assert updated.created_at == original_created_at
     assert repo.get_candidate(updated.id) is updated
+
+
+@pytest.mark.parametrize(
+    ("model", "payload", "expected_tokens", "rejected_sentinel"),
+    [
+        (
+            Study,
+            {
+                "job_id": "j1",
+                "name": "Wave 1",
+                "wave": 1,
+                "status": StudyStatus.PLANNED,
+                "closed_at": "2026-01-01T00:00:00Z",
+            },
+            ("status", "closed_at"),
+            "2026-01-01T00:00:00Z",
+        ),
+        (
+            Theme,
+            {"id": "SENTINEL-THEME", "parent_id": "SENTINEL-THEME", "name": "Billing"},
+            ("parent_id", "id"),
+            "SENTINEL-THEME",
+        ),
+        (
+            SurveyInputSet,
+            {
+                "outcome_id": "o1",
+                "job_id": "j1",
+                "input_ref": "ref-1",
+                "pairs": [(8.0, 4.0)],
+                "respondent_refs": ["SENTINEL-R1", "SENTINEL-R2"],
+            },
+            ("respondent_refs", "pairs"),
+            "SENTINEL-R1",
+        ),
+        (
+            Link,
+            {
+                "source_type": EntityType.JOB,
+                "source_id": "SENTINEL-SELF",
+                "target_type": EntityType.JOB,
+                "target_id": "SENTINEL-SELF",
+                "relationship_type": RelationshipType.RELATES_TO,
+            },
+            ("source_type", "target_type", "relationship_type"),
+            "SENTINEL-SELF",
+        ),
+    ],
+)
+def test_validate_model_update_reports_field_guidance_for_model_validators(
+    model: type,
+    payload: dict[str, object],
+    expected_tokens: tuple[str, ...],
+    rejected_sentinel: str,
+) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        validate_model_update(model, payload)
+
+    message = str(exc_info.value)
+    assert message.startswith(f"invalid {model.__name__} update: model: "), message
+    for token in expected_tokens:
+        assert token in message, (token, message)
+    assert rejected_sentinel not in message, message
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__suppress_context__ is True

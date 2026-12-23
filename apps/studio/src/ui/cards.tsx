@@ -10,6 +10,7 @@ import {
   summarizeMemberScores,
 } from "../lib/odi";
 import { useStudio } from "../state/StudioContext";
+import type { SegmentBasis } from "../types";
 import { readActions } from "./actions";
 import { ActionRow, MeterBar, ScorePill, StatValue, type NodeProps } from "./primitives";
 import { num, str, type Tone } from "./props";
@@ -862,17 +863,23 @@ export function SegmentCard({ node }: NodeProps) {
   const outcomeIds = stringList(node.props.outcomeIds);
   const unclustered = stringList(node.props.unclustered);
   const inferred = node.props.peopleInferred === true;
+  // Core derives the basis; an absent or unexpected value reads as the
+  // candidate default, never as evidence.
+  const basis: SegmentBasis =
+    str(node.props, "basis", "job_step_inference") === "research_evidence"
+      ? "research_evidence"
+      : "job_step_inference";
   const members = memberList(node.props.members);
   const missingMembers = num(node.props, "missingMembers", 0);
   const scoreSummary = summarizeMemberScores(members.map((member) => member.opportunityScore));
-  const { focusSubject, openPanel } = useStudio();
+  const { focusSubject, openDetail } = useStudio();
 
   function openMember(outcomeId: string) {
     // The same focus path the landscape's own table uses, then the lens that
     // shows it. The board keeps its place: reopening the segments lens draws it
     // from the store, unchanged.
     focusSubject("outcome", outcomeId);
-    openPanel("landscape");
+    openDetail("landscape", { kind: "outcome", id: outcomeId });
   }
 
   return (
@@ -957,9 +964,10 @@ export function SegmentCard({ node }: NodeProps) {
         </div>
       ) : null}
 
-      {/* The group's provenance is never left implicit: an inferred group is a
-          candidate, not a researched market. */}
-      <p className="ui-basis">{segmentBasisLine(inferred)}</p>
+      {/* The group's provenance is never left implicit: a group without
+          evidence is a candidate, not a researched market (#475). One line,
+          read from the basis core derives. */}
+      <p className="ui-basis">{segmentBasisLine(basis, inferred)}</p>
 
       {unclustered.length > 0 ? (
         <p className="ui-caption">

@@ -229,11 +229,16 @@ export function buildRecords(canvas: CanvasData | null | undefined): RecordRow[]
 }
 
 /**
- * RFC 4180: a value holding a quote, a comma or a line break is wrapped in quotes, and a
- * quote inside it is doubled.
+ * RFC 4180 quoting, plus spreadsheet-formula neutralization: a cell whose
+ * first character would start a formula in a spreadsheet (`=`, `+`, `-`,
+ * `@`, tab, or carriage return — OWASP's leading-character rule) is prefixed
+ * with an apostrophe so it renders as inert text. A value holding a quote, a
+ * comma or a line break is wrapped in quotes, and a quote inside it is
+ * doubled, with the protective apostrophe inside the quotes.
  */
 function csvField(value: string | undefined): string {
-  const cell = value ?? "";
+  const raw = value ?? "";
+  const cell = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return /[",\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
 }
 
