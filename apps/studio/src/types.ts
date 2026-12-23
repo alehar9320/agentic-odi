@@ -228,6 +228,10 @@ export interface Segment {
   verdict?: SegmentVerdict | null;
   rationale: string;
   confidence: number;
+  /** The store revision this segment was derived from; null when unknown. */
+  computed_at_event_id?: number | null;
+  /** Read-time freshness flag; null until a read labels it. Never stored. */
+  stale?: boolean | null;
   created_at: string;
 }
 
@@ -303,6 +307,10 @@ export interface Strategy {
   thesis: string;
   bets: string[];
   rejected: RejectedPath[];
+  /** The store revision this strategy was derived from; null when unknown. */
+  computed_at_event_id?: number | null;
+  /** Read-time freshness flag; null until a read labels it. Never stored. */
+  stale?: boolean | null;
   created_at: string;
 }
 

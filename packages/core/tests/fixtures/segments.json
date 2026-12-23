@@ -1,0 +1,898 @@
+[
+  {
+    "canvas": "empty",
+    "jobs": [],
+    "steps": [],
+    "outcomes": [],
+    "people": null,
+    "expected": {
+      "verdict": null,
+      "segments": [],
+      "unclustered": []
+    }
+  },
+  {
+    "canvas": "all_unscored",
+    "jobs": [
+      {
+        "id": "job-renewals",
+        "name": "Renewals are manual",
+        "description": null,
+        "origin": "user"
+      }
+    ],
+    "steps": [
+      {
+        "id": "step-define",
+        "job_id": "job-renewals",
+        "name": "Define the renewal",
+        "order": 1,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      },
+      {
+        "id": "step-execute",
+        "job_id": "job-renewals",
+        "name": "Execute the renewal",
+        "order": 2,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      },
+      {
+        "id": "step-conclude",
+        "job_id": "job-renewals",
+        "name": "Conclude the renewal",
+        "order": 3,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      }
+    ],
+    "outcomes": [
+      {
+        "id": "o1",
+        "job_id": "job-renewals",
+        "step_id": null,
+        "statement": "Minimize the time to complete a renewal when the contract ends",
+        "importance": null,
+        "satisfaction": null,
+        "opportunity_score": null,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      },
+      {
+        "id": "o2",
+        "job_id": "job-renewals",
+        "step_id": null,
+        "statement": "Minimize the time to complete a renewal when the contract ends",
+        "importance": null,
+        "satisfaction": null,
+        "opportunity_score": null,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      }
+    ],
+    "people": null,
+    "expected": {
+      "verdict": null,
+      "segments": [
+        {
+          "id": "565256a6-4497-59c9-b36e-78221fe5278a",
+          "job_id": "job-renewals",
+          "name": "the people working on the time to complete a renewal, Renewals are manual",
+          "people": "the people working on the time to complete a renewal",
+          "people_inferred": true,
+          "job_statement": "Renewals are manual",
+          "outcome_ids": [
+            "o1",
+            "o2"
+          ],
+          "verdict": null,
+          "basis": "job_step_inference",
+          "rationale": "2 outcomes on the job as a whole (100% of the job's outcomes); no verdict; no outcome in this group is scored; the group was inferred from the outcomes, not named by the user.",
+          "confidence": 0.75,
+          "computed_at_event_id": null,
+          "stale": null
+        }
+      ],
+      "unclustered": []
+    }
+  },
+  {
+    "canvas": "one_underserved",
+    "jobs": [
+      {
+        "id": "job-renewals",
+        "name": "Renewals are manual",
+        "description": null,
+        "origin": "user"
+      }
+    ],
+    "steps": [
+      {
+        "id": "step-define",
+        "job_id": "job-renewals",
+        "name": "Define the renewal",
+        "order": 1,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      },
+      {
+        "id": "step-execute",
+        "job_id": "job-renewals",
+        "name": "Execute the renewal",
+        "order": 2,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      },
+      {
+        "id": "step-conclude",
+        "job_id": "job-renewals",
+        "name": "Conclude the renewal",
+        "order": 3,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      }
+    ],
+    "outcomes": [
+      {
+        "id": "o1",
+        "job_id": "job-renewals",
+        "step_id": null,
+        "statement": "Minimize the time to complete a renewal when the contract ends",
+        "importance": 9.0,
+        "satisfaction": 3.0,
+        "opportunity_score": 15.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      },
+      {
+        "id": "o2",
+        "job_id": "job-renewals",
+        "step_id": null,
+        "statement": "Minimize the time to complete a renewal when the contract ends",
+        "importance": 5.0,
+        "satisfaction": 5.0,
+        "opportunity_score": 5.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      }
+    ],
+    "people": null,
+    "expected": {
+      "verdict": "underserved",
+      "segments": [
+        {
+          "id": "565256a6-4497-59c9-b36e-78221fe5278a",
+          "job_id": "job-renewals",
+          "name": "the people working on the time to complete a renewal, Renewals are manual",
+          "people": "the people working on the time to complete a renewal",
+          "people_inferred": true,
+          "job_statement": "Renewals are manual",
+          "outcome_ids": [
+            "o1",
+            "o2"
+          ],
+          "verdict": "underserved",
+          "basis": "job_step_inference",
+          "rationale": "2 outcomes on the job as a whole (100% of the job's outcomes); underserved: at least one outcome scores above 10; scores: o1=15, o2=5; the group was inferred from the outcomes, not named by the user.",
+          "confidence": 0.75,
+          "computed_at_event_id": null,
+          "stale": null
+        }
+      ],
+      "unclustered": []
+    }
+  },
+  {
+    "canvas": "mixed_served_underserved",
+    "jobs": [
+      {
+        "id": "job-renewals",
+        "name": "Renewals are manual",
+        "description": null,
+        "origin": "user"
+      }
+    ],
+    "steps": [
+      {
+        "id": "step-define",
+        "job_id": "job-renewals",
+        "name": "Define the renewal",
+        "order": 1,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      },
+      {
+        "id": "step-execute",
+        "job_id": "job-renewals",
+        "name": "Execute the renewal",
+        "order": 2,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      },
+      {
+        "id": "step-conclude",
+        "job_id": "job-renewals",
+        "name": "Conclude the renewal",
+        "order": 3,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      }
+    ],
+    "outcomes": [
+      {
+        "id": "o1",
+        "job_id": "job-renewals",
+        "step_id": null,
+        "statement": "Minimize the time to complete a renewal when the contract ends",
+        "importance": 9.0,
+        "satisfaction": 3.0,
+        "opportunity_score": 15.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      },
+      {
+        "id": "o2",
+        "job_id": "job-renewals",
+        "step_id": null,
+        "statement": "Minimize the time to complete a renewal when the contract ends",
+        "importance": 8.0,
+        "satisfaction": 7.0,
+        "opportunity_score": 9.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      },
+      {
+        "id": "o3",
+        "job_id": "job-renewals",
+        "step_id": null,
+        "statement": "Minimize the number of errors when the contract renews",
+        "importance": 6.0,
+        "satisfaction": 6.0,
+        "opportunity_score": 6.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      },
+      {
+        "id": "o4",
+        "job_id": "job-renewals",
+        "step_id": null,
+        "statement": "Maximize the number of renewals completed when the quarter ends",
+        "importance": 7.0,
+        "satisfaction": 2.0,
+        "opportunity_score": 12.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      }
+    ],
+    "people": "renewals reps",
+    "expected": {
+      "verdict": "underserved",
+      "segments": [
+        {
+          "id": "565256a6-4497-59c9-b36e-78221fe5278a",
+          "job_id": "job-renewals",
+          "name": "renewals reps, Renewals are manual",
+          "people": "renewals reps",
+          "people_inferred": false,
+          "job_statement": "Renewals are manual",
+          "outcome_ids": [
+            "o1",
+            "o2",
+            "o3",
+            "o4"
+          ],
+          "verdict": "underserved",
+          "basis": "job_step_inference",
+          "rationale": "4 outcomes on the job as a whole (100% of the job's outcomes); underserved: at least one outcome scores above 10; scores: o1=15, o2=9, o3=6, o4=12.",
+          "confidence": 1.0,
+          "computed_at_event_id": null,
+          "stale": null
+        }
+      ],
+      "unclustered": []
+    }
+  },
+  {
+    "canvas": "all_overserved",
+    "jobs": [
+      {
+        "id": "job-renewals",
+        "name": "Renewals are manual",
+        "description": null,
+        "origin": "user"
+      }
+    ],
+    "steps": [
+      {
+        "id": "step-define",
+        "job_id": "job-renewals",
+        "name": "Define the renewal",
+        "order": 1,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      },
+      {
+        "id": "step-execute",
+        "job_id": "job-renewals",
+        "name": "Execute the renewal",
+        "order": 2,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      },
+      {
+        "id": "step-conclude",
+        "job_id": "job-renewals",
+        "name": "Conclude the renewal",
+        "order": 3,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      }
+    ],
+    "outcomes": [
+      {
+        "id": "o1",
+        "job_id": "job-renewals",
+        "step_id": null,
+        "statement": "Minimize the time to complete a renewal when the contract ends",
+        "importance": 4.0,
+        "satisfaction": 9.0,
+        "opportunity_score": 4.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      },
+      {
+        "id": "o2",
+        "job_id": "job-renewals",
+        "step_id": null,
+        "statement": "Minimize the time to approve a renewal when the term ends",
+        "importance": 5.0,
+        "satisfaction": 8.0,
+        "opportunity_score": 5.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      },
+      {
+        "id": "o3",
+        "job_id": "job-renewals",
+        "step_id": null,
+        "statement": "Maximize the number of renewals completed when the term ends",
+        "importance": 3.0,
+        "satisfaction": 3.0,
+        "opportunity_score": 3.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      }
+    ],
+    "people": null,
+    "expected": {
+      "verdict": "overserved",
+      "segments": [
+        {
+          "id": "565256a6-4497-59c9-b36e-78221fe5278a",
+          "job_id": "job-renewals",
+          "name": "the people this job describes, Renewals are manual",
+          "people": "the people this job describes",
+          "people_inferred": true,
+          "job_statement": "Renewals are manual",
+          "outcome_ids": [
+            "o1",
+            "o2",
+            "o3"
+          ],
+          "verdict": "overserved",
+          "basis": "job_step_inference",
+          "rationale": "3 outcomes on the job as a whole (100% of the job's outcomes); overserved: satisfaction is at or above importance everywhere; scores: o1=4, o2=5, o3=3; the group was inferred from the outcomes, not named by the user.",
+          "confidence": 0.88,
+          "computed_at_event_id": null,
+          "stale": null
+        }
+      ],
+      "unclustered": []
+    }
+  },
+  {
+    "canvas": "orphan_outcome",
+    "jobs": [
+      {
+        "id": "job-renewals",
+        "name": "Renewals are manual",
+        "description": null,
+        "origin": "user"
+      }
+    ],
+    "steps": [
+      {
+        "id": "step-define",
+        "job_id": "job-renewals",
+        "name": "Define the renewal",
+        "order": 1,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      },
+      {
+        "id": "step-execute",
+        "job_id": "job-renewals",
+        "name": "Execute the renewal",
+        "order": 2,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      },
+      {
+        "id": "step-conclude",
+        "job_id": "job-renewals",
+        "name": "Conclude the renewal",
+        "order": 3,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      }
+    ],
+    "outcomes": [
+      {
+        "id": "o1",
+        "job_id": "job-not-in-store",
+        "step_id": null,
+        "statement": "Minimize the time to audit a renewal when the deal closes",
+        "importance": 8.0,
+        "satisfaction": 2.0,
+        "opportunity_score": 14.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      }
+    ],
+    "people": null,
+    "expected": {
+      "verdict": "underserved",
+      "segments": [],
+      "unclustered": [
+        "o1"
+      ]
+    }
+  },
+  {
+    "canvas": "multi_step_job",
+    "jobs": [
+      {
+        "id": "job-renewals",
+        "name": "Renewals are manual",
+        "description": null,
+        "origin": "user"
+      }
+    ],
+    "steps": [
+      {
+        "id": "step-define",
+        "job_id": "job-renewals",
+        "name": "Define the renewal",
+        "order": 1,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      },
+      {
+        "id": "step-execute",
+        "job_id": "job-renewals",
+        "name": "Execute the renewal",
+        "order": 2,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      },
+      {
+        "id": "step-conclude",
+        "job_id": "job-renewals",
+        "name": "Conclude the renewal",
+        "order": 3,
+        "stage": null,
+        "stage_index": null,
+        "origin": "user"
+      }
+    ],
+    "outcomes": [
+      {
+        "id": "o1",
+        "job_id": "job-renewals",
+        "step_id": "step-define",
+        "statement": "Minimize the time to confirm the renewal terms when the contract ends",
+        "importance": 8.0,
+        "satisfaction": 3.0,
+        "opportunity_score": 13.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      },
+      {
+        "id": "o2",
+        "job_id": "job-renewals",
+        "step_id": "step-define",
+        "statement": "Minimize the errors when the renewal terms are confirmed",
+        "importance": 6.0,
+        "satisfaction": 5.0,
+        "opportunity_score": 7.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      },
+      {
+        "id": "o3",
+        "job_id": "job-renewals",
+        "step_id": "step-execute",
+        "statement": "Minimize the time to send the renewal when the terms are agreed",
+        "importance": 9.0,
+        "satisfaction": 4.0,
+        "opportunity_score": 14.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      },
+      {
+        "id": "o4",
+        "job_id": "job-renewals",
+        "step_id": "step-execute",
+        "statement": "Maximize the number of renewals sent when the quarter ends",
+        "importance": 7.0,
+        "satisfaction": 7.0,
+        "opportunity_score": 7.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      },
+      {
+        "id": "o5",
+        "job_id": "job-renewals",
+        "step_id": "step-conclude",
+        "statement": "Minimize the time to file a renewal when the deal closes",
+        "importance": 4.0,
+        "satisfaction": 8.0,
+        "opportunity_score": 4.0,
+        "origin": "user",
+        "trace": [],
+        "importance_n": null,
+        "satisfaction_n": null,
+        "score_method": "estimate",
+        "opportunity_low": null,
+        "opportunity_high": null,
+        "interval_n": null,
+        "interval_seed": null,
+        "interval_confidence_level": null,
+        "interval_computed_at": null,
+        "value_estimate": null,
+        "value_unit": null,
+        "value_basis": "estimate",
+        "value_n": null,
+        "value_source": null,
+        "claim_check": null,
+        "study_id": null,
+        "theme_ids": []
+      }
+    ],
+    "people": null,
+    "expected": {
+      "verdict": "underserved",
+      "segments": [
+        {
+          "id": "f4114d51-4e2f-5daf-93c0-7d41203a14ae",
+          "job_id": "job-renewals",
+          "name": "the people this job describes, Define the renewal",
+          "people": "the people this job describes",
+          "people_inferred": true,
+          "job_statement": "Renewals are manual",
+          "outcome_ids": [
+            "o1",
+            "o2"
+          ],
+          "verdict": "underserved",
+          "basis": "job_step_inference",
+          "rationale": "2 outcomes on Define the renewal (40% of the job's outcomes); underserved: at least one outcome scores above 10; scores: o1=13, o2=7; the group was inferred from the outcomes, not named by the user.",
+          "confidence": 0.45,
+          "computed_at_event_id": null,
+          "stale": null
+        },
+        {
+          "id": "e87f739b-868b-5f81-904c-44345f244590",
+          "job_id": "job-renewals",
+          "name": "the people this job describes, Execute the renewal",
+          "people": "the people this job describes",
+          "people_inferred": true,
+          "job_statement": "Renewals are manual",
+          "outcome_ids": [
+            "o3",
+            "o4"
+          ],
+          "verdict": "underserved",
+          "basis": "job_step_inference",
+          "rationale": "2 outcomes on Execute the renewal (40% of the job's outcomes); underserved: at least one outcome scores above 10; scores: o3=14, o4=7; the group was inferred from the outcomes, not named by the user.",
+          "confidence": 0.45,
+          "computed_at_event_id": null,
+          "stale": null
+        }
+      ],
+      "unclustered": [
+        "o5"
+      ]
+    }
+  }
+]

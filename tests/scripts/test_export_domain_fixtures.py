@@ -75,3 +75,50 @@ def test_the_alternatives_fixture_names_every_solution_state() -> None:
     states = [step["expected"]["existing_solution"] for step in steps]
 
     assert set(states) == {"yes", "no_link_at_all", "no_linked_nothing"}
+
+
+def test_the_segments_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["segments", "--check"]) == 0
+
+
+def test_the_strategy_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["strategy", "--check"]) == 0
+
+
+def test_the_segment_canvases_cover_every_verdict_and_the_unclassifiable_case() -> None:
+    entries = {entry["canvas"]: entry["expected"] for entry in export_domain_fixtures.build_segments_fixture()}
+
+    assert set(entries) == {
+        "empty",
+        "all_unscored",
+        "one_underserved",
+        "mixed_served_underserved",
+        "all_overserved",
+        "orphan_outcome",
+        "multi_step_job",
+    }
+    assert {expected["verdict"] for expected in entries.values()} == {
+        None,
+        "underserved",
+        "overserved",
+    }
+    assert entries["multi_step_job"]["unclustered"] == ["o5"]
+
+
+def test_the_strategy_canvases_cover_all_three_kinds_and_the_refusal() -> None:
+    entries = {entry["canvas"]: entry["expected"] for entry in export_domain_fixtures.build_strategy_fixture()}
+
+    kinds = {expected["kind"] for expected in entries.values() if expected is not None}
+    assert kinds == {"differentiated", "disruptive", "new_market"}
+    assert entries["empty"] is None
+    assert entries["all_unscored"] is None
+
+
+def test_every_recommendation_records_the_two_paths_it_rejected() -> None:
+    for entry in export_domain_fixtures.build_strategy_fixture():
+        expected = entry["expected"]
+        if expected is None:
+            continue
+        rejected = {item["kind"] for item in expected["rejected"]}
+        assert rejected == {"differentiated", "disruptive", "new_market"} - {expected["kind"]}
+        assert all(item["why"] for item in expected["rejected"]), entry["canvas"]

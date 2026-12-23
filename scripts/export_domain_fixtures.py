@@ -26,9 +26,20 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from agentic_odi_core.models import Job, Outcome
+from agentic_odi_core.models import (
+    Job,
+    Outcome,
+    Step,
+    compute_opportunity_score,
+)
 from agentic_odi_core.repository import InMemoryRepository
+from agentic_odi_core.segmentation import (
+    OutcomeClusterStrategy,
+    segment_verdict,
+    unclustered_outcomes,
+)
 from agentic_odi_core.services import ODIService
+from agentic_odi_core.strategy import propose_strategy
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "packages" / "core" / "tests" / "fixtures"
@@ -314,9 +325,236 @@ def render_alternatives() -> str:
     return json.dumps(build_alternatives_fixture(), indent=2, sort_keys=False) + "\n"
 
 
+# -- browsers: segments and the strategy they imply (#1291) ----------------
+
+JOB_ID = "job-renewals"
+STEP_DEFINE = "step-define"
+STEP_EXECUTE = "step-execute"
+STEP_CONCLUDE = "step-conclude"
+
+
+def _outcome(
+    outcome_id: str,
+    statement: str,
+    *,
+    importance: float | None,
+    satisfaction: float | None,
+    job_id: str = JOB_ID,
+    step_id: str | None = None,
+) -> Outcome:
+    score = (
+        compute_opportunity_score(importance, satisfaction)
+        if importance is not None and satisfaction is not None
+        else None
+    )
+    return Outcome(
+        id=outcome_id,
+        job_id=job_id,
+        step_id=step_id,
+        statement=statement,
+        importance=importance,
+        satisfaction=satisfaction,
+        opportunity_score=score,
+    )
+
+
+def _canvas(
+    jobs: list[Job],
+    steps: list[Step],
+    outcomes: list[Outcome],
+    people: str | None = None,
+) -> dict[str, Any]:
+    return {"jobs": jobs, "steps": steps, "outcomes": outcomes, "people": people}
+
+
+def _canvases() -> dict[str, dict[str, Any]]:
+    """The six canvases every browser port is pinned against."""
+    job = Job(id=JOB_ID, name=JOB_NAME)
+    steps = [
+        Step(id=STEP_DEFINE, job_id=JOB_ID, name="Define the renewal", order=1),
+        Step(id=STEP_EXECUTE, job_id=JOB_ID, name="Execute the renewal", order=2),
+        Step(id=STEP_CONCLUDE, job_id=JOB_ID, name="Conclude the renewal", order=3),
+    ]
+    statement = "Minimize the time to complete a renewal when the contract ends"
+    return {
+        "empty": _canvas([], [], []),
+        "all_unscored": _canvas(
+            [job],
+            steps,
+            [
+                _outcome("o1", statement, importance=None, satisfaction=None),
+                _outcome("o2", statement, importance=None, satisfaction=None),
+            ],
+        ),
+        "one_underserved": _canvas(
+            [job],
+            steps,
+            [
+                _outcome("o1", statement, importance=9.0, satisfaction=3.0),
+                _outcome("o2", statement, importance=5.0, satisfaction=5.0),
+            ],
+        ),
+        "mixed_served_underserved": _canvas(
+            [job],
+            steps,
+            [
+                _outcome("o1", statement, importance=9.0, satisfaction=3.0),
+                _outcome("o2", statement, importance=8.0, satisfaction=7.0),
+                _outcome(
+                    "o3",
+                    "Minimize the number of errors when the contract renews",
+                    importance=6.0,
+                    satisfaction=6.0,
+                ),
+                _outcome(
+                    "o4",
+                    "Maximize the number of renewals completed when the quarter ends",
+                    importance=7.0,
+                    satisfaction=2.0,
+                ),
+            ],
+            people="renewals reps",
+        ),
+        "all_overserved": _canvas(
+            [job],
+            steps,
+            [
+                _outcome("o1", statement, importance=4.0, satisfaction=9.0),
+                _outcome(
+                    "o2",
+                    "Minimize the time to approve a renewal when the term ends",
+                    importance=5.0,
+                    satisfaction=8.0,
+                ),
+                _outcome(
+                    "o3",
+                    "Maximize the number of renewals completed when the term ends",
+                    importance=3.0,
+                    satisfaction=3.0,
+                ),
+            ],
+        ),
+        # An outcome whose job is not in the store: the only path left is a new
+        # market, so this canvas is what pins that branch of propose_strategy.
+        "orphan_outcome": _canvas(
+            [job],
+            steps,
+            [
+                _outcome(
+                    "o1",
+                    "Minimize the time to audit a renewal when the deal closes",
+                    importance=8.0,
+                    satisfaction=2.0,
+                    job_id="job-not-in-store",
+                )
+            ],
+        ),
+        "multi_step_job": _canvas(
+            [job],
+            steps,
+            [
+                _outcome(
+                    "o1",
+                    "Minimize the time to confirm the renewal terms when the contract ends",
+                    importance=8.0,
+                    satisfaction=3.0,
+                    step_id=STEP_DEFINE,
+                ),
+                _outcome(
+                    "o2",
+                    "Minimize the errors when the renewal terms are confirmed",
+                    importance=6.0,
+                    satisfaction=5.0,
+                    step_id=STEP_DEFINE,
+                ),
+                _outcome(
+                    "o3",
+                    "Minimize the time to send the renewal when the terms are agreed",
+                    importance=9.0,
+                    satisfaction=4.0,
+                    step_id=STEP_EXECUTE,
+                ),
+                _outcome(
+                    "o4",
+                    "Maximize the number of renewals sent when the quarter ends",
+                    importance=7.0,
+                    satisfaction=7.0,
+                    step_id=STEP_EXECUTE,
+                ),
+                _outcome(
+                    "o5",
+                    "Minimize the time to file a renewal when the deal closes",
+                    importance=4.0,
+                    satisfaction=8.0,
+                    step_id=STEP_CONCLUDE,
+                ),
+            ],
+        ),
+    }
+
+
+def _without_volatile(record: dict[str, Any]) -> dict[str, Any]:
+    record.pop("created_at", None)
+    return record
+
+
+def _segments_expected(canvas: dict[str, Any]) -> dict[str, Any]:
+    outcomes = canvas["outcomes"]
+    strategy = OutcomeClusterStrategy(steps=canvas["steps"], people=canvas["people"])
+    segments = strategy.segment(canvas["jobs"], outcomes)
+    verdict = segment_verdict(outcomes)
+    return {
+        "verdict": None if verdict is None else verdict.value,
+        "segments": [_without_volatile(segment.model_dump(mode="json")) for segment in segments],
+        "unclustered": [outcome.id for outcome in unclustered_outcomes(segments, outcomes)],
+    }
+
+
+def _strategy_expected(canvas: dict[str, Any]) -> dict[str, Any] | None:
+    strategy = OutcomeClusterStrategy(steps=canvas["steps"], people=canvas["people"])
+    segments = strategy.segment(canvas["jobs"], canvas["outcomes"])
+    proposed = propose_strategy(segments, canvas["jobs"], canvas["outcomes"])
+    return None if proposed is None else _without_volatile(proposed.model_dump(mode="json"))
+
+
+def _canvas_payload(canvas: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "jobs": [job.model_dump(mode="json") for job in canvas["jobs"]],
+        "steps": [step.model_dump(mode="json") for step in canvas["steps"]],
+        "outcomes": [outcome.model_dump(mode="json") for outcome in canvas["outcomes"]],
+        "people": canvas["people"],
+    }
+
+
+def build_segments_fixture() -> list[dict[str, Any]]:
+    """Run ``segment_verdict`` and ``OutcomeClusterStrategy`` over six canvases."""
+    return [
+        {"canvas": name, **_canvas_payload(canvas), "expected": _segments_expected(canvas)}
+        for name, canvas in _canvases().items()
+    ]
+
+
+def render_segments() -> str:
+    return json.dumps(build_segments_fixture(), indent=2, sort_keys=False) + "\n"
+
+
+def build_strategy_fixture() -> list[dict[str, Any]]:
+    """Run ``propose_strategy`` over the same six canvases."""
+    return [
+        {"canvas": name, **_canvas_payload(canvas), "expected": _strategy_expected(canvas)}
+        for name, canvas in _canvases().items()
+    ]
+
+
+def render_strategy() -> str:
+    return json.dumps(build_strategy_fixture(), indent=2, sort_keys=False) + "\n"
+
+
 GENERATORS = {
     "promote": ("promote-evidence.json", render_promote),
     "alternatives": ("alternatives.json", render_alternatives),
+    "segments": ("segments.json", render_segments),
+    "strategy": ("strategy.json", render_strategy),
 }
 
 
