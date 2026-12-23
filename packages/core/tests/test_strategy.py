@@ -193,3 +193,52 @@ def test_the_strategy_id_is_stable_for_the_same_bet() -> None:
 
     assert first is not None and second is not None
     assert first.id == second.id
+
+
+def test_strategy_inherits_basis_from_its_segment() -> None:
+    from agentic_odi_core.models import Job, Outcome, Segment, SegmentBasis, SegmentVerdict
+
+    job = Job(name="Rotate secrets")
+    underserved = Outcome(
+        job_id=job.id,
+        statement="Minimize the time to rotate a secret when it leaks",
+        importance=9,
+        satisfaction=2,
+    )
+    served = Outcome(
+        job_id=job.id,
+        statement="Minimize the time to file the rotation record after it completes",
+        importance=5,
+        satisfaction=7,
+    )
+    segment = Segment(
+        job_id=job.id,
+        name="Platform engineers, gather",
+        people="Platform engineers",
+        job_statement="Rotate secrets",
+        outcome_ids=[underserved.id],
+        verdict=SegmentVerdict.UNDERSERVED,
+        rationale="r",
+        confidence=0.5,
+        basis=SegmentBasis.RESEARCH_EVIDENCE,
+    )
+    strategy = propose_strategy([segment], [job], [underserved, served])
+    assert strategy is not None
+    assert strategy.basis is SegmentBasis.RESEARCH_EVIDENCE
+
+
+def test_new_market_thesis_names_only_what_the_store_holds() -> None:
+    from agentic_odi_core.models import Outcome
+
+    orphan = Outcome(
+        job_id="missing-job",
+        statement="Minimize the time to reconcile an invoice when it arrives",
+        importance=9,
+        satisfaction=2,
+    )
+    strategy = propose_strategy([], [], [orphan])
+    assert strategy is not None
+    assert strategy.kind.value == "new_market"
+    assert "no record of a served job" in strategy.thesis
+    assert "nobody is being served" not in strategy.thesis
+    assert strategy.basis.value == "job_step_inference"
