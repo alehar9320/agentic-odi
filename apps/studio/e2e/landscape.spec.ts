@@ -64,7 +64,9 @@ test.describe("the opportunity landscape", () => {
     await expect(landscape.getByText(UNDERSERVED.statement)).toBeVisible();
     await expect(landscape.getByText(SERVED.statement)).toBeVisible();
 
-    await landscape.getByLabel("Show Underserved Only (>10)").check();
+    // The score band narrows at the store (min_score=10, #680), not the
+    // loaded page — the served outcome must disappear from the table.
+    await landscape.getByLabel("Score band").selectOption("underserved");
 
     await expect(landscape.getByText(UNDERSERVED.statement)).toBeVisible();
     await expect(landscape.getByText(SERVED.statement)).toBeHidden();

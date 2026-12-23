@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { fetchAlternativeLinks } from "../../api/studioApi";
-import { canvasHasRecords, canvasStatus, keptByBrowserCaption, savedCopyCaption } from "../../lib/canvasProvenance";
+import {
+  fetchAlternativeLinks,
+  searchOutcomes,
+  type OutcomeSearchResult,
+} from "../../api/studioApi";
+import { JOB_STAGES } from "../../domain/jobStages";
+import {
+  canvasHasRecords,
+  canvasStatus,
+  isBrowserCanvas,
+  keptByBrowserCaption,
+  savedCopyCaption,
+} from "../../lib/canvasProvenance";
 import {
   confidenceClass,
   confidencePill,
@@ -21,12 +32,13 @@ import {
 } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
 import { useCanvasActions, useCanvasState } from "../../state/canvas/CanvasContext";
-import type { Evidence, Outcome, OutcomeAlternativeLink } from "../../types";
+import type { Evidence, Outcome, OutcomeAlternativeLink, StudioError } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 import { ShareAction } from "../ShareAction";
 import { GhostMetrics, GhostOpportunityCards } from "../Skeletons";
 import { CompassIcon, FileIcon, SearchIcon } from "../icons";
 import { OutcomeCard } from "./OutcomeCard";
+import { ScorePopover } from "./ScorePopover";
 
 type ViewMode = "matrix" | "cards" | "table";
 
@@ -45,12 +57,19 @@ const VIEW_OPTIONS: Array<{ id: ViewMode; label: string }> = [
  */
 const MATRIX_POINT_LIMIT = 200;
 
+/** Outcomes per store-backed page when narrowing (#680). */
+const SEARCH_PAGE_SIZE = 50;
+
 export function OpportunityLandscape() {
   const { deleteThesis, openPanel, theses, focusedSubject, focusSubject, settings } =
     useStudio();
   const { canvasState, canvasCached } = useCanvasState();
   const { refreshCanvas } = useCanvasActions();
-  const [underservedOnly, setUnderservedOnly] = useState(false);
+  const [scoreBand, setScoreBand] = useState<"all" | "underserved">("all");
+  const [stageFacet, setStageFacet] = useState("");
+  const [confidenceFacet, setConfidenceFacet] = useState("");
+  const [searchPage, setSearchPage] = useState(0);
+  const [searchRetryNonce, setSearchRetryNonce] = useState(0);
   const [workaroundOnly, setWorkaroundOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedOutcomeId, setSelectedOutcomeId] = useState<string | null>(
@@ -60,6 +79,7 @@ export function OpportunityLandscape() {
   // the reader lands on the one control that fixes a missing score.
   const [scoringOutcomeId, setScoringOutcomeId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("matrix");
+  const [popOutcome, setPopOutcome] = useState<Outcome | null>(null);
   const [hoveredOutcome, setHoveredOutcome] = useState<Outcome | null>(null);
   const [showAllPoints, setShowAllPoints] = useState(false);
   // Every alternative recorded for the job(s) on screen, read once per job so
@@ -71,9 +91,20 @@ export function OpportunityLandscape() {
     links: OutcomeAlternativeLink[];
   } | null>(null);
   const [readFailureKey, setReadFailureKey] = useState<string | null>(null);
+  // The store-backed narrowing answer (#680), keyed by the query that produced
+  // it so a stale page is never drawn as the current narrowing's result.
+  const [serverRead, setServerRead] = useState<{
+    key: string;
+    result: OutcomeSearchResult;
+  } | null>(null);
+  const [serverFailure, setServerFailure] = useState<{
+    key: string;
+    error: StudioError;
+  } | null>(null);
 
   const canvas = canvasState.data;
   const sample = canvas?.source === "seed";
+  const browserBoard = isBrowserCanvas(canvas);
   const jobs = useMemo(() => canvas?.jobs ?? [], [canvas]);
   const outcomes = useMemo(() => canvas?.outcomes ?? [], [canvas]);
   const evidence = useMemo(() => canvas?.evidence ?? [], [canvas]);
@@ -169,10 +200,106 @@ export function OpportunityLandscape() {
   const underservedShare =
     scoredCount > 0 ? Math.min(100, Math.max(0, (underservedCount / scoredCount) * 100)) : 0;
 
-  const filteredOutcomes = useMemo(() => {
+  const stepStageById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const step of canvas?.steps ?? []) {
+      if (step.id && step.stage) {
+        map.set(step.id, step.stage);
+      }
+    }
+    return map;
+  }, [canvas?.steps]);
+
+  const localStageFacets = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const step of canvas?.steps ?? []) {
+      if (step.stage) {
+        counts[step.stage] = counts[step.stage] ?? 0;
+      }
+    }
+    let stageTotal = 0;
+    for (const outcome of outcomes) {
+      if (!sample) {
+        if (
+          scoreBand === "underserved" &&
+          (!hasScore(outcome.opportunity_score) ||
+            outcome.opportunity_score < UNDERSERVED_THRESHOLD)
+        ) {
+          continue;
+        }
+        if (confidenceFacet) {
+          const recorded = hasScore(outcome.importance) && hasScore(outcome.satisfaction);
+          if (confidenceFacet === "scored" && !recorded) {
+            continue;
+          }
+          if (confidenceFacet === "unscored" && recorded) {
+            continue;
+          }
+        }
+        if (searchQuery.trim()) {
+          const query = searchQuery.toLowerCase();
+          const stmt = outcome.statement?.toLowerCase() ?? "";
+          const id = outcome.id?.toLowerCase() ?? "";
+          if (!(stmt.includes(query) || id.includes(query))) {
+            continue;
+          }
+        }
+      }
+      stageTotal += 1;
+      if (outcome.step_id) {
+        const stage = stepStageById.get(outcome.step_id);
+        if (stage) {
+          counts[stage] = (counts[stage] ?? 0) + 1;
+        }
+      }
+    }
+    const stageOrder = new Map(JOB_STAGES.map((stage, index) => [stage.id, index]));
+    const entries = Object.entries(counts).sort(([a], [b]) => {
+      const indexA = stageOrder.get(a.toLowerCase());
+      const indexB = stageOrder.get(b.toLowerCase());
+      if (indexA !== undefined && indexB !== undefined) return indexA - indexB;
+      if (indexA !== undefined) return -1;
+      if (indexB !== undefined) return 1;
+      return a.localeCompare(b);
+    });
+    return { entries, total: stageTotal };
+  }, [canvas?.steps, outcomes, sample, scoreBand, confidenceFacet, searchQuery, stepStageById]);
+
+  const localFiltered = useMemo(() => {
     return outcomes.filter((outcome) => {
-      if (underservedOnly && !isUnderserved(outcome.opportunity_score)) {
-        return false;
+      // A demonstration board cannot be narrowed (#680): on seed data the
+      // text/band controls explain instead of pretending to filter a store.
+      if (!sample) {
+        if (
+          scoreBand === "underserved" &&
+          (!hasScore(outcome.opportunity_score) ||
+            outcome.opportunity_score < UNDERSERVED_THRESHOLD)
+        ) {
+          return false;
+        }
+        if (confidenceFacet) {
+          const recorded = hasScore(outcome.importance) && hasScore(outcome.satisfaction);
+          if (confidenceFacet === "scored" && !recorded) {
+            return false;
+          }
+          if (confidenceFacet === "unscored" && recorded) {
+            return false;
+          }
+        }
+        if (stageFacet) {
+          const stage = outcome.step_id ? stepStageById.get(outcome.step_id) : undefined;
+          if (stage !== stageFacet) {
+            return false;
+          }
+        }
+        if (searchQuery.trim()) {
+          const query = searchQuery.toLowerCase();
+          const stmt = outcome.statement?.toLowerCase() ?? "";
+          const id = outcome.id?.toLowerCase() ?? "";
+          if (!(stmt.includes(query) || id.includes(query))) {
+            return false;
+          }
+        }
       }
       if (
         workaroundOnly &&
@@ -180,15 +307,99 @@ export function OpportunityLandscape() {
       ) {
         return false;
       }
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase();
-        const stmt = outcome.statement?.toLowerCase() ?? "";
-        const id = outcome.id?.toLowerCase() ?? "";
-        return stmt.includes(query) || id.includes(query);
-      }
       return true;
     });
-  }, [outcomes, underservedOnly, workaroundOnly, linksByOutcome, searchQuery]);
+  }, [
+    outcomes,
+    sample,
+    scoreBand,
+    confidenceFacet,
+    stageFacet,
+    stepStageById,
+    workaroundOnly,
+    linksByOutcome,
+    searchQuery,
+  ]);
+
+  const narrowing =
+    searchQuery.trim() !== "" || scoreBand !== "all" || stageFacet !== "" || confidenceFacet !== "";
+  // Keep server narrowing active during warm refreshes (when records are already
+  // cached/on screen) so a background refresh never flashes local filtering.
+  // Browser-only boards (no sidecar) narrow locally instead of calling the API.
+  const serverMode =
+    narrowing &&
+    !sample &&
+    !browserBoard &&
+    (canvasState.kind === "ready" || (isLoading && hasRecords));
+  const searchKey = JSON.stringify({
+    text: searchQuery.trim(),
+    band: scoreBand,
+    stage: stageFacet,
+    confidence: confidenceFacet,
+    page: searchPage,
+    mcp: settings.mcp_url,
+    retry: searchRetryNonce,
+  });
+
+
+  useEffect(() => {
+    if (!serverMode) return;
+    let cancelled = false;
+    void searchOutcomes(
+      {
+        text: searchQuery.trim() || undefined,
+        stage: stageFacet || undefined,
+        confidence: confidenceFacet || undefined,
+        minScore: scoreBand === "underserved" ? UNDERSERVED_THRESHOLD : undefined,
+        limit: SEARCH_PAGE_SIZE,
+        offset: searchPage * SEARCH_PAGE_SIZE,
+      },
+      settings.mcp_url,
+    )
+      .then((result) => {
+        if (cancelled) return;
+        setServerRead({ key: searchKey, result });
+        setServerFailure(null);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const shaped = (
+          error as { error?: StudioError }
+        )?.error;
+        setServerFailure({
+          key: searchKey,
+          error: shaped ?? {
+            code: "internal",
+            message: "The outcome search could not be completed.",
+            suggestion: "Check that the sidecar is running, then try again.",
+            retryable: true,
+          },
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // searchKey already stringifies every query input; canvas is included so a
+    // completed warm refresh re-queries the store while retaining the matching
+    // page in serverRead until the refreshed response arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverMode, searchKey, canvas]);
+
+  const serverResult = serverMode && serverRead?.key === searchKey ? serverRead.result : null;
+  const serverSearchFailed = serverMode && serverFailure?.key === searchKey;
+
+  // The list every view draws: the server's page while narrowing against the
+  // store, the canvas library otherwise. Workaround stays a local facet
+  // (alternative links are not part of the store query) in both modes.
+  const filteredOutcomes = useMemo(() => {
+    const base = serverMode ? (serverResult?.items ?? []) : localFiltered;
+    if (serverMode && workaroundOnly) {
+      return base.filter((outcome) =>
+        isOnlyWorkaround(outcome.id ? (linksByOutcome.get(outcome.id) ?? []) : []),
+      );
+    }
+    return base;
+  }, [serverMode, serverResult, localFiltered, workaroundOnly, linksByOutcome]);
 
   // One rule for every score on this canvas: compare the stored number, display the
   // rounded one. The sort, the underserved filter and the average all read
@@ -238,12 +449,17 @@ export function OpportunityLandscape() {
     focusSubject("outcome", id);
   }
 
-  const hasActiveFilters = Boolean(searchQuery.trim() || underservedOnly || workaroundOnly);
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || scoreBand !== "all" || stageFacet || confidenceFacet || workaroundOnly,
+  );
 
   function clearFilters() {
     setSearchQuery("");
-    setUnderservedOnly(false);
+    setScoreBand("all");
+    setStageFacet("");
+    setConfidenceFacet("");
     setWorkaroundOnly(false);
+    setSearchPage(0);
   }
 
   // The count of sources behind each outcome, read from the canvas evidence
@@ -274,6 +490,14 @@ export function OpportunityLandscape() {
   // outcome, or the one under the pointer or keyboard focus. The resting chart
   // stays clean and keeps every tick readable.
   const plotInspectedOutcome = selectedOutcome ?? hoveredOutcome;
+
+  // Stage-dimension total: includes unstaged outcomes (step_id === null) that
+  // match all non-stage filters, rather than summing named stage buckets only.
+  const stageAllCount = serverResult
+    ? (serverResult.facets.stage_total ??
+      (Object.values(serverResult.facets.stage).reduce((sum, count) => sum + count, 0) ||
+        (stageFacet === "" ? serverResult.total : 0)))
+    : 0;
 
   if (showEmpty) {
     return (
@@ -432,23 +656,60 @@ export function OpportunityLandscape() {
               placeholder="Search outcomes"
               value={searchQuery}
               disabled={isLoading && !hasRecords}
-              onChange={(event) => setSearchQuery(event.target.value)}
+              onChange={(event) => {
+                setSearchQuery(event.target.value);
+                setSearchPage(0);
+              }}
             />
           </label>
           <div className="landscape-filters" role="group" aria-label="Filters">
             <label
-              className="landscape-filter"
-              title={`Show only outcomes with an opportunity score above ${UNDERSERVED_THRESHOLD}.`}
+              className="landscape-filter landscape-filter--select"
+              data-active={scoreBand !== "all" ? "true" : undefined}
+              title={`Narrow by opportunity score band (underserved is above ${UNDERSERVED_THRESHOLD}).`}
             >
-              <input
-                type="checkbox"
-                className="landscape-filter__input"
-                aria-label={`Show Underserved Only (>${UNDERSERVED_THRESHOLD})`}
-                checked={underservedOnly}
+              <select
+                aria-label="Score band"
+                className="landscape-filter__select"
+                value={scoreBand}
                 disabled={isLoading && !hasRecords}
-                onChange={(event) => setUnderservedOnly(event.target.checked)}
-              />
-              Underserved
+                onChange={(event) => {
+                  setScoreBand(event.target.value as "all" | "underserved");
+                  setSearchPage(0);
+                }}
+              >
+                <option value="all">All scores</option>
+                <option value="underserved">Underserved ({UNDERSERVED_THRESHOLD}+)</option>
+              </select>
+            </label>
+            <label
+              className="landscape-filter landscape-filter--select"
+              data-active={confidenceFacet !== "" ? "true" : undefined}
+              title="Narrow by whether an outcome has both importance and satisfaction recorded."
+            >
+              <select
+                aria-label="Score recorded"
+                className="landscape-filter__select"
+                value={confidenceFacet}
+                disabled={isLoading && !hasRecords}
+                onChange={(event) => {
+                  setConfidenceFacet(event.target.value);
+                  setSearchPage(0);
+                }}
+              >
+                <option value="">
+                  All recorded
+                  {serverResult
+                    ? ` (${serverResult.facets.confidence.scored + serverResult.facets.confidence.unscored})`
+                    : ""}
+                </option>
+                <option value="scored">
+                  Scored{serverResult ? ` (${serverResult.facets.confidence.scored})` : ""}
+                </option>
+                <option value="unscored">
+                  Not scored{serverResult ? ` (${serverResult.facets.confidence.unscored})` : ""}
+                </option>
+              </select>
             </label>
             <label
               className="landscape-filter"
@@ -484,9 +745,88 @@ export function OpportunityLandscape() {
         )}
       </div>
 
+      {sample && narrowing ? (
+        <p className="caption" role="status" style={{ marginBottom: 12 }}>
+          This demonstration board cannot be narrowed — it is not connected to a store.
+          Open the sidecar-backed Studio to search outcomes.
+        </p>
+      ) : null}
+
+      {(serverMode && serverResult) ||
+      (!sample && hasRecords && localStageFacets.entries.length > 0) ? (
+        <div className="landscape-stage-bar">
+          <span className="landscape-stage-bar__label">Stage:</span>
+          <button
+            type="button"
+            className="landscape-stage-pill"
+            aria-pressed={stageFacet === ""}
+            onClick={() => {
+              setStageFacet("");
+              setSearchPage(0);
+            }}
+          >
+            All ({serverMode && serverResult ? stageAllCount : localStageFacets.total})
+          </button>
+          {(serverMode && serverResult
+            ? Object.entries(serverResult.facets.stage)
+            : localStageFacets.entries
+          ).map(([stage, count]) => (
+            <button
+              key={stage}
+              type="button"
+              className="landscape-stage-pill"
+              aria-pressed={stageFacet === stage}
+              onClick={() => {
+                setStageFacet(stageFacet === stage ? "" : stage);
+                setSearchPage(0);
+              }}
+            >
+              {stage} ({count})
+            </button>
+          ))}
+          {serverMode && serverResult ? (
+            <span className="landscape-pager">
+              <span className="landscape-pager__meta">
+                Page {searchPage + 1} of{" "}
+                {Math.max(1, Math.ceil(serverResult.total / SEARCH_PAGE_SIZE))} ·{" "}
+                {serverResult.total} outcomes
+              </span>
+              <button
+                type="button"
+                className="landscape-stage-pill"
+                aria-label="Previous page"
+                disabled={searchPage === 0}
+                onClick={() => setSearchPage((page) => Math.max(0, page - 1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="landscape-stage-pill"
+                aria-label="Next page"
+                disabled={(searchPage + 1) * SEARCH_PAGE_SIZE >= serverResult.total}
+                onClick={() => setSearchPage((page) => page + 1)}
+              >
+                Next
+              </button>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
       {isLoading && !hasRecords ? (
         <GhostOpportunityCards />
-      ) : canvasState.kind === "error" ? null : filteredOutcomes.length === 0 ? (
+      ) : canvasState.kind === "error" ? null : serverSearchFailed && serverFailure ? (
+        <FailurePanel
+          error={serverFailure.error}
+          onRetry={() => setSearchRetryNonce((nonce) => nonce + 1)}
+          retryText="retry"
+        />
+      ) : serverMode && !serverResult ? (
+        <p className="caption" role="status">
+          Searching the store…
+        </p>
+      ) : filteredOutcomes.length === 0 ? (
         <div className="landscape-no-results" role="status">
           <p>No opportunities match the current filter criteria.</p>
           {hasActiveFilters ? (
@@ -515,6 +855,9 @@ export function OpportunityLandscape() {
           selectedOutcomeId={selectedOutcomeId}
           sourceCounts={sourceCounts}
           onSelectOutcome={toggleOutcome}
+          onExplainScore={setPopOutcome}
+          explainOpenForId={popOutcome?.id ?? null}
+          sample={sample}
         />
       ) : (
         <div className="landscape-cards">
@@ -613,6 +956,15 @@ export function OpportunityLandscape() {
           </div>
         </section>
       )}
+
+      {popOutcome ? (
+        <ScorePopover
+          outcome={popOutcome}
+          evidenceCount={evidence.filter((item) => item.outcome_id === popOutcome.id).length}
+          readOnly
+          onClose={() => setPopOutcome(null)}
+        />
+      ) : null}
     </section>
   );
 }
@@ -1179,12 +1531,19 @@ function OpportunityTableView({
   selectedOutcomeId,
   sourceCounts,
   onSelectOutcome,
+  onExplainScore,
+  explainOpenForId,
+  sample = false,
 }: {
   outcomes: Outcome[];
   evidence: Evidence[];
   selectedOutcomeId: string | null;
   sourceCounts: Map<string, number>;
   onSelectOutcome: (id: string) => void;
+  onExplainScore: (outcome: Outcome) => void;
+  explainOpenForId: string | null;
+  /** Seed rows explain nothing: the card keeps them as plain badges too. */
+  sample?: boolean;
 }) {
   return (
     <div className="landscape-table" role="region" aria-label="Outcomes table">
@@ -1242,6 +1601,9 @@ function OpportunityTableView({
                 title={outcome.id ?? undefined}
                 onClick={() => outcome.id && onSelectOutcome(outcome.id)}
                 onKeyDown={(event) => {
+                  if (event.target !== event.currentTarget) {
+                    return;
+                  }
                   if ((event.key === "Enter" || event.key === " ") && outcome.id) {
                     event.preventDefault();
                     onSelectOutcome(outcome.id);
@@ -1275,7 +1637,31 @@ function OpportunityTableView({
                     underserved ? " is-underserved" : ""
                   }`}
                 >
-                  {scored ? formatOpportunityScore(outcome.opportunity_score) : "—"}
+                  {scored && outcome.id && !sample ? (
+                    <button
+                      type="button"
+                      className="quiet-action"
+                      aria-haspopup="dialog"
+                      aria-expanded={explainOpenForId === outcome.id}
+                      aria-controls="score-popover"
+                      aria-label={`Explain score ${formatOpportunityScore(outcome.opportunity_score)} for ${outcome.statement ?? outcome.id}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onExplainScore(outcome);
+                      }}
+                      onKeyDown={(event) => {
+                        // Enter/Space must activate this button, not select
+                        // the row: keep the keydown from the row handler.
+                        event.stopPropagation();
+                      }}
+                    >
+                      {formatOpportunityScore(outcome.opportunity_score)}
+                    </button>
+                  ) : scored ? (
+                    formatOpportunityScore(outcome.opportunity_score)
+                  ) : (
+                    "—"
+                  )}
                 </td>
                 <td
                   className="landscape-table__muted landscape-table__col--band"
