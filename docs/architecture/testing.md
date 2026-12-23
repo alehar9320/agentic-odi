@@ -37,10 +37,10 @@ uv run pytest                       # all packages + root contract/launcher test
 uv run pytest -n auto               # the same suite, distributed across CPU workers
 uv run pytest packages/core         # one package
 uv run pytest tests/contract        # MCP contract only
-uv run mypy apps brand packages
+uv run mypy apps brand packages scripts
 uv run ruff check .
 uv run ruff format --check .
-uv run bandit -c pyproject.toml -r apps packages
+uv run bandit -c pyproject.toml -r apps packages scripts
 uv run bandit -c pyproject.toml -r website/
 ```
 
@@ -433,13 +433,15 @@ path is deterministic rather than dependent on a static server's SPA answer.
 npm --prefix apps/studio run build            # the sidecar serves apps/studio/dist
 npm --prefix apps/studio run test:e2e         # the product suite, chromium + mcp-backend
 npm --prefix apps/studio run test:e2e:smoke   # the blocking @smoke subset
-npm --prefix apps/studio run test:e2e:visual  # the opt-in screenshot contract
+npm --prefix apps/studio run test:e2e:visual  # the pixel contract, a required CI lane run by name
 ```
 
 Playwright's `webServer` array starts the MCP server, the Studio sidecar, and
 a second sidecar on the MCP passthrough backend. `chromium` (the local
 backend, the product default) and `mcp-backend` (the passthrough) make up
-`test:e2e`. `visual` and `screenshots` are opt-in and run by name.
+`test:e2e`. `visual` runs by name and is a required CI lane; it stays out of
+the default `test:e2e` because a screenshot comparison belongs to its own
+project, not the product suite. `screenshots` is opt-in for human review.
 
 **A spec is collected by exactly one project.** `chromium` ignores
 `mcp-backend.spec.ts`, `visual.spec.ts` and `pr-screenshots.spec.ts`. Before
@@ -500,20 +502,32 @@ its own onboarding code. It belongs in the readiness helper for the same reason
 the reset belongs in a fixture: a spec that has to remember it is a spec that
 will eventually forget (#1118).
 
-### The visual contract is opt-in until it has baselines
+### The visual contract is a required lane
 
-`e2e/visual.spec.ts` compares screens with `toHaveScreenshot`, and this
-repository has committed no baselines: `e2e/visual.spec.ts-snapshots/` does not
-exist. A comparison with no baseline cannot pass, so running it in the product
-lane reddened that lane on every push for a reason no test could fix. It is out
-of `test:e2e` until its Linux baselines are committed and reviewed;
-`npm run test:e2e:visual` writes and compares them with `animations:
-"disabled"`, `caret: "hide"` and `scale: "css"` from `playwright.config.ts`.
+`e2e/visual.spec.ts` compares the Studio's six pinned screens — Records,
+Where to focus, Steps in the job, Who this is for, What customers said, and
+the capture panel — at desktop (1280×800) and mobile (390×844) in both themes,
+with animations disabled, the caret hidden, and `scale: "css"` from
+`playwright.config.ts`. Committed Linux baselines live under
+`e2e/visual/__screenshots__/visual.spec.ts-snapshots/` and are reviewed like
+any other fixture: a baseline is a pinned promise about the rendered pixels, so
+one is never committed without being opened.
+
+`npm run test:e2e:visual` writes and compares them. The required `visual` CI job
+builds the Studio, installs Chromium, runs that project, and uploads the
+expected, actual, and diff images on failure. It has no `continue-on-error` and
+no kill switch: a rendering change that moves a pinned screen turns CI red. The
+broad `e2e` lane stays advisory; the visual contract is narrow enough to gate
+on.
 
 ### The required lanes block a merge; the full suite is signal
 
-CI runs three browser jobs:
+CI runs four browser jobs:
 
+- **`visual` is required.** It pins the six screens at two viewports and
+  two themes against committed Linux baselines and uploads the expected, actual,
+  and diff images when one moves. It has no `continue-on-error` and no kill
+  switch: a rendering change that shifts a pinned screen turns CI red.
 - **`e2e-smoke` is required.** It runs the `@smoke`-tagged handful — the settled
   shell, the first run, canvas hydration, one conversation turn, and one boot on
   the MCP backend — with `--retries=0`, so a race fails instead of retiring
