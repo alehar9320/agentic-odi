@@ -5,7 +5,7 @@ import { useOnboarding } from "./context";
 import { STEPS, goalById, type GoalId } from "./content";
 import { LAST_STEP_INDEX, stepAt } from "./machine";
 import { LandScene } from "./LandScene";
-import { planSampleRemoval, removeSampleRecords, sampleRecordsIn } from "./sampleCleanup";
+import { planSampleRemovalForCanvas, removeSampleRecords, sampleRecordsIn } from "./sampleCleanup";
 import { sampleRecordsForTour } from "../lib/sampleLoop";
 import {
   GoalStep,
@@ -229,7 +229,8 @@ export function FirstRunWizard() {
     try {
       // Remove the records the tour made, whether they live only in the
       // rendered sample or reached a canvas a build wrote them to.
-      const records = planSampleRemoval(
+      const records = planSampleRemovalForCanvas(
+        canvasState.data,
         sampleRecordsForTour(),
         sampleRecordsIn(canvasState.data),
       );
@@ -259,6 +260,18 @@ export function FirstRunWizard() {
   if (!enabled || !open) {
     return null;
   }
+
+  // The readiness lead follows the model probe (#517): stay neutral while
+  // pending (null), confirm connection only on true, and state the shared
+  // blocked sentence on false.
+  const lead =
+    stepId === "readiness"
+      ? llmHealth.healthy === true && step.connectedLead
+        ? step.connectedLead
+        : llmHealth.healthy === false && step.blockedLead
+          ? step.blockedLead
+          : step.lead
+      : step.lead;
 
   return (
     <div className="wizard-backdrop">
@@ -303,7 +316,7 @@ export function FirstRunWizard() {
             {step.title}
           </h2>
           <p className="wizard-lead" id={leadId}>
-            {step.lead}
+            {lead}
           </p>
 
           {stepId === "welcome" ? <WelcomeStep /> : null}

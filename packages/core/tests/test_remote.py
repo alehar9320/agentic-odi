@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from types import SimpleNamespace
 
 from agentic_odi_core.errors import (
@@ -11,6 +12,7 @@ from agentic_odi_core.errors import (
     NotFoundError,
     OdiError,
     RateLimitError,
+    StoreCorrupt,
     ValidationError,
 )
 from agentic_odi_core.remote import (
@@ -179,6 +181,17 @@ def test_error_envelope_maps_each_failure_kind_to_a_code() -> None:
             },
         ),
         (
+            StoreCorrupt("/tmp/odi.db", ["database disk image is malformed"]),
+            {
+                "code": "store_corrupt",
+                "message": "The database failed its integrity check.",
+                "suggestion": (
+                    "Restore a backup, then restart. The damaged file was left untouched."
+                ),
+                "retryable": False,
+            },
+        ),
+        (
             RuntimeError("boom"),
             {
                 "code": "mcp_tool_failed",
@@ -191,6 +204,38 @@ def test_error_envelope_maps_each_failure_kind_to_a_code() -> None:
 
     for exc, expected in cases:
         assert error_envelope(exc) == expected, type(exc).__name__
+
+
+def test_store_corrupt_envelope_redacts_detail_and_logs_cause(caplog) -> None:
+    path = "/tmp/private/odi.db"
+    problem = "database disk image is malformed"
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.remote"):
+        envelope = error_envelope(StoreCorrupt(path, [problem]))
+
+    assert envelope["code"] == "store_corrupt"
+    assert envelope["message"] == "The database failed its integrity check."
+    assert envelope["suggestion"] == suggestion_for_code(StudioErrorCode.STORE_CORRUPT)
+    assert envelope["retryable"] is False
+    rendered = json.dumps(envelope)
+    assert path not in rendered
+    assert problem not in rendered
+    assert path in caplog.text
+    assert problem in caplog.text
+
+
+def test_parse_store_corrupt_envelope_keeps_existing_code_and_suggestion() -> None:
+    envelope = error_envelope(
+        StoreCorrupt("/tmp/private/odi.db", ["database disk image is malformed"])
+    )
+
+    problem = parse_tool_result(
+        json.dumps({"error": envelope, "message": f"Error: {envelope['message']}"})
+    )
+
+    assert problem is not None
+    assert problem.code is StudioErrorCode.STORE_CORRUPT
+    assert problem.suggestion == suggestion_for_code(StudioErrorCode.STORE_CORRUPT)
+    assert problem.retryable is False
 
 
 def test_error_envelope_never_invents_a_code_for_an_unfamiliar_error() -> None:
@@ -339,3 +384,50 @@ def test_parse_accepts_an_envelope_missing_its_advice_fields() -> None:
 def test_parse_ignores_json_that_is_not_an_error() -> None:
     assert parse_tool_result(json.dumps({"id": "JOB-1", "note": "not found is a word too"})) is None
     assert parse_tool_result(json.dumps([{"code": "not_found"}])) is None
+
+
+def test_parse_ignores_success_json_mentioning_not_found_with_a_colon() -> None:
+    text = json.dumps({"id": "JOB-1", "note": "the setting was not found: see the help article"})
+    assert parse_tool_result(text) is None
+
+
+def test_parse_ignores_success_prose_mentioning_not_found_mid_text() -> None:
+    text = "Outcome created. Preference note: theme not found: default applied."
+    assert parse_tool_result(text) is None
+
+
+def test_parse_ignores_success_prose_starting_with_words_before_not_found() -> None:
+    text = "Outcome created successfully but theme not found: default applied."
+    assert parse_tool_result(text) is None
+
+
+def test_parse_still_reads_a_bare_legacy_not_found_message() -> None:
+    problem = parse_tool_result("Outcome not found: O-1")
+
+    assert problem is not None
+    assert problem.code is StudioErrorCode.NOT_FOUND
+    assert problem.message == "Outcome not found: O-1"
+
+
+def test_parse_still_reads_a_legacy_kind_with_an_underscore() -> None:
+    # ``CustomerOutcomeNotFoundError`` renders its kind as ``customer_outcome``;
+    # the anchor must still recognise that shape or a real failure reads as a
+    # success and the caller repeats the write.
+    problem = parse_tool_result("customer_outcome not found: co-1")
+
+    assert problem is not None
+    assert problem.code is StudioErrorCode.NOT_FOUND
+    assert problem.message == "customer_outcome not found: co-1"
+
+
+def test_parse_still_reads_legacy_multiword_not_found_kinds() -> None:
+    for text in (
+        "Customer outcome not found: co-1",
+        "Scheduled work not found: work-1",
+        "Outcome candidate not found: candidate-1",
+    ):
+        problem = parse_tool_result(text)
+
+        assert problem is not None, text
+        assert problem.code is StudioErrorCode.NOT_FOUND, text
+        assert problem.message == text

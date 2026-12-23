@@ -22,6 +22,7 @@ from agentic_odi_core.models import (
     Job,
     Outcome,
     Segment,
+    SegmentBasis,
     SegmentVerdict,
     Strategy,
     StrategyKind,
@@ -160,14 +161,14 @@ def _disruptive(facts: _Facts) -> tuple[StrategyKind, str, list[str], str | None
 
 
 def _new_market(facts: _Facts) -> tuple[StrategyKind, str, list[str], str | None] | None:
-    """Outcomes that map to no job in the store: a job nobody serves today."""
+    """Outcomes that map to no job in the store: no served job is recorded here."""
     if not facts.orphans:
         return None
     named = ", ".join(_statement(outcome) for outcome in facts.orphans[:3])
     thesis = (
-        f"{len(facts.orphans)} outcome(s) map to no job in the store: {named}. That is a job "
-        "nobody is being served on today, so the bet is a new market rather than a better "
-        "version of an existing product."
+        f"{len(facts.orphans)} outcome(s) map to no job in the store: {named}. This store "
+        "holds no record of a served job for them, so the bet is a new market rather than "
+        "a better version of an existing product."
     )
     bets = [
         f"Define the job behind {_statement(outcome)} before scoring anything against it"
@@ -239,10 +240,14 @@ def propose_strategy(
         if chosen is None:
             continue
         kind, thesis, bets, segment_id = chosen
+        chosen_segment = next((item for item in segments if item.id == segment_id), None)
         return Strategy(
             id=_strategy_id(kind, segment_id),
             kind=kind,
             segment_id=segment_id,
+            basis=chosen_segment.basis
+            if chosen_segment is not None
+            else SegmentBasis.JOB_STEP_INFERENCE,
             thesis=thesis,
             bets=bets,
             rejected=[
