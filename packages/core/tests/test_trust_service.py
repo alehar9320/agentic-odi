@@ -6,7 +6,6 @@ import pytest
 from agentic_odi_core.errors import ValidationError
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.services import JobNotFoundError, ODIService
-from pydantic import ValidationError as PydanticValidationError
 
 
 def _service_with_job() -> tuple[ODIService, str]:
@@ -174,7 +173,7 @@ def test_a_rejected_update_does_not_delete_retained_survey_inputs() -> None:
     assert service.get_outcome_inputs(outcome_id) is not None
 
     # The repository validates the merged record and raises before any write.
-    with pytest.raises(PydanticValidationError) as caught:
+    with pytest.raises(ValidationError) as caught:
         service.update_outcome(outcome_id, {"importance": 9.0, "importance_n": 0})
 
     assert "importance_n" in str(caught.value)
@@ -190,7 +189,7 @@ def test_a_rejected_update_does_not_delete_retained_survey_inputs() -> None:
 def test_a_rejected_satisfaction_update_does_not_delete_retained_inputs() -> None:
     service, outcome_id = _banded_outcome_with_inputs()
 
-    with pytest.raises(PydanticValidationError) as caught:
+    with pytest.raises(ValidationError) as caught:
         service.update_outcome(outcome_id, {"satisfaction": 9.0, "satisfaction_n": 0})
 
     assert "satisfaction_n" in str(caught.value)
