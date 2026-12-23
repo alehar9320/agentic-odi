@@ -177,3 +177,16 @@ def test_mcp_backend_requires_mcp_url_with_the_existing_400_shape() -> None:
     client = _client(backend="mcp")
     assert client.get("/api/segments").status_code == 400
     assert client.post("/api/strategy/propose", json={}).status_code == 400
+
+
+def test_segment_payloads_carry_basis() -> None:
+    client = _client()
+    _seed_underserved_job(client)
+    service = _service(client)
+    job_id = service.get_jobs()[0].id
+    service.segment_market(job_id=job_id, people="Platform engineers")
+
+    segments = client.get("/api/segments").json()
+    assert segments
+    assert all("basis" in segment for segment in segments)
+    assert segments[0]["basis"] == "job_step_inference"

@@ -32,6 +32,7 @@ describe("ShellBar", () => {
       <ShellBar
         leftDrawerOpen={false}
         rightDrawerOpen={false}
+        isMobile
         onToggleLeftDrawer={vi.fn()}
         onToggleRightDrawer={vi.fn()}
       />,
@@ -69,6 +70,7 @@ describe("ShellBar", () => {
       <ShellBar
         leftDrawerOpen={false}
         rightDrawerOpen={false}
+        isMobile
         onToggleLeftDrawer={onToggleLeftDrawer}
         onToggleRightDrawer={onToggleRightDrawer}
       />,
@@ -96,51 +98,21 @@ describe("ShellBar", () => {
     expect(screen.queryByRole("button", { name: /update/i })).toBeNull();
   });
 
-  it("exposes data-tour targets and the collapsible home button when left drawer is collapsed", () => {
+  it("has no Home button: Home lives in the drawer, collapsed or not", () => {
     vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0, activePanel: null, openPanel: vi.fn() } as never);
-    const onHome = vi.fn();
 
-    const { container } = render(
-      <ShellBar
-        leftDrawerOpen={false}
-        rightDrawerOpen={false}
-        onHome={onHome}
-        onToggleLeftDrawer={vi.fn()}
-        onToggleRightDrawer={vi.fn()}
-      />,
+    const { container, rerender } = render(
+      <ShellBar leftDrawerOpen={false} rightDrawerOpen={false} onToggleLeftDrawer={vi.fn()} onToggleRightDrawer={vi.fn()} />,
     );
-
-    expect(screen.getByRole("button", { name: "Show navigation" })).toHaveAttribute("data-tour", "nav-toggle");
+    expect(screen.queryByRole("button", { name: /go to home/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show navigation" })).toBeNull();
     expect(container.querySelector('[data-tour="views-menu"]')).not.toBeNull();
-    const brand = screen.getByRole("button", { name: /go to home/i });
-    expect(brand.getAttribute("aria-label")).toBe("Living Studio, go to home");
-    expect(container.querySelector('.brand__mark svg[data-filled="true"]')).not.toBeNull();
-    fireEvent.click(brand);
-    expect(onHome).toHaveBeenCalledOnce();
-  });
 
-  it("renders the outline HomeIcon when the session is not on home", () => {
-    vi.mocked(useStudio).mockReturnValue({
-      unreadSignalCount: 0,
-      activePanel: null,
-      openPanel: vi.fn(),
-      messages: [{ id: "m-1", role: "user", content: "hi" }],
-    } as never);
-    const onHome = vi.fn();
-
-    const { container } = render(
-      <ShellBar
-        leftDrawerOpen={false}
-        rightDrawerOpen={false}
-        onHome={onHome}
-        onToggleLeftDrawer={vi.fn()}
-        onToggleRightDrawer={vi.fn()}
-      />,
+    rerender(
+      <ShellBar leftDrawerOpen={false} rightDrawerOpen={false} isMobile onToggleLeftDrawer={vi.fn()} onToggleRightDrawer={vi.fn()} />,
     );
-
-    const brand = screen.getByRole("button", { name: /go to home/i });
-    expect(container.querySelector('.brand__mark svg[data-filled="false"]')).not.toBeNull();
-    expect(brand.getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show navigation" })).toHaveAttribute("data-tour", "nav-toggle");
+    expect(screen.queryByRole("button", { name: /go to home/i })).toBeNull();
   });
 
   it("opens the one search box from the bar control", () => {
