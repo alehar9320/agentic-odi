@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
 } from "react";
 
 import {
@@ -56,6 +57,10 @@ export interface LeftDrawerProps {
   onNew: (options?: { stop?: boolean }) => void;
   onThreadSwitch?: () => void;
   onChangelog: () => void;
+  /** Expands the collapsed desktop rail. */
+  onOpen?: () => void;
+  /** The rail's expand toggle; the shell returns focus here after collapsing. */
+  toggleRef?: RefObject<HTMLButtonElement | null>;
 }
 
 const DEFAULT_PROBE_RETRY = { state: "closed" as const, retryInMs: 0 };
@@ -76,6 +81,8 @@ export function LeftDrawer({
   onNew,
   onThreadSwitch,
   onChangelog,
+  onOpen,
+  toggleRef,
 }: LeftDrawerProps) {
   const {
     conversationId,
@@ -129,6 +136,7 @@ export function LeftDrawer({
   const reduceMotion = useReducedMotion();
   const [askOpen, setAskOpen] = useState(false);
   const askRef = useRef<HTMLDivElement>(null);
+  const homeRef = useRef<HTMLButtonElement>(null);
   const keepWritingRef = useRef<HTMLButtonElement>(null);
   const activeHistoryRef = useRef<HTMLButtonElement>(null);
   const newThreadRef = useRef<HTMLButtonElement>(null);
@@ -140,7 +148,7 @@ export function LeftDrawer({
   const [prevScope, setPrevScope] = useState({ open, streaming });
   if (prevScope.open !== open || prevScope.streaming !== streaming) {
     setPrevScope({ open, streaming });
-    if ((!open || !streaming) && askOpen) {
+    if ((prevScope.open !== open || !streaming) && askOpen) {
       setAskOpen(false);
     }
     if (!open && prevScope.open) {
@@ -246,7 +254,7 @@ export function LeftDrawer({
     // ask is not the same as cancelling the reply still streaming behind it.
     event.stopPropagation();
     setAskOpen(false);
-    newThreadRef.current?.focus();
+    (open ? newThreadRef : homeRef).current?.focus();
   }
 
   function beginDelete(id: string) {
@@ -407,23 +415,60 @@ export function LeftDrawer({
       ? `v${update.currentVersion}`
       : null;
 
+  const askDialog = askOpen ? (
+    <div className="bar__new-ask" role="dialog" aria-label="Stop the reply and start a new thread?">
+      <p>A reply is still coming. Stop it and start a new thread?</p>
+      <button
+        type="button"
+        ref={keepWritingRef}
+        className="bar__new-choice"
+        onClick={() => {
+          setAskOpen(false);
+          (open ? newThreadRef : homeRef).current?.focus();
+        }}
+      >
+        Keep writing
+      </button>
+      <button
+        type="button"
+        className="bar__new-choice bar__new-choice--stop"
+        onClick={() => {
+          setAskOpen(false);
+          onNew({ stop: true });
+          onHome();
+          onThreadSwitch?.();
+          if (isMobile) {
+            onClose();
+          }
+        }}
+      >
+        Stop and start
+      </button>
+    </div>
+  ) : null;
+
+  const homeButton = (
+    <button
+      type="button"
+      ref={homeRef}
+      className={`brand brand--home${isOnHome ? " is-active" : ""}`}
+      onClick={goHome}
+      aria-label={`${PRODUCT_NAME}, go to home`}
+      aria-current={isOnHome ? "page" : undefined}
+      aria-haspopup={streaming ? "dialog" : undefined}
+      aria-expanded={streaming ? askOpen : undefined}
+      title="Home"
+    >
+      <span className="brand__mark" aria-hidden="true">
+        <HomeIcon size={18} filled={isOnHome} />
+      </span>
+    </button>
+  );
+
   const drawerContent = (
     <>
       <div className="drawer__head">
-        <button
-          type="button"
-          className={`brand brand--home${isOnHome ? " is-active" : ""}`}
-          onClick={goHome}
-          aria-label={`${PRODUCT_NAME}, go to home`}
-          aria-current={isOnHome ? "page" : undefined}
-          aria-haspopup={streaming ? "dialog" : undefined}
-          aria-expanded={streaming ? askOpen : undefined}
-          title="Home"
-        >
-          <span className="brand__mark" aria-hidden="true">
-            <HomeIcon size={18} filled={isOnHome} />
-          </span>
-        </button>
+        {homeButton}
 
         <button
           type="button"
@@ -470,37 +515,7 @@ export function LeftDrawer({
             </span>
           )}
 
-          {askOpen && (
-            <div className="bar__new-ask" role="dialog" aria-label="Stop the reply and start a new thread?">
-              <p>A reply is still coming. Stop it and start a new thread?</p>
-              <button
-                type="button"
-                ref={keepWritingRef}
-                className="bar__new-choice"
-                onClick={() => {
-                  setAskOpen(false);
-                  newThreadRef.current?.focus();
-                }}
-              >
-                Keep writing
-              </button>
-              <button
-                type="button"
-                className="bar__new-choice bar__new-choice--stop"
-                onClick={() => {
-                  setAskOpen(false);
-                  onNew({ stop: true });
-                  onHome();
-                  onThreadSwitch?.();
-                  if (isMobile) {
-                    onClose();
-                  }
-                }}
-              >
-                Stop and start
-              </button>
-            </div>
-          )}
+          {askDialog}
         </div>
 
         <button
@@ -865,7 +880,33 @@ export function LeftDrawer({
   }
 
   if (!open) {
-    return null;
+    // Collapsed desktop is a slim rail, not nothing: Home and the expand toggle
+    // keep one place, so Home never moves when the drawer opens.
+    return (
+      <aside
+        id="studio-left-drawer"
+        className="drawer drawer--rail"
+        role="complementary"
+        aria-label="Studio navigation"
+      >
+        <div className="drawer__rail-item bar__new-wrap" ref={askRef} onKeyDown={onAskKeyDown}>
+          {homeButton}
+          {askDialog}
+        </div>
+        <button
+          ref={toggleRef}
+          type="button"
+          className="icon-button"
+          data-tour="nav-toggle"
+          aria-label="Show navigation"
+          aria-expanded={false}
+          title="Show navigation"
+          onClick={onOpen}
+        >
+          <PanelLeftIcon size={17} />
+        </button>
+      </aside>
+    );
   }
 
   return (

@@ -10,6 +10,7 @@ from agentic_odi_core.models import (
     MAX_VALUE_SOURCE,
     BetStatus,
     DecisionConfidence,
+    Evidence,
     Interview,
     JobStage,
     ScoreMethod,
@@ -503,6 +504,12 @@ class ApprovalDecisionResponse(BaseModel):
     id: str
 
 
+class ChatStreamCancelResponse(BaseModel):
+    ok: bool = True
+    assistant_id: str
+    cancelled: bool
+
+
 class AddConnectorRequest(BaseModel):
     name: str | None = None
     preset: str | None = None
@@ -768,6 +775,22 @@ class AddEvidenceRequest(BaseModel):
     step_id: str | None = None
     outcome_id: str | None = None
     mcp_url: str = ""
+
+
+class UpdateEvidenceRequest(BaseModel):
+    """Update an evidence record's links (e.g. outcome_id after offline promotion)."""
+
+    job_id: str | None = None
+    step_id: str | None = None
+    outcome_id: str | None = None
+    mcp_url: str = ""
+
+
+class EvidenceUpdateResponse(BaseModel):
+    """Typed response for ``PATCH /api/evidence/{evidence_id}``."""
+
+    ok: bool = True
+    result: Evidence
 
 
 class PromoteEvidenceRequest(BaseModel):

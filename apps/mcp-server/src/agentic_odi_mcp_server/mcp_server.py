@@ -90,6 +90,7 @@ from agentic_odi_core import (
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
+from agentic_odi_core.remote import StudioErrorCode
 from agentic_odi_core.sidecar_token import issue_sidecar_token, load_sidecar_token
 from agentic_odi_core.similarity import token_overlap
 from fastapi.responses import JSONResponse
@@ -272,9 +273,17 @@ def _fail(exc: BaseException, sentence: str | None = None) -> str:
     message helpers): it travels verbatim, so adding a code never rewrites the
     prose a text-only client sees.
     """
-    human = sentence if sentence is not None else f"Error: {exc}"
-    body = human[len("Error:") :].strip() if human.lower().startswith("error:") else human
-    return json.dumps({"error": {**error_envelope(exc), "message": body}, "message": human})
+    envelope = error_envelope(exc)
+    if envelope["code"] == StudioErrorCode.STORE_CORRUPT.value:
+        # The raw StoreCorrupt sentence names the database path and check
+        # problems; error_envelope logged that detail and kept this fixed
+        # message for the wire. Do not let a handler's raw sentence restore it.
+        body = envelope["message"]
+        human = f"Error: {body}"
+    else:
+        human = sentence if sentence is not None else f"Error: {exc}"
+        body = human[len("Error:") :].strip() if human.lower().startswith("error:") else human
+    return json.dumps({"error": {**envelope, "message": body}, "message": human})
 
 
 def _decision_not_found(decision_id: str) -> str:
@@ -534,6 +543,15 @@ def odi_assistant_prompt() -> str:
 
 @mcp.tool
 def add_job(name: str, description: str | None = None) -> str:
+    """Create a Job-to-be-Done.
+
+    ``name`` is the Job-to-be-Done statement in the format
+    [Verb] + [Object] + [Contextual Clarifier], e.g. "Pass on life lessons to
+    children". When the user describes the job conversationally, massage their
+    sentence into that form instead of copying it; keep their own words in
+    ``description`` when they add context. A stable functional goal is a job,
+    never a product or a feature.
+    """
     job = get_service().add_job(name=name, description=description)
     return f"Job created successfully: {job.model_dump_json()}"
 
@@ -722,7 +740,7 @@ def add_customer_outcome(
         return _fail(JobNotFoundError(job_id), f"Error: Job with ID {job_id} not found.")
     except StepNotFoundError:
         return _step_not_found(step_id)
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return f"Customer outcome created successfully: {co.model_dump_json()}"
 
@@ -804,7 +822,7 @@ def update_customer_outcome(
         co2 = get_service().update_customer_outcome(outcome_id, updates)
     except CustomerOutcomeNotFoundError:
         return _fail(CustomerOutcomeNotFoundError(outcome_id), _cust_not_found(outcome_id))
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return f"Customer outcome updated successfully: {co2.model_dump_json()}"
 
@@ -836,7 +854,7 @@ def add_alternative(
         alternative = get_service().add_alternative(job_id, name, kind, notes, source_kind)
     except JobNotFoundError:
         return job_not_found(job_id)
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return json.dumps(alternative.model_dump())
 
@@ -909,7 +927,7 @@ def link_alternative(
         return _outcome_not_found(outcome_id)
     except AlternativeNotFoundError as exc:
         return _fail(exc, f"Error: Alternative with ID {alternative_id} not found.")
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return json.dumps(link.model_dump())
 
@@ -919,7 +937,7 @@ def unlink_alternative(outcome_id: str, alternative_id: str) -> str:
     """Remove one Alternative-to-Outcome link; both records stay."""
     try:
         get_service().unlink_alternative(outcome_id, alternative_id)
-    except ValidationError as e:
+    except (ValidationError, CoreValidationError) as e:
         return _fail(e)
     return json.dumps({"outcome_id": outcome_id, "alternative_id": alternative_id})
 
@@ -1054,6 +1072,8 @@ def update_job(job_id: str, name: str | None = None, description: str | None = N
         job = get_service().update_job(job_id, updates)
     except JobNotFoundError:
         return _fail(JobNotFoundError(job_id), job_not_found(job_id))
+    except (CoreValidationError, ValueError) as exc:
+        return _fail(exc)
     return f"Job updated successfully: {job.model_dump_json()}"
 
 
@@ -1077,6 +1097,8 @@ def update_step(step_id: str, name: str | None = None, order: int | None = None)
         step = get_service().update_step(step_id, updates)
     except StepNotFoundError:
         return _step_not_found(step_id)
+    except (CoreValidationError, ValueError) as exc:
+        return _fail(exc)
     return f"Step updated successfully: {step.model_dump_json()}"
 
 
@@ -1207,7 +1229,7 @@ def get_outcome_delta(outcome_id: str, since: str | None = None) -> str:
         delta = get_service().get_outcome_delta(outcome_id, since)
     except OutcomeNotFoundError:
         return _outcome_not_found(outcome_id)
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     return json.dumps(
         {
@@ -1295,7 +1317,7 @@ def import_survey(rows: list[dict[str, Any]]) -> str:
         updated = get_service().import_survey(rows)
     except OutcomeNotFoundError as exc:
         return _fail(exc)
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     return json.dumps({outcome_id: outcome.model_dump() for outcome_id, outcome in updated.items()})
 
@@ -2680,7 +2702,7 @@ def propose_outcome(evidence_id: str) -> str:
         return _fail(
             EvidenceNotFoundError(evidence_id), f"Error: evidence {evidence_id} not found."
         )
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     return json.dumps(proposal.model_dump(mode="json"))
 
@@ -2718,7 +2740,7 @@ def approve_proposal(
         outcome = get_service().approve_proposal(
             proposal_id, statement=statement, importance=importance, satisfaction=satisfaction
         )
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     except InvalidOutcomeStatementError as exc:
         return _fail(exc)
@@ -2730,7 +2752,7 @@ def reject_proposal(proposal_id: str) -> str:
     """Reject a proposal. Nothing is written to the ODI store."""
     try:
         proposal = get_service().reject_proposal(proposal_id)
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     return json.dumps(proposal.model_dump(mode="json"))
 
@@ -2835,7 +2857,7 @@ async def links_add(
             external_id=external_id,
             preview=preview,
         )
-    except ValidationError as exc:
+    except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
     try:
         created = get_repository().add_link(link)
@@ -2903,12 +2925,15 @@ def links_traverse(
 
     repository = get_repository()
     hits: list[tuple[str, Link]] = []
+    # Fetch each direction unbounded, then sort newest-first and apply the
+    # limit to the whole answer below. Limiting at fetch time would return
+    # the newest of the *oldest* `limit` links (list_links pages in
+    # insertion order), permanently hiding everything newer.
     if direction in ("outgoing", "both"):
         for link in repository.list_links(
             source_type=source_type,
             source_id=source_id,
             relationship_type=relationship_type,
-            limit=limit,
         ):
             hits.append(("outgoing", link))
     if direction in ("incoming", "both"):
@@ -2916,7 +2941,6 @@ def links_traverse(
             target_type=source_type,
             target_id=source_id,
             relationship_type=relationship_type,
-            limit=limit,
         ):
             hits.append(("incoming", link))
 

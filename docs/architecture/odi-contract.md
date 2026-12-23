@@ -11,7 +11,10 @@ Anthony W. Ulwick's *What is Outcome-Driven Innovation?* (committed under
 ODI treats a product decision as a claim about a customer's job, and a claim is
 only useful if it can be measured and argued with. The contract has five parts:
 
-1. **A Job-to-be-Done** — a stable functional goal, not a product or a feature.
+1. **A Job-to-be-Done** — a stable functional goal, not a product or a feature,
+   written as `[Verb] + [Object] + [Contextual Clarifier]` — for example,
+   "Pass on life lessons to children". Conversational input is massaged into
+   that form, never stored verbatim.
 2. **Desired outcomes** — the metrics a customer uses to judge success, written
    as `[Direction] + [Unit of Measure] + [Object of Control] + [Contextual Clarifier]`.
 3. **Two scores per outcome** — importance and satisfaction, both on a 1–10
@@ -46,6 +49,7 @@ hand-edited record cannot disagree about what a valid outcome is.
 | A service's reported scores match the shared arithmetic | `assert_outcome_scores_match` (`evaluation.py`) judged against `packages/core/tests/fixtures/opportunity-score.json` | A service that scores through `compute_opportunity_score` passes; one that computes its own fails with the outcome id and both values named. An unscored outcome is allowed |
 | A score carries the questions behind it | `ClaimCheck` on `Outcome` (`models.py`), `require_claim_check` and `ODIService.add_outcome` (`services.py`), the `add_outcome` MCP tool (`apps/mcp-server/.../mcp_server.py`) | The MCP tool refuses a score with no `claim_check`; the check records `asked`/`answers`/`skips` and derives `verified`. Unscored outcomes stay legal; a skip without a reason is rejected |
 | The questions reach the person before the number | `assert_asked_before_scoring` (`evaluation.py`) over an interview transcript; the Studio system prompt (`apps/studio-api/.../studio/chat.py`), the ODI guidelines (`messages.py`) and the `add_outcome` description | The prompts put three questions before any score and forbid answering them yourself. The harness refuses a transcript that scores first, and any answer that is not in a customer turn before the score; an unscored outcome needs no interview |
+| A Job-to-be-Done is stored in the job statement format | `massage_job_statement` (`job_statements.py`) called by `ODIService.add_job` and `update_job` (`services.py`), mirrored by `toJobStatement` (`apps/studio/src/lib/jobStatement.ts`) in the Studio's local store, chat orchestrator, and interview conductor; prompts in `messages.py`, the Studio chat prompt, the CLI chat prompt, and the `add_job` tool description | Conversational framing ("I need to…", "We really want to…", "Help me…") is stripped, punctuation tidied, and the result fitted to the 64-character name bound; an already-clean statement passes through. Both languages read `packages/core/tests/fixtures/job-statements.json`, so they cannot drift |
 | Outcome statements follow the ODI format | `evaluate_outcome_statement` (`evaluation.py:84-147`) via `ODIService.add_outcome(validate_statement=True)` | Invalid statements raise `InvalidOutcomeStatementError` with issues and suggestions |
 | Statements can be checked before writing | `evaluate_outcome` MCP tool, `odi desired-outcomes evaluate`, `odi evaluate` | Returns `valid`, direction, unit, object, clarifier, issues, suggestions |
 | The eight Universal Job Map stages are one constant | `JOB_STAGE_ORDER` and `job_stage_catalog()` (`models.py`), generated to `apps/studio/src/domain/jobStages.ts` | `scripts/gen_job_stages.py` regenerates the file; `tests/scripts/test_gen_job_stages.py` fails if it is stale |
@@ -83,6 +87,24 @@ so a constant edit cannot drift from the published rules.
 | `vague_terms` | No vague terms | No vague terms (better, improve, optimize, faster, easier) | Any vague term present | `Make onboarding faster when they sign up` |
 | `solution_nouns` | No solution nouns | No solution nouns (notification, dashboard, button, feature, screen, email, workflow, integration, report, toggle) | Any solution noun present | `I want a notification when onboarding finishes` |
 
+## Job statement format
+
+A Job-to-be-Done is `[Verb] + [Object] + [Contextual Clarifier]` — "Pass on life
+lessons to children". When a person describes the job conversationally, the
+assistant rewrites what they said into that form, so the stored name is the job
+rather than a transcript of the conversation; their own words go in
+`description` when they add context.
+
+`massage_job_statement` (Python) and `toJobStatement` (TypeScript) are the
+deterministic backstop at every write path: they strip first-person and filler
+framing, drop punctuation outside the job-name alphabet, capitalise the opener,
+and truncate at a word boundary to 64 characters. They never invent a verb,
+object, or clarifier, and they never reject: input that is already a clean
+statement passes through unchanged, and a message that was only framing keeps
+its cleaned original instead of collapsing to an empty name. The prompts carry
+the stronger rule; the helper keeps a copied sentence from landing as the name
+when the model does not follow it.
+
 ## What the alternatives were
 
 - **Free-text outcomes judged by the model.** Rejected: the model cannot be the
@@ -108,5 +130,9 @@ so a constant edit cannot drift from the published rules.
 - It does not require every consumer of `add_outcome` to validate statements
   through a single door: the checker lives in the service, so a caller that
   constructs an `Outcome` and writes it through a repository bypasses it.
+- It does not reject an unformatted job name on write, and there is no
+  mechanical rubric for jobs. Massaging removes conversational framing and tidies
+  the text, but judging whether the verb, object, and clarifier are the right
+  ones stays with the assistant and the reader.
 - It does not treat the score as a probability or a percentage. It is a
   comparative ranking on the Ulwick scale.
