@@ -9,6 +9,7 @@ import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
 import remarkGfm from "remark-gfm";
 
 import { hideMarkers } from "../../assistant/claims";
+import { isSafeHref } from "../../lib/safeHref";
 import { CodeHeader } from "../../vendor/components/assistant/code-header";
 
 /**
@@ -19,9 +20,6 @@ import { CodeHeader } from "../../vendor/components/assistant/code-header";
  * intro surfaces read the same. Raw HTML stays inert: `react-markdown` turns a
  * raw node into text, and the link override refuses unsafe protocols.
  */
-
-const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
-const UNSAFE_HREF = /^(javascript:|data:|vbscript:|file:)/i;
 
 type TagProps<Tag extends keyof JSX.IntrinsicElements> = ComponentPropsWithoutRef<Tag> &
   ExtraProps;
@@ -40,7 +38,7 @@ function mdElement<Tag extends keyof JSX.IntrinsicElements>(Tag: Tag, className:
 
 function MarkdownLink({ node, href, children, ...rest }: TagProps<"a">) {
   void node;
-  const safe = typeof href === "string" && SAFE_HREF.test(href) && !UNSAFE_HREF.test(href);
+  const safe = isSafeHref(href);
   if (!safe) {
     return <span>{children}</span>;
   }

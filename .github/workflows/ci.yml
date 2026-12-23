@@ -118,7 +118,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Run Mypy
-        run: uv run mypy apps brand packages
+        run: uv run mypy apps brand packages scripts
 
       - name: Run Mypy (website)
         run: uv run --directory website mypy .
@@ -156,7 +156,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Run Bandit
-        run: uv run bandit -c pyproject.toml -r apps packages
+        run: uv run bandit -c pyproject.toml -r apps packages scripts
 
       - name: Run Bandit (website)
         run: uv run bandit -c pyproject.toml -r website/
@@ -384,15 +384,22 @@ jobs:
           uv run python -m agentic_odi_mcp_server > /tmp/mcp_server.log 2>&1 &
           SERVER_PID=$!
           probe() {
-            curl -sfX POST http://localhost:8000/mcp \
+            curl -sf --max-time 2 -X POST http://localhost:8000/mcp \
               -H 'Content-Type: application/json' \
               -d '{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
               -o /dev/null
           }
           ok=0
-          for _ in $(seq 1 30); do
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "MCP server exited before becoming ready"
+              cat /tmp/mcp_server.log
+              kill "$SERVER_PID" 2>/dev/null || true
+              wait "$SERVER_PID" 2>/dev/null || true
+              exit 1
+            fi
             if probe; then ok=1; break; fi
-            sleep 1
+            sleep 0.5
           done
           kill "$SERVER_PID" 2>/dev/null || true
           wait "$SERVER_PID" 2>/dev/null || true
@@ -410,20 +417,42 @@ jobs:
           # The sidecar issues a per-install bearer token on first boot; every
           # /api route requires it, so the probe reads the same file the app uses.
           TOKEN_FILE="${AGENTIC_ODI_STUDIO_TOKEN:-$HOME/.config/agentic-odi/studio-token}"
-          for _ in $(seq 1 30); do [ -s "$TOKEN_FILE" ] && break; sleep 1; done
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$SIDECAR_PID" 2>/dev/null; then
+              echo "Living Studio sidecar exited before writing its token"
+              cat /tmp/sidecar.log
+              wait "$SIDECAR_PID" 2>/dev/null || true
+              exit 1
+            fi
+            [ -s "$TOKEN_FILE" ] && break
+            sleep 0.5
+          done
+          if [ ! -s "$TOKEN_FILE" ]; then
+            echo "Living Studio sidecar did not write its token file"
+            cat /tmp/sidecar.log
+            kill "$SIDECAR_PID" 2>/dev/null || true
+            wait "$SIDECAR_PID" 2>/dev/null || true
+            exit 1
+          fi
           TOKEN="$(cat "$TOKEN_FILE")"
           probe() {
-            curl -fsS -X POST http://127.0.0.1:8100/api/health/mcp \
+            curl -fsS --max-time 2 -X POST http://127.0.0.1:8100/api/health/mcp \
               -H "Authorization: Bearer $TOKEN" \
               -H 'Content-Type: application/json' \
               -d '{"mcp_url":"http://127.0.0.1:8000/mcp"}' -o /dev/null &&
-              curl -fsS -H "Authorization: Bearer $TOKEN" \
+              curl -fsS --max-time 2 -H "Authorization: Bearer $TOKEN" \
                 "http://127.0.0.1:8100/api/canvas?mcp_url=http://127.0.0.1:8000/mcp" -o /dev/null
           }
           ok=0
-          for _ in $(seq 1 30); do
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$SIDECAR_PID" 2>/dev/null; then
+              echo "Living Studio sidecar exited before becoming ready"
+              cat /tmp/sidecar.log
+              wait "$SIDECAR_PID" 2>/dev/null || true
+              exit 1
+            fi
             if probe; then ok=1; break; fi
-            sleep 1
+            sleep 0.5
           done
           kill "$SIDECAR_PID" 2>/dev/null || true
           wait "$SIDECAR_PID" 2>/dev/null || true
@@ -441,20 +470,41 @@ jobs:
           # The earlier sidecar step already minted the per-install token, so the
           # MCP server started here gates /mcp as well: both probes send it.
           TOKEN_FILE="${AGENTIC_ODI_STUDIO_TOKEN:-$HOME/.config/agentic-odi/studio-token}"
-          for _ in $(seq 1 60); do [ -s "$TOKEN_FILE" ] && break; sleep 1; done
+          for _ in $(seq 1 120); do
+            if ! kill -0 "$RUN_PID" 2>/dev/null; then
+              echo "scripts/dev.py exited before becoming ready"
+              cat /tmp/clientrun.log
+              wait "$RUN_PID" 2>/dev/null || true
+              exit 1
+            fi
+            [ -s "$TOKEN_FILE" ] && break
+            sleep 0.5
+          done
+          if [ ! -s "$TOKEN_FILE" ]; then
+            echo "scripts/dev.py did not produce a sidecar token"
+            cat /tmp/clientrun.log
+            kill "$RUN_PID" 2>/dev/null || true
+            exit 1
+          fi
           TOKEN="$(cat "$TOKEN_FILE")"
           probe() {
-            curl -sf -H "Authorization: Bearer $TOKEN" -o /dev/null http://127.0.0.1:8100/api/config &&
-              curl -sfX POST http://127.0.0.1:8000/mcp \
+            curl -sf --max-time 2 -H "Authorization: Bearer $TOKEN" -o /dev/null http://127.0.0.1:8100/api/config &&
+              curl -sf --max-time 2 -X POST http://127.0.0.1:8000/mcp \
                 -H "Authorization: Bearer $TOKEN" \
                 -H 'Content-Type: application/json' \
                 -d '{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
                 -o /dev/null
           }
           ok=0
-          for _ in $(seq 1 60); do
+          for _ in $(seq 1 120); do
+            if ! kill -0 "$RUN_PID" 2>/dev/null; then
+              echo "scripts/dev.py exited before both services were ready"
+              cat /tmp/clientrun.log
+              wait "$RUN_PID" 2>/dev/null || true
+              exit 1
+            fi
             if probe; then ok=1; break; fi
-            sleep 1
+            sleep 0.5
           done
           if [ "$ok" -ne 1 ]; then
             echo "scripts/dev.py did not bring up both services"
@@ -846,6 +896,113 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The pixel contract (#548): the pinned screens at two viewports and two
+  # themes against committed Linux baselines. This job is required — a rendering
+  # change that moves a pinned screen turns CI red. It is separate from `e2e`,
+  # which is advisory: screenshots are deterministic and narrow enough to gate
+  # on, and the full product suite stays too broad to be a merge gate by itself.
+  visual:
+    name: Visual snapshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - name: Install dependencies
+        working-directory: apps/studio
+        run: npm ci
+
+      - name: Build the Studio
+        working-directory: apps/studio
+        run: npm run build
+
+      - name: Install the browser
+        working-directory: apps/studio
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the visual suite
+        working-directory: apps/studio
+        run: npm run test:e2e:visual -- --reporter=list,html,json
+
+      - name: Upload the Playwright report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-report
+          path: apps/studio/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # A snapshot failure writes expected, actual and diff images under
+      # test-results/<test>/; uploading the directory keeps all three for the
+      # reviewer instead of only the failure summary.
+      - name: Upload the expected, actual and diff images
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-images
+          path: apps/studio/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The product's most common first run: no sidecar. This job is required —
+  # there is no continue-on-error and no repository variable that can skip it —
+  # because a refactor that deletes the browser fallback must turn CI red.
+  e2e-no-sidecar:
+    name: End-to-end (no sidecar)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - name: Install dependencies
+        working-directory: apps/studio
+        run: npm ci
+
+      - name: Build the Studio
+        working-directory: apps/studio
+        run: npm run build
+
+      - name: Install the browser
+        working-directory: apps/studio
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the suite with /api dead
+        working-directory: apps/studio
+        run: npm run test:e2e:no-sidecar
+
+      - name: Upload the Playwright report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-no-sidecar-report
+          path: apps/studio/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload the traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-no-sidecar-traces
+          path: apps/studio/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   tauri-check:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1028,7 +1185,7 @@ jobs:
   ci-green:
     name: CI green
     runs-on: ubuntu-latest
-    needs: [lint, typecheck, security, dependencies, docs, workflow-analysis, test, smoke, website, studio, contrast, tauri-check, tauri-build, e2e, e2e-smoke]
+    needs: [lint, typecheck, security, dependencies, docs, workflow-analysis, test, smoke, website, studio, contrast, tauri-check, tauri-build, e2e, e2e-smoke, visual, e2e-no-sidecar]
     if: always()
     steps:
       - name: Verify the required jobs and report what was verified
@@ -1055,10 +1212,17 @@ jobs:
           # The blocking half. Its result is read directly: no job-level
           # `continue-on-error` sits between it and this decision.
           E2E_SMOKE: ${{ needs.e2e-smoke.result }}
+          # The no-sidecar lane is required too: it carries no job-level
+          # `continue-on-error`, so a regression in the browser fallback fails
+          # this aggregate rather than being reported and ignored.
+          E2E_NO_SIDECAR: ${{ needs.e2e-no-sidecar.result }}
+          # The pixel contract is required too: a moved baseline is a
+          # rendering regression, not a signal to report.
+          VISUAL: ${{ needs.visual.result }}
           E2E_BLOCKING: ${{ vars.AGENTIC_ODI_E2E_BLOCKING }}
         run: |
           failed=0
-          for job in LINT TYPECHECK DOCS SECURITY DEPENDENCIES WORKFLOW_ANALYSIS TEST SMOKE WEBSITE STUDIO CONTRAST TAURI_CHECK TAURI_BUILD E2E_SMOKE; do
+          for job in LINT TYPECHECK DOCS SECURITY DEPENDENCIES WORKFLOW_ANALYSIS TEST SMOKE WEBSITE STUDIO CONTRAST TAURI_CHECK TAURI_BUILD E2E_SMOKE VISUAL E2E_NO_SIDECAR; do
             result="${!job}"
             if [ "$result" != "success" ]; then
               echo "::error::$job did not succeed ($result)"
@@ -1108,6 +1272,7 @@ jobs:
             printf '| %s | %s | %s |\n' tauri-check "$TAURI_CHECK" required
             printf '| %s | %s | %s |\n' tauri-build "$TAURI_BUILD" required
             printf '| %s | %s | %s |\n' "e2e smoke (browser)" "$E2E_SMOKE" required
+            printf '| %s | %s | %s |\n' "e2e no sidecar (browser)" "$E2E_NO_SIDECAR" required
             printf '| %s | %s | %s |\n' "e2e (browser)" "$e2e_state" "$( [ "$E2E_BLOCKING" = "true" ] && echo required || echo advisory )"
           } >> "$GITHUB_STEP_SUMMARY"
 
