@@ -19,6 +19,27 @@ def test_committed_fixture_is_not_stale() -> None:
     assert export_domain_fixtures.main(["promote", "--check"]) == 0
 
 
+@pytest.mark.parametrize("domain", sorted(export_domain_fixtures.GENERATORS))
+def test_every_committed_fixture_is_what_core_produces(domain: str) -> None:
+    """Every fixture is generated, so a port can only be trusted while this holds."""
+    assert export_domain_fixtures.main([domain, "--check"]) == 0
+
+
+def test_the_segmentation_canvases_cover_every_verdict_and_every_path() -> None:
+    cases = export_domain_fixtures.build_domain_canvases()
+    verdicts = {segment["verdict"] for case in cases for segment in case["expected"]["segments"]}
+    kinds = {
+        case["expected"]["strategy"]["kind"]
+        for case in cases
+        if case["expected"]["strategy"] is not None
+    }
+
+    assert verdicts == {"underserved", "overserved", "appropriately_served", None}
+    assert kinds == {"differentiated", "disruptive", "new_market"}
+    assert any(case["expected"]["unclustered"] for case in cases)
+    assert any(case["expected"]["strategy"] is None for case in cases)
+
+
 def test_promote_fixture_covers_every_behaviour_the_port_must_reproduce() -> None:
     cases = {entry["case"] for entry in export_domain_fixtures.build_promote_fixture()}
 

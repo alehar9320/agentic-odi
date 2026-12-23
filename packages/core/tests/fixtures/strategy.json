@@ -1,0 +1,426 @@
+{
+  "canvases": [
+    {
+      "canvas": "empty",
+      "jobs": [],
+      "steps": [],
+      "outcomes": [],
+      "expected": {
+        "strategy": null
+      }
+    },
+    {
+      "canvas": "all_unscored",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Renew the contract before it lapses"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "3. Prepare",
+          "order": 3
+        },
+        {
+          "id": "step-execute",
+          "job_id": "job-renewals",
+          "name": "5. Execute",
+          "order": 5
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "out-1",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the time it takes to prepare the renewal",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        },
+        {
+          "id": "out-2",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the forms needed to prepare the renewal",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        },
+        {
+          "id": "out-3",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Reduce the rework in preparing the renewal",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        }
+      ],
+      "expected": {
+        "strategy": null
+      }
+    },
+    {
+      "canvas": "one_underserved",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Renew the contract before it lapses"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "3. Prepare",
+          "order": 3
+        },
+        {
+          "id": "step-execute",
+          "job_id": "job-renewals",
+          "name": "5. Execute",
+          "order": 5
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "out-1",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the time it takes to prepare the renewal",
+          "importance": 9.0,
+          "satisfaction": 3.0,
+          "opportunity_score": 15.0
+        },
+        {
+          "id": "out-2",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the forms needed to prepare the renewal",
+          "importance": 5.0,
+          "satisfaction": 5.0,
+          "opportunity_score": 5.0
+        },
+        {
+          "id": "out-3",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Reduce the rework in preparing the renewal",
+          "importance": 6.0,
+          "satisfaction": 6.0,
+          "opportunity_score": 6.0
+        }
+      ],
+      "expected": {
+        "strategy": {
+          "id": "75396120-00bd-5885-a500-13272ee37e80",
+          "kind": "differentiated",
+          "segment_id": "67d03170-b094-52f6-a59d-0c1db4da5604",
+          "basis": "job_step_inference",
+          "thesis": "the people this job describes are underserved on \"Minimize the time it takes to prepare the renewal\" (out-1, score 15) while the same job is already served on \"Minimize the forms needed to prepare the renewal\" (out-2, score 5). Improve the existing product against the gap instead of building a second one: the job is the same, the unmet need is not.",
+          "bets": [
+            "Build against \"Minimize the time it takes to prepare the renewal\" (out-1, score 15) for the people this job describes"
+          ],
+          "rejected": [
+            {
+              "kind": "disruptive",
+              "why": "none of the 1 segment(s) is overserved, so a low-cost offer has nobody to win"
+            },
+            {
+              "kind": "new_market",
+              "why": "every outcome maps to a job already in the store, so there is no job that is entirely unaddressed"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "canvas": "mixed_served_underserved",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Renew the contract before it lapses"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "3. Prepare",
+          "order": 3
+        },
+        {
+          "id": "step-execute",
+          "job_id": "job-renewals",
+          "name": "5. Execute",
+          "order": 5
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "out-1",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the time it takes to prepare the renewal",
+          "importance": 9.0,
+          "satisfaction": 2.0,
+          "opportunity_score": 16.0
+        },
+        {
+          "id": "out-2",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the forms needed to prepare the renewal",
+          "importance": 6.0,
+          "satisfaction": 6.0,
+          "opportunity_score": 6.0
+        },
+        {
+          "id": "out-3",
+          "job_id": "job-renewals",
+          "step_id": "step-execute",
+          "statement": "Minimize the time it takes to execute the renewal",
+          "importance": 8.0,
+          "satisfaction": 7.0,
+          "opportunity_score": 9.0
+        },
+        {
+          "id": "out-4",
+          "job_id": "job-renewals",
+          "step_id": "step-execute",
+          "statement": "Reduce the failures while executing the renewal",
+          "importance": 3.0,
+          "satisfaction": 7.0,
+          "opportunity_score": 3.0
+        }
+      ],
+      "expected": {
+        "strategy": {
+          "id": "75396120-00bd-5885-a500-13272ee37e80",
+          "kind": "differentiated",
+          "segment_id": "67d03170-b094-52f6-a59d-0c1db4da5604",
+          "basis": "job_step_inference",
+          "thesis": "the people this job describes are underserved on \"Minimize the time it takes to prepare the renewal\" (out-1, score 16) while the same job is already served on \"Minimize the forms needed to prepare the renewal\" (out-2, score 6). Improve the existing product against the gap instead of building a second one: the job is the same, the unmet need is not.",
+          "bets": [
+            "Build against \"Minimize the time it takes to prepare the renewal\" (out-1, score 16) for the people this job describes"
+          ],
+          "rejected": [
+            {
+              "kind": "disruptive",
+              "why": "none of the 2 segment(s) is overserved, so a low-cost offer has nobody to win"
+            },
+            {
+              "kind": "new_market",
+              "why": "every outcome maps to a job already in the store, so there is no job that is entirely unaddressed"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "canvas": "all_overserved",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Renew the contract before it lapses"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "3. Prepare",
+          "order": 3
+        },
+        {
+          "id": "step-execute",
+          "job_id": "job-renewals",
+          "name": "5. Execute",
+          "order": 5
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "out-1",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the time it takes to prepare the renewal",
+          "importance": 4.0,
+          "satisfaction": 7.0,
+          "opportunity_score": 4.0
+        },
+        {
+          "id": "out-2",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the forms needed to prepare the renewal",
+          "importance": 5.0,
+          "satisfaction": 8.0,
+          "opportunity_score": 5.0
+        },
+        {
+          "id": "out-3",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Reduce the rework in preparing the renewal",
+          "importance": 3.0,
+          "satisfaction": 6.0,
+          "opportunity_score": 3.0
+        }
+      ],
+      "expected": {
+        "strategy": {
+          "id": "ca4f0240-a477-5401-8092-8408d2e99d33",
+          "kind": "disruptive",
+          "segment_id": "67d03170-b094-52f6-a59d-0c1db4da5604",
+          "basis": "job_step_inference",
+          "thesis": "the people this job describes already get \"Minimize the time it takes to prepare the renewal\" (out-1, score 4) and are not asking for more. The way to win this segment is a lower-cost, simpler offer that does the same job with fewer moving parts. Nothing here is a full-service purchase, so a simpler offer does not have to promise less of what they already rely on.",
+          "bets": [
+            "Price a stripped-down version that still delivers \"Minimize the time it takes to prepare the renewal\" (out-1, score 4)",
+            "Price a stripped-down version that still delivers \"Minimize the forms needed to prepare the renewal\" (out-2, score 5)",
+            "Price a stripped-down version that still delivers \"Reduce the rework in preparing the renewal\" (out-3, score 3)"
+          ],
+          "rejected": [
+            {
+              "kind": "differentiated",
+              "why": "no segment is underserved, so there is nothing for an existing product to improve against"
+            },
+            {
+              "kind": "new_market",
+              "why": "every outcome maps to a job already in the store, so there is no job that is entirely unaddressed"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "canvas": "multi_step_job",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Renew the contract before it lapses"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "3. Prepare",
+          "order": 3
+        },
+        {
+          "id": "step-execute",
+          "job_id": "job-renewals",
+          "name": "5. Execute",
+          "order": 5
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "out-1",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the time it takes to prepare the renewal",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        },
+        {
+          "id": "out-2",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the forms needed to prepare the renewal",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        },
+        {
+          "id": "out-3",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Reduce the rework in preparing the renewal",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        },
+        {
+          "id": "out-4",
+          "job_id": "job-renewals",
+          "step_id": "step-execute",
+          "statement": "Minimize the time it takes to execute the renewal",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        },
+        {
+          "id": "out-5",
+          "job_id": "job-renewals",
+          "step_id": "step-execute",
+          "statement": "Reduce the failures while executing the renewal",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        },
+        {
+          "id": "out-6",
+          "job_id": "job-renewals",
+          "step_id": "step-execute",
+          "statement": "Minimize the handoffs while executing the renewal",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        },
+        {
+          "id": "out-7",
+          "job_id": "job-lapsed",
+          "step_id": null,
+          "statement": "Minimize the time it takes to locate the renewal clause",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        },
+        {
+          "id": "out-8",
+          "job_id": "job-lapsed",
+          "step_id": null,
+          "statement": "Reduce the effort of tracking a lapsed renewal",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        }
+      ],
+      "expected": {
+        "strategy": {
+          "id": "f9ec4692-df6b-59a9-a0b8-d20d67294d1e",
+          "kind": "new_market",
+          "segment_id": null,
+          "basis": "job_step_inference",
+          "thesis": "2 outcome(s) map to no job in the store: \"Minimize the time it takes to locate the renewal clause\" (out-7, score unscored), \"Reduce the effort of tracking a lapsed renewal\" (out-8, score unscored). This store holds no record of a served job for them, so the bet is a new market rather than a better version of an existing product.",
+          "bets": [
+            "Define the job behind \"Minimize the time it takes to locate the renewal clause\" (out-7, score unscored) before scoring anything against it",
+            "Define the job behind \"Reduce the effort of tracking a lapsed renewal\" (out-8, score unscored) before scoring anything against it"
+          ],
+          "rejected": [
+            {
+              "kind": "differentiated",
+              "why": "no segment is underserved, so there is nothing for an existing product to improve against"
+            },
+            {
+              "kind": "disruptive",
+              "why": "none of the 2 segment(s) is overserved, so a low-cost offer has nobody to win"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
