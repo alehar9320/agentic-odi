@@ -89,16 +89,17 @@ The Living Studio SPA is deployed to Cloudflare Workers:
 | Environment | URL |
 |---|---|
 | Production (`main`) | **[https://agentic-odi.alehar.workers.dev/](https://agentic-odi.alehar.workers.dev/)** |
-| Pull request preview | Posted automatically by Cloudflare Workers Builds as a PR comment |
+| Pull request preview | Posted automatically by the `Deploy Worker` workflow as a PR comment |
 
-Production deploys on every push to `main`. The Worker is `agentic-odi`; keep
-`name` in `wrangler.jsonc` aligned with the Worker connected in the dashboard.
-Preview builds run for non-production branches and are ephemeral: the Cloudflare
-PR comment is the source of truth, so do not copy a preview URL into docs. The
-hosted UI loads and works without a backend: chat answers from the browser BFF
-and captures are kept in the browser local store (IndexedDB when available;
-in-memory for the session otherwise). Live MCP data needs the sidecar tunnel
-described below.
+Production deploys on every push to `main` from GitHub Actions
+([`.github/workflows/deploy-worker.yml`](../.github/workflows/deploy-worker.yml)).
+The Worker is `agentic-odi`; keep `name` in `wrangler.jsonc` aligned with the
+Worker in the dashboard. Pull request previews are created with Cloudflare Worker
+Previews and are ephemeral: the workflow's PR comment is the source of truth, so
+do not copy a preview URL into docs. The hosted UI loads and works without a
+backend: chat answers from the browser BFF and captures are kept in the browser
+local store (IndexedDB when available; in-memory for the session otherwise).
+Live MCP data needs the sidecar tunnel described below.
 
 ## Component Visual Review (Chromatic)
 
@@ -206,6 +207,72 @@ first for `/api/*`; `infra/cloudflare/worker.ts` forwards those calls to the
 `SIDECAR_URL` secret. The browser only talks to the Worker origin, so the
 sidecar's CORS list is not involved.
 
+### Why GitHub Actions builds the Worker
+
+Cloudflare Workers Builds gives the free plan **3,000 build minutes per month**,
+with one concurrent build and a 20-minute timeout. Every push to `main` and to
+every non-production branch with Preview Builds enabled spends from that one
+pool, so frequent topic-branch pushes can drain it. Worker requests are a
+separate quota: the free plan includes **100,000 requests per day**, and moving
+the build does not change it.
+
+The repository builds and uploads the Worker from GitHub Actions instead
+([`.github/workflows/deploy-worker.yml`](../.github/workflows/deploy-worker.yml)).
+Standard GitHub-hosted runners are free for public repositories, so the deploy
+workflow adds no cost. A private fork on GitHub Free instead gets an included
+monthly compute allowance (2,000 minutes on a standard Linux 2-core runner at
+the current rate), so keep the repository public to stay at zero cost.
+
+| Resource | Free allowance | Used by this setup |
+|---|---|---|
+| Cloudflare Workers Builds | 3,000 minutes/month, 1 concurrent | **0** — Workers Builds is disconnected below |
+| Cloudflare Worker requests | 100,000 requests/day | Production and preview traffic while the Worker is visited |
+| GitHub Actions standard runners | Free for public repositories | `Deploy Worker` builds and uploads only when Worker inputs change |
+
+The workflow only runs when a push or pull request changes the inputs the
+Worker ships: `apps/studio/**`, `infra/cloudflare/**`, `wrangler.jsonc`, or
+`.github/workflows/deploy-worker.yml`. Python, docs, and website-only changes
+do not start a build. A pull request from a fork, or a Dependabot run, cannot
+read repository secrets, so it skips the preview with a notice instead of
+failing.
+
+> [!IMPORTANT]
+> Disconnecting Workers Builds is a dashboard change no workflow can make.
+> Until it is done, Cloudflare still builds every push to `main` and every
+> enabled preview branch, which keeps spending the 3,000-minute allowance and
+> double-deploys production. Do the one-time setup below before relying on the
+> workflow.
+
+### One-time setup: GitHub Actions deploys the Worker
+
+1. Create a Cloudflare API token with the **Edit Cloudflare Workers** template
+   (Cloudflare dashboard → **My Profile** → **API Tokens** → **Create Token**)
+   and copy the account ID from **Workers & Pages**.
+2. Store both as GitHub Actions repository secrets:
+
+   ```bash
+   gh secret set CLOUDFLARE_API_TOKEN
+   gh secret set CLOUDFLARE_ACCOUNT_ID
+   gh secret list
+   ```
+
+3. Disconnect Cloudflare Workers Builds so it stops building the same pushes:
+   **Workers & Pages** → `agentic-odi` → **Settings** → **Builds** →
+   **Disconnect**. The Worker and its deployments stay intact; only automatic
+   Cloudflare builds stop.
+4. If you keep Workers Builds connected for now as a fallback, at least turn off
+   **Settings** → **Build** → **Branch control** → **Enable Preview Builds**, and
+   set **Build watch paths** to the four Worker inputs above. That stops
+   topic-branch pushes from draining the monthly allowance, but `main` pushes
+   still spend Cloudflare build minutes until you disconnect.
+5. Push a commit to `main` and confirm the `Deploy Worker` workflow finishes
+   green and `GET /api/deploy` reports that commit. A new entry in the Worker's
+   **Builds** tab means Workers Builds is still connected.
+
+A missing secret fails the production deploy with a message naming both secrets.
+On a pull request the workflow only posts a notice and skips the preview, so an
+unconfigured repository does not turn every PR red.
+
 ### Model endpoints in hosted mode
 
 The Worker's content-security policy lets the page call a curated set of model
@@ -230,9 +297,8 @@ because only the model was refused. Set `LLM_ORIGINS` rather than loosening the
 policy by hand — the header and the manifest are generated from the one list.
 
 ```bash
-# 1. Build the SPA that the Worker uploads as static assets
+# 1. Install the SPA dependencies; wrangler deploy runs the build from wrangler.jsonc
 npm --prefix apps/studio ci
-npm --prefix apps/studio run build
 
 # 2. Terminal A — MCP server (:8000) + sidecar (:8100)
 python scripts/dev.py
@@ -246,18 +312,39 @@ npx wrangler secret put SIDECAR_URL   # paste the trycloudflare URL
 npx wrangler deploy
 ```
 
-Workers Builds settings (Workers & Pages → your Worker → Settings → Builds):
+The deploy settings live in `.github/workflows/deploy-worker.yml` instead of the
+Cloudflare dashboard:
 
 | Setting | Value |
 |---|---|
-| Production branch | `main` |
-| Root directory | `/` |
-| Build command | `npm --prefix apps/studio ci && npm --prefix apps/studio run build` |
-| Deploy command | `npx wrangler deploy` |
-| Preview command | `npx wrangler preview` |
+| Trigger | Push to `main`, pull requests touching Worker inputs, or `workflow_dispatch` on `main` |
+| Install command | `npm --prefix apps/studio ci` |
+| Build command | `npm --prefix apps/studio run build`, run by Wrangler from `wrangler.jsonc` `build.command` |
+| Deploy command (production) | `npx wrangler deploy --var COMMIT_SHA:$(git rev-parse HEAD) --var BUILD_ID:$(git rev-parse --short HEAD)` |
+| Preview command | `npx wrangler preview --name pr-<number> --json` |
+| Cloudflare Workers Builds | Disconnected — no Cloudflare builds or build minutes |
+
+Wrangler is pinned by `WRANGLER_VERSION` in the workflow; Worker Previews need
+Wrangler 4.135.0 or later.
 
 A Worker has no run command: the Worker script runs on Cloudflare. Set `name` in
 `wrangler.jsonc` to the Worker you created before the first deploy.
+
+### Deploying by hand
+
+`npx wrangler deploy` bundles on your machine and uploads directly, so it also
+spends zero Cloudflare build minutes. It overwrites the production Worker unless
+you name an environment or a Preview, so use it deliberately:
+
+```bash
+npx wrangler login                  # once; confirm with npx wrangler whoami
+npx wrangler dev                    # local only: zero build minutes, zero live requests
+npx wrangler deploy --var COMMIT_SHA:$(git rev-parse HEAD) --var BUILD_ID:$(git rev-parse --short HEAD)
+npx wrangler preview --name pr-123  # a Preview, never production
+```
+
+Keep the `--var` flags on a manual production deploy: `GET /api/deploy` reports
+`unknown` without them and the hosted probe fails.
 
 ### Which release is live
 
@@ -290,12 +377,15 @@ curl -s https://agentic-odi.alehar.workers.dev/api/deploy
 ```
 
 The two identity fields default to `"unknown"` in `wrangler.jsonc`. They fill in when the
-dashboard's **Deploy command** passes them, so that line is the one to edit after the first
-deploy of this change:
+deploy command passes them: the `Deploy Worker` workflow passes them on every production
+deploy, and the manual command is:
 
 ```
 npx wrangler deploy --var COMMIT_SHA:$(git rev-parse HEAD) --var BUILD_ID:$(git rev-parse --short HEAD)
 ```
+
+The `Deploy Worker` workflow also polls the production `/api/deploy` route after each deploy
+and fails unless it reports the commit just built.
 
 `scripts/verify-hosted-first-run.sh` asks the deployed host the questions the README makes
 on a visitor's behalf. It polls the production URL first, so a deploy that has not finished
@@ -324,38 +414,43 @@ evidence that the hosted first run works.
 
 ### Pull request previews
 
-Workers Builds posts the build status and Preview URL to the pull request
-automatically. To enable it:
+The `Deploy Worker` workflow creates one Cloudflare Worker Preview per pull
+request (`pr-<number>`), comments its URL on the PR, and updates that same
+comment on later pushes. It runs only for pull requests from this repository
+that touch Worker inputs; fork pull requests and Dependabot runs cannot read
+repository secrets and skip the preview with a notice:
 
-1. Open the Worker → **Settings** → **Build** → **Branch control**.
-2. Keep the production branch set to `main` and enable **Preview Builds**.
-3. If Cloudflare shows **Set up Worker Previews**, complete the one-time switch.
-   This cannot be reversed.
-4. Confirm the Preview command is `npx wrangler preview`.
+1. Push to a topic branch or open a pull request that changes the Studio or the
+   Worker.
+2. Wait for **Deploy Worker / Deploy PR preview** and open the URL in its
+   comment. The URL is ephemeral; do not copy it into docs.
 
-`wrangler.jsonc` must keep a `previews` block, even an empty one: the
-`wrangler preview` command fails the build with "Your Wrangler configuration is
-missing a `previews` block" without it. Assets and compatibility settings stay
-at the top level, so `"previews": {}` is enough while Previews need no extra
-settings. If a future Preview needs vars or bindings, add them under `previews`
-with Preview-safe values.
+Worker Previews are created with `npx wrangler preview --name pr-<number>`, not
+Workers Builds, so they spend no Cloudflare build minutes. `wrangler.jsonc`
+must keep a `previews` block, even an empty one: `wrangler preview` fails with
+"Your Wrangler configuration is missing a `previews` block" without it. Assets
+and compatibility settings stay at the top level, so `"previews": {}` is enough
+while Previews need no extra settings. If a future Preview needs vars or
+bindings, add them under `previews` with Preview-safe values. The workflow
+passes `COMMIT_SHA` and `BUILD_ID` to the Preview with `--var`.
 
 Previews do not inherit production settings. The SPA loads from a Preview, but
 `/api/*` returns `502 SIDECAR_URL is not configured` until a preview-specific
 `SIDECAR_URL` secret is configured:
 
 ```bash
-npx wrangler preview secret put SIDECAR_URL --name <branch>
+npx wrangler preview secret put SIDECAR_URL --name pr-123
 ```
 
-When `--name` is omitted it defaults to the current git branch. Previews are
-ephemeral, and pull requests from forks may not receive one. If Cloudflare does
-not comment, paste the URL into the PR's **Deployment** section.
+Set a shared secret once for new Previews with
+`npx wrangler preview base-config secret put SIDECAR_URL`. When `--name` is
+omitted it defaults to the current git branch. If the PR comment is missing,
+paste the URL into the PR's **Deployment** section.
 
-The `cf` CLI can inspect build triggers and recent builds (`cf builds triggers
-list`, `cf builds list`) and create a Preview (`cf previews deploy`), but it does
-not post GitHub PR comments. The Workers Builds Git integration owns the PR link;
-`cf` is only an optional verification tool and requires `cf auth login`.
+When the pull request closes, the `Delete closed PR preview` job runs
+`npx wrangler preview delete --name pr-<number> --skip-confirmation` so closed
+Previews do not accumulate. Previews are public by default; do not put private
+content in one.
 
 > [!NOTE]
 > The sidecar runs on your machine, so the Worker only works while

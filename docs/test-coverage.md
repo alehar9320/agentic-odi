@@ -663,6 +663,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/test_worker_capabilities_route.py` | — no direct source pair |
 | `tests/test_worker_csp_rationale.py` | — no direct source pair |
 | `tests/test_worker_deploy_route.py` | — no direct source pair |
+| `tests/test_worker_deploy_workflow.py` | — no direct source pair |
 | `tests/test_worker_error_origin.py` | — no direct source pair |
 | `tests/test_worker_error_shape.py` | — no direct source pair |
 | `tests/test_worker_header_forwarding.py` | — no direct source pair |
