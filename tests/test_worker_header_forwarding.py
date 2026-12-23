@@ -20,6 +20,7 @@ FORWARDED_HEADERS = [
     "content-type",
     "accept",
     "accept-language",
+    "last-event-id",
     "x-request-id",
 ]
 

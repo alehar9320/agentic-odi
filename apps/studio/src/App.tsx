@@ -78,6 +78,7 @@ function StudioShell() {
     detail,
     openDetail,
     closeDetail,
+    setupOpen,
     closeSetup,
     customizeOpen,
     closeCustomize,
@@ -261,6 +262,17 @@ function StudioShell() {
     closeCustomize();
     navigateTo({ name: "home" }, true);
   }, [startNewThread, closeRightDrawer, closeStageView, closeSetup, closeCustomize, navigateTo]);
+
+  // The bottom nav's Home is the drawer's Home: it leaves for a fresh thread.
+  // While a reply streams the drawer owns the "stop it?" ask, so Home opens it.
+  function homeFromNav() {
+    if (streaming) {
+      setLeftDrawerOpen(true);
+      return;
+    }
+    goHome();
+    newThread();
+  }
 
   // One listener for the keys the whole room shares. The composer registers
   // how to take the caret (lib/composerFocus), so this is installed once for
@@ -477,6 +489,8 @@ function StudioShell() {
           isMobile={isMobile}
           onClose={closeLeftDrawerFromDrawer}
           onHome={goHome}
+          onOpen={toggleLeftDrawer}
+          toggleRef={leftToggleRef}
           onNew={newThread}
           onThreadSwitch={() => setRightDrawerOpen(false)}
           onChangelog={() => setShowChangelog(true)}
@@ -488,7 +502,6 @@ function StudioShell() {
             rightDrawerOpen={isRightDrawerOpen}
             isMobile={isMobile}
             leftToggleRef={leftToggleRef}
-            onHome={goHome}
             onToggleLeftDrawer={toggleLeftDrawer}
             onToggleRightDrawer={toggleRightDrawer}
             onOpenPalette={() => setPaletteOpen(true)}
@@ -520,11 +533,18 @@ function StudioShell() {
         </div>
         <MobileBottomNav
           isMobile={isMobile}
-          homeActive={stageView === null}
+          homeActive={
+            stageView === null &&
+            messages.length === 0 &&
+            !streaming &&
+            !setupOpen &&
+            !customizeOpen &&
+            detail === null
+          }
           recordsActive={stageView === "records"}
           focusActive={stageView === "landscape"}
           moreExpanded={leftDrawerOpen}
-          onHome={goHome}
+          onHome={homeFromNav}
           onRecords={() => openPanel("records")}
           onFocus={() => openPanel("landscape")}
           onMore={toggleLeftDrawer}

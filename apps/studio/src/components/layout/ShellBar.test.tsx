@@ -1,3 +1,5 @@
+// Responsive ShellBar chrome: the left toggle is mobile-only (desktop uses the
+// drawer rail) and the command palette trigger is desktop-only.
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -32,6 +34,7 @@ describe("ShellBar", () => {
       <ShellBar
         leftDrawerOpen={false}
         rightDrawerOpen={false}
+        isMobile
         onToggleLeftDrawer={vi.fn()}
         onToggleRightDrawer={vi.fn()}
       />,
@@ -69,6 +72,7 @@ describe("ShellBar", () => {
       <ShellBar
         leftDrawerOpen={false}
         rightDrawerOpen={false}
+        isMobile
         onToggleLeftDrawer={onToggleLeftDrawer}
         onToggleRightDrawer={onToggleRightDrawer}
       />,
@@ -96,51 +100,21 @@ describe("ShellBar", () => {
     expect(screen.queryByRole("button", { name: /update/i })).toBeNull();
   });
 
-  it("exposes data-tour targets and the collapsible home button when left drawer is collapsed", () => {
+  it("has no Home button: Home lives in the drawer, collapsed or not", () => {
     vi.mocked(useStudio).mockReturnValue({ unreadSignalCount: 0, activePanel: null, openPanel: vi.fn() } as never);
-    const onHome = vi.fn();
 
-    const { container } = render(
-      <ShellBar
-        leftDrawerOpen={false}
-        rightDrawerOpen={false}
-        onHome={onHome}
-        onToggleLeftDrawer={vi.fn()}
-        onToggleRightDrawer={vi.fn()}
-      />,
+    const { container, rerender } = render(
+      <ShellBar leftDrawerOpen={false} rightDrawerOpen={false} onToggleLeftDrawer={vi.fn()} onToggleRightDrawer={vi.fn()} />,
     );
-
-    expect(screen.getByRole("button", { name: "Show navigation" })).toHaveAttribute("data-tour", "nav-toggle");
+    expect(screen.queryByRole("button", { name: /go to home/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show navigation" })).toBeNull();
     expect(container.querySelector('[data-tour="views-menu"]')).not.toBeNull();
-    const brand = screen.getByRole("button", { name: /go to home/i });
-    expect(brand.getAttribute("aria-label")).toBe("Living Studio, go to home");
-    expect(container.querySelector('.brand__mark svg[data-filled="true"]')).not.toBeNull();
-    fireEvent.click(brand);
-    expect(onHome).toHaveBeenCalledOnce();
-  });
 
-  it("renders the outline HomeIcon when the session is not on home", () => {
-    vi.mocked(useStudio).mockReturnValue({
-      unreadSignalCount: 0,
-      activePanel: null,
-      openPanel: vi.fn(),
-      messages: [{ id: "m-1", role: "user", content: "hi" }],
-    } as never);
-    const onHome = vi.fn();
-
-    const { container } = render(
-      <ShellBar
-        leftDrawerOpen={false}
-        rightDrawerOpen={false}
-        onHome={onHome}
-        onToggleLeftDrawer={vi.fn()}
-        onToggleRightDrawer={vi.fn()}
-      />,
+    rerender(
+      <ShellBar leftDrawerOpen={false} rightDrawerOpen={false} isMobile onToggleLeftDrawer={vi.fn()} onToggleRightDrawer={vi.fn()} />,
     );
-
-    const brand = screen.getByRole("button", { name: /go to home/i });
-    expect(container.querySelector('.brand__mark svg[data-filled="false"]')).not.toBeNull();
-    expect(brand.getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show navigation" })).toHaveAttribute("data-tour", "nav-toggle");
+    expect(screen.queryByRole("button", { name: /go to home/i })).toBeNull();
   });
 
   it("renders command palette trigger on desktop when onOpenPalette is provided and calls it on click", () => {
@@ -221,7 +195,7 @@ describe("ShellBar", () => {
       openSearch: vi.fn(),
     } as never);
     const onOpenPalette = vi.fn();
-    render(
+    const { unmount } = render(
       <ShellBar
         leftDrawerOpen={false}
         rightDrawerOpen={false}
@@ -231,13 +205,28 @@ describe("ShellBar", () => {
       />,
     );
 
-    const leftToggle = screen.getByRole("button", { name: "Show navigation" });
-    expect(leftToggle.getAttribute("title")).toContain("(");
-
+    // Desktop: the left toggle lives in the drawer rail, so the bar only hints
+    // the right toggle and the command palette.
     const rightToggle = screen.getByRole("button", { name: "Show details panel" });
     expect(rightToggle.getAttribute("title")).toContain("(");
 
     const paletteBtn = screen.getByRole("button", { name: /open command palette/i });
     expect(paletteBtn.getAttribute("title")).toContain("(");
+
+    unmount();
+
+    // Mobile: the bar carries the left toggle instead.
+    render(
+      <ShellBar
+        leftDrawerOpen={false}
+        rightDrawerOpen={false}
+        isMobile
+        onToggleLeftDrawer={vi.fn()}
+        onToggleRightDrawer={vi.fn()}
+      />,
+    );
+
+    const leftToggle = screen.getByRole("button", { name: "Show navigation" });
+    expect(leftToggle.getAttribute("title")).toContain("(");
   });
 });

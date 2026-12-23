@@ -735,15 +735,35 @@ describe("ChatStage", () => {
       expect(document.querySelector(".mainstage__starter-reference")).toBeNull();
     });
 
-    it("'Start with my own context' clears starter_reference and opens setup", async () => {
-      renderWithStarterReference();
+    it("'Start with my own context' clears starter_reference and starter job_id, then opens setup", async () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        job_statement: "Get invoices out the door",
+        job_id: "REF-yc-rfs-winter-2027-JOB",
+        starter_reference: {
+          id: "REF-yc-rfs-winter-2027",
+          title: "YC RFS · Winter 2027",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      };
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
 
       const button = screen.getByRole("button", { name: "Start with my own context" });
       fireEvent.click(button);
 
       await waitFor(() =>
         expect(vi.mocked(harness.state.saveBrief)).toHaveBeenCalledWith(
-          expect.objectContaining({ starter_reference: undefined }),
+          expect.objectContaining({ starter_reference: undefined, job_id: undefined }),
         ),
       );
       expect(vi.mocked(harness.state.openSetup)).toHaveBeenCalledTimes(1);
