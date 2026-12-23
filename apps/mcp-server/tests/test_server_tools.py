@@ -52,6 +52,27 @@ async def test_get_jobs_lists_created_jobs():
 
 
 @pytest.mark.asyncio
+async def test_add_job_massages_conversational_input():
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "add_job",
+            {
+                "name": "I need to reconcile supplier invoices before the close",
+                "description": "The PM said it takes two days every month.",
+            },
+        )
+        text = result.content[0].text
+        job_data = json.loads(text.split("Job created successfully: ", 1)[1])
+
+        assert job_data["name"] == "Reconcile supplier invoices before the close"
+        assert job_data["description"] == "The PM said it takes two days every month."
+
+        tools = await client.list_tools()
+        add_job_tool = next(tool for tool in tools if tool.name == "add_job")
+        assert "[Verb] + [Object] + [Contextual Clarifier]" in (add_job_tool.description or "")
+
+
+@pytest.mark.asyncio
 async def test_get_job_success_returns_matching_job():
     async with Client(mcp) as client:
         create_res = await client.call_tool(
@@ -911,6 +932,21 @@ async def test_links_traverse_bounds_both_directions_with_one_limit():
         rows = json.loads(res.content[0].text)
 
     assert len(rows) == 4
+
+
+@pytest.mark.asyncio
+async def test_links_traverse_returns_the_newest_window_not_the_oldest():
+    async with Client(mcp) as client:
+        for index in range(6):
+            await _add_link(client, source_id="ev-1", target_id=f"out-{index}")
+
+        res = await client.call_tool(
+            "links_traverse",
+            {"source_type": "evidence", "source_id": "ev-1", "limit": 3},
+        )
+        rows = json.loads(res.content[0].text)
+
+    assert [row["entity_id"] for row in rows] == ["out-5", "out-4", "out-3"]
 
 
 def test_links_traverse_is_a_read_tool():

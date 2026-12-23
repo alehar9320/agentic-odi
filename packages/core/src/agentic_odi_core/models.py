@@ -538,6 +538,11 @@ class BusinessValue(BaseModel):
 EvidenceItemType = Literal["catalog", "resource", "tool_result", "manual", "note"]
 
 
+#: ``Evidence.source_kind`` of a fixture record (#78): stored like any other
+#: row, but it records nothing anybody said. It never counts as research.
+DEMO_EVIDENCE_SOURCE_KIND = "demo"
+
+
 class Evidence(BaseModel):
     """A captured research record linked (optionally) to ODI artifacts."""
 
@@ -1159,12 +1164,60 @@ class Study(BaseModel):
         return self
 
 
+class StudyUsage(BaseModel):
+    """One completed model run recorded against a study wave.
+
+    Every field the provider did not report stays ``None`` and renders as
+    "Not recorded": nothing is inferred and no cost is computed. Usage is
+    append-only, and a turn carries one record per ``turn_id`` so a retry of
+    the same stream cannot double-count it.
+    """
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    study_id: str = Field(..., description="The wave this run measured")
+    model: str = Field(..., description="The model identifier the provider reported")
+    provider: str = Field(
+        default="unknown",
+        description="The endpoint family the run used; never guessed from a key",
+    )
+    input_tokens: int | None = Field(
+        None, ge=0, description="Prompt tokens the provider reported, if any"
+    )
+    output_tokens: int | None = Field(
+        None, ge=0, description="Completion tokens the provider reported, if any"
+    )
+    duration_ms: int | None = Field(
+        None, ge=0, description="Measured wall-clock time for the run, in milliseconds"
+    )
+    turn_id: str | None = Field(
+        None,
+        description="The assistant turn this run belongs to; one record per turn",
+    )
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        description="When the record was written",
+    )
+
+
 class SegmentVerdict(str, Enum):
     """Stage 5's verdict on a group of people, computed from their outcomes."""
 
     UNDERSERVED = "underserved"
     OVERSERVED = "overserved"
     APPROPRIATELY_SERVED = "appropriately_served"
+
+
+class SegmentBasis(str, Enum):
+    """What a segment rests on (#475): a shared job step, or linked evidence.
+
+    ``job_step_inference`` means outcomes were grouped by the step they
+    attach to — a hypothesis to investigate, not an observed market.
+    ``research_evidence`` means every outcome in the group is supported
+    by a stored Evidence row and the people were supplied, not derived.
+    """
+
+    JOB_STEP_INFERENCE = "job_step_inference"
+    RESEARCH_EVIDENCE = "research_evidence"
 
 
 class StrategyKind(str, Enum):
@@ -1199,6 +1252,13 @@ class Segment(BaseModel):
     verdict: SegmentVerdict | None = Field(
         None, description="Derived from the outcomes; None means not enough signal"
     )
+    basis: SegmentBasis = Field(
+        SegmentBasis.JOB_STEP_INFERENCE,
+        description=(
+            "What the group rests on (#475): evidence-linked outcomes, or a "
+            "job-step pattern that is a hypothesis until researched"
+        ),
+    )
     rationale: str = Field(..., description="Why this verdict, naming the outcomes behind it")
     confidence: float = Field(..., ge=0.0, le=1.0, description="How much evidence supports this")
     computed_at_event_id: int | None = Field(
@@ -1228,6 +1288,10 @@ class Strategy(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     kind: StrategyKind
     segment_id: str | None = Field(None, description="The segment this bet is aimed at")
+    basis: SegmentBasis = Field(
+        SegmentBasis.JOB_STEP_INFERENCE,
+        description=("The chosen segment's basis (#475); inference for an orphan-driven bet"),
+    )
     thesis: str = Field(..., description="One paragraph: why this path, from the evidence")
     bets: list[str] = Field(default_factory=list, description="The proposed moves")
     rejected: list[dict[str, Any]] = Field(

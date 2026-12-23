@@ -135,6 +135,7 @@ class ToolName(str, Enum):
     GET_TRACEABILITY_REPORT = "get_traceability_report"
     OPEN_STUDY = "open_study"
     LIST_STUDIES = "list_studies"
+    LIST_STUDY_USAGE = "list_study_usage"
     LINKS_ADD = "links_add"
     LINKS_LIST = "links_list"
     LINKS_REMOVE = "links_remove"
@@ -1418,6 +1419,17 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         effect=_derive_effect("list_studies"),
         arguments=("job_id",),
         returns="A list of Studies. Empty until a study has been opened.",
+    ),
+    ToolName.LIST_STUDY_USAGE.value: ToolSpec(
+        name="list_study_usage",
+        summary="List the recorded model runs for one study wave, with their totals.",
+        effect=_derive_effect("list_study_usage"),
+        arguments=("study_id",),
+        required=("study_id",),
+        returns=(
+            "The wave's recorded runs and their totals. Empty when no run reported "
+            "usage; a missing total means not recorded, never zero."
+        ),
     ),
     ToolName.LINKS_ADD.value: ToolSpec(
         name="links_add",
