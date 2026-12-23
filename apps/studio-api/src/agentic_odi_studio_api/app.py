@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from agentic_odi_core import ODIService, configure_logging
+from agentic_odi_core import settings as core_settings
 from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_core.funnel import count_launch, start_session
 from agentic_odi_core.messages import CAPABILITIES
@@ -36,6 +37,7 @@ from agentic_odi_studio_api.studio.errors import (
     register_error_handlers,
     request_id_for,
 )
+from agentic_odi_studio_api.studio.idempotency import IdempotencyMiddleware
 from agentic_odi_studio_api.studio.marketplace import StudioMarketplace
 from agentic_odi_studio_api.studio.memory import StudioMemory
 from agentic_odi_studio_api.studio.paths import issue_token, load_token
@@ -275,6 +277,7 @@ def create_app(
     # paths log the same way; it is idempotent, so a process that took the first
     # path does not log twice.
     configure_logging()
+    disable_spa = core_settings.disable_spa()
     owns_store = repo is None
     # A damaged file must not reach the person as a traceback. The store is
     # gated on open; when it fails, the app still starts and answers with the
@@ -359,6 +362,10 @@ def create_app(
     app.state.sharing = sharing or ShareService(service, resolved_memory)
     app.state.approvals = approvals
     app.state.studio_token = load_token() or issue_token()
+    # Added before auth so auth stays outermost: a replayed write still passes
+    # auth, then answers from the stored response instead of reaching the
+    # router a second time (#1293).
+    app.add_middleware(IdempotencyMiddleware, store=resolved_memory)
     app.add_middleware(_AuthMiddleware, token=app.state.studio_token)
     app.state.boot_error = _boot_failure_error(boot_error) if boot_error else None
     app.state.db_integrity = "corrupt" if boot_error else getattr(repo, "integrity", "unknown")
@@ -404,7 +411,7 @@ def create_app(
 
     app.include_router(studio_router)
 
-    if SPA_DIST.is_dir() and not os.getenv("AGENTIC_ODI_DISABLE_SPA"):
+    if not disable_spa and SPA_DIST.is_dir():
         assets_dir = SPA_DIST / "assets"
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")

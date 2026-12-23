@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from agentic_odi_core.errors import ConflictError, StoreCorrupt
+from agentic_odi_core.errors import ConflictError, StoreCorrupt, ValidationError
 from agentic_odi_core.events import Event
 from agentic_odi_core.intent_store import IntentStore
 
@@ -189,6 +189,58 @@ def test_insert_remote_advances_the_matching_local_event(store: IntentStore) -> 
     assert events["evt-1"]["server_seq"] == 4
     assert events["evt-2"]["server_seq"] == 5
     assert store.pending_count("local") == 0
+
+
+def test_insert_remote_counts_only_newly_inserted_rows(store: IntentStore) -> None:
+    batch = [_remote("evt-a", 1), _remote("evt-b", 2)]
+    assert store.insert_remote(batch) == 2
+    assert store.insert_remote(batch) == 0
+    assert store.insert_remote([_remote("evt-c", 3), _remote("evt-a", 1)]) == 1
+    assert [event["event_id"] for event in store.get_stream()] == ["evt-a", "evt-b", "evt-c"]
+
+
+def test_insert_remote_rejects_an_event_id_owned_by_another_workspace(
+    store: IntentStore,
+) -> None:
+    store.insert_remote([_remote("evt-a", 1)])
+    with pytest.raises(ConflictError):
+        store.insert_remote([_remote("evt-new", 2), _remote("evt-a", 3, workspace_id="other")])
+    # The whole batch rolls back: evt-new was not imported either.
+    assert [event["event_id"] for event in store.get_stream()] == ["evt-a"]
+
+
+def test_insert_remote_rejects_a_divergent_server_seq(store: IntentStore) -> None:
+    store.insert_remote([_remote("evt-a", 1)])
+    with pytest.raises(ConflictError):
+        store.insert_remote([_remote("evt-a", 9)])
+    assert store.get_stream()[0]["server_seq"] == 1
+
+
+def test_insert_remote_rejects_a_divergent_payload_on_synced_event(store: IntentStore) -> None:
+    store.insert_remote([_remote("evt-a", 1, payload={"id": "job-1"})])
+    with pytest.raises(ConflictError, match="different content"):
+        store.insert_remote([_remote("evt-new", 2), _remote("evt-a", 1, payload={"id": "job-2"})])
+    stream = store.get_stream()
+    assert [event["event_id"] for event in stream] == ["evt-a"]
+    assert stream[0]["payload"] == {"id": "job-1"}
+
+
+def test_insert_remote_rejects_a_divergent_event_type_on_synced_event(store: IntentStore) -> None:
+    store.insert_remote([_remote("evt-a", 1, event_type="JOB_CREATED")])
+    with pytest.raises(ConflictError, match="different content"):
+        store.insert_remote([_remote("evt-a", 1, event_type="STEP_CREATED")])
+    assert store.get_stream()[0]["type"] == "JOB_CREATED"
+
+
+def test_insert_remote_inside_write_transaction_rolls_back_savepoint_only(
+    store: IntentStore,
+) -> None:
+    store.insert_remote([_remote("evt-a", 1)])
+    with store.write_transaction():
+        store.append("JOB_CREATED", {"id": "local-1"}, event_id="evt-local")
+        with pytest.raises(ConflictError):
+            store.insert_remote([_remote("evt-new", 2), _remote("evt-a", 9)])
+    assert [event["event_id"] for event in store.get_stream()] == ["evt-a", "evt-local"]
 
 
 def test_mark_synced_counts_only_rows_that_were_pending(store: IntentStore) -> None:
@@ -458,3 +510,8 @@ def test_a_non_object_payload_raises_store_corrupt(store: IntentStore) -> None:
     assert raised.value.problems
     assert f"event {appended['id']}" in raised.value.problems[0]
     assert "JSON object" in raised.value.problems[0]
+
+
+def test_blank_db_path_is_refused() -> None:
+    with pytest.raises(ValidationError, match="blank"):
+        IntentStore("")
