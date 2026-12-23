@@ -1,7 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { blockedReason } from "../../lib/blockedReason";
 import { useStudio } from "../../state/StudioContext";
 import { useCapabilityGate } from "../../state/deviceStatus";
+import { isSafeHref } from "../../lib/safeHref";
 import type { MarketplaceListing } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 import { BlockedReasonNote } from "../BlockedReasonNote";
@@ -38,6 +40,7 @@ export function CustomizePage() {
     featuredError,
     refreshFeatured,
     installFromMarketplace,
+    capabilities,
   } = useStudio();
 
   const [query, setQuery] = useState(customizeTarget?.query ?? "");
@@ -77,7 +80,30 @@ export function CustomizePage() {
     setInstalling(null);
   }
 
-  const types = marketplace?.types ?? [{ id: "mcp", label: "MCP servers", available: true }];
+  // The MCP tab derives from the one capability model (#517): both the
+  // fallback and server-supplied marketplace.types must obey sidecar-mcp so
+  // Customize never shows an enabled MCP tab when the capability is absent.
+  const sidecarMcp = capabilities.find((capability) => capability.id === "sidecar-mcp");
+  const mcpAvailable = sidecarMcp?.status === "available";
+  const mcpBlockedNote =
+    sidecarMcp?.status === "unavailable" ? blockedReason("sidecar-mcp").sentence : undefined;
+  const rawTypes = marketplace?.types ?? [
+    {
+      id: "mcp",
+      label: "MCP servers",
+      available: mcpAvailable,
+      ...(mcpBlockedNote ? { note: mcpBlockedNote } : {}),
+    },
+  ];
+  const types = rawTypes.map((type) =>
+    type.id === "mcp"
+      ? {
+          ...type,
+          available: type.available && mcpAvailable,
+          note: mcpAvailable ? undefined : (mcpBlockedNote ?? type.note),
+        }
+      : type,
+  );
   const areas = marketplace?.areas ?? {};
 
   return (
@@ -338,14 +364,18 @@ function ListingCard({
           </span>
         )}
         {listing.docs ? (
-          <a
-            className="connector-card__link"
-            href={listing.docs}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            Docs
-          </a>
+          isSafeHref(listing.docs) ? (
+            <a
+              className="connector-card__link"
+              href={listing.docs}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Docs
+            </a>
+          ) : (
+            <span className="connector-card__link">Docs</span>
+          )
         ) : null}
       </div>
       {!installed && listing.installable && !gate.allowed ? (

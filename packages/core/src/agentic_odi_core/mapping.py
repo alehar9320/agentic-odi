@@ -108,11 +108,15 @@ class HeuristicProposalStrategy:
             return None, None
 
         # A record that already names its job is routed there; term overlap is
-        # only the fallback for unlinked evidence.
+        # only the fallback for unlinked evidence. A named job that is not
+        # among the candidates is unmatched, not a licence to guess another
+        # job: explicit attribution is authoritative, and approval refuses a
+        # jobless proposal cleanly downstream.
         if evidence.job_id is not None:
             for job in jobs:
                 if job.id == evidence.job_id:
                     return job.id, job
+            return None, None
 
         evidence_terms = self._terms(evidence.name + " " + evidence.content)
         if not evidence_terms:
@@ -143,6 +147,15 @@ class HeuristicProposalStrategy:
 
         job_steps = [s for s in steps if s.job_id == job.id]
         if not job_steps:
+            return None
+
+        # A record that already names its step is routed there, provided the
+        # step belongs to the routed job; a dangling or foreign step yields
+        # no step rather than a lexically substituted one.
+        if evidence.step_id is not None:
+            for step in job_steps:
+                if step.id == evidence.step_id:
+                    return step.id
             return None
 
         evidence_terms = self._terms(evidence.name + " " + evidence.content)
