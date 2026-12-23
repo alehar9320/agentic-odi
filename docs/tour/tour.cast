@@ -1,6 +1,6 @@
 {"env": {"SHELL": "/bin/sh", "TERM": "dumb"}, "height": 40, "timestamp": 0, "version": 2, "width": 100}
 [0.0, "o", "$ agentic-odi demo load\n"]
-[0.5, "o", "Loaded the labelled demo workspace (1 job, 8 steps, 40 outcomes, 12 evidence rows).\njob_id: demo-job-1   (every row carries origin=\"demo\")\n"]
+[0.5, "o", "Loaded the labelled demo workspace (1 job, 8 steps, 40 outcomes, 12 evidence rows).\njob_id: demo-job-1   (inserted rows carry origin=\"demo\")\n"]
 [1.0, "o", "$ agentic-odi jobs list\n"]
 [1.5, "o", "id          name                                           description                                                 \n----------  ---------------------------------------------  ------------------------------------------------------------\ndemo-job-1  Sync environment secrets across microservices  Backend developers keeping deployment secrets consistent ac\u2026\n"]
 [2.0, "o", "$ agentic-odi summary demo-job-1 --top 3\n"]

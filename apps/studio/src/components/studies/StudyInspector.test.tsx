@@ -7,11 +7,13 @@ import { StudyInspector } from "./StudyInspector";
 const api = vi.hoisted(() => ({
   fetchStudies: vi.fn<() => Promise<unknown>>(),
   fetchSignals: vi.fn<() => Promise<unknown>>(),
+  fetchStudyUsage: vi.fn<(mcpUrl: string, studyId: string) => Promise<unknown>>(),
 }));
 
 vi.mock("../../api/studioApi", () => ({
   fetchStudies: api.fetchStudies,
   fetchSignals: api.fetchSignals,
+  fetchStudyUsage: api.fetchStudyUsage,
   asStudioError: (error: unknown) => ({
     code: "unknown",
     message: (error as Error).message ?? "Something went wrong.",
@@ -22,8 +24,29 @@ const harness = vi.hoisted(() => ({
   state: {
     canvasState: { kind: "ready", data: null as unknown },
     settings: { mcp_url: "http://localhost:8000/mcp" },
+    ask: vi.fn<(intent: string, studyId?: string) => void>(),
   },
 }));
+
+// The canvas slice hooks (#1089) read the same mocked studio, so a component
+// that migrated to `useCanvasState` sees the canvas its test already sets up.
+vi.mock("../../state/canvas/CanvasContext", async () => {
+  const { useStudio } = await import("../../state/StudioContext");
+  const useCanvasState = () => {
+    const studio = useStudio() as unknown as Record<string, unknown>;
+    const canvasState = studio.canvasState as { data?: unknown } | undefined;
+    const canvas = studio.canvas ?? canvasState?.data ?? null;
+    return {
+      canvas,
+      canvasLoading: studio.canvasLoading === true,
+      canvasCached: studio.canvasCached === true,
+      canvasState: canvasState ?? { kind: "ready", data: canvas },
+      canvasError: studio.canvasError ?? null,
+    };
+  };
+  const useCanvasActions = () => useStudio();
+  return { useCanvasState, useCanvasActions };
+});
 
 vi.mock("../../state/StudioContext", () => ({
   useStudio: () => harness.state,
@@ -99,7 +122,13 @@ beforeEach(() => {
   api.fetchStudies.mockResolvedValue([STUDY]);
   api.fetchSignals.mockReset();
   api.fetchSignals.mockResolvedValue([]);
+  api.fetchStudyUsage.mockReset();
+  api.fetchStudyUsage.mockResolvedValue({
+    records: [],
+    totals: { runs: 0, input_tokens: null, output_tokens: null, complete: false },
+  });
   harness.state.canvasState = { kind: "ready", data: CANVAS };
+  harness.state.ask.mockReset();
 });
 
 describe("StudyInspector", () => {
@@ -328,5 +357,121 @@ describe("StudyInspector activity timeline (#1148)", () => {
     expect(
       within(timeline).queryByText("No signal history recorded for this wave."),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("StudyInspector model usage (#1149)", () => {
+  it("says no usage is recorded when the wave has none", async () => {
+    render(<StudyInspector />);
+
+    await waitFor(() =>
+      expect(api.fetchStudyUsage).toHaveBeenCalledWith("http://localhost:8000/mcp", "STUDY-1"),
+    );
+
+    expect(
+      screen.getByText("Not recorded for this wave yet."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows totals and every contributing run, keeping a missing half visible", async () => {
+    api.fetchStudyUsage.mockResolvedValue({
+      records: [
+        {
+          id: "U-1",
+          study_id: "STUDY-1",
+          model: "gpt-test",
+          provider: "api.example",
+          input_tokens: 100,
+          output_tokens: 50,
+          duration_ms: 1200,
+          turn_id: "A",
+          created_at: "2026-11-05T10:00:00Z",
+        },
+        {
+          id: "U-2",
+          study_id: "STUDY-1",
+          model: "gpt-test",
+          provider: "api.example",
+          input_tokens: null,
+          output_tokens: 20,
+          duration_ms: null,
+          turn_id: "B",
+          created_at: "2026-11-06T10:00:00Z",
+        },
+      ],
+      totals: { runs: 2, input_tokens: null, output_tokens: null, complete: false },
+    });
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchStudyUsage).toHaveBeenCalled());
+
+    const section = screen.getByLabelText("Model usage for this study");
+    expect(within(section).getAllByText("gpt-test")).toHaveLength(2);
+    expect(within(section).getAllByText("api.example")).toHaveLength(2);
+    expect(within(section).getByText("100 in · 50 out")).toBeInTheDocument();
+    expect(within(section).getByText(/Not recorded in · 20 out/)).toBeInTheDocument();
+    expect(
+      within(section).getByText("Totals are hidden until every run reports both token counts."),
+    ).toBeInTheDocument();
+  });
+
+  it("reports an unreadable usage feed without inventing rows", async () => {
+    api.fetchStudyUsage.mockRejectedValue(new Error("usage down"));
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchStudyUsage).toHaveBeenCalled());
+
+    expect(screen.getByText("Usage could not be read.")).toBeInTheDocument();
+  });
+
+  it("asks about the selected study with its id", async () => {
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Ask about this study" }));
+
+    expect(harness.state.ask).toHaveBeenCalledWith(
+      "Ask about this study: Reconciliation sweep",
+      "STUDY-1",
+    );
+  });
+
+  it("switches the usage panel to the selected wave", async () => {
+    const second: Study = { ...STUDY, id: "STUDY-2", name: "Follow-up sweep", wave: 2 };
+    api.fetchStudies.mockResolvedValue([STUDY, second]);
+    api.fetchStudyUsage.mockImplementation((_mcpUrl: string, studyId: string) =>
+      Promise.resolve({
+        records: [
+          {
+            id: `U-${studyId}`,
+            study_id: studyId,
+            model: studyId === "STUDY-2" ? "gpt-followup" : "gpt-first",
+            provider: "api.example",
+            input_tokens: 10,
+            output_tokens: 5,
+            duration_ms: 100,
+            turn_id: "turn",
+            created_at: "2026-11-05T10:00:00Z",
+          },
+        ],
+        totals: { runs: 1, input_tokens: 10, output_tokens: 5, complete: true },
+      }),
+    );
+
+    render(<StudyInspector />);
+
+    await waitFor(() =>
+      expect(api.fetchStudyUsage).toHaveBeenCalledWith("http://localhost:8000/mcp", "STUDY-1"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Follow-up sweep/ }));
+
+    await waitFor(() =>
+      expect(api.fetchStudyUsage).toHaveBeenCalledWith("http://localhost:8000/mcp", "STUDY-2"),
+    );
+    const section = screen.getByLabelText("Model usage for this study");
+    expect(within(section).getByText("gpt-followup")).toBeInTheDocument();
+    expect(within(section).queryByText("gpt-first")).not.toBeInTheDocument();
   });
 });
