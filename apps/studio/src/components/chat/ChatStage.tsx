@@ -174,6 +174,7 @@ export function ChatStage({
   // own bar says whether the board it describes is real or a sample (#737).
   const provenance = canvasStatus(canvas);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchFocusRequest, setSearchFocusRequest] = useState(0);
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   async function importFromComposer() {
@@ -237,6 +238,7 @@ export function ChatStage({
         }
         event.preventDefault();
         setSearchOpen(true);
+        setSearchFocusRequest((request) => request + 1);
       }
     }
     window.addEventListener("keydown", handleKeyDown);
@@ -479,6 +481,7 @@ export function ChatStage({
           )}
           {searchOpen ? (
             <ConversationSearchBar
+              focusRequest={searchFocusRequest}
               onClose={() => {
                 setSearchOpen(false);
                 searchTriggerRef.current?.focus();

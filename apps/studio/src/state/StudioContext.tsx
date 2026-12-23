@@ -549,8 +549,15 @@ export interface StudioContextValue {
   conversations: ConversationSummary[];
   /** Re-read the history list; called when it opens and after a turn persists. */
   refreshConversations: () => Promise<void>;
-  /** Open a past thread by loading its turns; never a conversation without them. */
-  openConversation: (conversationId: string) => Promise<void>;
+  /**
+   * Open a past thread by loading its turns; never a conversation without them.
+   * By default the address bar follows the loaded thread; `syncRoute: false`
+   * keeps an existing panel/deep-link route when reopening the same thread.
+   */
+  openConversation: (
+    conversationId: string,
+    options?: { syncRoute?: boolean },
+  ) => Promise<void>;
   /**
    * Remove one thread and its turns. Deleting the open thread returns the stage
    * to the empty state; a failure leaves the history untouched.
@@ -3417,7 +3424,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   }, [abortLiveTurn, reportWriteFailure]);
 
   const openConversation = useCallback(
-    async (targetId: string) => {
+    async (targetId: string, options?: { syncRoute?: boolean }) => {
       const requestId = ++openRequestIdRef.current;
       abortLiveTurn();
       setStreaming(false);
@@ -3433,9 +3440,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       }
       setConversationId(targetId);
       setMessages(turnsToMessages(tree.messages, tree.head_id));
+      if (options?.syncRoute !== false) {
+        navigateTo({ name: "thread", threadId: targetId });
+      }
       void refreshConversations();
     },
-    [abortLiveTurn, refreshConversations],
+    [abortLiveTurn, refreshConversations, navigateTo],
   );
 
   // A deep link is a promise: the thread named in the address bar is opened,
@@ -3450,7 +3460,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // Deferred by a microtask so the load never sets state during the effect
       // that asked for it; the thread still opens before the first paint ends.
       const threadId = initialRoute.threadId;
-      void Promise.resolve().then(() => openConversation(threadId));
+      void Promise.resolve().then(() => openConversation(threadId, { syncRoute: false }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

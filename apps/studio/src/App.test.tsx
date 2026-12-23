@@ -1271,6 +1271,50 @@ describe("three-pane shell drawers", () => {
     expect(await screen.findByRole("button", { name: "Hide navigation" })).toBeInTheDocument();
   });
 
+  it("returns focus to the rail when Ctrl+B closes a focused drawer, and preserves composer focus otherwise", async () => {
+    render(<App />);
+
+    const hideNav = await screen.findByRole("button", { name: "Hide navigation" });
+    hideNav.focus();
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+
+    const showNav = await screen.findByRole("button", { name: "Show navigation" });
+    await waitFor(() => expect(showNav).toHaveFocus());
+
+    const composer = screen.getByRole("textbox", { name: /message the studio/i });
+    composer.focus();
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    await screen.findByRole("button", { name: "Hide navigation" });
+    expect(composer).toHaveFocus();
+
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Hide navigation" })).toBeNull(),
+    );
+    expect(composer).toHaveFocus();
+  });
+
+  it("keeps the pre-focus snapshot when a drawer opens during focus mode", async () => {
+    render(<App />);
+
+    expect(await screen.findByRole("button", { name: "Hide navigation" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true, shiftKey: true });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Hide navigation" })).toBeNull(),
+    );
+
+    fireEvent.keyDown(window, { key: ".", ctrlKey: true });
+    expect(
+      await screen.findByRole("complementary", { name: "Details" }),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true, shiftKey: true });
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Details" })).toBeNull(),
+    );
+    expect(await screen.findByRole("button", { name: "Hide navigation" })).toBeInTheDocument();
+  });
+
   it("restores an open right-region detail after focus mode", async () => {
     render(<App />);
 

@@ -845,6 +845,29 @@ describe("ChatStage", () => {
       expect(screen.getByPlaceholderText(/find in conversation/i)).toBeInTheDocument();
     });
 
+    it("refocuses the search input on Ctrl+F when search is already open and keeps the query", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+      const input = screen.getByPlaceholderText(/find in conversation/i);
+      fireEvent.change(input, { target: { value: "answer" } });
+      input.blur();
+      expect(input).not.toHaveFocus();
+
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+
+      expect(input).toHaveFocus();
+      expect(input).toHaveValue("answer");
+    });
+
     it("does NOT open ConversationSearchBar on Ctrl+F when empty", () => {
       harness.state.messages = [];
       render(

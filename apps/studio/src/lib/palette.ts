@@ -193,8 +193,11 @@ export function buildPaletteItems(
 /**
  * The items grouped under their headings, in the one order the overlay renders.
  *
- * The component and the ARIA `aria-activedescendant` builder must agree on the
- * option ids, so both read the order from here instead of grouping again.
+ * Groups appear in the order their best-ranked item sits in the flat sequence,
+ * so flattening the displayed groups reconstructs that exact keyboard order.
+ * Match ranking inside each group is preserved. The component and the ARIA
+ * `aria-activedescendant` builder must agree on the option ids, so both read
+ * the order from here instead of grouping again.
  */
 export function groupPaletteItems(
   items: ReadonlyArray<PaletteItem>,
@@ -205,9 +208,7 @@ export function groupPaletteItems(
     groupItems.push(item);
     groups.set(item.group, groupItems);
   }
-  return Array.from(groups.entries()).sort(
-    ([a], [b]) => groupRank(a) - groupRank(b),
-  );
+  return Array.from(groups.entries());
 }
 
 /** The DOM id of the active option, matching the id `CommandPalette` renders. */

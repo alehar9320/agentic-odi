@@ -316,8 +316,8 @@ export function ComposerHint({
   return (
     <div className="composer__hint">
       <span>
-        <kbd>{keys.focus}</kbd> to focus · <kbd>{keys.send}</kbd> to send · <kbd>{shortcutHint("palette")}</kbd> for
-        commands
+        <kbd>{shortcutHint("escape")}</kbd> to focus · <kbd>{keys.send}</kbd> to send · <kbd>/</kbd> or{" "}
+        <kbd>{shortcutHint("palette")}</kbd> for commands
         {brief ? ` · ${brief.product_name || "your job"}` : ""}
       </span>
       <span className="composer__hint-end">

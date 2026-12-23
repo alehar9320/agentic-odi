@@ -925,6 +925,11 @@ export function LeftDrawer({
             if (confirmingDeleteId) {
               event.preventDefault();
               cancelDelete();
+              return;
+            }
+            if (threadFilter) {
+              event.preventDefault();
+              setThreadFilter("");
             }
           }}
           onCloseAutoFocus={(event) => {

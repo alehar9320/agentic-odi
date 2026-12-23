@@ -520,6 +520,7 @@ function route(
 afterEach(() => {
   activeConversationPreference = null;
   latestConversationFetches = 0;
+  window.history.replaceState({}, "", "/");
 });
 
 describe("StudioContext memory and resume", () => {
@@ -876,6 +877,7 @@ describe("StudioContext memory and resume", () => {
       "I own activation.",
       "Tell me more.",
     ]);
+    expect(window.location.pathname).toBe("/t/c-1");
   });
 
   it("toasts after creating a job and recording an outcome", async () => {
@@ -3782,6 +3784,7 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+    expect(window.location.pathname).toBe("/t/c-fast-b");
 
     // Earlier stale switch (c-slow-a) resolves afterwards and must be ignored.
     await act(async () => {
@@ -3805,6 +3808,7 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+    expect(window.location.pathname).toBe("/t/c-fast-b");
 
     // Even if a newer request fails, an even older pending request must still be ignored.
     let staleBeforeFail!: Promise<void>;
@@ -3840,6 +3844,7 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+    expect(window.location.pathname).toBe("/t/c-fast-b");
   });
 });
 

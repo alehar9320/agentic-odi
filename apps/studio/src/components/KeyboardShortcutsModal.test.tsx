@@ -6,10 +6,12 @@ import { DESKTOP_SHORTCUTS } from "../lib/shortcuts";
 
 describe("KeyboardShortcutsModal", () => {
   it("does not render content when isOpen is false", () => {
-    const { container } = render(
+    render(
       <KeyboardShortcutsModal isOpen={false} onClose={vi.fn()} />
     );
-    expect(container.firstChild).toBeNull();
+    expect(
+      screen.queryByRole("dialog", { name: "Keyboard shortcuts" })
+    ).not.toBeInTheDocument();
   });
 
   it("renders dialog title, description, all 3 category headings, and all shortcut labels when isOpen is true", () => {

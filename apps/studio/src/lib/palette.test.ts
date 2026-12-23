@@ -171,7 +171,7 @@ describe("conversations search", () => {
       { id: "c2", title: "Prefix Matcher" },
       { id: "c3", title: "Some Substring Match" },
     ];
-    
+
     const exactItems = buildPaletteItems("exact match", [], new Set(), conversations);
     expect(exactItems.some(i => i.id === "conversation:c1")).toBe(true);
 
@@ -183,14 +183,24 @@ describe("conversations search", () => {
   });
 
   it("places Conversations group before Start/Explore/Act/Studio", () => {
-    const conversations = [{ id: "c1", title: "Test Conversation" }];
-    const items = buildPaletteItems("test", [], new Set(), conversations);
+    const conversations = [{ id: "c1", title: "Help" }];
+    const items = buildPaletteItems("help", [], new Set(), conversations);
     const groups = items.map(i => i.group);
     const convIndex = groups.indexOf("Conversations");
     const startIndex = groups.indexOf("Start");
-    if (startIndex !== -1) {
-      expect(convIndex).toBeLessThan(startIndex);
-    }
+    expect(convIndex).toBeGreaterThanOrEqual(0);
+    expect(startIndex).toBeGreaterThanOrEqual(0);
+    expect(convIndex).toBeLessThan(startIndex);
+  });
+
+  it("keeps the flat keyboard order consistent with the displayed group order", () => {
+    const conversations = [{ id: "c1", title: "Helpful notes" }];
+    const items = buildPaletteItems("help", [], new Set(), conversations);
+    expect(items.map(i => i.id)).toEqual(["help", "conversation:c1"]);
+    const displayed = groupPaletteItems(items).flatMap(([, groupItems]) =>
+      groupItems.map(i => i.id),
+    );
+    expect(items.map(i => i.id)).toEqual(displayed);
   });
 
   it("falls back to Untitled conversation when title is empty or whitespace", () => {
@@ -220,4 +230,3 @@ describe("conversations search", () => {
     expect(items.some(i => i.group === "Conversations")).toBe(false);
   });
 });
-

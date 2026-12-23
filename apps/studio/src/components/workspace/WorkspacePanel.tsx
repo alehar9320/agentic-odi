@@ -303,8 +303,9 @@ export function WorkspacePanel({
   // chosen width can be restored on mount.
   const panelRef = useRef<PanelImperativeHandle | null>(null);
   const [expanded, setExpanded] = useState(false);
-  // The width to open at: the person's last choice, read once.
-  const [chosenWidth] = useState(() => readLensWidth() ?? DEFAULT_LENS_WIDTH);
+  // The width to open at: the person's last choice, kept in sync with resizes
+  // and resets so closing and reopening the panel restores the current width.
+  const [chosenWidth, setChosenWidth] = useState(() => readLensWidth() ?? DEFAULT_LENS_WIDTH);
   // The width the person was on before Expand, so Restore returns there rather
   // than to the ceiling Expand itself just wrote.
   const preExpandWidthRef = useRef<number | null>(null);
@@ -479,6 +480,7 @@ export function WorkspacePanel({
     // Expand writes the ceiling into the same store, so only a resize the
     // person made while not expanded is remembered as their chosen width.
     if (!expanded) {
+      setChosenWidth(Math.round(size.inPixels));
       writeLensWidth(size.inPixels);
     }
   }
@@ -501,6 +503,7 @@ export function WorkspacePanel({
     panelRef.current?.resize(DEFAULT_LENS_WIDTH);
     setExpanded(false);
     preExpandWidthRef.current = null;
+    setChosenWidth(DEFAULT_LENS_WIDTH);
     writeLensWidth(DEFAULT_LENS_WIDTH);
   }
 

@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { LogicalSize } from "@tauri-apps/api/dpi";
+import { PhysicalSize } from "@tauri-apps/api/dpi";
 import { BannerBridge, useBannerActionDispatcher } from "./banners/BannerBridge";
 import { BannerProvider, useBanner } from "./banners/BannerProvider";
 import { BannerStack } from "./banners/BannerStack";
@@ -197,7 +197,14 @@ function StudioShell() {
     if (next && isMobile) {
       closeRightDrawer();
     }
-    focusLeftToggleOnCloseRef.current = false;
+    const closingWithFocusInside =
+      !next &&
+      !isMobile &&
+      typeof document !== "undefined" &&
+      Boolean(
+        document.getElementById("studio-left-drawer")?.contains(document.activeElement),
+      );
+    focusLeftToggleOnCloseRef.current = closingWithFocusInside;
     setLeftDrawerOpen(next);
   }, [leftDrawerOpen, isMobile, closeRightDrawer]);
 
@@ -224,24 +231,28 @@ function StudioShell() {
   }, [isRightDrawerOpen, closeRightDrawer, isMobile, lastDetailPanel, openDetail]);
 
   const toggleFocusMode = useCallback(() => {
-    if (leftDrawerOpen || isRightDrawerOpen) {
-      focusSnapshotRef.current = {
-        left: leftDrawerOpen,
-        detail,
-        rightOpen: rightDrawerOpen,
-      };
-      setLeftDrawerOpen(false);
-      closeRightDrawer();
-    } else if (focusSnapshotRef.current) {
-      const snap = focusSnapshotRef.current;
+    const snapshot = focusSnapshotRef.current;
+    if (snapshot) {
       focusSnapshotRef.current = null;
-      setLeftDrawerOpen(snap.left);
-      if (snap.detail) {
-        openDetail(snap.detail.panel, snap.detail.subject);
-      } else if (snap.rightOpen) {
+      setLeftDrawerOpen(snapshot.left);
+      closeRightDrawer();
+      if (snapshot.detail) {
+        openDetail(snapshot.detail.panel, snapshot.detail.subject);
+      } else if (snapshot.rightOpen) {
         setRightDrawerOpen(true);
       }
+      return;
     }
+    if (!leftDrawerOpen && !isRightDrawerOpen) {
+      return;
+    }
+    focusSnapshotRef.current = {
+      left: leftDrawerOpen,
+      detail,
+      rightOpen: rightDrawerOpen,
+    };
+    setLeftDrawerOpen(false);
+    closeRightDrawer();
   }, [leftDrawerOpen, isRightDrawerOpen, detail, rightDrawerOpen, closeRightDrawer, openDetail]);
 
   function goHome() {
@@ -401,16 +412,23 @@ function StudioShell() {
     if (!isTauri()) return;
     const win = getCurrentWebviewWindow();
     let unlisten: (() => void) | undefined;
+    let latestSize: { width: number; height: number } | null = null;
+
+    const persist = (size: { width: number; height: number }) => {
+      const clamped = clampWindowSize(size);
+      if (clamped) {
+        try {
+          localStorage.setItem(WINDOW_SIZE_STORAGE_KEY, JSON.stringify(clamped));
+        } catch { /* ignored: storage may be unavailable or quota-full */ }
+      }
+    };
 
     const save = () => {
-      win.innerSize().then(({ width, height }) => {
-        const clamped = clampWindowSize({ width, height });
-        if (clamped) {
-          try {
-            localStorage.setItem(WINDOW_SIZE_STORAGE_KEY, JSON.stringify(clamped));
-          } catch { /* ignored: storage may be unavailable or quota-full */ }
-        }
-      }).catch(() => {});
+      if (latestSize) {
+        persist(latestSize);
+        return;
+      }
+      win.innerSize().then(persist).catch(() => {});
     };
 
     const saver = createDebouncedWindowSizeSaver(save);
@@ -420,10 +438,20 @@ function StudioShell() {
         const raw = localStorage.getItem(WINDOW_SIZE_STORAGE_KEY);
         const size = parseStoredWindowSize(raw);
         if (size) {
-          await win.setSize(new LogicalSize(size.width, size.height));
+          await win.setSize(new PhysicalSize(size.width, size.height));
         }
       } catch { /* ignored: malformed stored size or tauri unavailable */ }
-      const un = await win.listen("tauri://resize", () => saver.schedule());
+      const un = await win.listen("tauri://resize", (event) => {
+        const payload = event.payload as Partial<{ width: number; height: number }> | null;
+        if (
+          payload &&
+          typeof payload.width === "number" &&
+          typeof payload.height === "number"
+        ) {
+          latestSize = { width: payload.width, height: payload.height };
+        }
+        saver.schedule();
+      });
       unlisten = un;
     })();
 

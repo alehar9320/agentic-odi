@@ -325,6 +325,7 @@ describe("WorkspacePanel as a mobile sheet", () => {
 
   beforeEach(() => {
     studio.detail = { panel: "landscape" };
+    studio.openDetail.mockClear();
     studio.closeDetail.mockClear();
     Object.defineProperty(window, "matchMedia", {
       configurable: true,

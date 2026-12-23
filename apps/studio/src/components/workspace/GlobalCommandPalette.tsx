@@ -60,6 +60,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     closeCustomize,
     closeStageView,
     conversations = [],
+    conversationId,
     openConversation,
     closeSetup,
     pushToast,
@@ -110,7 +111,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
       closeCustomize();
       closeSetup?.();
       closeStageView();
-      if (openConversation) {
+      if (openConversation && item.destination.id !== conversationId) {
         void openConversation(item.destination.id).catch(() =>
           pushToast?.("error", "I couldn't open that conversation."),
         );
