@@ -252,6 +252,14 @@ def test_clean_green_standard_pr_merges_now():
     assert decision["should_disarm"] is False
 
 
+def test_pr_with_no_file_changes_is_skipped_and_not_merged():
+    decision = evaluate_pr(base_facts(files=[]), protected_files_text=PROTECTED_TEXT)
+    assert decision["action"] == "skip"
+    assert decision["risk"] == "standard"
+    assert decision["should_disarm"] is True
+    assert decision["reasons"] == ["PR has no file changes (already merged or empty diff)"]
+
+
 def test_behind_green_standard_pr_requests_branch_update_priority_0():
     decision = evaluate_pr(
         base_facts(merge_state="BEHIND"),
