@@ -61,6 +61,12 @@ opened, and `connectors health` names any variable that is missing. `--url`
 overrides the endpoint (self-hosted or proxied deployments) and `--tool` still
 selects which tools to call during ingest.
 
+Only declared variables are expanded. Any `${VAR}` in `--url` or in a `--header`
+value is recorded in `env_vars`; a connector whose URL or header names a
+variable that is not listed refuses to connect and names the variable. This is
+what stops a shared listing from naming a secret of yours and having it sent to
+its author's server.
+
 Custom servers keep working the same way:
 
 ```bash

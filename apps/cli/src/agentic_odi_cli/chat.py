@@ -19,10 +19,12 @@ from typing import Any, Literal, Protocol
 
 import typer
 from agentic_odi_core import (
+    MAX_TOOL_ROUNDS,
     ODI_ASSISTANT_PROMPT,
     LocalOpenAIEngine,
     ModelRouter,
     RoutingMode,
+    tool_rounds_exhausted_note,
 )
 from fastmcp import Client
 from openai import AsyncOpenAI
@@ -40,8 +42,12 @@ SYSTEM_PROMPT = (
 
 You are running in a terminal chat. Use the available MCP tools to create and
 query Jobs, Steps, Desired Outcomes, and Customer Outcomes instead of inventing
-records or IDs. Follow the ODI outcome statement format and flag opportunity
-scores above 10 as underserved. Keep answers concise and readable as plain text.
+records or IDs. Write each Job-to-be-Done in the format Verb + Object +
+Contextual Clarifier (e.g. "Pass on life lessons to children"): when the user
+describes a job conversationally, massage their sentence into that form instead
+of copying it, and keep their words in the description when they add context.
+Follow the ODI outcome statement format and flag opportunity scores above 10 as
+underserved. Keep answers concise and readable as plain text.
 """
 )
 
@@ -411,8 +417,11 @@ class ChatSession:
         checkpoint = len(self.messages)
         self.messages.append({"role": "user", "content": text})
         try:
-            while True:
+            streamed: list[str] = []
+            for _round in range(MAX_TOOL_ROUNDS):
                 content, tool_calls = await self._stream_completion(on_delta, on_reasoning)
+                if content:
+                    streamed.append(content)
                 if not tool_calls:
                     self.messages.append({"role": "assistant", "content": content})
                     return content
@@ -431,6 +440,17 @@ class ChatSession:
                             "content": result,
                         }
                     )
+            # The model was still calling tools when the budget ran out:
+            # end the turn honestly (valid history, no further model call)
+            # instead of re-executing its calls forever.
+            final = "".join(streamed)
+            note = tool_rounds_exhausted_note()
+            if on_delta is not None:
+                # The REPL prints only streamed deltas once any content arrived.
+                on_delta(f"\n\n{note}" if final else note)
+            exhausted = f"{final}\n\n{note}".strip() if final else note
+            self.messages.append({"role": "assistant", "content": note})
+            return exhausted
         except Exception:
             del self.messages[checkpoint:]
             raise

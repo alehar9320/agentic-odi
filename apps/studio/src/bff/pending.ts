@@ -1,54 +1,59 @@
 import type { CanvasData, Evidence, Job, Outcome, Step } from "../types";
 import type { CanvasProvenance } from "../types";
 import { opportunityScore } from "../lib/odi";
-import type { OutboxRecord } from "./store/types";
+import type { OutboxEntity, OutboxRecord } from "./store/types";
 
 /**
  * Records a queued write that the sidecar has not acknowledged yet. `sending`
- * counts because a record is in flight, not landed: the canvas must keep
- * showing it until it is `acknowledged`.
+ * counts because a record is in flight, not landed; `conflict` counts because
+ * a 409-rejected write is still held locally and must stay visible until the
+ * person resolves it rather than vanishing on refresh.
  */
-const ACTIVE_STATES: readonly OutboxRecord["state"][] = ["pending", "sending"];
+const PENDING_STATES: readonly OutboxRecord["state"][] = ["pending", "sending"];
+const OVERLAY_STATES: readonly OutboxRecord["state"][] = ["pending", "sending", "conflict"];
 
-function idOf(record: OutboxRecord): string | null {
-  return record.local_id ?? record.server_id;
-}
-
-function idsFor(
-  records: OutboxRecord[],
-  entity: OutboxRecord["entity"],
-  kind: OutboxRecord["kind"],
-): Set<string> {
-  const ids = new Set<string>();
-  for (const record of records) {
-    if (record.entity !== entity || record.kind !== kind) {
-      continue;
+function idsForRecord(
+  record: OutboxRecord,
+  serverIds: Map<string, string>,
+): string[] {
+  const ids: string[] = [];
+  if (record.local_id) {
+    ids.push(record.local_id);
+    const mapped = serverIds.get(`${record.entity}:${record.local_id}`);
+    if (mapped && mapped !== record.local_id) {
+      ids.push(mapped);
     }
-    const id = idOf(record);
-    if (id) {
-      ids.add(id);
-    }
+  }
+  if (record.server_id && !ids.includes(record.server_id)) {
+    ids.push(record.server_id);
   }
   return ids;
 }
 
-function pendingJob(id: string, payload: unknown): Job {
+function pendingJob(id: string, payload: unknown, pending: boolean, conflict: boolean): Job {
   const body = (payload ?? {}) as { name?: string; description?: string };
-  return { id, name: body.name ?? "", description: body.description ?? "", pending: true };
+  return {
+    id,
+    name: body.name ?? "",
+    description: body.description ?? "",
+    ...(pending ? { pending: true } : {}),
+    ...(conflict ? { conflict: true } : {}),
+  };
 }
 
-function pendingStep(id: string, payload: unknown): Step {
+function pendingStep(id: string, payload: unknown, pending: boolean, conflict: boolean): Step {
   const body = (payload ?? {}) as { job_id?: string; name?: string; order?: number };
   return {
     id,
     job_id: body.job_id,
     name: body.name ?? "",
     order: body.order ?? 0,
-    pending: true,
+    ...(pending ? { pending: true } : {}),
+    ...(conflict ? { conflict: true } : {}),
   };
 }
 
-function pendingOutcome(id: string, payload: unknown): Outcome {
+function pendingOutcome(id: string, payload: unknown, pending: boolean, conflict: boolean): Outcome {
   const body = (payload ?? {}) as {
     job_id?: string;
     statement?: string;
@@ -67,11 +72,17 @@ function pendingOutcome(id: string, payload: unknown): Outcome {
       importance !== null && satisfaction !== null
         ? opportunityScore(importance, satisfaction)
         : null,
-    pending: true,
+    ...(pending ? { pending: true } : {}),
+    ...(conflict ? { conflict: true } : {}),
   };
 }
 
-function pendingEvidence(id: string, payload: unknown): Evidence {
+function pendingEvidence(
+  id: string,
+  payload: unknown,
+  pending: boolean,
+  conflict: boolean,
+): Evidence {
   const body = (payload ?? {}) as {
     source_name?: string;
     source_kind?: string;
@@ -94,143 +105,216 @@ function pendingEvidence(id: string, payload: unknown): Evidence {
     job_id: body.job_id ?? null,
     step_id: body.step_id ?? null,
     outcome_id: body.outcome_id ?? null,
-    pending: true,
+    ...(pending ? { pending: true } : {}),
+    ...(conflict ? { conflict: true } : {}),
+  };
+}
+
+function entitySets(): Record<OutboxEntity, Set<string>> {
+  return {
+    job: new Set(),
+    step: new Set(),
+    outcome: new Set(),
+    evidence: new Set(),
+  };
+}
+
+function applyRowFlags<T extends { pending?: boolean; conflict?: boolean }>(
+  row: T,
+  pending: boolean,
+  conflict: boolean,
+): T {
+  if (!pending && !conflict) {
+    return row;
+  }
+  return {
+    ...row,
+    ...(pending ? { pending: true } : {}),
+    ...(conflict ? { conflict: true } : {}),
   };
 }
 
 /**
- * Overlay the writes that are still queued on this device onto a canvas read.
+ * Overlay the writes that are still queued (or conflicted) on this device onto
+ * a canvas read.
  *
  * A read answers with what the sidecar (or the local store) holds, which does
- * not yet include an unacknowledged write. Merging the outbox here is what
- * keeps an optimistic edit on the board across a refresh and a reload: a
- * pending create is added when the canvas omits it, a pending edit marks the
- * row, and a pending delete hides it. Nothing is claimed about the sidecar —
- * every overlaid record is marked `pending`.
+ * not yet include an unacknowledged write. Merging the outbox here keeps an
+ * optimistic edit on the board across a refresh and a reload, and surfaces any
+ * 409 conflict on creates, updates, and deletes rather than dropping them.
  */
 export function applyPendingWrites(
   canvas: CanvasData,
   records: OutboxRecord[],
 ): CanvasData {
-  const active = records.filter((record) => ACTIVE_STATES.includes(record.state));
-  if (active.length === 0) {
+  const serverIds = new Map<string, string>();
+  for (const record of records) {
+    if (record.local_id && record.server_id) {
+      serverIds.set(`${record.entity}:${record.local_id}`, record.server_id);
+    }
+  }
+
+  const overlaid = records.filter((record) => OVERLAY_STATES.includes(record.state));
+  if (overlaid.length === 0) {
     return canvas;
   }
 
+  let hasPending = false;
+  let conflictCount = 0;
+
   // Fold creates/deletes in queue order: the last operation on an id wins.
-  // Applying the two sets in fixed phases would let an earlier create
-  // resurrect a row a later delete hid (create-then-delete offline); the
-  // folded sets are disjoint, so the create loop below can never re-add an
-  // effectively deleted id, and delete-then-create shows the create.
-  const createdByEntity: Record<OutboxRecord["entity"], Set<string>> = {
-    job: new Set(),
-    step: new Set(),
-    outcome: new Set(),
-    evidence: new Set(),
-  };
-  const deletedByEntity: Record<OutboxRecord["entity"], Set<string>> = {
-    job: new Set(),
-    step: new Set(),
-    outcome: new Set(),
-    evidence: new Set(),
-  };
-  for (const record of active) {
-    if (record.kind !== "create" && record.kind !== "delete") {
-      continue;
+  // Pending deletes hide rows optimistically; conflicted deletes keep the
+  // server row visible and mark it conflicted instead of hiding it.
+  const pendingCreated = entitySets();
+  const conflictCreated = entitySets();
+  const pendingDeleted = entitySets();
+  const conflictDeleted = entitySets();
+  const pendingUpdated = entitySets();
+  const conflictUpdated = entitySets();
+
+  for (const record of overlaid) {
+    const isConflict = record.state === "conflict";
+    if (isConflict) {
+      conflictCount += 1;
+    } else if (PENDING_STATES.includes(record.state)) {
+      hasPending = true;
     }
-    const id = idOf(record);
-    if (!id) {
+    const ids = idsForRecord(record, serverIds);
+    if (ids.length === 0) {
       continue;
     }
     if (record.kind === "create") {
-      createdByEntity[record.entity].add(id);
-      deletedByEntity[record.entity].delete(id);
-    } else {
-      deletedByEntity[record.entity].add(id);
-      createdByEntity[record.entity].delete(id);
+      for (const id of ids) {
+        pendingDeleted[record.entity].delete(id);
+        conflictDeleted[record.entity].delete(id);
+        if (isConflict) {
+          conflictCreated[record.entity].add(id);
+          pendingCreated[record.entity].delete(id);
+        } else {
+          pendingCreated[record.entity].add(id);
+          conflictCreated[record.entity].delete(id);
+        }
+      }
+    } else if (record.kind === "delete") {
+      for (const id of ids) {
+        if (isConflict) {
+          conflictDeleted[record.entity].add(id);
+          pendingDeleted[record.entity].delete(id);
+        } else {
+          pendingDeleted[record.entity].add(id);
+          conflictDeleted[record.entity].delete(id);
+          pendingCreated[record.entity].delete(id);
+          conflictCreated[record.entity].delete(id);
+        }
+      }
+    } else if (record.kind === "update") {
+      for (const id of ids) {
+        if (isConflict) {
+          conflictUpdated[record.entity].add(id);
+        } else {
+          pendingUpdated[record.entity].add(id);
+        }
+      }
     }
   }
-  const touchedJobs = createdByEntity.job;
-  const touchedSteps = createdByEntity.step;
-  const touchedOutcomes = createdByEntity.outcome;
-  const touchedEvidence = createdByEntity.evidence;
-  const updatedJobs = idsFor(active, "job", "update");
-  const updatedSteps = idsFor(active, "step", "update");
-  const updatedOutcomes = idsFor(active, "outcome", "update");
-  const deletedJobs = deletedByEntity.job;
-  const deletedSteps = deletedByEntity.step;
-  const deletedOutcomes = deletedByEntity.outcome;
-  const deletedEvidence = deletedByEntity.evidence;
 
   const jobs = canvas.jobs
-    .filter((job) => !deletedJobs.has(job.id))
+    .filter((job) => !pendingDeleted.job.has(job.id))
     .map((job) =>
-      updatedJobs.has(job.id) || touchedJobs.has(job.id) ? { ...job, pending: true } : job,
+      applyRowFlags(
+        job,
+        pendingUpdated.job.has(job.id) || pendingCreated.job.has(job.id),
+        conflictUpdated.job.has(job.id) ||
+          conflictCreated.job.has(job.id) ||
+          conflictDeleted.job.has(job.id),
+      ),
     );
   const steps = canvas.steps
-    .filter((step) => !(step.id && deletedSteps.has(step.id)))
+    .filter((step) => !(step.id && pendingDeleted.step.has(step.id)))
     .map((step) =>
-      step.id && (updatedSteps.has(step.id) || touchedSteps.has(step.id))
-        ? { ...step, pending: true }
+      step.id
+        ? applyRowFlags(
+            step,
+            pendingUpdated.step.has(step.id) || pendingCreated.step.has(step.id),
+            conflictUpdated.step.has(step.id) ||
+              conflictCreated.step.has(step.id) ||
+              conflictDeleted.step.has(step.id),
+          )
         : step,
     );
   const outcomes = canvas.outcomes
-    .filter((outcome) => !(outcome.id && deletedOutcomes.has(outcome.id)))
+    .filter((outcome) => !(outcome.id && pendingDeleted.outcome.has(outcome.id)))
     .map((outcome) =>
-      outcome.id && (updatedOutcomes.has(outcome.id) || touchedOutcomes.has(outcome.id))
-        ? { ...outcome, pending: true }
+      outcome.id
+        ? applyRowFlags(
+            outcome,
+            pendingUpdated.outcome.has(outcome.id) || pendingCreated.outcome.has(outcome.id),
+            conflictUpdated.outcome.has(outcome.id) ||
+              conflictCreated.outcome.has(outcome.id) ||
+              conflictDeleted.outcome.has(outcome.id),
+          )
         : outcome,
     );
   const evidence = (canvas.evidence ?? [])
-    .filter((record) => !deletedEvidence.has(record.id))
+    .filter((record) => !pendingDeleted.evidence.has(record.id))
     .map((record) =>
-      touchedEvidence.has(record.id) ? { ...record, pending: true } : record,
+      applyRowFlags(
+        record,
+        pendingUpdated.evidence.has(record.id) || pendingCreated.evidence.has(record.id),
+        conflictUpdated.evidence.has(record.id) ||
+          conflictCreated.evidence.has(record.id) ||
+          conflictDeleted.evidence.has(record.id),
+      ),
     );
 
-  for (const record of active) {
+  for (const record of overlaid) {
     if (record.kind !== "create" || !record.local_id) {
       continue;
     }
-    if (
-      record.entity === "job" &&
-      touchedJobs.has(record.local_id) &&
-      !jobs.some((job) => job.id === record.local_id)
-    ) {
-      jobs.push(pendingJob(record.local_id, record.payload));
-    } else if (
-      record.entity === "step" &&
-      touchedSteps.has(record.local_id) &&
-      !steps.some((step) => step.id === record.local_id)
-    ) {
-      steps.push(pendingStep(record.local_id, record.payload));
-    } else if (
-      record.entity === "outcome" &&
-      touchedOutcomes.has(record.local_id) &&
-      !outcomes.some((outcome) => outcome.id === record.local_id)
-    ) {
-      outcomes.push(pendingOutcome(record.local_id, record.payload));
-    } else if (
-      record.entity === "evidence" &&
-      touchedEvidence.has(record.local_id) &&
-      !evidence.some((item) => item.id === record.local_id)
-    ) {
-      evidence.push(pendingEvidence(record.local_id, record.payload));
+    const id = record.local_id;
+    const isPending = pendingCreated[record.entity].has(id);
+    const isConflict = conflictCreated[record.entity].has(id);
+    if (!isPending && !isConflict) {
+      continue;
+    }
+    const hasConflict = isConflict || conflictUpdated[record.entity].has(id);
+    if (record.entity === "job" && !jobs.some((job) => job.id === id)) {
+      jobs.push(pendingJob(id, record.payload, isPending, hasConflict));
+    } else if (record.entity === "step" && !steps.some((step) => step.id === id)) {
+      steps.push(pendingStep(id, record.payload, isPending, hasConflict));
+    } else if (record.entity === "outcome" && !outcomes.some((outcome) => outcome.id === id)) {
+      outcomes.push(pendingOutcome(id, record.payload, isPending, hasConflict));
+    } else if (record.entity === "evidence" && !evidence.some((item) => item.id === id)) {
+      evidence.push(pendingEvidence(id, record.payload, isPending, hasConflict));
     }
   }
 
-  return { ...canvas, jobs, steps, outcomes, evidence, provenance: withKeptByBrowser(canvas) };
+  return {
+    ...canvas,
+    jobs,
+    steps,
+    outcomes,
+    evidence,
+    provenance: withKeptByBrowser(canvas, hasPending, conflictCount),
+  };
 }
 
 /**
- * Whether this device is holding an unacknowledged write, so the board can say
- * the record lives here rather than claiming the server has it. `active` is
- * already filtered to the records the overlay merged, so a write the sidecar
- * acknowledged does not set this.
+ * Whether this device is holding an unacknowledged or conflicted write, so the
+ * board can say the record lives here rather than claiming the server has it.
  */
-function withKeptByBrowser(canvas: CanvasData): CanvasProvenance | undefined {
+function withKeptByBrowser(
+  canvas: CanvasData,
+  hasPending: boolean,
+  conflictCount: number,
+): CanvasProvenance | undefined {
   const active = canvas.provenance;
   if (!active) {
     return undefined;
   }
-  return { ...active, kept_by_browser: true };
+  return {
+    ...active,
+    kept_by_browser: hasPending || conflictCount > 0,
+    ...(conflictCount > 0 ? { sync_conflicts: conflictCount } : {}),
+  };
 }

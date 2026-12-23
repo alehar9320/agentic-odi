@@ -98,15 +98,27 @@ export async function waitForStudioReady(page: Page): Promise<void> {
   await expect(page.locator("#boot")).toHaveCount(0, { timeout: READY_TIMEOUT_MS });
 
   const composer = page.getByRole("textbox", { name: COMPOSER });
-  // One of the two is what first paint puts on screen; which one is the app's
-  // decision, and it depends on whether the studio has a context yet.
-  await expect(composer.or(connectorSuggestion(page))).toBeVisible({
-    timeout: READY_TIMEOUT_MS,
-  });
-  // Also covers an offer that renders after its listing arrives, rather than
-  // with the first paint, which would otherwise open over the next click.
-  await dismissConnectorSuggestion(page);
+  const deadline = Date.now() + READY_TIMEOUT_MS;
 
+  // An offer can render after the first check, over the composer, and a
+  // one-shot dismissal would then leave it open over everything the next
+  // click touches. Answer it and wait again until the composer is what the
+  // screen shows, inside the same budget as any other readiness wait.
+  while (Date.now() < deadline) {
+    if (await connectorSuggestion(page).isVisible().catch(() => false)) {
+      await dismissConnectorSuggestion(page);
+      continue;
+    }
+    if (await composer.isVisible().catch(() => false)) {
+      // A late-rendering connector offer can cover the composer right after
+      // the readiness check. Dismiss it now so every caller gets a clean
+      // workspace instead of racing a dialog that appears a beat later.
+      await dismissConnectorOffer(page);
+      return;
+    }
+    await page.waitForTimeout(100);
+  }
+  // Fails with the composer's own message if the studio never became ready.
   await expect(composer).toBeVisible({ timeout: READY_TIMEOUT_MS });
 }
 
@@ -123,6 +135,51 @@ export function connectorSuggestion(page: Page) {
   return page
     .getByRole("dialog")
     .filter({ has: page.getByRole("button", { name: "Not now" }) });
+}
+
+/**
+ * Wait out the connector offer's first render and dismiss it if it appears.
+ *
+ * A fresh studio can offer a system after the composer is already visible,
+ * which covers the workspace and turns the next click into a click on a dialog.
+ * The visual harness needs an unobstructed canvas before it opens a view or
+ * the capture panel, so it waits for the offer to settle here rather than
+ * racing it. Dismissing it once inline is not enough when it lands a beat
+ * later, which is what a cold CI runner does.
+ */
+export async function settleStudioOffers(page: Page): Promise<void> {
+  const started = Date.now();
+  let lastDismissal = 0;
+  while (Date.now() - started < 3_000) {
+    if (await connectorSuggestion(page).isVisible().catch(() => false)) {
+      await dismissConnectorSuggestion(page);
+      lastDismissal = Date.now();
+      continue;
+    }
+    if (lastDismissal !== 0) {
+      if (Date.now() - lastDismissal >= 1_000) return;
+    } else if (Date.now() - started >= 1_500) {
+      return;
+    }
+    await page.waitForTimeout(100);
+  }
+}
+
+/** Dismiss the connector offer when one is showing, waiting briefly for it
+ * to surface. A fresh studio can offer a system a beat after boot, so this
+ * gives it a short window to appear rather than missing it with an instant
+ * check. */
+export async function dismissConnectorOffer(page: Page): Promise<void> {
+  const offered = await connectorSuggestion(page)
+    .waitFor({ state: "visible", timeout: 500 })
+    .then(
+      () => true,
+      () => false,
+    );
+  if (!offered) {
+    return;
+  }
+  await dismissConnectorSuggestion(page);
 }
 
 /**
