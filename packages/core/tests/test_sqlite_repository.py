@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from pathlib import Path
 
 import pytest
 from agentic_odi_core.errors import ConflictError
@@ -139,13 +140,20 @@ def test_snapshot_skips_invalid_update_events(tmp_path) -> None:
     assert reloaded_outcome.customer_value.importance == 8.0
 
 
-def test_update_customer_outcome_returns_none_for_missing_or_invalid(tmp_path) -> None:
+def test_update_customer_outcome_returns_none_for_missing_id(tmp_path) -> None:
     repo = SQLiteRepository(str(tmp_path / "odi.db"))
 
     assert repo.update_customer_outcome("missing", {}) is None
 
+
+def test_update_customer_outcome_raises_for_invalid_update(tmp_path) -> None:
+    repo = SQLiteRepository(str(tmp_path / "odi.db"))
     repo.add_customer_outcome(_customer_outcome("job-1"))
-    assert repo.update_customer_outcome("co-1", {"customer_value": {"importance": 99.0}}) is None
+
+    # #1420: invalid input must be distinguishable from "not found" — a
+    # partial CustomerValue payload raises instead of returning None.
+    with pytest.raises(OdiValidationError):
+        repo.update_customer_outcome("co-1", {"customer_value": {"importance": 99.0}})
 
 
 def test_delete_customer_outcome_reports_missing_id(tmp_path) -> None:
@@ -1015,6 +1023,98 @@ def test_candidates_survive_a_reload_from_the_event_log(tmp_path) -> None:
     assert restored.evidence_ids == ["e-1"]
     assert [candidate.id for candidate in reopened.list_candidates()] == ["cand-1"]
     assert reopened.get_candidate("missing") is None
+
+
+def _seeded_outcome_repo(tmp_path: Path) -> tuple[str, Outcome]:
+    db = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path=db)
+    repo.add_job(Job(id="job-1", name="Onboard customers"))
+    outcome = repo.add_outcome(
+        Outcome(
+            id="outcome-1",
+            job_id="job-1",
+            statement="Minimize time",
+            importance=5.0,
+            satisfaction=5.0,
+        )
+    )
+    return db, outcome
+
+
+def test_replay_logs_and_drops_an_unappliable_update(tmp_path: Path, caplog) -> None:
+    db, outcome = _seeded_outcome_repo(tmp_path)
+    repo = SQLiteRepository(db_path=db)
+    repo.store.append(
+        "OUTCOME_UPDATED",
+        {
+            "id": outcome.id,
+            "updates": {"importance": 999.0, "statement": "secrets-MAYBE-LEAK"},
+        },
+        workspace_id="local",
+        device_id="local",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        reopened = SQLiteRepository(db_path=db)
+
+    restored = reopened.get_outcome(outcome.id)
+    assert restored is not None
+    assert restored.importance == 5.0  # dropped: pre-event state kept
+    assert outcome.id in caplog.text
+    assert "Outcome" in caplog.text
+    assert "importance: less_than_equal" in caplog.text
+    assert "999" not in caplog.text
+    assert "secrets-MAYBE-LEAK" not in caplog.text
+
+
+def test_live_sync_logs_and_drops_an_unappliable_update(tmp_path: Path, caplog) -> None:
+    db, outcome = _seeded_outcome_repo(tmp_path)
+    repo = SQLiteRepository(db_path=db)
+    repo.store.append(
+        "OUTCOME_UPDATED",
+        {
+            "id": outcome.id,
+            "updates": {"importance": 999.0, "statement": "secrets-MAYBE-LEAK"},
+        },
+        workspace_id="local",
+        device_id="local",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        restored = repo.get_outcome(outcome.id)
+
+    assert restored is not None
+    assert restored.importance == 5.0
+    assert outcome.id in caplog.text
+    assert "Outcome" in caplog.text
+    assert "importance: less_than_equal" in caplog.text
+    assert "999" not in caplog.text
+    assert "secrets-MAYBE-LEAK" not in caplog.text
+
+
+def test_replay_still_applies_valid_updates_after_a_dropped_one(tmp_path: Path, caplog) -> None:
+    db, outcome = _seeded_outcome_repo(tmp_path)
+    repo = SQLiteRepository(db_path=db)
+    repo.store.append(
+        "OUTCOME_UPDATED",
+        {"id": outcome.id, "updates": {"importance": 999.0}},
+        workspace_id="local",
+        device_id="local",
+    )
+    repo.store.append(
+        "OUTCOME_UPDATED",
+        {"id": outcome.id, "updates": {"satisfaction": 9.0}},
+        workspace_id="local",
+        device_id="local",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.sqlite_repository"):
+        reopened = SQLiteRepository(db_path=db)
+
+    restored = reopened.get_outcome(outcome.id)
+    assert restored is not None
+    assert restored.importance == 5.0
+    assert restored.satisfaction == 9.0
 
 
 def test_transaction_rolls_back_events_and_restores_the_projection(tmp_path) -> None:

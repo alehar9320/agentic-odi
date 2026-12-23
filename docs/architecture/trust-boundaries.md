@@ -95,6 +95,14 @@ LLM directly; the sidecar is its only backend.
   record and its own evidence — never the canvas, the memory, a conversation, or
   a connector secret — and every dead token answers the same `404`. See
   [Running the Living Studio](../living-studio.md#sharing-one-artifact).
+- **URL-fragment snapshots (no sidecar).** When no sidecar is reachable,
+  `ShareAction` encodes a read-only landscape snapshot into the URL fragment
+  (`/shared#s=…`, or downloads a self-contained HTML file when larger than
+  8,000 characters). Browsers never transmit the `#s=` fragment over HTTP, so
+  snapshot data never reaches the Cloudflare Worker or any server. Evidence
+  quotes are omitted by default unless the sender opts in; unlike sidecar
+  tokens, snapshot links cannot be revoked and never update when the sender
+  edits.
 - **Focus is a pointer, never prose.** A chat turn may carry `focus: {kind, id}`
   for the record the person selected, and `FocusRef` rejects any extra key
   (`schemas.py`). The sidecar re-reads that id from its own store before the

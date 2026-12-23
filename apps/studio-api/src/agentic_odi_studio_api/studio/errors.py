@@ -16,9 +16,11 @@ import re
 from typing import Any
 from uuid import uuid4
 
+from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_core.remote import (
     StudioError,
     StudioErrorCode,
+    error_envelope,
     retryable_for_code,
     suggestion_for_code,
 )
@@ -53,6 +55,7 @@ STATUS_FOR_CODE: dict[StudioErrorCode, int] = {
     StudioErrorCode.UNSUPPORTED_MEDIA_TYPE: 415,
     StudioErrorCode.RATE_LIMITED: 429,
     StudioErrorCode.UNAVAILABLE: 503,
+    StudioErrorCode.STORE_CORRUPT: 500,
     StudioErrorCode.INTERNAL: 500,
 }
 
@@ -166,6 +169,14 @@ def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """Log an unexpected failure and return it without internals."""
     request_id = request_id_for(request)
     logger.exception("unhandled studio-api error (request_id=%s)", request_id, exc_info=exc)
+    if isinstance(exc, StoreCorrupt):
+        envelope = error_envelope(exc)
+        error = StudioError(
+            code=StudioErrorCode.STORE_CORRUPT,
+            message=envelope["message"],
+            suggestion=envelope["suggestion"],
+        )
+        return _error_response(request, error, 500)
     error = StudioError(
         code=StudioErrorCode.INTERNAL,
         message=f"Something went wrong (request {request_id}). No report was sent.",
