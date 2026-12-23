@@ -68,6 +68,19 @@ describe("job CRUD", () => {
     await expect(service.createJob({ name: "   " })).rejects.toThrow();
   });
 
+  it("massages conversational job names into the Job-to-be-Done format", async () => {
+    const service = new LocalDataService(makeStore());
+    const job = await service.createJob({
+      name: "I need to reconcile supplier invoices before the close",
+    });
+    expect(job.name).toBe("Reconcile supplier invoices before the close");
+
+    const updated = await service.updateJob(job.id, {
+      name: "We really want to ship a hotfix without breaking the rollout",
+    });
+    expect(updated.name).toBe("Ship a hotfix without breaking the rollout");
+  });
+
   it("updates and deletes a job", async () => {
     const store = makeStore();
     const service = new LocalDataService(store);
@@ -77,6 +90,23 @@ describe("job CRUD", () => {
     await expect(service.deleteJob(job.id)).resolves.toEqual({ deleted: job.id });
     const canvas = await service.fetchCanvas();
     expect(canvas.jobs.find((j) => j.id === job.id)).toBeUndefined();
+  });
+
+  it("keeps the step an outcome hangs off, so sample cleanup can see a foreign child", async () => {
+    const service = new LocalDataService(makeStore());
+    const job = await service.createJob({ name: "Job" });
+    const step = await service.addStep({ job_id: job.id, name: "Step", order: 1 });
+    const outcome = await service.addOutcome({
+      job_id: job.id,
+      step_id: step.id,
+      statement: "Outcome",
+      importance: 5,
+      satisfaction: 5,
+    });
+
+    const canvas = await service.fetchCanvas();
+
+    expect(canvas.outcomes.find((item) => item.id === outcome.id)?.step_id).toBe(step.id);
   });
 });
 
@@ -160,6 +190,65 @@ describe("evidence", () => {
   it("refuses to delete a capture that is not there", async () => {
     const service = new LocalDataService(makeStore());
     await expect(service.deleteEvidence("e-missing")).rejects.toThrow();
+  });
+
+  it("unlinks evidence from step-owned outcomes when deleting a job", async () => {
+    const store = makeStore();
+    const service = new LocalDataService(store);
+    const job = await service.createJob({ name: "Job" });
+    const step = await service.addStep({ job_id: job.id, name: "Step", order: 1 });
+    const outcome = await service.addOutcome({
+      job_id: job.id,
+      step_id: step.id,
+      statement: "Step-owned outcome",
+      importance: 7,
+      satisfaction: 3,
+    });
+    const evidence = await service.addEvidence({
+      name: "Call notes",
+      content: "quote",
+      job_id: job.id,
+      step_id: step.id,
+      outcome_id: outcome.id,
+    });
+
+    await service.deleteJob(job.id);
+
+    const saved = await store.getEvidence(evidence.id);
+    expect(saved).toMatchObject({
+      job_id: null,
+      step_id: null,
+      outcome_id: null,
+    });
+  });
+
+  it("serializes concurrent step and outcome deletes so neither restores the other's cleared link", async () => {
+    const store = makeStore();
+    const service = new LocalDataService(store);
+    const job = await service.createJob({ name: "Job" });
+    const step = await service.addStep({ job_id: job.id, name: "Step", order: 1 });
+    const outcome = await service.addOutcome({
+      job_id: job.id,
+      statement: "Job-level outcome",
+      importance: 8,
+      satisfaction: 4,
+    });
+    const evidence = await service.addEvidence({
+      name: "Call notes",
+      content: "quote",
+      job_id: job.id,
+      step_id: step.id,
+      outcome_id: outcome.id,
+    });
+
+    await Promise.all([service.deleteStep(step.id!), service.deleteOutcome(outcome.id!)]);
+
+    const saved = await store.getEvidence(evidence.id);
+    expect(saved).toMatchObject({
+      job_id: job.id,
+      step_id: null,
+      outcome_id: null,
+    });
   });
 });
 
