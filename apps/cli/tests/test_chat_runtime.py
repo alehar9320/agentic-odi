@@ -488,3 +488,28 @@ def test_run_chat_refreshes_journey_state_after_turn(
 
     assert exit_code == 0
     assert len(calls) == 2
+
+
+def test_try_connect_mcp_uses_the_shared_token_transport(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    transports: list[Any] = []
+
+    def _client(transport: Any) -> _FakeMCP:
+        transports.append(transport)
+        return _FakeMCP([_tool()])
+
+    monkeypatch.setattr(chat, "Client", _client)
+
+    client, tools, error = asyncio.run(chat._try_connect_mcp("http://127.0.0.1:8000/mcp"))
+
+    assert error is None
+    assert len(tools) == 1
+    assert isinstance(client, _FakeMCP)
+    assert len(transports) == 2
+    for transport in transports:
+        assert str(transport.url) == "http://127.0.0.1:8000/mcp"
+        assert transport.headers == {"Authorization": "Bearer tok123"}
