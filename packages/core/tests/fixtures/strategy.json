@@ -1,0 +1,374 @@
+[
+  {
+    "canvas": "empty",
+    "input": {
+      "jobs": [],
+      "steps": [],
+      "outcomes": []
+    },
+    "expected": null
+  },
+  {
+    "canvas": "all_unscored",
+    "input": {
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": null
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-a",
+          "job_id": "job-renewals",
+          "name": "Gather the contract",
+          "order": 1
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o1",
+          "job_id": "job-renewals",
+          "step_id": "step-a",
+          "statement": "Minimize the time it takes to gather the contract when the renewal starts",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        },
+        {
+          "id": "o2",
+          "job_id": "job-renewals",
+          "step_id": "step-a",
+          "statement": "Minimize the errors in the gathered contract",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "canvas": "one_underserved",
+    "input": {
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": null
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-a",
+          "job_id": "job-renewals",
+          "name": "Complete the renewal",
+          "order": 1
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o1",
+          "job_id": "job-renewals",
+          "step_id": "step-a",
+          "statement": "Minimize the time it takes to complete the renewal when the contract ends",
+          "importance": 9.0,
+          "satisfaction": 3.0,
+          "opportunity_score": 15.0
+        },
+        {
+          "id": "o2",
+          "job_id": "job-renewals",
+          "step_id": "step-a",
+          "statement": "Minimize the errors in the renewal paperwork",
+          "importance": 8.0,
+          "satisfaction": 8.0,
+          "opportunity_score": 8.0
+        }
+      ]
+    },
+    "expected": {
+      "id": "cc44f5fa-b9ae-5614-b18e-4f604da46892",
+      "kind": "differentiated",
+      "segment_id": "73124ac0-0520-546c-ba19-4eb9a4f6ff01",
+      "basis": "job_step_inference",
+      "thesis": "the people this job describes are underserved on \"Minimize the time it takes to complete the renewal when the contract ends\" (o1, score 15) while the same job is already served on \"Minimize the errors in the renewal paperwork\" (o2, score 8). Improve the existing product against the gap instead of building a second one: the job is the same, the unmet need is not.",
+      "bets": [
+        "Build against \"Minimize the time it takes to complete the renewal when the contract ends\" (o1, score 15) for the people this job describes"
+      ],
+      "rejected": [
+        {
+          "kind": "disruptive",
+          "why": "none of the 1 segment(s) is overserved, so a low-cost offer has nobody to win"
+        },
+        {
+          "kind": "new_market",
+          "why": "every outcome maps to a job already in the store, so there is no job that is entirely unaddressed"
+        }
+      ]
+    }
+  },
+  {
+    "canvas": "mixed_served_underserved",
+    "input": {
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": null
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-a",
+          "job_id": "job-renewals",
+          "name": "Approve the renewal",
+          "order": 1
+        },
+        {
+          "id": "step-b",
+          "job_id": "job-renewals",
+          "name": "Complete the renewal",
+          "order": 2
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o1",
+          "job_id": "job-renewals",
+          "step_id": "step-a",
+          "statement": "Minimize the time it takes to approve the renewal when the contract ends",
+          "importance": 9.0,
+          "satisfaction": 2.0,
+          "opportunity_score": 16.0
+        },
+        {
+          "id": "o2",
+          "job_id": "job-renewals",
+          "step_id": "step-a",
+          "statement": "Minimize the errors in the approval",
+          "importance": 8.0,
+          "satisfaction": 8.0,
+          "opportunity_score": 8.0
+        },
+        {
+          "id": "o3",
+          "job_id": "job-renewals",
+          "step_id": "step-b",
+          "statement": "Maximize the number of renewals completed when the contract ends",
+          "importance": 8.0,
+          "satisfaction": 9.0,
+          "opportunity_score": 8.0
+        },
+        {
+          "id": "o4",
+          "job_id": "job-renewals",
+          "step_id": "step-b",
+          "statement": "Maximize the accuracy of the renewal record",
+          "importance": 7.0,
+          "satisfaction": 9.0,
+          "opportunity_score": 7.0
+        }
+      ]
+    },
+    "expected": {
+      "id": "cc44f5fa-b9ae-5614-b18e-4f604da46892",
+      "kind": "differentiated",
+      "segment_id": "73124ac0-0520-546c-ba19-4eb9a4f6ff01",
+      "basis": "job_step_inference",
+      "thesis": "the people this job describes are underserved on \"Minimize the time it takes to approve the renewal when the contract ends\" (o1, score 16) while the same job is already served on \"Minimize the errors in the approval\" (o2, score 8). Improve the existing product against the gap instead of building a second one: the job is the same, the unmet need is not.",
+      "bets": [
+        "Build against \"Minimize the time it takes to approve the renewal when the contract ends\" (o1, score 16) for the people this job describes"
+      ],
+      "rejected": [
+        {
+          "kind": "disruptive",
+          "why": "an underserved segment is the better place to spend"
+        },
+        {
+          "kind": "new_market",
+          "why": "every outcome maps to a job already in the store, so there is no job that is entirely unaddressed"
+        }
+      ]
+    }
+  },
+  {
+    "canvas": "all_overserved",
+    "input": {
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": null
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-a",
+          "job_id": "job-renewals",
+          "name": "Complete the renewal",
+          "order": 1
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o1",
+          "job_id": "job-renewals",
+          "step_id": "step-a",
+          "statement": "Maximize the number of renewals completed when the contract ends",
+          "importance": 6.0,
+          "satisfaction": 8.0,
+          "opportunity_score": 6.0
+        },
+        {
+          "id": "o2",
+          "job_id": "job-renewals",
+          "step_id": "step-a",
+          "statement": "Maximize the accuracy of the renewal record",
+          "importance": 5.0,
+          "satisfaction": 7.0,
+          "opportunity_score": 5.0
+        }
+      ]
+    },
+    "expected": {
+      "id": "2c817c1a-8fc7-51a3-a2ff-3d2e5169570a",
+      "kind": "disruptive",
+      "segment_id": "73124ac0-0520-546c-ba19-4eb9a4f6ff01",
+      "basis": "job_step_inference",
+      "thesis": "the people this job describes already get \"Maximize the number of renewals completed when the contract ends\" (o1, score 6) and are not asking for more. The way to win this segment is a lower-cost, simpler offer that does the same job with fewer moving parts. Nothing here is a full-service purchase, so a simpler offer does not have to promise less of what they already rely on.",
+      "bets": [
+        "Price a stripped-down version that still delivers \"Maximize the number of renewals completed when the contract ends\" (o1, score 6)",
+        "Price a stripped-down version that still delivers \"Maximize the accuracy of the renewal record\" (o2, score 5)"
+      ],
+      "rejected": [
+        {
+          "kind": "differentiated",
+          "why": "no segment is underserved, so there is nothing for an existing product to improve against"
+        },
+        {
+          "kind": "new_market",
+          "why": "every outcome maps to a job already in the store, so there is no job that is entirely unaddressed"
+        }
+      ]
+    }
+  },
+  {
+    "canvas": "multi_step_job",
+    "input": {
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": null
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-a",
+          "job_id": "job-renewals",
+          "name": "Prepare the renewal",
+          "order": 1
+        },
+        {
+          "id": "step-b",
+          "job_id": "job-renewals",
+          "name": "Approve the renewal",
+          "order": 2
+        },
+        {
+          "id": "step-c",
+          "job_id": "job-renewals",
+          "name": "Complete the renewal",
+          "order": 3
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o1",
+          "job_id": "job-renewals",
+          "step_id": "step-a",
+          "statement": "Minimize the time it takes to prepare the renewal when the contract ends",
+          "importance": 6.0,
+          "satisfaction": 4.0,
+          "opportunity_score": 8.0
+        },
+        {
+          "id": "o2",
+          "job_id": "job-renewals",
+          "step_id": "step-a",
+          "statement": "Minimize the errors in the prepared renewal",
+          "importance": 6.0,
+          "satisfaction": 5.0,
+          "opportunity_score": 7.0
+        },
+        {
+          "id": "o3",
+          "job_id": "job-renewals",
+          "step_id": "step-b",
+          "statement": "Minimize the time it takes to approve the renewal when the contract ends",
+          "importance": 6.0,
+          "satisfaction": 4.0,
+          "opportunity_score": 8.0
+        },
+        {
+          "id": "o4",
+          "job_id": "job-renewals",
+          "step_id": "step-b",
+          "statement": "Minimize the errors in the approval",
+          "importance": 6.0,
+          "satisfaction": 5.0,
+          "opportunity_score": 7.0
+        },
+        {
+          "id": "o5",
+          "job_id": "job-renewals",
+          "step_id": "step-c",
+          "statement": "Minimize the time it takes to complete the renewal when the contract ends",
+          "importance": 6.0,
+          "satisfaction": 4.0,
+          "opportunity_score": 8.0
+        },
+        {
+          "id": "o6",
+          "job_id": "job-renewals",
+          "step_id": "step-c",
+          "statement": "Minimize the errors in the completion",
+          "importance": 6.0,
+          "satisfaction": 5.0,
+          "opportunity_score": 7.0
+        },
+        {
+          "id": "o7",
+          "job_id": "job-onboarding",
+          "step_id": null,
+          "statement": "Minimize the time it takes to onboard a new customer when the deal closes",
+          "importance": 8.0,
+          "satisfaction": 3.0,
+          "opportunity_score": 13.0
+        }
+      ]
+    },
+    "expected": {
+      "id": "f9ec4692-df6b-59a9-a0b8-d20d67294d1e",
+      "kind": "new_market",
+      "segment_id": null,
+      "basis": "job_step_inference",
+      "thesis": "1 outcome(s) map to no job in the store: \"Minimize the time it takes to onboard a new customer when the deal closes\" (o7, score 13). This store holds no record of a served job for them, so the bet is a new market rather than a better version of an existing product.",
+      "bets": [
+        "Define the job behind \"Minimize the time it takes to onboard a new customer when the deal closes\" (o7, score 13) before scoring anything against it"
+      ],
+      "rejected": [
+        {
+          "kind": "differentiated",
+          "why": "no segment is underserved, so there is nothing for an existing product to improve against"
+        },
+        {
+          "kind": "disruptive",
+          "why": "none of the 3 segment(s) is overserved, so a low-cost offer has nobody to win"
+        }
+      ]
+    }
+  }
+]

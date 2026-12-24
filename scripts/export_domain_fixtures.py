@@ -26,9 +26,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from agentic_odi_core.models import Job, Outcome
+from agentic_odi_core.models import Job, Outcome, Step, compute_opportunity_score
 from agentic_odi_core.repository import InMemoryRepository
+from agentic_odi_core.segmentation import OutcomeClusterStrategy
 from agentic_odi_core.services import ODIService
+from agentic_odi_core.strategy import propose_strategy
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "packages" / "core" / "tests" / "fixtures"
@@ -317,7 +319,314 @@ def render_alternatives() -> str:
 GENERATORS = {
     "promote": ("promote-evidence.json", render_promote),
     "alternatives": ("alternatives.json", render_alternatives),
+    "segments": ("segments.json", lambda: render_canvases("segments")),
+    "strategy": ("strategy.json", lambda: render_canvases("strategy")),
 }
+
+
+# -- segments and strategy (#1291) ------------------------------------------
+#
+# Every canvas fixes its job/step/outcome ids so the derived segment and
+# strategy ids (uuid5 over those ids) are stable, and a committed fixture only
+# changes when the rules change. The TS ports under ``apps/studio/src/domain``
+# are replayed against these fixtures.
+
+CANVASES: list[dict[str, Any]] = [
+    {
+        "canvas": "empty",
+        "jobs": [],
+        "steps": [],
+        "outcomes": [],
+    },
+    {
+        "canvas": "all_unscored",
+        "jobs": [{"id": "job-renewals", "name": "Renewals are manual"}],
+        "steps": [
+            {"id": "step-a", "job_id": "job-renewals", "name": "Gather the contract", "order": 1}
+        ],
+        "outcomes": [
+            {
+                "id": "o1",
+                "job_id": "job-renewals",
+                "step_id": "step-a",
+                "statement": "Minimize the time it takes to gather the contract when the renewal starts",
+            },
+            {
+                "id": "o2",
+                "job_id": "job-renewals",
+                "step_id": "step-a",
+                "statement": "Minimize the errors in the gathered contract",
+            },
+        ],
+    },
+    {
+        "canvas": "one_underserved",
+        "jobs": [{"id": "job-renewals", "name": "Renewals are manual"}],
+        "steps": [
+            {"id": "step-a", "job_id": "job-renewals", "name": "Complete the renewal", "order": 1}
+        ],
+        "outcomes": [
+            {
+                "id": "o1",
+                "job_id": "job-renewals",
+                "step_id": "step-a",
+                "statement": "Minimize the time it takes to complete the renewal when the contract ends",
+                "importance": 9.0,
+                "satisfaction": 3.0,
+            },
+            {
+                "id": "o2",
+                "job_id": "job-renewals",
+                "step_id": "step-a",
+                "statement": "Minimize the errors in the renewal paperwork",
+                "importance": 8.0,
+                "satisfaction": 8.0,
+            },
+        ],
+    },
+    {
+        "canvas": "mixed_served_underserved",
+        "jobs": [{"id": "job-renewals", "name": "Renewals are manual"}],
+        "steps": [
+            {"id": "step-a", "job_id": "job-renewals", "name": "Approve the renewal", "order": 1},
+            {"id": "step-b", "job_id": "job-renewals", "name": "Complete the renewal", "order": 2},
+        ],
+        "outcomes": [
+            {
+                "id": "o1",
+                "job_id": "job-renewals",
+                "step_id": "step-a",
+                "statement": "Minimize the time it takes to approve the renewal when the contract ends",
+                "importance": 9.0,
+                "satisfaction": 2.0,
+            },
+            {
+                "id": "o2",
+                "job_id": "job-renewals",
+                "step_id": "step-a",
+                "statement": "Minimize the errors in the approval",
+                "importance": 8.0,
+                "satisfaction": 8.0,
+            },
+            {
+                "id": "o3",
+                "job_id": "job-renewals",
+                "step_id": "step-b",
+                "statement": "Maximize the number of renewals completed when the contract ends",
+                "importance": 8.0,
+                "satisfaction": 9.0,
+            },
+            {
+                "id": "o4",
+                "job_id": "job-renewals",
+                "step_id": "step-b",
+                "statement": "Maximize the accuracy of the renewal record",
+                "importance": 7.0,
+                "satisfaction": 9.0,
+            },
+        ],
+    },
+    {
+        "canvas": "all_overserved",
+        "jobs": [{"id": "job-renewals", "name": "Renewals are manual"}],
+        "steps": [
+            {"id": "step-a", "job_id": "job-renewals", "name": "Complete the renewal", "order": 1}
+        ],
+        "outcomes": [
+            {
+                "id": "o1",
+                "job_id": "job-renewals",
+                "step_id": "step-a",
+                "statement": "Maximize the number of renewals completed when the contract ends",
+                "importance": 6.0,
+                "satisfaction": 8.0,
+            },
+            {
+                "id": "o2",
+                "job_id": "job-renewals",
+                "step_id": "step-a",
+                "statement": "Maximize the accuracy of the renewal record",
+                "importance": 5.0,
+                "satisfaction": 7.0,
+            },
+        ],
+    },
+    {
+        "canvas": "multi_step_job",
+        "jobs": [{"id": "job-renewals", "name": "Renewals are manual"}],
+        "steps": [
+            {"id": "step-a", "job_id": "job-renewals", "name": "Prepare the renewal", "order": 1},
+            {"id": "step-b", "job_id": "job-renewals", "name": "Approve the renewal", "order": 2},
+            {"id": "step-c", "job_id": "job-renewals", "name": "Complete the renewal", "order": 3},
+        ],
+        "outcomes": [
+            {
+                "id": "o1",
+                "job_id": "job-renewals",
+                "step_id": "step-a",
+                "statement": "Minimize the time it takes to prepare the renewal when the contract ends",
+                "importance": 6.0,
+                "satisfaction": 4.0,
+            },
+            {
+                "id": "o2",
+                "job_id": "job-renewals",
+                "step_id": "step-a",
+                "statement": "Minimize the errors in the prepared renewal",
+                "importance": 6.0,
+                "satisfaction": 5.0,
+            },
+            {
+                "id": "o3",
+                "job_id": "job-renewals",
+                "step_id": "step-b",
+                "statement": "Minimize the time it takes to approve the renewal when the contract ends",
+                "importance": 6.0,
+                "satisfaction": 4.0,
+            },
+            {
+                "id": "o4",
+                "job_id": "job-renewals",
+                "step_id": "step-b",
+                "statement": "Minimize the errors in the approval",
+                "importance": 6.0,
+                "satisfaction": 5.0,
+            },
+            {
+                "id": "o5",
+                "job_id": "job-renewals",
+                "step_id": "step-c",
+                "statement": "Minimize the time it takes to complete the renewal when the contract ends",
+                "importance": 6.0,
+                "satisfaction": 4.0,
+            },
+            {
+                "id": "o6",
+                "job_id": "job-renewals",
+                "step_id": "step-c",
+                "statement": "Minimize the errors in the completion",
+                "importance": 6.0,
+                "satisfaction": 5.0,
+            },
+            {
+                "id": "o7",
+                "job_id": "job-onboarding",
+                "step_id": None,
+                "statement": "Minimize the time it takes to onboard a new customer when the deal closes",
+                "importance": 8.0,
+                "satisfaction": 3.0,
+            },
+        ],
+    },
+]
+
+
+def _canvas_models(
+    canvas: dict[str, Any],
+) -> tuple[list[Job], list[Step], list[Outcome]]:
+    jobs = [
+        Job(id=job["id"], name=job["name"], description=job.get("description"))
+        for job in canvas["jobs"]
+    ]
+    steps = [
+        Step(id=step["id"], job_id=step["job_id"], name=step["name"], order=step["order"])
+        for step in canvas["steps"]
+    ]
+    outcomes: list[Outcome] = []
+    for raw in canvas["outcomes"]:
+        importance = raw.get("importance")
+        satisfaction = raw.get("satisfaction")
+        score = (
+            compute_opportunity_score(importance, satisfaction)
+            if importance is not None and satisfaction is not None
+            else None
+        )
+        outcomes.append(
+            Outcome(
+                id=raw["id"],
+                job_id=raw["job_id"],
+                step_id=raw.get("step_id"),
+                statement=raw["statement"],
+                importance=importance,
+                satisfaction=satisfaction,
+                opportunity_score=score,
+            )
+        )
+    return jobs, steps, outcomes
+
+
+def _segment_result(segment: Any) -> dict[str, Any]:
+    return {
+        "id": segment.id,
+        "job_id": segment.job_id,
+        "name": segment.name,
+        "people": segment.people,
+        "people_inferred": segment.people_inferred,
+        "basis": segment.basis.value,
+        "job_statement": segment.job_statement,
+        "outcome_ids": list(segment.outcome_ids),
+        "verdict": segment.verdict.value if segment.verdict is not None else None,
+        "rationale": segment.rationale,
+        "confidence": segment.confidence,
+    }
+
+
+def _strategy_result(strategy: Any) -> dict[str, Any] | None:
+    if strategy is None:
+        return None
+    return {
+        "id": strategy.id,
+        "kind": strategy.kind.value,
+        "segment_id": strategy.segment_id,
+        "basis": strategy.basis.value,
+        "thesis": strategy.thesis,
+        "bets": list(strategy.bets),
+        "rejected": strategy.rejected,
+    }
+
+
+def build_canvas_fixture(canvas: dict[str, Any], domain: str) -> dict[str, Any]:
+    """Run one canvas through core and record what it derived.
+
+    ``segments`` records the clusters ``OutcomeClusterStrategy`` builds;
+    ``strategy`` records the single bet ``propose_strategy`` returns (or null).
+    """
+    jobs, steps, outcomes = _canvas_models(canvas)
+    segments = OutcomeClusterStrategy(steps=steps).segment(jobs, outcomes)
+    if domain == "segments":
+        expected: Any = [_segment_result(segment) for segment in segments]
+    else:
+        expected = _strategy_result(propose_strategy(segments, jobs, outcomes))
+    return {
+        "canvas": canvas["canvas"],
+        "input": {
+            "jobs": [job.model_dump(include={"id", "name", "description"}) for job in jobs],
+            "steps": [step.model_dump(include={"id", "job_id", "name", "order"}) for step in steps],
+            "outcomes": [
+                outcome.model_dump(
+                    include={
+                        "id",
+                        "job_id",
+                        "step_id",
+                        "statement",
+                        "importance",
+                        "satisfaction",
+                        "opportunity_score",
+                    }
+                )
+                for outcome in outcomes
+            ],
+        },
+        "expected": expected,
+    }
+
+
+def build_canvas_fixtures(domain: str) -> list[dict[str, Any]]:
+    return [build_canvas_fixture(canvas, domain) for canvas in CANVASES]
+
+
+def render_canvases(domain: str) -> str:
+    return json.dumps(build_canvas_fixtures(domain), indent=2, sort_keys=False) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:

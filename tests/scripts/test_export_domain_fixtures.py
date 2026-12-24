@@ -75,3 +75,29 @@ def test_the_alternatives_fixture_names_every_solution_state() -> None:
     states = [step["expected"]["existing_solution"] for step in steps]
 
     assert set(states) == {"yes", "no_link_at_all", "no_linked_nothing"}
+
+
+def test_the_segments_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["segments", "--check"]) == 0
+
+
+def test_the_strategy_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["strategy", "--check"]) == 0
+
+
+def test_the_segments_fixture_covers_every_verdict() -> None:
+    verdicts = {
+        segment["verdict"]
+        for entry in export_domain_fixtures.build_canvas_fixtures("segments")
+        for segment in entry["expected"]
+    }
+    assert verdicts == {None, "underserved", "overserved", "appropriately_served"}
+
+
+def test_the_strategy_fixture_covers_every_kind() -> None:
+    kinds = {
+        entry["expected"]["kind"]
+        for entry in export_domain_fixtures.build_canvas_fixtures("strategy")
+        if entry["expected"] is not None
+    }
+    assert kinds == {"differentiated", "disruptive", "new_market"}
