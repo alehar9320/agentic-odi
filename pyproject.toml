@@ -73,6 +73,13 @@ ignore_missing_imports = true
 module = ["openpyxl", "openpyxl.*"]
 ignore_missing_imports = true
 
+# PyYAML ships without stubs and no stub package is declared; the scripts tree
+# imports it for the release config. Keep its absence narrow rather than
+# restoring the global ignore.
+[[tool.mypy.overrides]]
+module = ["yaml", "yaml.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 asyncio_mode = "strict"
 pythonpath = [".", "brand/src"]
