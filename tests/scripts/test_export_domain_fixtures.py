@@ -75,3 +75,69 @@ def test_the_alternatives_fixture_names_every_solution_state() -> None:
     states = [step["expected"]["existing_solution"] for step in steps]
 
     assert set(states) == {"yes", "no_link_at_all", "no_linked_nothing"}
+
+
+def test_committed_segments_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["segments", "--check"]) == 0
+
+
+def test_committed_strategy_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["strategy", "--check"]) == 0
+
+
+def test_segments_fixture_covers_the_representative_canvases() -> None:
+    canvases = {
+        entry["canvas"] for entry in export_domain_fixtures.build_segments_fixture()["canvases"]
+    }
+
+    assert {
+        "empty",
+        "all_unscored",
+        "one_underserved",
+        "mixed_served_and_underserved",
+        "all_overserved",
+        "multi_step_job",
+    } <= canvases
+
+
+def test_every_segment_records_the_fields_the_browser_port_returns() -> None:
+    for entry in export_domain_fixtures.build_segments_fixture()["canvases"]:
+        for segment in entry["expected"]["segments"]:
+            assert set(segment) == {
+                "job_id",
+                "name",
+                "people",
+                "people_inferred",
+                "basis",
+                "job_statement",
+                "outcome_ids",
+                "verdict",
+                "rationale",
+                "confidence",
+            }, entry["canvas"]
+
+
+def test_strategy_fixture_pins_all_three_paths_and_the_empty_answer() -> None:
+    expected = [
+        entry["expected"] for entry in export_domain_fixtures.build_strategy_fixture()["canvases"]
+    ]
+
+    assert {item["kind"] for item in expected if item is not None} == {
+        "differentiated",
+        "disruptive",
+        "new_market",
+    }
+    assert None in expected
+
+
+def test_a_recommendation_carries_the_two_paths_it_beat() -> None:
+    for entry in export_domain_fixtures.build_strategy_fixture()["canvases"]:
+        expected = entry["expected"]
+        if expected is None:
+            continue
+        assert {item["kind"] for item in expected["rejected"]} == {
+            "differentiated",
+            "disruptive",
+            "new_market",
+        } - {expected["kind"]}
+        assert all(item["why"] for item in expected["rejected"])

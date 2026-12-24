@@ -1,0 +1,571 @@
+{
+  "python_source": "agentic_odi_core.segmentation",
+  "canvases": [
+    {
+      "canvas": "empty",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Minimize the time to complete a renewal when the contract ends"
+        }
+      ],
+      "steps": [],
+      "outcomes": [],
+      "options": {
+        "people": null,
+        "evidenced_outcome_ids": []
+      },
+      "verdicts": [],
+      "expected": {
+        "segments": [],
+        "unclustered": []
+      }
+    },
+    {
+      "canvas": "all_unscored",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Minimize the time to complete a renewal when the contract ends"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "Prepare the renewal",
+          "order": 1
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o-1",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the time to find the contract",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        },
+        {
+          "id": "o-2",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the errors when copying the terms",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        }
+      ],
+      "options": {
+        "people": null,
+        "evidenced_outcome_ids": []
+      },
+      "verdicts": [
+        {
+          "members": [
+            "o-1",
+            "o-2"
+          ],
+          "verdict": null
+        }
+      ],
+      "expected": {
+        "segments": [
+          {
+            "job_id": "job-renewals",
+            "name": "the people this job describes, Prepare the renewal",
+            "people": "the people this job describes",
+            "people_inferred": true,
+            "basis": "job_step_inference",
+            "job_statement": "Minimize the time to complete a renewal when the contract ends",
+            "outcome_ids": [
+              "o-1",
+              "o-2"
+            ],
+            "verdict": null,
+            "rationale": "2 outcomes on Prepare the renewal (100% of the job's outcomes); no verdict; no outcome in this group is scored; the group was inferred from the outcomes, not named by the user.",
+            "confidence": 0.75
+          }
+        ],
+        "unclustered": []
+      }
+    },
+    {
+      "canvas": "one_underserved",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Minimize the time to complete a renewal when the contract ends"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "Prepare the renewal",
+          "order": 1
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o-1",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the time to find the contract",
+          "importance": 9.0,
+          "satisfaction": 3.0,
+          "opportunity_score": 15.0
+        },
+        {
+          "id": "o-2",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the errors when copying the terms",
+          "importance": 8.0,
+          "satisfaction": 2.0,
+          "opportunity_score": 14.0
+        }
+      ],
+      "options": {
+        "people": null,
+        "evidenced_outcome_ids": []
+      },
+      "verdicts": [
+        {
+          "members": [
+            "o-1",
+            "o-2"
+          ],
+          "verdict": "underserved"
+        }
+      ],
+      "expected": {
+        "segments": [
+          {
+            "job_id": "job-renewals",
+            "name": "the people this job describes, Prepare the renewal",
+            "people": "the people this job describes",
+            "people_inferred": true,
+            "basis": "job_step_inference",
+            "job_statement": "Minimize the time to complete a renewal when the contract ends",
+            "outcome_ids": [
+              "o-1",
+              "o-2"
+            ],
+            "verdict": "underserved",
+            "rationale": "2 outcomes on Prepare the renewal (100% of the job's outcomes); underserved: at least one outcome scores above 10; scores: o-1=15, o-2=14; the group was inferred from the outcomes, not named by the user.",
+            "confidence": 0.75
+          }
+        ],
+        "unclustered": []
+      }
+    },
+    {
+      "canvas": "mixed_served_and_underserved",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Minimize the time to complete a renewal when the contract ends"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "Prepare the renewal",
+          "order": 1
+        },
+        {
+          "id": "step-confirm",
+          "job_id": "job-renewals",
+          "name": "Confirm the renewal",
+          "order": 2
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o-1",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the time it takes to complete the renewal when the contract ends",
+          "importance": 9.0,
+          "satisfaction": 3.0,
+          "opportunity_score": 15.0
+        },
+        {
+          "id": "o-2",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Reduce the time it takes to complete the renewal after the term starts",
+          "importance": 8.0,
+          "satisfaction": 4.0,
+          "opportunity_score": 12.0
+        },
+        {
+          "id": "o-3",
+          "job_id": "job-renewals",
+          "step_id": "step-confirm",
+          "statement": "Minimize the cost of a mistake",
+          "importance": 6.0,
+          "satisfaction": 6.0,
+          "opportunity_score": 6.0
+        }
+      ],
+      "options": {
+        "people": null,
+        "evidenced_outcome_ids": []
+      },
+      "verdicts": [
+        {
+          "members": [
+            "o-1",
+            "o-2"
+          ],
+          "verdict": "underserved"
+        },
+        {
+          "members": [
+            "o-3"
+          ],
+          "verdict": "overserved"
+        }
+      ],
+      "expected": {
+        "segments": [
+          {
+            "job_id": "job-renewals",
+            "name": "the people working on the time it takes to complete the renewal, Prepare the renewal",
+            "people": "the people working on the time it takes to complete the renewal",
+            "people_inferred": true,
+            "basis": "job_step_inference",
+            "job_statement": "Minimize the time to complete a renewal when the contract ends",
+            "outcome_ids": [
+              "o-1",
+              "o-2"
+            ],
+            "verdict": "underserved",
+            "rationale": "2 outcomes on Prepare the renewal (67% of the job's outcomes); underserved: at least one outcome scores above 10; scores: o-1=15, o-2=12; the group was inferred from the outcomes, not named by the user.",
+            "confidence": 0.58
+          }
+        ],
+        "unclustered": [
+          "o-3"
+        ]
+      }
+    },
+    {
+      "canvas": "all_overserved",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Minimize the time to complete a renewal when the contract ends"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "Prepare the renewal",
+          "order": 1
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o-1",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the time to find the contract",
+          "importance": 5.0,
+          "satisfaction": 7.0,
+          "opportunity_score": 5.0
+        },
+        {
+          "id": "o-2",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the errors when copying the terms",
+          "importance": 4.0,
+          "satisfaction": 6.0,
+          "opportunity_score": 4.0
+        }
+      ],
+      "options": {
+        "people": null,
+        "evidenced_outcome_ids": []
+      },
+      "verdicts": [
+        {
+          "members": [
+            "o-1",
+            "o-2"
+          ],
+          "verdict": "overserved"
+        }
+      ],
+      "expected": {
+        "segments": [
+          {
+            "job_id": "job-renewals",
+            "name": "the people this job describes, Prepare the renewal",
+            "people": "the people this job describes",
+            "people_inferred": true,
+            "basis": "job_step_inference",
+            "job_statement": "Minimize the time to complete a renewal when the contract ends",
+            "outcome_ids": [
+              "o-1",
+              "o-2"
+            ],
+            "verdict": "overserved",
+            "rationale": "2 outcomes on Prepare the renewal (100% of the job's outcomes); overserved: satisfaction is at or above importance everywhere; scores: o-1=5, o-2=4; the group was inferred from the outcomes, not named by the user.",
+            "confidence": 0.75
+          }
+        ],
+        "unclustered": []
+      }
+    },
+    {
+      "canvas": "multi_step_job",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Minimize the time to complete a renewal when the contract ends"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "Prepare the renewal",
+          "order": 1
+        },
+        {
+          "id": "step-confirm",
+          "job_id": "job-renewals",
+          "name": "Confirm the renewal",
+          "order": 2
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o-1",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the time to find the contract",
+          "importance": 9.0,
+          "satisfaction": 3.0,
+          "opportunity_score": 15.0
+        },
+        {
+          "id": "o-2",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the errors when copying the terms",
+          "importance": 8.0,
+          "satisfaction": 2.0,
+          "opportunity_score": 14.0
+        },
+        {
+          "id": "o-3",
+          "job_id": "job-renewals",
+          "step_id": "step-confirm",
+          "statement": "Minimize the cost of a mistake",
+          "importance": 6.0,
+          "satisfaction": 6.0,
+          "opportunity_score": 6.0
+        },
+        {
+          "id": "o-4",
+          "job_id": "job-renewals",
+          "step_id": "step-confirm",
+          "statement": "Minimize the delay before approval",
+          "importance": 7.0,
+          "satisfaction": 3.0,
+          "opportunity_score": 11.0
+        }
+      ],
+      "options": {
+        "people": null,
+        "evidenced_outcome_ids": []
+      },
+      "verdicts": [
+        {
+          "members": [
+            "o-1",
+            "o-2"
+          ],
+          "verdict": "underserved"
+        },
+        {
+          "members": [
+            "o-3",
+            "o-4"
+          ],
+          "verdict": "underserved"
+        }
+      ],
+      "expected": {
+        "segments": [
+          {
+            "job_id": "job-renewals",
+            "name": "the people this job describes, Prepare the renewal",
+            "people": "the people this job describes",
+            "people_inferred": true,
+            "basis": "job_step_inference",
+            "job_statement": "Minimize the time to complete a renewal when the contract ends",
+            "outcome_ids": [
+              "o-1",
+              "o-2"
+            ],
+            "verdict": "underserved",
+            "rationale": "2 outcomes on Prepare the renewal (50% of the job's outcomes); underserved: at least one outcome scores above 10; scores: o-1=15, o-2=14; the group was inferred from the outcomes, not named by the user.",
+            "confidence": 0.5
+          },
+          {
+            "job_id": "job-renewals",
+            "name": "the people this job describes, Confirm the renewal",
+            "people": "the people this job describes",
+            "people_inferred": true,
+            "basis": "job_step_inference",
+            "job_statement": "Minimize the time to complete a renewal when the contract ends",
+            "outcome_ids": [
+              "o-3",
+              "o-4"
+            ],
+            "verdict": "underserved",
+            "rationale": "2 outcomes on Confirm the renewal (50% of the job's outcomes); underserved: at least one outcome scores above 10; scores: o-3=6, o-4=11; the group was inferred from the outcomes, not named by the user.",
+            "confidence": 0.5
+          }
+        ],
+        "unclustered": []
+      }
+    },
+    {
+      "canvas": "orphaned_outcome",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Minimize the time to complete a renewal when the contract ends"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "Prepare the renewal",
+          "order": 1
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o-1",
+          "job_id": "job-not-in-store",
+          "step_id": null,
+          "statement": "Minimize the time to hand over a renewal",
+          "importance": 9.0,
+          "satisfaction": 3.0,
+          "opportunity_score": 15.0
+        }
+      ],
+      "options": {
+        "people": null,
+        "evidenced_outcome_ids": []
+      },
+      "verdicts": [
+        {
+          "members": [
+            "o-1"
+          ],
+          "verdict": "underserved"
+        }
+      ],
+      "expected": {
+        "segments": [],
+        "unclustered": [
+          "o-1"
+        ]
+      }
+    },
+    {
+      "canvas": "fully_evidenced",
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": "Minimize the time to complete a renewal when the contract ends"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "Prepare the renewal",
+          "order": 1
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o-1",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the time to find the contract",
+          "importance": 9.0,
+          "satisfaction": 3.0,
+          "opportunity_score": 15.0
+        },
+        {
+          "id": "o-2",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the errors when copying the terms",
+          "importance": 8.0,
+          "satisfaction": 2.0,
+          "opportunity_score": 14.0
+        }
+      ],
+      "options": {
+        "people": "Renewals reps at three accounts",
+        "evidenced_outcome_ids": [
+          "o-1",
+          "o-2"
+        ]
+      },
+      "verdicts": [
+        {
+          "members": [
+            "o-1",
+            "o-2"
+          ],
+          "verdict": "underserved"
+        }
+      ],
+      "expected": {
+        "segments": [
+          {
+            "job_id": "job-renewals",
+            "name": "Renewals reps at three accounts, Prepare the renewal",
+            "people": "Renewals reps at three accounts",
+            "people_inferred": false,
+            "basis": "research_evidence",
+            "job_statement": "Minimize the time to complete a renewal when the contract ends",
+            "outcome_ids": [
+              "o-1",
+              "o-2"
+            ],
+            "verdict": "underserved",
+            "rationale": "2 outcomes on Prepare the renewal (100% of the job's outcomes); underserved: at least one outcome scores above 10; scores: o-1=15, o-2=14.",
+            "confidence": 0.75
+          }
+        ],
+        "unclustered": []
+      }
+    }
+  ]
+}

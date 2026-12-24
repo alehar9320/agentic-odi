@@ -26,9 +26,23 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from agentic_odi_core.models import Job, Outcome
+from agentic_odi_core.models import (
+    Job,
+    Outcome,
+    Segment,
+    Step,
+    Strategy,
+    compute_opportunity_score,
+)
 from agentic_odi_core.repository import InMemoryRepository
+from agentic_odi_core.segmentation import (
+    OutcomeClusterStrategy,
+    _by_step,
+    segment_verdict,
+    unclustered_outcomes,
+)
 from agentic_odi_core.services import ODIService
+from agentic_odi_core.strategy import propose_strategy
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "packages" / "core" / "tests" / "fixtures"
@@ -314,9 +328,331 @@ def render_alternatives() -> str:
     return json.dumps(build_alternatives_fixture(), indent=2, sort_keys=False) + "\n"
 
 
+def _segment_result(segment: Segment, *, with_id: bool = False) -> dict[str, Any]:
+    """The segment as the browser port must reproduce it.
+
+    ``id`` is store identity (a uuid5 over the job and step), not domain logic,
+    so it is left out of the segmentation fixture: the port returns the fields
+    and the caller assigns ids. The strategy fixture keeps it, because the
+    chosen segment's basis is looked up by id there.
+    """
+    result: dict[str, Any] = {
+        "job_id": segment.job_id,
+        "name": segment.name,
+        "people": segment.people,
+        "people_inferred": segment.people_inferred,
+        "basis": segment.basis.value,
+        "job_statement": segment.job_statement,
+        "outcome_ids": list(segment.outcome_ids),
+        "verdict": segment.verdict.value if segment.verdict is not None else None,
+        "rationale": segment.rationale,
+        "confidence": segment.confidence,
+    }
+    if with_id:
+        result["id"] = segment.id
+    return result
+
+
+def _strategy_result(strategy: Strategy | None) -> dict[str, Any] | None:
+    if strategy is None:
+        return None
+    return {
+        "kind": strategy.kind.value,
+        "basis": strategy.basis.value,
+        "thesis": strategy.thesis,
+        "bets": list(strategy.bets),
+        "rejected": list(strategy.rejected),
+    }
+
+
+def _job(job_id: str, name: str, description: str | None = None) -> Job:
+    return Job(id=job_id, name=name, description=description)
+
+
+def _step(step_id: str, job_id: str, name: str, order: int) -> Step:
+    return Step(id=step_id, job_id=job_id, name=name, order=order)
+
+
+def _outcome(
+    outcome_id: str,
+    job_id: str,
+    step_id: str | None,
+    statement: str,
+    importance: float | None,
+    satisfaction: float | None,
+) -> Outcome:
+    return Outcome(
+        id=outcome_id,
+        job_id=job_id,
+        step_id=step_id,
+        statement=statement,
+        importance=importance,
+        satisfaction=satisfaction,
+        opportunity_score=(
+            compute_opportunity_score(importance, satisfaction)
+            if importance is not None and satisfaction is not None
+            else None
+        ),
+    )
+
+
+JOB_ID = "job-renewals"
+STEP_PREPARE = "step-prepare"
+STEP_CONFIRM = "step-confirm"
+JOB_DESCRIPTION = "Minimize the time to complete a renewal when the contract ends"
+
+#: Six representative canvases (#1291), plus one fully evidenced one so the
+#: ``research_evidence`` basis is pinned too. Statements in ``mixed`` share an
+#: object of control, so the derived people label is pinned as well.
+CANVASES: list[dict[str, Any]] = [
+    {
+        "canvas": "empty",
+        "jobs": [_job(JOB_ID, JOB_NAME, JOB_DESCRIPTION)],
+        "steps": [],
+        "outcomes": [],
+        "people": None,
+        "evidenced_outcome_ids": [],
+    },
+    {
+        "canvas": "all_unscored",
+        "jobs": [_job(JOB_ID, JOB_NAME, JOB_DESCRIPTION)],
+        "steps": [_step(STEP_PREPARE, JOB_ID, "Prepare the renewal", 1)],
+        "outcomes": [
+            _outcome(
+                "o-1", JOB_ID, STEP_PREPARE, "Minimize the time to find the contract", None, None
+            ),
+            _outcome(
+                "o-2",
+                JOB_ID,
+                STEP_PREPARE,
+                "Minimize the errors when copying the terms",
+                None,
+                None,
+            ),
+        ],
+        "people": None,
+        "evidenced_outcome_ids": [],
+    },
+    {
+        "canvas": "one_underserved",
+        "jobs": [_job(JOB_ID, JOB_NAME, JOB_DESCRIPTION)],
+        "steps": [_step(STEP_PREPARE, JOB_ID, "Prepare the renewal", 1)],
+        "outcomes": [
+            _outcome(
+                "o-1", JOB_ID, STEP_PREPARE, "Minimize the time to find the contract", 9.0, 3.0
+            ),
+            _outcome(
+                "o-2", JOB_ID, STEP_PREPARE, "Minimize the errors when copying the terms", 8.0, 2.0
+            ),
+        ],
+        "people": None,
+        "evidenced_outcome_ids": [],
+    },
+    {
+        "canvas": "mixed_served_and_underserved",
+        "jobs": [_job(JOB_ID, JOB_NAME, JOB_DESCRIPTION)],
+        "steps": [
+            _step(STEP_PREPARE, JOB_ID, "Prepare the renewal", 1),
+            _step(STEP_CONFIRM, JOB_ID, "Confirm the renewal", 2),
+        ],
+        "outcomes": [
+            _outcome(
+                "o-1",
+                JOB_ID,
+                STEP_PREPARE,
+                "Minimize the time it takes to complete the renewal when the contract ends",
+                9.0,
+                3.0,
+            ),
+            _outcome(
+                "o-2",
+                JOB_ID,
+                STEP_PREPARE,
+                "Reduce the time it takes to complete the renewal after the term starts",
+                8.0,
+                4.0,
+            ),
+            _outcome("o-3", JOB_ID, STEP_CONFIRM, "Minimize the cost of a mistake", 6.0, 6.0),
+        ],
+        "people": None,
+        "evidenced_outcome_ids": [],
+    },
+    {
+        "canvas": "all_overserved",
+        "jobs": [_job(JOB_ID, JOB_NAME, JOB_DESCRIPTION)],
+        "steps": [_step(STEP_PREPARE, JOB_ID, "Prepare the renewal", 1)],
+        "outcomes": [
+            _outcome(
+                "o-1", JOB_ID, STEP_PREPARE, "Minimize the time to find the contract", 5.0, 7.0
+            ),
+            _outcome(
+                "o-2", JOB_ID, STEP_PREPARE, "Minimize the errors when copying the terms", 4.0, 6.0
+            ),
+        ],
+        "people": None,
+        "evidenced_outcome_ids": [],
+    },
+    {
+        "canvas": "multi_step_job",
+        "jobs": [_job(JOB_ID, JOB_NAME, JOB_DESCRIPTION)],
+        "steps": [
+            _step(STEP_PREPARE, JOB_ID, "Prepare the renewal", 1),
+            _step(STEP_CONFIRM, JOB_ID, "Confirm the renewal", 2),
+        ],
+        "outcomes": [
+            _outcome(
+                "o-1", JOB_ID, STEP_PREPARE, "Minimize the time to find the contract", 9.0, 3.0
+            ),
+            _outcome(
+                "o-2", JOB_ID, STEP_PREPARE, "Minimize the errors when copying the terms", 8.0, 2.0
+            ),
+            _outcome("o-3", JOB_ID, STEP_CONFIRM, "Minimize the cost of a mistake", 6.0, 6.0),
+            _outcome("o-4", JOB_ID, STEP_CONFIRM, "Minimize the delay before approval", 7.0, 3.0),
+        ],
+        "people": None,
+        "evidenced_outcome_ids": [],
+    },
+    {
+        "canvas": "orphaned_outcome",
+        "jobs": [_job(JOB_ID, JOB_NAME, JOB_DESCRIPTION)],
+        "steps": [_step(STEP_PREPARE, JOB_ID, "Prepare the renewal", 1)],
+        "outcomes": [
+            _outcome(
+                "o-1",
+                "job-not-in-store",
+                None,
+                "Minimize the time to hand over a renewal",
+                9.0,
+                3.0,
+            ),
+        ],
+        "people": None,
+        "evidenced_outcome_ids": [],
+    },
+    {
+        "canvas": "fully_evidenced",
+        "jobs": [_job(JOB_ID, JOB_NAME, JOB_DESCRIPTION)],
+        "steps": [_step(STEP_PREPARE, JOB_ID, "Prepare the renewal", 1)],
+        "outcomes": [
+            _outcome(
+                "o-1", JOB_ID, STEP_PREPARE, "Minimize the time to find the contract", 9.0, 3.0
+            ),
+            _outcome(
+                "o-2", JOB_ID, STEP_PREPARE, "Minimize the errors when copying the terms", 8.0, 2.0
+            ),
+        ],
+        "people": "Renewals reps at three accounts",
+        "evidenced_outcome_ids": ["o-1", "o-2"],
+    },
+]
+
+
+def _segment_canvas(canvas: dict[str, Any]) -> dict[str, Any]:
+    strategy = OutcomeClusterStrategy(
+        steps=tuple(canvas["steps"]),
+        people=canvas["people"],
+        evidenced_outcome_ids=frozenset(canvas["evidenced_outcome_ids"]),
+    )
+    segments = strategy.segment(canvas["jobs"], canvas["outcomes"])
+    groups = _by_step(canvas["outcomes"])
+    return {
+        "canvas": canvas["canvas"],
+        "jobs": [job.model_dump(include={"id", "name", "description"}) for job in canvas["jobs"]],
+        "steps": [
+            step.model_dump(include={"id", "job_id", "name", "order"}) for step in canvas["steps"]
+        ],
+        "outcomes": [
+            outcome.model_dump(
+                include={
+                    "id",
+                    "job_id",
+                    "step_id",
+                    "statement",
+                    "importance",
+                    "satisfaction",
+                    "opportunity_score",
+                }
+            )
+            for outcome in canvas["outcomes"]
+        ],
+        "options": {
+            "people": canvas["people"],
+            "evidenced_outcome_ids": canvas["evidenced_outcome_ids"],
+        },
+        "verdicts": [
+            {
+                "members": [outcome.id for outcome in group],
+                "verdict": (None if (verdict := segment_verdict(group)) is None else verdict.value),
+            }
+            for _step_id, group in groups
+        ],
+        "expected": {
+            "segments": [_segment_result(segment) for segment in segments],
+            "unclustered": [
+                outcome.id for outcome in unclustered_outcomes(segments, canvas["outcomes"])
+            ],
+        },
+    }
+
+
+def build_segments_fixture() -> dict[str, Any]:
+    """Run ``segment_verdict`` and ``OutcomeClusterStrategy`` over the canvases."""
+    return {
+        "python_source": "agentic_odi_core.segmentation",
+        "canvases": [_segment_canvas(canvas) for canvas in CANVASES],
+    }
+
+
+def render_segments() -> str:
+    return json.dumps(build_segments_fixture(), indent=2, sort_keys=False) + "\n"
+
+
+def build_strategy_fixture() -> dict[str, Any]:
+    """Run ``propose_strategy`` over the segments each canvas produces."""
+    entries: list[dict[str, Any]] = []
+    for canvas in CANVASES:
+        segments = OutcomeClusterStrategy(
+            steps=tuple(canvas["steps"]),
+            people=canvas["people"],
+            evidenced_outcome_ids=frozenset(canvas["evidenced_outcome_ids"]),
+        ).segment(canvas["jobs"], canvas["outcomes"])
+        strategy = propose_strategy(segments, canvas["jobs"], canvas["outcomes"])
+        entries.append(
+            {
+                "canvas": canvas["canvas"],
+                "segments": [_segment_result(segment, with_id=True) for segment in segments],
+                "jobs": [
+                    job.model_dump(include={"id", "name", "description"}) for job in canvas["jobs"]
+                ],
+                "outcomes": [
+                    outcome.model_dump(
+                        include={
+                            "id",
+                            "job_id",
+                            "step_id",
+                            "statement",
+                            "importance",
+                            "satisfaction",
+                            "opportunity_score",
+                        }
+                    )
+                    for outcome in canvas["outcomes"]
+                ],
+                "expected": _strategy_result(strategy),
+            }
+        )
+    return {"python_source": "agentic_odi_core.strategy", "canvases": entries}
+
+
+def render_strategy() -> str:
+    return json.dumps(build_strategy_fixture(), indent=2, sort_keys=False) + "\n"
+
+
 GENERATORS = {
     "promote": ("promote-evidence.json", render_promote),
     "alternatives": ("alternatives.json", render_alternatives),
+    "segments": ("segments.json", render_segments),
+    "strategy": ("strategy.json", render_strategy),
 }
 
 
