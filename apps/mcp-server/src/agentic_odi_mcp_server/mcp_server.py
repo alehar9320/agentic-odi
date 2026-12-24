@@ -90,6 +90,7 @@ from agentic_odi_core import (
 )
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
+from agentic_odi_core.remote import StudioErrorCode
 from agentic_odi_core.sidecar_token import issue_sidecar_token, load_sidecar_token
 from agentic_odi_core.similarity import token_overlap
 from fastapi.responses import JSONResponse
@@ -272,9 +273,17 @@ def _fail(exc: BaseException, sentence: str | None = None) -> str:
     message helpers): it travels verbatim, so adding a code never rewrites the
     prose a text-only client sees.
     """
-    human = sentence if sentence is not None else f"Error: {exc}"
-    body = human[len("Error:") :].strip() if human.lower().startswith("error:") else human
-    return json.dumps({"error": {**error_envelope(exc), "message": body}, "message": human})
+    envelope = error_envelope(exc)
+    if envelope["code"] == StudioErrorCode.STORE_CORRUPT.value:
+        # The raw StoreCorrupt sentence names the database path and check
+        # problems; error_envelope logged that detail and kept this fixed
+        # message for the wire. Do not let a handler's raw sentence restore it.
+        body = envelope["message"]
+        human = f"Error: {body}"
+    else:
+        human = sentence if sentence is not None else f"Error: {exc}"
+        body = human[len("Error:") :].strip() if human.lower().startswith("error:") else human
+    return json.dumps({"error": {**envelope, "message": body}, "message": human})
 
 
 def _decision_not_found(decision_id: str) -> str:
