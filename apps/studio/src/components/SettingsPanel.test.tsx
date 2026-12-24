@@ -433,6 +433,45 @@ describe("SettingsPanel capabilities", () => {
     expect(row?.textContent).toMatch(/configured, not checked/i);
     expect(row?.textContent).not.toMatch(/unavailable/i);
   });
+
+  it("reports finding-support capabilities as unavailable with their reasons (#741)", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        capabilities: [
+          {
+            id: "remedies",
+            label: "Suggested ways to fix a finding",
+            description:
+              "Computes remedies for a finding. The interface exists; nothing fills it yet, so the panel shows labelled examples.",
+            status: "unavailable",
+            reason: "No backend computes remedies yet.",
+          },
+          {
+            id: "session-verbatims",
+            label: "Customer quotes and session data",
+            description:
+              "Reads the quotes behind a finding. The interface exists; the store has no session or verbatim layer yet.",
+            status: "unavailable",
+            reason: "No session or verbatim layer in the store yet.",
+          },
+        ],
+      }),
+    );
+
+    renderPanel();
+    openSection("Connections");
+
+    // The row uses the one blocked-reason vocabulary rather than the registry's
+    // raw probe detail, so the sentence explains what the person sees now.
+    const remediesRow = screen.getByText(/suggested ways to fix a finding/i).closest("li");
+    expect(remediesRow).toHaveTextContent(
+      "unavailable — Nothing computes suggested fixes yet, so the panel shows labelled examples.",
+    );
+    const quotesRow = screen.getByText(/customer quotes and session data/i).closest("li");
+    expect(quotesRow).toHaveTextContent(
+      "unavailable — Nothing reads customer quotes yet, so the panel shows labelled examples.",
+    );
+  });
 });
 
 describe("SettingsPanel about section", () => {

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
+import type { Capability } from "../../bff/capabilities/registry";
 import type { ChatMessage } from "../../types";
 import { ChatStage } from "./ChatStage";
 
@@ -47,6 +48,7 @@ const harness = vi.hoisted(() => ({
     deleteOutcome: vi.fn<(id: string) => Promise<void>>(),
     deleteStep: vi.fn<(id: string) => Promise<void>>(),
     deleteJob: vi.fn<(id: string) => Promise<void>>(),
+    capabilities: [] as Capability[],
   },
 }));
 
@@ -108,6 +110,7 @@ describe("ChatStage", () => {
     harness.state.streaming = false;
     harness.state.brief = null;
     harness.state.canvas = null;
+    harness.state.capabilities = [];
     harness.state.hostPolicyReason = null;
     vi.mocked(harness.state.saveBrief).mockClear();
     vi.mocked(harness.state.deleteEvidence).mockClear();
@@ -181,6 +184,48 @@ describe("ChatStage", () => {
     );
 
     expect(container.querySelector(".chat__restore-note")).toBeNull();
+  });
+
+  it("reports unavailable finding-support capabilities in /status", () => {
+    vi.mocked(harness.state.pushNotice).mockClear();
+    harness.state.capabilities = [
+      {
+        id: "remedies",
+        label: "Suggested ways to fix a finding",
+        description:
+          "Computes remedies for a finding. The interface exists; nothing fills it yet, so the panel shows labelled examples.",
+        status: "unavailable",
+        reason: "No backend computes remedies yet.",
+      },
+      {
+        id: "session-verbatims",
+        label: "Customer quotes and session data",
+        description:
+          "Reads the quotes behind a finding. The interface exists; the store has no session or verbatim layer yet.",
+        status: "unavailable",
+        reason: "No session or verbatim layer in the store yet.",
+      },
+    ];
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    const composer = screen.getByRole("textbox", { name: /message the studio/i });
+    fireEvent.change(composer, { target: { value: "/status" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+
+    const notice = vi
+      .mocked(harness.state.pushNotice)
+      .mock.calls.map((call) => call[0])
+      .join("\n");
+    expect(notice).toContain(
+      "Unavailable: Suggested ways to fix a finding — No backend computes remedies yet.",
+    );
+    expect(notice).toContain(
+      "Unavailable: Customer quotes and session data — No session or verbatim layer in the store yet.",
+    );
   });
 
   it("hides shortcut hint and model picker on an empty stage with an online model, and discloses them on typing", () => {
