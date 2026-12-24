@@ -52,6 +52,27 @@ async def test_get_jobs_lists_created_jobs():
 
 
 @pytest.mark.asyncio
+async def test_add_job_massages_conversational_input():
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "add_job",
+            {
+                "name": "I need to reconcile supplier invoices before the close",
+                "description": "The PM said it takes two days every month.",
+            },
+        )
+        text = result.content[0].text
+        job_data = json.loads(text.split("Job created successfully: ", 1)[1])
+
+        assert job_data["name"] == "Reconcile supplier invoices before the close"
+        assert job_data["description"] == "The PM said it takes two days every month."
+
+        tools = await client.list_tools()
+        add_job_tool = next(tool for tool in tools if tool.name == "add_job")
+        assert "[Verb] + [Object] + [Contextual Clarifier]" in (add_job_tool.description or "")
+
+
+@pytest.mark.asyncio
 async def test_get_job_success_returns_matching_job():
     async with Client(mcp) as client:
         create_res = await client.call_tool(
