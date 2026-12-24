@@ -95,7 +95,7 @@ describe("SuggestionPills starters", () => {
   it("shows each starter's artifact preview instead of hiding it", () => {
     renderPills();
 
-    expect(screen.getByText("Example: One outcome · its score · the evidence still missing")).toBeVisible();
+    expect(screen.getByText("Example: Key patterns · top priorities · open questions")).toBeVisible();
   });
 
   it("keeps the landscape opener outside the starter grid", () => {

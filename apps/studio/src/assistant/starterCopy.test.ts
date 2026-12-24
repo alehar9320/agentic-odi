@@ -38,12 +38,10 @@ const STARTERS = [
 ];
 
 /**
- * A prompt must open with what the person brings. Card 2's verbatim prompt
- * opens with their own subject ("Our churn moved"), which names the material as
- * plainly as "I have"; the list stays explicit so a new card cannot slip in
- * with a benefit-first or interview-first opener.
+ * A prompt must open with what the person brings. The list stays explicit so a
+ * new card cannot slip in with a benefit-first or interview-first opener.
  */
-const OPENS_WITH_MATERIAL = [/^I have\b/, /^I've inherited\b/, /^I need\b/, /^Our churn\b/];
+const OPENS_WITH_MATERIAL = [/^I have\b/, /^I've inherited\b/, /^I need\b/];
 
 /** Quality adjectives the cards must earn with a concrete object instead. */
 const BANNED_ADJECTIVES = [
