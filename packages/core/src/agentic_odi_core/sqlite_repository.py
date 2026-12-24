@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from agentic_odi_core.briefing import Briefing, briefing_from_dict
 from agentic_odi_core.errors import ConflictError
@@ -665,12 +665,16 @@ class SQLiteRepository(Repository):
         current.update(p.get("updates", {}))
         current["id"] = p["id"]
         try:
-            entities[p["id"]] = model.model_validate(current)
-        except ValidationError:
+            entities[p["id"]] = self._validate_update(model, current)
+        except OdiValidationError as exc:
             # Replay must converge, not crash on one bad historical event --
             # but the drop must be visible: log and snapshot disagreeing is
-            # exactly what an operator needs to see.
-            self._warn_merge_drop(model, p["id"], "failed validation")
+            # exactly what an operator needs to see. _validate_update names
+            # where it failed, never the rejected values (they can carry
+            # statement text).
+            prefix = f"invalid {model.__name__} update: "
+            reason = str(exc).removeprefix(prefix)
+            self._warn_merge_drop(model, p["id"], reason or "failed validation")
 
     def last_event_id(self) -> int:
         """Rowid of the event most recently applied, 0 before any write."""
@@ -1314,6 +1318,35 @@ class SQLiteRepository(Repository):
             )
             self._sync()
             return new_candidate
+
+    def update_extracted_candidate_if_status(
+        self,
+        candidate_id: str,
+        expected_status: CandidateStatus,
+        updates: dict,
+    ) -> ExtractedCandidate | None:
+        with self._lock:
+            # BEGIN IMMEDIATE serializes the read-decide-append sequence
+            # across connections: a second decider syncs only after this
+            # flip is durable, so it observes the decided status.
+            with self.store.write_transaction():
+                self._sync()
+                candidate = self.extracted_candidates.get(candidate_id)
+                if candidate is None or candidate.status is not expected_status:
+                    return None
+                # Full dump so the generated id is preserved, never regenerated.
+                current = candidate.model_dump()
+                current.update(updates)
+                current["id"] = candidate_id
+                new_candidate = self._validate_update(type(candidate), current)
+                self.store.append(
+                    "EXTRACTED_CANDIDATE_UPDATED",
+                    {"id": candidate_id, "updates": updates},
+                    workspace_id=self._workspace_id,
+                    device_id=self._device_id,
+                )
+                self._sync()
+                return new_candidate
 
     def get_alternative(self, alternative_id: str) -> Alternative | None:
         with self._lock:

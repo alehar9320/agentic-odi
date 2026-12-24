@@ -57,6 +57,23 @@ describe("ChatOrchestrator deterministic mode", () => {
     expect(created.some((c) => c.includes("Job \u201cOnboard customers\u201d created."))).toBe(true);
   });
 
+  it("massages a conversational job description into a Job-to-be-Done", async () => {
+    const orchestrator = makeBff();
+    const { events, onEvent } = collectEvents();
+    await orchestrator.stream(
+      streamRequest("add job I need to reconcile supplier invoices before the close"),
+      onEvent,
+    );
+
+    const created = events.filter((e) => e.event === "message").map((e) => String(e.data.content));
+    expect(
+      created.some((c) =>
+        c.includes("Job \u201cReconcile supplier invoices before the close\u201d created."),
+      ),
+    ).toBe(true);
+    expect(created.some((c) => c.includes("I need to"))).toBe(false);
+  });
+
   it("adds an outcome and computes opportunity score", async () => {
     const orchestrator = makeBff();
     const { events, onEvent } = collectEvents();
@@ -456,6 +473,29 @@ describe("ChatOrchestrator endpoint malformed tool arguments", () => {
     const jobs = (await data.fetchCanvas()).jobs;
     expect(jobs).toHaveLength(1);
     expect(jobs[0].name).toBe("Real job");
+    expect(
+      events.some(
+        (event) =>
+          event.event === "tool" && event.data.name === "create_job" && event.data.status === "ok",
+      ),
+    ).toBe(true);
+  });
+
+  it("massages a conversational create_job name before storing it", async () => {
+    const { data, orchestrator } = await seededOrchestrator();
+    stubEndpointToolCall(
+      "create_job",
+      '{"name": "We really want to ship a hotfix without breaking the rollout"}',
+    );
+    const { events, onEvent } = collectEvents();
+
+    await orchestrator.stream(endpointRequest("create a job please"), onEvent);
+
+    const jobs = (await data.fetchCanvas()).jobs;
+    expect(jobs.some((job) => job.name === "Ship a hotfix without breaking the rollout")).toBe(
+      true,
+    );
+    expect(jobs.some((job) => (job.name ?? "").includes("We really want"))).toBe(false);
     expect(
       events.some(
         (event) =>

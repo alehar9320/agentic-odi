@@ -7,6 +7,11 @@ import type {
   Outcome,
 } from "../../types";
 import { asStudioError } from "../../api/studioApi";
+import {
+  JOB_STATEMENT_EXAMPLE,
+  JOB_STATEMENT_FORMAT,
+  toJobStatement,
+} from "../../lib/jobStatement";
 import { isEndpointConfigured } from "../../lib/modelEndpoint";
 import { opportunityScore } from "../../lib/odi";
 import { BffError, notFound } from "../errors";
@@ -47,11 +52,17 @@ const TOOLS = [
   },
   {
     name: "create_job",
-    description: "Create a new job on the canvas.",
+    description:
+      "Create a new Job-to-be-Done on the canvas. Write the name in the form " +
+      `${JOB_STATEMENT_FORMAT}, e.g. "${JOB_STATEMENT_EXAMPLE}"; massage what the user said ` +
+      "into that form instead of copying their sentence.",
     parameters: {
       type: "object",
       properties: {
-        name: { type: "string", description: "Job name." },
+        name: {
+          type: "string",
+          description: `Job-to-be-Done statement: ${JOB_STATEMENT_FORMAT}.`,
+        },
         description: { type: "string", description: "Optional job description." },
       },
       required: ["name"],
@@ -435,7 +446,7 @@ export class ChatOrchestrator {
     const systemPrompt = [
       "You are the Agentic ODI assistant running locally in the user's browser.",
       "Follow Outcome-Driven Innovation (ODI): anchor on Jobs-to-be-Done, measurable Desired Outcomes, and Opportunity Scores (Importance + max(Importance - Satisfaction, 0)).",
-      "You cannot mutate the canvas directly; if the user wants to add a job or outcome, tell them to use “add job <name>” or “add outcome <statement> importance N satisfaction N”.",
+      `You cannot mutate the canvas directly; if the user wants to add a job or outcome, tell them to use “add job <Job-to-be-Done>” or “add outcome <statement> importance N satisfaction N”. A Job-to-be-Done is written ${JOB_STATEMENT_FORMAT} — e.g. “${JOB_STATEMENT_EXAMPLE}” — so massage what the user said into that form instead of copying it.`,
       "Never fabricate customer quotes, scores, or outcomes. Only cite records present in the workspace:",
       workspaceSummary,
     ].join("\n");
@@ -509,7 +520,8 @@ export class ChatOrchestrator {
     const lower = trimmed.toLowerCase();
 
     if (lower.startsWith("add job")) {
-      const name = trimmed.replace(/^add job\s+/i, "").trim().replace(/^["“]|["”]$/g, "");
+      const stated = trimmed.replace(/^add job\s+/i, "").trim().replace(/^["“]|["”]$/g, "");
+      const name = toJobStatement(stated);
       if (!name) {
         emit({ event: "delta", data: { text: "Please tell me the job name." } }, onEvent);
         emit({ event: "message", data: { content: "Please tell me the job name." } }, onEvent);
@@ -1053,7 +1065,7 @@ export class ChatOrchestrator {
           }
           case "create_job": {
             const job = await this.data.createJob({
-              name: String(call.argumentsObj.name ?? ""),
+              name: toJobStatement(String(call.argumentsObj.name ?? "")),
               description: String(call.argumentsObj.description ?? ""),
             });
             output = job;

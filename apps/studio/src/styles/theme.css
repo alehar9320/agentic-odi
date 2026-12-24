@@ -1167,6 +1167,16 @@ a {
   gap: 10px;
 }
 
+.intro__starters {
+  margin: 0;
+}
+
+.intro__starters-lead {
+  margin: 0 0 8px;
+  color: var(--faint);
+  font-size: 0.78rem;
+}
+
 .intro__reference {
   margin: 0 0 10px;
   padding: 8px 10px;
@@ -4809,12 +4819,6 @@ button.message__tag:hover {
     padding: env(safe-area-inset-top, 0px) var(--space-3) 0;
   }
 
-  .bar__brand {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .bar--minimal .icon-button {
     width: 36px;
     height: 36px;
@@ -6304,8 +6308,7 @@ details[open] summary {
   min-width: 0;
 }
 
-.brand--home,
-.bar__brand {
+.brand--home {
   width: 32px;
   height: 32px;
   padding: 0;
@@ -6321,9 +6324,7 @@ details[open] summary {
 }
 
 .brand--home.is-active,
-.bar__brand.is-active,
-.brand--home:hover,
-.bar__brand:hover {
+.brand--home:hover {
   background: var(--surface-hover);
   color: var(--text);
 }
@@ -9542,6 +9543,28 @@ textarea,
     opacity: 1;
     transform: none;
   }
+}
+
+/* Collapsed desktop drawer: Home and the expand toggle keep one place. Same
+   head padding as .drawer__head so Home sits exactly where it does open. */
+.drawer--rail {
+  width: 60px;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 0 10px 14px;
+  overflow: visible;
+  animation: none;
+}
+
+.drawer__rail-item {
+  position: relative;
+}
+
+.drawer__rail-item .bar__new-ask {
+  left: 100%;
+  right: auto;
+  top: 0;
+  margin-left: 8px;
 }
 
 .drawer__head {
