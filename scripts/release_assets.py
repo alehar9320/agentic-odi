@@ -32,7 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
+import subprocess  # nosec B404 - fixed argv, no shell (see B603 notes)
 import sys
 
 GITHUB_RELEASES = "https://github.com"
@@ -96,7 +96,7 @@ def should_publish_instructions(build: bool, instructions_present: bool) -> bool
 
 
 def _run(cmd: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, check=True)
+    return subprocess.run(cmd, capture_output=True, text=True, check=True)  # nosec B603 - fixed argv, no shell
 
 
 def _fetch_release(repo: str, tag: str) -> dict | None:

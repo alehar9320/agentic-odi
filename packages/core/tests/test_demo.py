@@ -18,6 +18,7 @@ from agentic_odi_core.demo import (
     load_demo,
 )
 from agentic_odi_core.factory import build_repository
+from agentic_odi_core.models import Job
 
 
 def test_the_fixture_has_the_declared_counts() -> None:
@@ -91,6 +92,37 @@ def test_loading_is_additive_and_leaves_user_rows_intact(tmp_path: Path) -> None
     assert reloaded is not None
     assert reloaded.origin == "user"
     assert len(repo.jobs) == 2  # the user's job plus the demo's, not replaced
+    repo.close()
+
+
+def test_second_load_preserves_edits_to_demo_rows(tmp_path: Path) -> None:
+    repo = build_repository(str(tmp_path / "demo.db"))
+    load_demo(repo)
+    repo.update_outcome(
+        "demo-outcome-1",
+        {"statement": "Minimize the time it takes to my edited thing when x happens."},
+    )
+
+    result = load_demo(repo)
+
+    outcome = repo.get_outcome("demo-outcome-1")
+    assert outcome is not None
+    assert outcome.statement.startswith("Minimize the time it takes to my edited")
+    # A no-op reload inserts nothing and says so.
+    assert (result.jobs, result.steps, result.outcomes, result.evidence) == (0, 0, 0, 0)
+    repo.close()
+
+
+def test_load_never_overwrites_a_user_row_at_a_demo_id(tmp_path: Path) -> None:
+    repo = build_repository(str(tmp_path / "demo.db"))
+    repo.add_job(Job(id="demo-job-1", name="My real job", origin="user"))
+
+    load_demo(repo)
+
+    job = repo.get_job("demo-job-1")
+    assert job is not None
+    assert job.name == "My real job"
+    assert job.origin == "user"  # never relabelled, so demo-clear cannot take it
     repo.close()
 
 
