@@ -1318,5 +1318,8 @@ and `2` means doctor could not run. Credentials are never printed: the value of
 
 `odi update` checks for and installs a new binary release. Auto-update is on by
 default; disable it with `--no-update` for one run or
-`AGENTIC_ODI_NO_UPDATE=1` globally. See [Installation](installation.md).
+`AGENTIC_ODI_NO_UPDATE=1` globally. Release metadata and checksums are capped at
+1 MB. The archive streams into a temporary file beside the destination under a
+256 MiB cap and replaces it only after the checksum verifies; temporary files are
+removed on failure or interruption. See [Installation](installation.md).
 
