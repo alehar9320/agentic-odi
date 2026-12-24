@@ -168,6 +168,14 @@ describe("interview conductor — the plan", () => {
     expect(plan.evidence[0].outcomeIndex).toBe(0);
   });
 
+  it("massages a conversational job answer into the Job-to-be-Done format", () => {
+    const plan = planFromAnswers({
+      ...completeAnswers,
+      job: "I need to pass on life lessons to my children.",
+    });
+    expect(plan.job.name).toBe("Pass on life lessons to my children");
+  });
+
   it("writes no evidence for an unanswered optional question", () => {
     const plan = planFromAnswers({ ...completeAnswers, evidence: "   " });
     expect(plan.evidence).toEqual([]);

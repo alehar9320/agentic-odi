@@ -68,6 +68,19 @@ describe("job CRUD", () => {
     await expect(service.createJob({ name: "   " })).rejects.toThrow();
   });
 
+  it("massages conversational job names into the Job-to-be-Done format", async () => {
+    const service = new LocalDataService(makeStore());
+    const job = await service.createJob({
+      name: "I need to reconcile supplier invoices before the close",
+    });
+    expect(job.name).toBe("Reconcile supplier invoices before the close");
+
+    const updated = await service.updateJob(job.id, {
+      name: "We really want to ship a hotfix without breaking the rollout",
+    });
+    expect(updated.name).toBe("Ship a hotfix without breaking the rollout");
+  });
+
   it("updates and deletes a job", async () => {
     const store = makeStore();
     const service = new LocalDataService(store);

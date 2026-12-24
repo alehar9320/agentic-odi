@@ -215,6 +215,7 @@ CORE_LAYERS: dict[str, tuple[str, ...]] = {
         "traceability",
         "freshness",
         "stats",
+        "job_statements",
     ),
     "persistence": (
         "repository",
