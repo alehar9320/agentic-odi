@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { isUnderserved, opportunityScore } from "./odi";
 import {
+  SAMPLE_EVIDENCE,
   SAMPLE_EVIDENCE_ID,
   SAMPLE_EVIDENCE_IDS,
+  SAMPLE_JOB,
   SAMPLE_JOB_ID,
   SAMPLE_OUTCOME_ID,
   SAMPLE_OUTCOME_IDS,
@@ -52,6 +54,14 @@ describe("sample brief", () => {
     first.jobs[0].name = "changed";
 
     expect(sampleCanvas().jobs[0].name).not.toBe("changed");
+  });
+
+  it("freezes the shared sample records so a scene cannot mutate them", () => {
+    expect(Object.isFrozen(SAMPLE_JOB)).toBe(true);
+    expect(Object.isFrozen(SAMPLE_EVIDENCE)).toBe(true);
+    expect(Object.isFrozen(SAMPLE_OUTCOMES)).toBe(true);
+    expect(Object.isFrozen(SAMPLE_OUTCOMES[0])).toBe(true);
+    expect(Object.isFrozen(SAMPLE_READINGS)).toBe(true);
   });
 });
 

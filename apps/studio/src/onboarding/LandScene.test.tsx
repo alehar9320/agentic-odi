@@ -146,6 +146,26 @@ describe("LandScene", () => {
     expect(within(scoring).getByText("✓ Served (Opp: 9.0)")).toBeInTheDocument();
   });
 
+  it("keeps a score of 10 served and flips to underserved above it", () => {
+    render(<LandScene />);
+    const scoring = screen.getByRole("region", { name: "Score the sample outcome" });
+    const satisfaction = screen.getByLabelText(/Satisfaction/, { selector: "input" });
+
+    // Importance 9 with satisfaction 8 scores exactly 10: served, not underserved.
+    fireEvent.change(satisfaction, { target: { value: "8" } });
+    expect(
+      within(scoring).getByText("Importance 9, plus the 1-point gap, is 10."),
+    ).toBeInTheDocument();
+    expect(within(scoring).getByText("✓ Served (Opp: 10.0)")).toBeInTheDocument();
+
+    // One point lower satisfaction crosses the studio's threshold of 10.
+    fireEvent.change(satisfaction, { target: { value: "7" } });
+    expect(
+      within(scoring).getByText("Importance 9, plus the 2-point gap, is 11."),
+    ).toBeInTheDocument();
+    expect(within(scoring).getByText("🔥 Underserved (Opp: 11.0)")).toBeInTheDocument();
+  });
+
   it("keeps the displayed number equal to the shared formula for any pair", () => {
     render(<LandScene />);
     const scoring = screen.getByRole("region", { name: "Score the sample outcome" });
