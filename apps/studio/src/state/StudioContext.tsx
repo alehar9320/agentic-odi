@@ -733,6 +733,8 @@ export interface StudioContextValue {
   loadNotices: () => Promise<StoredNotice[]>;
   /** Save activity notices to the local store. */
   saveNotices: (notices: StoredNotice[]) => Promise<void>;
+  /** Permanently remove one notice from the local store. */
+  removeNotice: (id: string) => Promise<void>;
   /** The observation the search box asked the memory lens to show. */
   focusedObservationId: string | null;
   focusObservation: (observationId: string) => void;
@@ -1090,6 +1092,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       for (const notice of noticesToSave) {
         await store.putNotice(notice);
       }
+    } catch {
+      /* storage failure - notice stays in memory */
+    }
+  }, []);
+
+  const removeNotice = useCallback(async (id: string): Promise<void> => {
+    try {
+      const store = await getStudioBff();
+      await store.deleteNotice(id);
     } catch {
       /* storage failure - notice stays in memory */
     }
@@ -4103,6 +4114,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       focusEvidence,
       loadNotices,
       saveNotices,
+      removeNotice,
       navigateTo,
       detail: regions.detail,
       openDetail,
@@ -4262,6 +4274,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       focusEvidence,
       loadNotices,
       saveNotices,
+      removeNotice,
       navigateTo,
       regions.detail,
       openDetail,

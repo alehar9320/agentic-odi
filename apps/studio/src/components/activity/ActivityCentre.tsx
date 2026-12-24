@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { Dialog } from "@/components/ui/dialog";
-import { dismissNotice, groupNoticesByDay, severityLabel } from "../../banners/activityStore";
+import { deleteNotice, groupNoticesByDay, severityLabel } from "../../banners/activityStore";
 import type { StoredNotice } from "../../bff/store/types";
 import { formatRelativeTime } from "../../lib/relativeTime";
 import { useStudio } from "../../state/StudioContext";
@@ -15,7 +15,7 @@ interface ActivityCentreProps {
 const EMPTY_STATE_MESSAGE = "Nothing has happened yet in this workspace.";
 
 export function ActivityCentre({ isOpen, onClose }: ActivityCentreProps) {
-  const { loadNotices, saveNotices } = useStudio();
+  const { loadNotices, saveNotices, removeNotice } = useStudio();
   const [notices, setNotices] = useState<StoredNotice[]>([]);
   const [groups, setGroups] = useState<{ label: string; items: StoredNotice[] }[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -36,11 +36,11 @@ export function ActivityCentre({ isOpen, onClose }: ActivityCentreProps) {
   }, [isOpen, loadNotices]);
 
   async function handleDismiss(id: string) {
-    const updated = dismissNotice({ notices }, id).notices;
+    const updated = deleteNotice({ notices }, id).notices;
     setNotices(updated);
     setGroups(groupNoticesByDay(updated));
     setUnreadCount(updated.filter((notice) => !notice.dismissed).length);
-    await saveNotices(updated);
+    await removeNotice(id);
   }
 
   async function handleMarkAllRead() {

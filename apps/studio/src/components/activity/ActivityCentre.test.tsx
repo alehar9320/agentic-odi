@@ -14,11 +14,13 @@ function mockStudioContext(
   overrides: Partial<{
     loadNotices: () => Promise<StoredNotice[]>;
     saveNotices: (notices: StoredNotice[]) => Promise<void>;
+    removeNotice: (id: string) => Promise<void>;
   }> = {},
 ) {
   vi.mocked(useStudio).mockReturnValue({
     loadNotices: vi.fn().mockResolvedValue([]),
     saveNotices: vi.fn().mockResolvedValue(undefined),
+    removeNotice: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   } as unknown as ReturnType<typeof useStudio>);
 }
@@ -141,14 +143,17 @@ describe("ActivityCentre", () => {
     });
   });
 
-  it("dismisses a notice when dismiss button is clicked", async () => {
-    const saveNotices = vi.fn().mockResolvedValue(undefined);
+  it("dismisses a notice permanently and keeps its neighbour", async () => {
+    let persisted = mockNotices.map((notice) => ({ ...notice }));
+    const removeNotice = vi.fn(async (id: string) => {
+      persisted = persisted.filter((notice) => notice.id !== id);
+    });
     mockStudioContext({
-      loadNotices: vi.fn().mockResolvedValue(mockNotices),
-      saveNotices,
+      loadNotices: vi.fn(async () => persisted),
+      removeNotice,
     });
 
-    render(<ActivityCentre isOpen={true} onClose={vi.fn()} />);
+    const { unmount } = render(<ActivityCentre isOpen={true} onClose={vi.fn()} />);
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: 'Dismiss "Info notice"' })).toBeInTheDocument();
@@ -157,10 +162,19 @@ describe("ActivityCentre", () => {
     fireEvent.click(screen.getByRole("button", { name: 'Dismiss "Info notice"' }));
 
     await waitFor(() => {
-      expect(saveNotices).toHaveBeenCalled();
-      const savedNotices = vi.mocked(saveNotices).mock.calls[0][0] as StoredNotice[];
-      expect(savedNotices.find((n: StoredNotice) => n.id === "notice-1")?.dismissed).toBe(true);
+      expect(removeNotice).toHaveBeenCalledWith("notice-1");
+      expect(screen.queryByText("Info notice")).not.toBeInTheDocument();
     });
+    expect(screen.getByText("Warning notice")).toBeInTheDocument();
+    expect(persisted.find((notice) => notice.id === "notice-1")).toBeUndefined();
+    expect(persisted.find((notice) => notice.id === "notice-2")).toBeDefined();
+
+    unmount();
+    render(<ActivityCentre isOpen={true} onClose={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText("Warning notice")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Info notice")).not.toBeInTheDocument();
   });
 
   it("marks all as read when Mark all read is clicked", async () => {

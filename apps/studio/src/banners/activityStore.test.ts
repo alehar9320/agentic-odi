@@ -8,7 +8,7 @@ import {
   severityLabel,
   type NoticeStore,
 } from "./activityStore";
-import type { StoredNotice } from "../bff/store/types";
+import { MAX_NOTICES, type StoredNotice } from "../bff/store/types";
 
 const EMPTY_ACTIVITY_STATE = { notices: [] as StoredNotice[] };
 
@@ -89,8 +89,9 @@ describe("recordNotice", () => {
 describe("appendNotice", () => {
   it("persists a new notice and skips a duplicate inside the dedupe window", async () => {
     const putNotice = vi.fn().mockResolvedValue(undefined);
+    const deleteNotice = vi.fn().mockResolvedValue(undefined);
     const listNotices = vi.fn().mockResolvedValue([] as StoredNotice[]);
-    const store: NoticeStore = { listNotices, putNotice };
+    const store: NoticeStore = { listNotices, putNotice, deleteNotice };
     const base = Date.now();
 
     await appendNotice(store, makeNotice({ title: "Saved" }), base);
@@ -100,6 +101,30 @@ describe("appendNotice", () => {
     listNotices.mockResolvedValue([saved]);
     await appendNotice(store, makeNotice({ title: "Saved" }), base + 1000);
     expect(putNotice).toHaveBeenCalledTimes(1);
+    expect(deleteNotice).not.toHaveBeenCalled();
+  });
+
+  it("keeps the persisted history capped at 200 entries and deletes the oldest", async () => {
+    const saved = new Map<string, StoredNotice>();
+    const store: NoticeStore = {
+      listNotices: async () =>
+        [...saved.values()].sort((left, right) => right.at.localeCompare(left.at)),
+      putNotice: async (notice) => {
+        saved.set(notice.id, notice);
+      },
+      deleteNotice: async (id) => {
+        saved.delete(id);
+      },
+    };
+    const base = 1_700_000_000_000;
+    for (let index = 0; index <= MAX_NOTICES; index += 1) {
+      await appendNotice(store, makeNotice({ title: `Notice ${index}` }), base + index * 1000);
+    }
+
+    const all = await store.listNotices();
+    expect(all).toHaveLength(MAX_NOTICES);
+    expect(all[0].title).toBe("Notice 200");
+    expect(all[all.length - 1].title).toBe("Notice 1");
   });
 });
 

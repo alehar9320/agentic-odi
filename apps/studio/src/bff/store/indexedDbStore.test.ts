@@ -652,6 +652,8 @@ describe("IndexedDbLocalStore", () => {
       dismissed: false,
     });
     expect(await store.listNotices()).toHaveLength(1);
+    await store.deleteNotice("notice-1");
+    expect(await store.listNotices()).toEqual([]);
     store.close();
 
     const upgraded = await schemaOf(DB_NAME, DB_VERSION);

@@ -48,15 +48,18 @@ export function recordNotice(
   return { notices };
 }
 
-/** The two store methods `appendNotice` needs, so callers can pass the BFF directly. */
+/** The store methods `appendNotice` needs, so callers can pass the BFF directly. */
 export interface NoticeStore {
   listNotices(): Promise<StoredNotice[]>;
   putNotice(notice: StoredNotice): Promise<void>;
+  deleteNotice(id: string): Promise<void>;
 }
 
 /**
  * Append a notice to the persisted history, after the same cap and dedupe
- * rules as `recordNotice`. A duplicate writes nothing.
+ * rules as `recordNotice`. A duplicate writes nothing; otherwise the new
+ * entry is written and any entries evicted by the cap are deleted so the
+ * stored history stays bounded at MAX_NOTICES.
  */
 export async function appendNotice(
   store: NoticeStore,
@@ -66,8 +69,13 @@ export async function appendNotice(
   const current = await store.listNotices();
   const next = recordNotice({ notices: current }, notice, now);
   const added = next.notices.find((entry) => !current.some((known) => known.id === entry.id));
-  if (added) {
-    await store.putNotice(added);
+  if (!added) return;
+  await store.putNotice(added);
+  const kept = new Set(next.notices.map((entry) => entry.id));
+  for (const entry of current) {
+    if (!kept.has(entry.id)) {
+      await store.deleteNotice(entry.id);
+    }
   }
 }
 

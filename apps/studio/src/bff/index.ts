@@ -78,6 +78,10 @@ export class StudioBff {
     return this.store.putNotice(notice);
   }
 
+  async deleteNotice(id: string): Promise<void> {
+    return this.store.deleteNotice(id);
+  }
+
   private buildOutboxRecord(
     input: QueuedWriteInput,
     dependsOn: string[] = [],
