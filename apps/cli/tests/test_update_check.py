@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 
 import pytest
@@ -95,15 +96,18 @@ def test_download_writes_and_verifies(tmp_path):
 
     def fetch_bytes(url: str) -> bytes:
         requested.append(url)
-        if url.endswith("checksums.txt"):
-            return checksums.encode("utf-8")
-        return payload
+        return checksums.encode("utf-8")
+
+    def fetch_stream(url: str) -> io.BytesIO:
+        requested.append(url)
+        return io.BytesIO(payload)
 
     dest = tmp_path / "downloads"
-    archive = update.download(version, dest, fetch_bytes=fetch_bytes)
+    archive = update.download(version, dest, fetch_bytes=fetch_bytes, fetch_stream=fetch_stream)
 
     assert archive == dest / asset
     assert archive.read_bytes() == payload
+    assert list(dest.iterdir()) == [archive]
     assert any(url.endswith("checksums.txt") for url in requested)
     assert any(url.endswith(asset) for url in requested)
 
@@ -114,9 +118,15 @@ def test_download_raises_on_checksum_mismatch(tmp_path):
     checksums = f"{'0' * 64}  {asset}\n"
 
     def fetch_bytes(url: str) -> bytes:
-        if url.endswith("checksums.txt"):
-            return checksums.encode("utf-8")
-        return b"fake-archive-bytes"
+        return checksums.encode("utf-8")
 
-    with pytest.raises(update.UpdateError):
-        update.download(version, tmp_path / "downloads", fetch_bytes=fetch_bytes)
+    download_dir = tmp_path / "downloads"
+    with pytest.raises(update.UpdateError, match="checksum mismatch"):
+        update.download(
+            version,
+            download_dir,
+            fetch_bytes=fetch_bytes,
+            fetch_stream=lambda url: io.BytesIO(b"fake-archive-bytes"),
+        )
+    assert not (download_dir / asset).exists()
+    assert list(download_dir.iterdir()) == []
