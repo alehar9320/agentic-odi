@@ -7847,6 +7847,10 @@ details[open] summary {
   color: var(--green);
 }
 
+.quiet-action[data-submitted="true"] {
+  color: var(--accent);
+}
+
 /* A running tool reads as active, not as another grey line. */
 .tool-trace.is-running .tool-trace__dot {
   background: var(--accent);

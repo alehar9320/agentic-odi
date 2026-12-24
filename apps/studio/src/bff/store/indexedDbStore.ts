@@ -24,6 +24,7 @@ import {
   type StoreWriteTx,
   type StoredConversation,
   type StoredEvidence,
+  type StoredFeedback,
   type StoredJob,
   type StoredOutcome,
   type StoredStep,
@@ -583,13 +584,21 @@ export class IndexedDbLocalStore implements LocalStore {
 
   async deleteConversation(id: string): Promise<void> {
     return this.write(async () => {
-      // One transaction, so a conversation and its turns never diverge: a delete
-      // that removed the row but left its turns behind would resurrect them.
-      const tx = this.db.transaction(["conversations", "turns"], "readwrite");
-      const keys = await tx.objectStore("turns").index("by-conversation").getAllKeys(id);
+      // One transaction, so a conversation, its turns and its ratings never
+      // diverge: a delete that removed the row but left its turns behind would
+      // resurrect them, and a rating must not outlive the thread it describes.
+      const tx = this.db.transaction(["conversations", "turns", "feedback"], "readwrite");
+      const [keys, feedback] = await Promise.all([
+        tx.objectStore("turns").index("by-conversation").getAllKeys(id),
+        tx.objectStore("feedback").getAll(),
+      ]);
+      const feedbackKeys = feedback
+        .filter((entry) => entry.conversation_id === id)
+        .map((entry) => entry.id);
       await Promise.all([
         tx.objectStore("conversations").delete(id),
         ...keys.map((key) => tx.objectStore("turns").delete(key)),
+        ...feedbackKeys.map((key) => tx.objectStore("feedback").delete(key)),
       ]);
       await tx.done;
     });
@@ -618,6 +627,18 @@ export class IndexedDbLocalStore implements LocalStore {
     });
   }
 
+  async listFeedback(): Promise<StoredFeedback[]> {
+    return this.db.getAll("feedback");
+  }
+
+  async putFeedback(feedback: StoredFeedback): Promise<void> {
+    await this.db.put("feedback", feedback);
+  }
+
+  async deleteFeedback(id: string): Promise<void> {
+    await this.db.delete("feedback", id);
+  }
+
   async snapshot(): Promise<WorkspaceSnapshot> {
     const [
       jobs,
@@ -627,6 +648,7 @@ export class IndexedDbLocalStore implements LocalStore {
       observations,
       conversations,
       scoreSnapshots,
+      feedback,
       alternatives,
       alternativeLinks,
     ] = await Promise.all([
@@ -637,6 +659,7 @@ export class IndexedDbLocalStore implements LocalStore {
       this.listObservations(),
       this.listConversations(),
       this.db.getAll("score_snapshots"),
+      this.listFeedback(),
       this.db.getAll("alternatives"),
       this.db.getAll("alternative_links"),
     ]);
@@ -654,6 +677,7 @@ export class IndexedDbLocalStore implements LocalStore {
       conversations,
       turns,
       score_snapshots: scoreSnapshots.sort((left, right) => left.seq - right.seq),
+      feedback,
       alternatives: alternatives.sort(bySeq),
       alternative_links: alternativeLinks.sort(bySeq),
     };
@@ -681,6 +705,7 @@ export class IndexedDbLocalStore implements LocalStore {
         snapshot.conversations,
         snapshot.turns,
         snapshot.score_snapshots ?? [],
+        snapshot.feedback ?? [],
         snapshot.alternatives ?? [],
         snapshot.alternative_links ?? [],
       ]) {
@@ -704,6 +729,7 @@ export class IndexedDbLocalStore implements LocalStore {
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "feedback",
           "alternatives",
           "alternative_links",
         ],
@@ -733,6 +759,7 @@ export class IndexedDbLocalStore implements LocalStore {
           tx.objectStore("score_snapshots").clear(),
           tx.objectStore("alternatives").clear(),
           tx.objectStore("alternative_links").clear(),
+          tx.objectStore("feedback").clear(),
         ]);
         if (activeConversationId !== null) {
           await tx.objectStore("meta").put({
@@ -762,6 +789,9 @@ export class IndexedDbLocalStore implements LocalStore {
           ),
           ...(snapshot.alternative_links ?? []).map((link) =>
             tx.objectStore("alternative_links").put(link),
+          ),
+          ...(snapshot.feedback ?? []).map((entry) =>
+            tx.objectStore("feedback").put(entry),
           ),
         ]);
       } catch (error) {
@@ -865,6 +895,7 @@ export class IndexedDbLocalStore implements LocalStore {
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "feedback",
           "alternatives",
           "alternative_links",
         ],
@@ -882,6 +913,7 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("turns").clear(),
         tx.objectStore("interview_drafts").clear(),
         tx.objectStore("score_snapshots").clear(),
+        tx.objectStore("feedback").clear(),
         tx.objectStore("alternatives").clear(),
         tx.objectStore("alternative_links").clear(),
       ]);

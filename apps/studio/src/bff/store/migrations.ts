@@ -10,6 +10,7 @@ import type {
   StoredAlternativeLink,
   StoredConversation,
   StoredEvidence,
+  StoredFeedback,
   StoredJob,
   StoredOutcome,
   StoredStep,
@@ -23,7 +24,7 @@ export const DB_NAME = "agentic-odi-studio";
  * `MIGRATIONS` entry is caught by `migrations.test.ts`, so a release can never
  * ship a bump that would throw `ConstraintError` on an existing database.
  */
-export const DB_VERSION = 7;
+export const DB_VERSION = 8;
 
 /**
  * How far the identity backfill (#1294) got, recorded in `meta`. A store is
@@ -101,6 +102,11 @@ export interface StudioDb extends DBSchema {
     key: [string, string];
     value: StoredAlternativeLink;
     indexes: { "by-outcome": string; "by-alternative": string; "by-seq": number };
+  };
+  feedback: {
+    key: string;
+    value: StoredFeedback;
+    indexes: { "by-message": string };
   };
 }
 
@@ -223,6 +229,13 @@ export const MIGRATIONS: Record<number, Migration> = {
     links.createIndex("by-outcome", "outcome_id");
     links.createIndex("by-alternative", "alternative_id");
     links.createIndex("by-seq", "seq");
+  },
+  8: (db) => {
+    // A verdict on a reply is its own store so it survives a reload (#414).
+    // `by-message` lets the adapter find the verdict for one reply without
+    // reading every row.
+    const feedback = db.createObjectStore("feedback", { keyPath: "id" });
+    feedback.createIndex("by-message", "message_id");
   },
 };
 

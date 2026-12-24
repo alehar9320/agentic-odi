@@ -11,6 +11,8 @@ import {
   DB_VERSION,
   IDENTITY_BACKFILL_KEY,
   IDENTITY_STORES,
+  migrationSteps,
+  type StudioDb,
 } from "./migrations";
 import { MemoryLocalStore } from "./memoryStore";
 import type { LocalStore, StoredJob, StoredOutcome, StoredStep, StoredTurn } from "./types";
@@ -287,6 +289,14 @@ describe("IndexedDbLocalStore", () => {
       message_id: "m-1",
       parent_id: null,
     });
+    await first.putFeedback({
+      id: "f-1",
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
     const snapshot = await first.snapshot();
     first.close();
 
@@ -304,6 +314,9 @@ describe("IndexedDbLocalStore", () => {
     expect(tree.messages.map((m) => m.message_id)).toEqual(["m-1"]);
     const history = await second.listScoreSnapshots("o-1");
     expect(history.map((snapshot) => snapshot.id)).toEqual(["s-1"]);
+    // A restore clears the store first, so the rating has to travel in the
+    // snapshot or the round trip would delete it.
+    expect((await second.listFeedback()).map((entry) => entry.id)).toEqual(["f-1"]);
     const alternatives = await second.listAlternatives("j-1");
     expect(alternatives.map((alternative) => alternative.name)).toEqual(["Manual spreadsheet"]);
     const links = await second.listAlternativeLinks("o-1");
@@ -625,6 +638,60 @@ describe("IndexedDbLocalStore", () => {
     expect(migrated).toEqual(expectedSchema());
   });
 
+  it("upgrades a v7 database to v8 and keeps alternatives while adding feedback", async () => {
+    const legacy = await openDB<StudioDb>(DB_NAME, 7, {
+      upgrade(database, oldVersion, newVersion) {
+        for (const step of migrationSteps(oldVersion, newVersion ?? 7)) {
+          step(database);
+        }
+      },
+    });
+    await legacy.put("alternatives", {
+      id: "alt-1",
+      job_id: "j-1",
+      name: "Manual spreadsheet",
+      kind: "manual",
+      notes: null,
+      source_kind: "customer",
+      workspace_id: "local",
+      created_by: "local",
+      updated_by: "local",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    await legacy.put("alternative_links", {
+      outcome_id: "o-1",
+      alternative_id: "alt-1",
+      adequacy: 4,
+      usage_n: null,
+      note: null,
+      workspace_id: "local",
+      created_by: "local",
+      updated_by: "local",
+      seq: 2,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    legacy.close();
+
+    const store = await makeStore();
+    expect((await store.listAlternatives("j-1")).map((row) => row.id)).toEqual(["alt-1"]);
+    expect((await store.listAlternativeLinks("o-1")).map((row) => row.alternative_id)).toEqual([
+      "alt-1",
+    ]);
+    await store.putFeedback({
+      id: "f-1",
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+    expect((await store.listFeedback()).map((row) => row.id)).toEqual(["f-1"]);
+    store.close();
+  });
+
   it("closes the old connection and flags a reload when another tab upgrades", async () => {
     const first = await makeStore();
     await first.putJob(job("j-1", "Kept"));
@@ -705,14 +772,31 @@ describe("IndexedDbLocalStore", () => {
     await store.appendTurn(turn("c-1", "m-1"));
     await store.appendTurn(turn("c-1", "m-2"));
     await store.appendTurn(turn("c-2", "m-3"));
+    await store.putFeedback({
+      id: "f-1",
+      conversation_id: "c-1",
+      message_id: "m-2",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+    await store.putFeedback({
+      id: "f-2",
+      conversation_id: "c-2",
+      message_id: "m-3",
+      type: "negative",
+      comment: null,
+      created_at: "2026-01-02T00:00:00Z",
+    });
 
     await store.deleteConversation("c-1");
 
     expect(await store.getConversation("c-1")).toBeUndefined();
     expect(await store.countTurns("c-1")).toBe(0);
-    // The other thread keeps its row and its turn.
+    // The other thread keeps its row, its turn and its rating.
     expect(await store.getConversation("c-2")).toBeDefined();
     expect(await store.countTurns("c-2")).toBe(1);
+    expect((await store.listFeedback()).map((entry) => entry.id)).toEqual(["f-2"]);
     store.close();
   });
 
@@ -888,6 +972,12 @@ function expectedSchema() {
       keyPath: "id",
       autoIncrement: false,
       indexes: ["by-job", "by-seq"],
+    },
+    {
+      store: "feedback",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-message"],
     },
     {
       store: "interview_drafts",

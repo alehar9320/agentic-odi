@@ -110,6 +110,44 @@ describe("Conversation", () => {
     expect(outro).toBeGreaterThan(card);
   });
 
+  it("names the rating control by the verdict the reply carries", () => {
+    renderTurn([
+      {
+        id: "m-1",
+        parentId: null,
+        role: "assistant",
+        content: "Importance is the first number.",
+        rating: "positive",
+      },
+    ]);
+
+    const helpful = screen.getByRole("button", { name: "Rated helpful" });
+    expect(helpful).toBeInTheDocument();
+    expect(helpful).toHaveAttribute("data-submitted", "true");
+    expect(helpful).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: "Rate this answer not helpful" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers both ratings on a reply nobody has rated yet", () => {
+    renderTurn([
+      {
+        id: "m-1",
+        parentId: null,
+        role: "assistant",
+        content: "Importance is the first number.",
+      },
+    ]);
+
+    expect(
+      screen.getByRole("button", { name: "Rate this answer helpful" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Rate this answer not helpful" }),
+    ).toBeInTheDocument();
+  });
+
   it("keeps history without parts readable", () => {
     const { container } = renderTurn([
       { id: "m-1", parentId: null, role: "assistant", content: "**Scored** three outcomes." },

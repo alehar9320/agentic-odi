@@ -17,7 +17,7 @@ import {
 } from "../test/renderCounts";
 import type { StudioContextValue } from "./StudioContext";
 import { SETTINGS_KEY } from "./settings/SettingsContext";
-import { StudioProvider, useStudio, writeReceipt } from "./StudioContext";
+import { StudioProvider, turnsToMessages, useStudio, writeReceipt } from "./StudioContext";
 import { isSimulatedCanvas, LOCAL_BOARD_NOTE } from "../lib/canvasProvenance";
 import { useToasts } from "./notices/NoticesContext";
 import { PROBE_BASE_MS, PROBE_JITTER, PROBE_SETTINGS_DEBOUNCE_MS } from "./scheduleProbe";
@@ -142,6 +142,8 @@ let conversationDeleteHangs = false;
 let releaseConversationDelete: (() => void) | null = null;
 let activeConversationPreference: string | null = null;
 let latestConversationFetches = 0;
+/** Verdicts the feedback route answers with; empty keeps other tests unrated. */
+let replyFeedback: Record<string, unknown>[] = [];
 /** When true, the canvas/evidence write routes answer 503 with no structured error. */
 let writeFails = false;
 
@@ -373,6 +375,9 @@ function route(
     }
     return json({ conversation_id: activeConversationPreference });
   }
+  if (url === "/api/conversations/c-1/feedback") {
+    return json({ feedback: replyFeedback });
+  }
   if (url === "/api/conversations/latest") {
     latestConversationFetches += 1;
     return json({
@@ -540,6 +545,7 @@ describe("StudioContext memory and resume", () => {
     headPatches = [];
     activeConversationPreference = null;
     latestConversationFetches = 0;
+    replyFeedback = [];
     memoryWriteFails = false;
     renamePatches = [];
     renameFails = false;
@@ -805,6 +811,29 @@ describe("StudioContext memory and resume", () => {
       "I own activation.",
       "Tell me more.",
     ]);
+    expect(latestConversationFetches).toBe(0);
+  });
+
+  it("restores a stored verdict when reopening the saved thread at boot", async () => {
+    localStorage.setItem(CONVERSATION_KEY, "c-1");
+    replyFeedback = [
+      {
+        id: "f-1",
+        conversation_id: "c-1",
+        message_id: "t-2",
+        type: "positive",
+        comment: null,
+        created_at: "2026-10-22T10:00:02+00:00",
+      },
+    ];
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+    await waitFor(() =>
+      expect(result.current.messages.find((message) => message.id === "t-2")?.rating).toBe(
+        "positive",
+      ),
+    );
     expect(latestConversationFetches).toBe(0);
   });
 
@@ -3840,6 +3869,28 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+  });
+});
+
+describe("turnsToMessages restores a reply's rating", () => {
+  it("attaches the stored verdict to the message it belongs to", () => {
+    const nodes = [
+      { id: "m-1", parent_id: null, role: "user", content: "hi", created_at: "2026-01-01T00:00:00Z" },
+      { id: "m-2", parent_id: "m-1", role: "assistant", content: "hello", created_at: "2026-01-01T00:00:01Z" },
+    ];
+    const ratings = new Map<string, "positive" | "negative">([["m-2", "positive"]]);
+
+    const messages = turnsToMessages(nodes, "m-2", ratings);
+    expect(messages.map((message) => message.rating)).toEqual([undefined, "positive"]);
+  });
+
+  it("leaves every reply unrated when nothing was stored", () => {
+    const nodes = [
+      { id: "m-1", parent_id: null, role: "user", content: "hi", created_at: "2026-01-01T00:00:00Z" },
+      { id: "m-2", parent_id: "m-1", role: "assistant", content: "hello", created_at: "2026-01-01T00:00:01Z" },
+    ];
+    const messages = turnsToMessages(nodes, "m-2");
+    expect(messages.every((message) => message.rating === undefined)).toBe(true);
   });
 });
 

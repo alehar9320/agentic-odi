@@ -2,6 +2,7 @@ import type {
   Alternative,
   AlternativeLink,
   Conversation,
+  MessageFeedback,
   ConversationTurn,
   Evidence,
   Job,
@@ -127,6 +128,9 @@ export interface InterviewDraft {
   updatedAt: string;
 }
 
+/** One verdict on one reply, as it sits in the store. */
+export type StoredFeedback = MessageFeedback;
+
 export type OutboxKind = "create" | "update" | "delete";
 export type OutboxEntity = "job" | "step" | "outcome" | "evidence";
 export type OutboxState =
@@ -181,6 +185,8 @@ export interface WorkspaceSnapshot {
   turns: StoredTurn[];
   /** Accepted score snapshots, oldest first. Optional so older exports import. */
   score_snapshots?: StoredScoreSnapshot[];
+  /** One verdict per reply. Optional so an export written before #414 imports. */
+  feedback?: StoredFeedback[];
   /** Alternatives and their adequacy links. Optional so older exports import. */
   alternatives?: StoredAlternative[];
   alternative_links?: StoredAlternativeLink[];
@@ -198,6 +204,7 @@ const REQUIRED_SNAPSHOT_ARRAYS = [
 const OPTIONAL_SNAPSHOT_ARRAYS = [
   "evidence",
   "score_snapshots",
+  "feedback",
   "alternatives",
   "alternative_links",
 ] as const;
@@ -219,7 +226,7 @@ function isSnapshotRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Fail loudly unless ``snapshot`` has the shape `restore` consumes: every
- * required collection present as an array (evidence, score_snapshots,
+ * required collection present as an array (evidence, score_snapshots, feedback,
  * alternatives, and alternative_links may be absent for historical exports,
  * but when present must be arrays), every record an object carrying its
  * keyPath id (numeric ids allowed only for turns, whose IndexedDB key is
@@ -393,6 +400,9 @@ export interface LocalStore {
   getInterviewDraft(id: string): Promise<InterviewDraft | undefined>;
   putInterviewDraft(draft: InterviewDraft): Promise<void>;
   deleteInterviewDraft(id: string): Promise<void>;
+  listFeedback(): Promise<StoredFeedback[]>;
+  putFeedback(feedback: StoredFeedback): Promise<void>;
+  deleteFeedback(id: string): Promise<void>;
   /** Serialize every stored workspace record for export. */
   snapshot(): Promise<WorkspaceSnapshot>;
   /** Replace every stored workspace record with the imported snapshot. */

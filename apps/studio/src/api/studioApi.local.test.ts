@@ -27,6 +27,8 @@ import {
   isTransportFailure,
   linkAlternative,
   listConversations,
+  listFeedback,
+  recordFeedback,
   promoteEvidence,
   renameConversation,
   saveBrief,
@@ -56,8 +58,17 @@ const bff = {
     renameConversation: vi.fn(),
     deleteConversation: vi.fn(),
     clearMemory: vi.fn(async () => ({ ok: true })),
+    listFeedback: vi.fn(),
+    recordFeedback: vi.fn(),
+    feedbackSummary: vi.fn(),
   },
-  store: { getPreference: vi.fn(), setPreference: vi.fn() },
+  store: {
+    getPreference: vi.fn(),
+    setPreference: vi.fn(),
+    listFeedback: vi.fn(),
+    putFeedback: vi.fn(),
+    deleteFeedback: vi.fn(),
+  },
   chat: { stream: vi.fn() },
   createJob: vi.fn(),
   addStep: vi.fn(),
@@ -133,8 +144,14 @@ beforeEach(() => {
   vi.mocked(bff.memory.listConversations).mockReset();
   vi.mocked(bff.memory.renameConversation).mockReset();
   vi.mocked(bff.memory.deleteConversation).mockReset();
+  vi.mocked(bff.memory.listFeedback).mockReset();
+  vi.mocked(bff.memory.recordFeedback).mockReset();
+  vi.mocked(bff.memory.feedbackSummary).mockReset();
   vi.mocked(bff.store.getPreference).mockReset();
   vi.mocked(bff.store.setPreference).mockReset();
+  vi.mocked(bff.store.listFeedback).mockReset();
+  vi.mocked(bff.store.putFeedback).mockReset();
+  vi.mocked(bff.store.deleteFeedback).mockReset();
   vi.mocked(bff.chat.stream).mockReset();
   vi.mocked(bff.createJob).mockReset();
   vi.mocked(bff.addStep).mockReset();
@@ -1039,5 +1056,69 @@ describe("alternatives local fallback", () => {
       addAlternative({ job_id: "j-1", name: "", kind: "manual" }, "http://mcp"),
     ).rejects.toThrow();
     expect(bff.alternatives.add).not.toHaveBeenCalled();
+  });
+});
+
+describe("feedback mirror and reconciliation", () => {
+  const saved = {
+    id: "server-1",
+    conversation_id: "c-1",
+    message_id: "m-1",
+    type: "positive" as const,
+    comment: null,
+    created_at: "2026-01-02T00:00:00Z",
+  };
+  const local = {
+    ...saved,
+    id: "feedback-m-1",
+    type: "negative" as const,
+    created_at: "2026-01-01T00:00:00Z",
+  };
+
+  it("mirrors a sidecar verdict locally so a reload can restore it", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ feedback: saved }));
+    vi.mocked(bff.store.listFeedback).mockResolvedValueOnce([]);
+
+    await expect(
+      recordFeedback({
+        conversation_id: "c-1",
+        message_id: "m-1",
+        type: "positive",
+      }),
+    ).resolves.toEqual(saved);
+    expect(bff.store.putFeedback).toHaveBeenCalledWith({ ...saved, id: "feedback-m-1" });
+  });
+
+  it("replays a browser-only verdict to the sidecar when it returns", async () => {
+    const replayed = { ...saved, conversation_id: "c-1", message_id: "m-1", type: "negative" as const };
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({ feedback: [] }))
+      .mockResolvedValueOnce(jsonResponse({ feedback: replayed }));
+    vi.mocked(bff.memory.listFeedback).mockResolvedValueOnce([local]);
+    vi.mocked(bff.store.listFeedback).mockResolvedValueOnce([local]);
+
+    await expect(listFeedback("c-1")).resolves.toEqual([replayed]);
+    expect(fetch).toHaveBeenLastCalledWith(
+      expect.stringContaining("/api/feedback"),
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(bff.store.putFeedback).toHaveBeenCalledWith({ ...replayed, id: "feedback-m-1" });
+  });
+
+  it("mirrors a sidecar verdict during a list and keeps one local row", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ feedback: [saved] }));
+    vi.mocked(bff.memory.listFeedback).mockResolvedValueOnce([]);
+    vi.mocked(bff.store.listFeedback).mockResolvedValueOnce([]);
+
+    await expect(listFeedback("c-1")).resolves.toEqual([saved]);
+    expect(bff.store.putFeedback).toHaveBeenCalledWith({ ...saved, id: "feedback-m-1" });
+  });
+
+  it("returns the browser-only verdict when the sidecar is unreachable", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(offlineResponse());
+    vi.mocked(bff.memory.listFeedback).mockResolvedValueOnce([local]);
+
+    await expect(listFeedback("c-1")).resolves.toEqual([local]);
+    expect(bff.store.putFeedback).not.toHaveBeenCalled();
   });
 });

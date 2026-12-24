@@ -15,6 +15,7 @@ import {
   type StoredAlternativeLink,
   type StoredConversation,
   type StoredEvidence,
+  type StoredFeedback,
   type StoredJob,
   type StoredOutcome,
   type StoredScoreSnapshot,
@@ -37,6 +38,7 @@ export class MemoryLocalStore implements LocalStore {
   private readonly evidence = new Map<string, StoredEvidence>();
   private readonly observations = new Map<string, Observation>();
   private readonly conversations = new Map<string, StoredConversation>();
+  private readonly feedback = new Map<string, StoredFeedback>();
   private readonly turns: StoredTurn[] = [];
   private readonly drafts = new Map<string, InterviewDraft>();
   private readonly outbox = new Map<string, OutboxRecord>();
@@ -502,7 +504,24 @@ export class MemoryLocalStore implements LocalStore {
     return this.write(async () => {
       this.conversations.delete(id);
       await this.clearTurns(id);
+      for (const entry of [...this.feedback.values()]) {
+        if (entry.conversation_id === id) {
+          this.feedback.delete(entry.id);
+        }
+      }
     });
+  }
+
+  async listFeedback(): Promise<StoredFeedback[]> {
+    return [...this.feedback.values()];
+  }
+
+  async putFeedback(entry: StoredFeedback): Promise<void> {
+    this.feedback.set(entry.id, entry);
+  }
+
+  async deleteFeedback(id: string): Promise<void> {
+    this.feedback.delete(id);
   }
 
   async snapshot(): Promise<WorkspaceSnapshot> {
@@ -524,6 +543,7 @@ export class MemoryLocalStore implements LocalStore {
       score_snapshots: [...this.scoreSnapshots.values()].sort(
         (left, right) => left.seq - right.seq,
       ),
+      feedback: [...this.feedback.values()],
       alternatives: [...this.alternatives.values()].sort(bySeq),
       alternative_links: [...this.alternativeLinks.values()].sort(bySeq),
     };
@@ -550,6 +570,9 @@ export class MemoryLocalStore implements LocalStore {
       const turns = [...snapshot.turns];
       const scoreSnapshots = new Map(
         (snapshot.score_snapshots ?? []).map((scoreSnapshot) => [scoreSnapshot.id, scoreSnapshot]),
+      );
+      const feedback = new Map(
+        (snapshot.feedback ?? []).map((entry) => [entry.id, entry]),
       );
       const alternatives = new Map(
         (snapshot.alternatives ?? []).map((alternative) => [alternative.id, alternative]),
@@ -589,6 +612,8 @@ export class MemoryLocalStore implements LocalStore {
       this.turns.push(...turns);
       this.scoreSnapshots.clear();
       for (const [id, scoreSnapshot] of scoreSnapshots) this.scoreSnapshots.set(id, scoreSnapshot);
+      this.feedback.clear();
+      for (const [id, entry] of feedback) this.feedback.set(id, entry);
       this.alternatives.clear();
       for (const [id, alternative] of alternatives) this.alternatives.set(id, alternative);
       this.alternativeLinks.clear();
@@ -665,6 +690,7 @@ export class MemoryLocalStore implements LocalStore {
       this.conversations.clear();
       this.turns.length = 0;
       this.drafts.clear();
+      this.feedback.clear();
       this.outbox.clear();
       this.lease = null;
       this.preferences.clear();

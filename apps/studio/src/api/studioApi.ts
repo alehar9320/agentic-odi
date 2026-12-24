@@ -55,6 +55,8 @@ import type {
   Thesis,
   V2MOM,
   Study,
+  FeedbackSummary,
+  MessageFeedback,
   StudyUsageReport,
   Theme,
 } from "../types";
@@ -1651,6 +1653,129 @@ export async function resolveApproval(
         { approved, reason },
       ),
     async (bff) => bff.chat.resolveApproval(approvalId, approved, reason),
+  );
+}
+
+function isNewerFeedback(candidate: MessageFeedback, current: MessageFeedback): boolean {
+  const candidateTime = Date.parse(candidate.created_at);
+  const currentTime = Date.parse(current.created_at);
+  if (Number.isFinite(candidateTime) && Number.isFinite(currentTime)) {
+    return candidateTime > currentTime;
+  }
+  return candidate.created_at > current.created_at;
+}
+
+/** Keep one browser mirror row per reply so an outage never loses a verdict. */
+async function mirrorFeedbackLocally(feedback: MessageFeedback): Promise<void> {
+  try {
+    const bff = await getStudioBff();
+    const rows = (await bff.store.listFeedback()).filter(
+      (row) => row.message_id === feedback.message_id,
+    );
+    const id = rows[0]?.id ?? `feedback-${feedback.message_id}`;
+    for (const duplicate of rows.slice(1)) {
+      await bff.store.deleteFeedback(duplicate.id);
+    }
+    await bff.store.putFeedback({ ...feedback, id });
+  } catch (error) {
+    recordStudioError(asStudioError(error), "/api/feedback");
+  }
+}
+
+function writeFeedbackToSidecar(feedback: MessageFeedback): Promise<MessageFeedback> {
+  return postJson<{ feedback: MessageFeedback }>("/api/feedback", {
+    conversation_id: feedback.conversation_id,
+    message_id: feedback.message_id,
+    type: feedback.type,
+    comment: feedback.comment,
+  }).then((body) => body.feedback);
+}
+
+/** Store one verdict on one reply. A later verdict on the same reply replaces it. */
+export async function recordFeedback(payload: {
+  conversation_id: string;
+  message_id: string;
+  type: "positive" | "negative";
+  comment?: string | null;
+}): Promise<MessageFeedback> {
+  return withLocal(
+    () =>
+      postJson<{ feedback: MessageFeedback }>("/api/feedback", payload).then(async (body) => {
+        await mirrorFeedbackLocally(body.feedback);
+        return body.feedback;
+      }),
+    async (bff) => bff.memory.recordFeedback(payload),
+  );
+}
+
+/**
+ * The stored verdicts for one conversation, newest first. A sidecar answer is
+ * mirrored locally; a browser-only verdict is replayed to a returning sidecar.
+ */
+export async function listFeedback(conversationId: string): Promise<MessageFeedback[]> {
+  let sidecarRows: MessageFeedback[] | null = null;
+  try {
+    sidecarRows = await getJson<{ feedback: MessageFeedback[] }>(
+      `/api/conversations/${encodeURIComponent(conversationId)}/feedback`,
+    ).then((body) => body.feedback);
+  } catch (error) {
+    if (!isTransportFailure(error)) {
+      throw error;
+    }
+  }
+  let localRows: MessageFeedback[] = [];
+  let localError: unknown;
+  try {
+    const bff = await getStudioBff();
+    localRows = await bff.memory.listFeedback(conversationId);
+  } catch (error) {
+    localError = error;
+    recordStudioError(asStudioError(error), "/api/feedback");
+  }
+  if (sidecarRows === null) {
+    if (localError) {
+      throw localError;
+    }
+    return localRows;
+  }
+  const merged = new Map<string, MessageFeedback>();
+  for (const row of sidecarRows) {
+    merged.set(row.message_id, row);
+  }
+  const localByMessage = new Map<string, MessageFeedback>();
+  for (const row of localRows) {
+    const existing = localByMessage.get(row.message_id);
+    if (!existing || isNewerFeedback(row, existing)) {
+      localByMessage.set(row.message_id, row);
+    }
+  }
+  for (const row of localByMessage.values()) {
+    const sidecarRow = merged.get(row.message_id);
+    if (!sidecarRow || isNewerFeedback(row, sidecarRow)) {
+      try {
+        merged.set(row.message_id, await writeFeedbackToSidecar(row));
+      } catch (error) {
+        if (!isTransportFailure(error)) {
+          throw error;
+        }
+        merged.set(row.message_id, row);
+      }
+    }
+  }
+  const rows = [...merged.values()];
+  await Promise.all(rows.map((row) => mirrorFeedbackLocally(row)));
+  return rows.sort((left, right) => {
+    if (isNewerFeedback(left, right)) return -1;
+    if (isNewerFeedback(right, left)) return 1;
+    return 0;
+  });
+}
+
+/** Counts by verdict for the current month, computed from stored rows only. */
+export async function fetchFeedbackSummary(): Promise<FeedbackSummary> {
+  return withLocal(
+    () => getJson<FeedbackSummary>("/api/feedback/summary"),
+    async (bff) => bff.memory.feedbackSummary(),
   );
 }
 
