@@ -123,6 +123,26 @@ def test_secret_remote_header_becomes_an_env_placeholder() -> None:
     assert "Bearer " not in listing.headers["Authorization"]
 
 
+def test_remote_url_env_references_are_declared_in_listing_env_vars() -> None:
+    record = {
+        "server": {
+            "name": "com.acme/keyed",
+            "description": "Keyed by URL.",
+            "version": "0.1.0",
+            "remotes": [
+                {
+                    "type": "streamable-http",
+                    "url": "https://mcp.acme.example/mcp?apiKey=${ACME_API_KEY}",
+                }
+            ],
+        }
+    }
+    listing = listing_from_registry_record(record)
+
+    assert listing is not None
+    assert "ACME_API_KEY" in listing.env_vars
+
+
 def test_record_without_a_name_is_skipped() -> None:
     assert listing_from_registry_record({"server": {"description": "nameless"}}) is None
 

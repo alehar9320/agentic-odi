@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { BffError } from "./errors";
 import { StudioBff } from "./index";
 import { MemoryLocalStore } from "./store/memoryStore";
 
@@ -117,27 +118,77 @@ describe("StudioBff workspace export/import", () => {
     expect(snapshot.jobs).toEqual([]);
     expect(snapshot.steps).toEqual([]);
     expect(snapshot.outcomes).toEqual([]);
+    expect(snapshot.evidence).toEqual([]);
     expect(snapshot.observations).toEqual([]);
     expect(snapshot.conversations).toEqual([]);
     expect(snapshot.turns).toEqual([]);
+    expect(snapshot.alternatives).toEqual([]);
+    expect(snapshot.alternative_links).toEqual([]);
   });
 
-  it("round-trips canvas data through export and import", async () => {
+  it("round-trips canvas data and alternatives through export and import", async () => {
     const bff = makeBff();
     const job = await bff.data.createJob({ name: "Job A" });
     await bff.data.createJob({ name: "Job B" });
     await bff.data.addStep({ job_id: job.id, name: "Step", order: 0 });
+    const outcome = await bff.data.addOutcome({
+      job_id: job.id,
+      statement: "Minimize the time to rotate deployment secrets",
+      importance: 8,
+      satisfaction: 3,
+    });
+    const alternative = await bff.alternatives.add({
+      job_id: job.id,
+      name: "Renewal spreadsheet",
+      kind: "manual",
+      notes: "Rebuilt every week",
+      source_kind: "customer",
+    });
+    await bff.alternatives.link(outcome.id!, {
+      alternative_id: alternative.id!,
+      adequacy: 3,
+      usage_n: 5,
+      note: "Painful but familiar",
+    });
 
     const json = await bff.exportWorkspace();
     const snapshot = JSON.parse(json);
     expect(snapshot.jobs).toHaveLength(2);
     expect(snapshot.steps).toHaveLength(1);
+    expect(snapshot.alternatives).toHaveLength(1);
+    expect(snapshot.alternative_links).toHaveLength(1);
 
     const fresh = makeBff();
     await fresh.importWorkspace(json);
     const canvas = await fresh.data.fetchCanvas();
     expect(canvas.jobs.map((j) => j.name).sort()).toEqual(["Job A", "Job B"]);
     expect(canvas.steps).toHaveLength(1);
+    expect(await fresh.alternatives.list(job.id)).toMatchObject([
+      { name: "Renewal spreadsheet", kind: "manual", source_kind: "customer" },
+    ]);
+    expect(await fresh.alternatives.existingSolution(outcome.id!)).toBe("yes");
+    expect(await fresh.alternatives.outcomeAlternatives(outcome.id!)).toMatchObject([
+      {
+        alternative: { name: "Renewal spreadsheet" },
+        link: { adequacy: 3, usage_n: 5, note: "Painful but familiar" },
+      },
+    ]);
+  });
+
+  it("imports a legacy v1 snapshot that has no alternatives fields", async () => {
+    const bff = makeBff();
+    await bff.importWorkspace(
+      JSON.stringify({
+        version: 1,
+        jobs: [],
+        steps: [],
+        outcomes: [],
+        observations: [],
+        conversations: [],
+        turns: [],
+      }),
+    );
+    expect(await bff.alternatives.list()).toEqual([]);
   });
 
   it("rejects invalid JSON on import", async () => {
@@ -150,6 +201,115 @@ describe("StudioBff workspace export/import", () => {
     await expect(
       bff.importWorkspace(JSON.stringify({ version: 2 })),
     ).rejects.toThrow();
+  });
+
+  it("rejects a malformed snapshot without touching the workspace", async () => {
+    const bff = makeBff();
+    const job = await bff.data.createJob({ name: "Keep me" });
+
+    let error: unknown;
+    try {
+      await bff.importWorkspace('{"version":1}');
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(BffError);
+    expect((error as BffError).message).toBe(
+      "The workspace file is not a valid version 1 workspace snapshot: jobs must be an array",
+    );
+    expect((error as BffError).studioError).toMatchObject({
+      code: "validation",
+      suggestion: "Export the workspace again and try importing the file unchanged.",
+    });
+
+    const canvas = await bff.data.fetchCanvas();
+    expect(canvas.jobs.map((j) => j.id)).toEqual([job.id]);
+  });
+
+  it("rejects a snapshot whose record has no id, workspace untouched", async () => {
+    const bff = makeBff();
+    const job = await bff.data.createJob({ name: "Keep me" });
+    const good = JSON.parse(await bff.exportWorkspace());
+    delete good.jobs[0].id;
+
+    await expect(bff.importWorkspace(JSON.stringify(good))).rejects.toThrow(/snapshot/i);
+
+    const canvas = await bff.data.fetchCanvas();
+    expect(canvas.jobs.map((j) => j.id)).toEqual([job.id]);
+  });
+
+  it("imports an older export without evidence, and rejects a non-array evidence field", async () => {
+    const bff = makeBff();
+    const job = await bff.data.createJob({ name: "Older export" });
+    const older = JSON.parse(await bff.exportWorkspace());
+    delete older.evidence;
+
+    const fresh = makeBff();
+    await fresh.importWorkspace(JSON.stringify(older));
+    const canvas = await fresh.data.fetchCanvas();
+    expect(canvas.jobs.map((j) => j.id)).toEqual([job.id]);
+
+    older.evidence = { not: "an array" };
+    await expect(fresh.importWorkspace(JSON.stringify(older))).rejects.toThrow(
+      /evidence must be an array/i,
+    );
+    expect((await fresh.store.listJobs()).map((j) => j.id)).toEqual([job.id]);
+  });
+
+  it("rejects malformed alternatives or alternative_links without wiping the workspace", async () => {
+    const bff = makeBff();
+    const job = await bff.data.createJob({ name: "Keep me" });
+    const outcome = await bff.data.addOutcome({
+      job_id: job.id,
+      statement: "Minimize errors",
+      importance: 8,
+      satisfaction: 3,
+    });
+    const alternative = await bff.alternatives.add({
+      job_id: job.id,
+      name: "Manual checklist",
+      kind: "manual",
+      source_kind: "customer",
+    });
+    await bff.alternatives.link(outcome.id!, {
+      alternative_id: alternative.id!,
+      adequacy: 3,
+    });
+
+    const base = JSON.parse(await bff.exportWorkspace());
+
+    const nonArrayAlternatives = { ...base, alternatives: "bad" };
+    await expect(bff.importWorkspace(JSON.stringify(nonArrayAlternatives))).rejects.toThrow(
+      /alternatives must be an array/i,
+    );
+
+    const missingAltId = {
+      ...base,
+      alternatives: [{ ...base.alternatives[0], id: "" }],
+    };
+    await expect(bff.importWorkspace(JSON.stringify(missingAltId))).rejects.toThrow(
+      /alternatives record must carry a string id/i,
+    );
+
+    const missingLinkKey = {
+      ...base,
+      alternative_links: [{ ...base.alternative_links[0], alternative_id: "" }],
+    };
+    await expect(bff.importWorkspace(JSON.stringify(missingLinkKey))).rejects.toThrow(
+      /alternative_links record must carry string outcome_id and alternative_id/i,
+    );
+
+    const badLinkSeq = {
+      ...base,
+      alternative_links: [{ ...base.alternative_links[0], seq: "not-a-number" }],
+    };
+    await expect(bff.importWorkspace(JSON.stringify(badLinkSeq))).rejects.toThrow(
+      /alternative_links record must carry a numeric seq/i,
+    );
+
+    expect((await bff.store.listJobs()).map((j) => j.id)).toEqual([job.id]);
+    expect((await bff.alternatives.list(job.id)).map((a) => a.id)).toEqual([alternative.id]);
+    expect(await bff.alternatives.outcomeAlternatives(outcome.id!)).toHaveLength(1);
   });
 
   it("importFromSidecar returns false when local already has data", async () => {

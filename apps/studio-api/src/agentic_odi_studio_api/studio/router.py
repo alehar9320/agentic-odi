@@ -49,6 +49,7 @@ from agentic_odi_core import (
     ServiceImportTarget,
     Step,
     StepNotFoundError,
+    StoreCorrupt,
     StudyNotFoundError,
     Theme,
     ToolName,
@@ -67,7 +68,7 @@ from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.funnel import count_reset, read_counts
 from agentic_odi_core.models import V2MOM as CoreV2MOM
 from agentic_odi_core.recovery import snapshot_database
-from agentic_odi_core.remote import StudioError, StudioErrorCode
+from agentic_odi_core.remote import StudioError, StudioErrorCode, error_envelope
 from agentic_odi_core.services import ObservationNotFoundError as CoreObservationNotFound
 from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
@@ -81,7 +82,15 @@ from agentic_odi_studio_api.studio.approvals import (
     ApprovalRegistry,
 )
 from agentic_odi_studio_api.studio.changelog import get_changelog
-from agentic_odi_studio_api.studio.chat import stream_chat
+from agentic_odi_studio_api.studio.chat import (
+    cancel_turn_stream,
+    drain_turn,
+    get_turn_stream,
+    not_resumable_frame,
+    parse_last_event_seq,
+    start_turn_stream,
+    stream_chat,
+)
 from agentic_odi_studio_api.studio.connectors import ConnectorService
 from agentic_odi_studio_api.studio.errors import (
     StudioHTTPError,
@@ -124,6 +133,7 @@ from agentic_odi_studio_api.studio.schemas import (
     CapabilitiesResponse,
     CapabilityItem,
     ChatRequest,
+    ChatStreamCancelResponse,
     ChooseStrategyRequest,
     ClaimOut,
     ConnectorListItem,
@@ -135,6 +145,7 @@ from agentic_odi_studio_api.studio.schemas import (
     ConversationTreeResponse,
     CreateJobRequest,
     DecideCandidateRequest,
+    EvidenceUpdateResponse,
     ImportInterviewRequest,
     ImportInterviewResponse,
     LatestConversationResponse,
@@ -187,6 +198,7 @@ from agentic_odi_studio_api.studio.schemas import (
     TurnNode,
     UpdateConversationRequest,
     UpdateCustomerOutcomeRequest,
+    UpdateEvidenceRequest,
     UpdateJobRequest,
     UpdateOutcomeRequest,
     UpdateStepRequest,
@@ -258,6 +270,15 @@ def _outcome_field(message: str) -> str | None:
 
 def _as_http_error(exc: Exception) -> StudioHTTPError:
     """Translate domain errors into typed HTTP responses without leaking 500s."""
+    if isinstance(exc, StoreCorrupt):
+        envelope = error_envelope(exc)
+        return StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.STORE_CORRUPT,
+                message=envelope["message"],
+                suggestion=envelope["suggestion"],
+            )
+        )
     if isinstance(exc, ValidationError):
         return StudioHTTPError(
             StudioError(code=StudioErrorCode.VALIDATION, message=_first_validation_error(exc)),
@@ -3455,18 +3476,52 @@ async def post_chat(request: Request, body: ChatRequest) -> StreamingResponse:
     # The browser no longer holds the model key, so an empty one is filled from
     # the sidecar's write-only store before the turn is streamed.
     body = body.model_copy(update={"api_key": _with_stored_key(body.api_key, body.base_url)})
+    frames = stream_chat(
+        body,
+        service=request.app.state.connectors,
+        memory=request.app.state.memory,
+        request_id=request_id,
+        approvals=request.app.state.approvals,
+        local_service=request.app.state.service,
+    )
+    # With an assistant id the turn also lands in a resumable buffer (#344):
+    # a dropped socket can replay what it missed instead of losing the turn.
+    # Without one there is nothing to address a reconnect by, so stream direct.
+    stream = (
+        drain_turn(start_turn_stream(body.assistant_id, frames), after_seq=0)
+        if body.assistant_id
+        else frames
+    )
     return StreamingResponse(
-        stream_chat(
-            body,
-            service=request.app.state.connectors,
-            memory=request.app.state.memory,
-            request_id=request_id,
-            approvals=request.app.state.approvals,
-            local_service=request.app.state.service,
-        ),
+        stream,
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/chat/streams/{assistant_id}")
+async def get_chat_stream(assistant_id: str, request: Request) -> StreamingResponse:
+    """Replay a turn's missed frames, then tail it to its terminal frame."""
+    buffer = get_turn_stream(assistant_id)
+    if buffer is None:
+        return StreamingResponse(
+            iter([not_resumable_frame(request_id_for(request))]),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    after = parse_last_event_seq(request.headers.get("last-event-id"), assistant_id)
+    return StreamingResponse(
+        drain_turn(buffer, after_seq=after),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/chat/streams/{assistant_id}/cancel", response_model=ChatStreamCancelResponse)
+async def cancel_chat_stream(assistant_id: str) -> ChatStreamCancelResponse:
+    """Cancel a running turn when the user deliberately chooses Stop."""
+    cancelled = await cancel_turn_stream(assistant_id)
+    return ChatStreamCancelResponse(ok=True, assistant_id=assistant_id, cancelled=cancelled)
 
 
 @router.get("/capabilities", response_model=CapabilitiesResponse)
@@ -3718,6 +3773,35 @@ async def post_evidence(body: AddEvidenceRequest, request: Request) -> dict:
     except Exception as exc:  # noqa: BLE001
         raise _as_http_error(exc) from exc
     return {"ok": True, "result": evidence.model_dump(mode="json")}
+
+
+@router.patch("/evidence/{evidence_id}", response_model=EvidenceUpdateResponse)
+async def patch_evidence(
+    evidence_id: str, body: UpdateEvidenceRequest, request: Request
+) -> EvidenceUpdateResponse:
+    """Update an evidence record's links (e.g. ``outcome_id`` after offline promotion)."""
+    if _uses_mcp(request):
+        _refuse_write_without_sidecar("evidence link")
+    updates = body.model_dump(exclude_unset=True, exclude={"mcp_url"})
+    service = _service(request)
+    existing = service.get_evidence(evidence_id)
+    if existing is None:
+        raise _as_http_error(EvidenceNotFoundError(evidence_id))
+    if not updates:
+        return EvidenceUpdateResponse(ok=True, result=existing)
+    if "job_id" in updates and updates["job_id"] is not None:
+        if service.get_job(updates["job_id"]) is None:
+            raise _as_http_error(JobNotFoundError(updates["job_id"]))
+    if "step_id" in updates and updates["step_id"] is not None:
+        if service.get_step(updates["step_id"]) is None:
+            raise _as_http_error(StepNotFoundError(updates["step_id"]))
+    if "outcome_id" in updates and updates["outcome_id"] is not None:
+        if service.get_outcome(updates["outcome_id"]) is None:
+            raise _as_http_error(OutcomeNotFoundError(updates["outcome_id"]))
+    updated = service.repo.update_evidence(evidence_id, updates)
+    if updated is None:
+        raise _as_http_error(EvidenceNotFoundError(evidence_id))
+    return EvidenceUpdateResponse(ok=True, result=updated)
 
 
 @router.delete("/evidence/{evidence_id}")

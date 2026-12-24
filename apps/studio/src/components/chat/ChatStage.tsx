@@ -19,6 +19,7 @@ import {
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
 import {
+  isStarterRecordId,
   planSampleRemoval,
   removeSampleRecords,
   starterRecordsIn,
@@ -359,7 +360,13 @@ export function ChatStage({
       }
     }
     // Clear the starter-reference marker so the strip no longer shows.
-    saveBrief({ ...brief, starter_reference: undefined });
+    // Drop any starter REF-*-JOB id so the next intro creates a real job
+    // instead of trying to update a removed starter record.
+    saveBrief({
+      ...brief,
+      starter_reference: undefined,
+      ...(brief.job_id && isStarterRecordId(brief.job_id) ? { job_id: undefined } : {}),
+    });
     openSetup();
   };
 

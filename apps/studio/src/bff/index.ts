@@ -3,9 +3,10 @@ import { newId, nowIso } from "./id";
 import type { CanvasData, ChangelogData, Evidence, Job, Observation, Outcome, Step } from "../types";
 import type { LocalStore, OutboxEntity, OutboxKind, OutboxRecord } from "./store/types";
 import { authHeaders } from "../api/studioApi";
-import type { WorkspaceSnapshot } from "./store/types";
+import { assertWorkspaceSnapshotShape, type WorkspaceSnapshot } from "./store/types";
 import { openLocalStore } from "./store/openStore";
 import { LocalDataService } from "./data/localDataService";
+import { LocalAlternativesService } from "./data/localAlternativesService";
 import { LocalMemoryService } from "./memory/localMemoryService";
 import { ChatOrchestrator } from "./chat/orchestrator";
 import { CapabilityRegistry, capabilityRegistry } from "./capabilities/registry";
@@ -23,6 +24,7 @@ interface QueuedWriteInput {
 export class StudioBff {
   readonly store: LocalStore;
   readonly data: LocalDataService;
+  readonly alternatives: LocalAlternativesService;
   readonly memory: LocalMemoryService;
   readonly chat: ChatOrchestrator;
   readonly capabilities: CapabilityRegistry;
@@ -30,6 +32,7 @@ export class StudioBff {
   constructor(store: LocalStore) {
     this.store = store;
     this.data = new LocalDataService(store);
+    this.alternatives = new LocalAlternativesService(store);
     this.memory = new LocalMemoryService(store);
     this.chat = new ChatOrchestrator(store, this.data, this.memory);
     this.capabilities = capabilityRegistry;
@@ -330,6 +333,19 @@ export class StudioBff {
       throw new BffError(
         "validation",
         `Unsupported workspace version ${snapshot?.version}.`,
+        { suggestion: "Export the workspace again and try importing the file unchanged." },
+      );
+    }
+    try {
+      assertWorkspaceSnapshotShape(snapshot);
+    } catch (err) {
+      throw new BffError(
+        "validation",
+        `The workspace file is not a valid version 1 workspace snapshot: ${
+          err instanceof Error
+            ? err.message.replace(/^workspace snapshot: /, "")
+            : String(err)
+        }`,
         { suggestion: "Export the workspace again and try importing the file unchanged." },
       );
     }
