@@ -497,8 +497,8 @@ the thread renders it as a card showing the statement, the proposed numbers as
 with a reason, which posts to `POST /api/score-plans/{id}`. Only a resolved plan
 lets the write through: the sidecar refuses a scored `add_outcome` that has no
 resolved plan for that statement and job, streaming the refusal as a
-`score_gate` event, and it writes the plan's basis as the `claim_check`,
-ignoring any the model supplied. A scored `update_outcome` is refused too,
+`score_gate` event and a three-question fallback plan if no plan is open, and it
+writes the plan's basis as the `claim_check`, ignoring any the model supplied. A scored `update_outcome` is refused too,
 because it cannot carry a basis; score changes to an existing outcome are
 outside this flow. A plan expires after 24 hours, after which the person is
 asked again rather than a stale answer being reused. By-hand `POST /api/outcomes`,

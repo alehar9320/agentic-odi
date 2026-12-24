@@ -367,9 +367,9 @@ questions, one about the workaround and what it costs) and streams it; the SPA
 renders the open plan as a card in the thread, and the person answers or skips
 with a reason at `POST /api/score-plans/{id}`. Only then may `add_outcome`
 carry an `importance` or `satisfaction`: the tool loop reads one resolved plan
-snapshot for that statement and job, refuses a scored write without one, and
-attaches the plan's basis as the `claim_check`, discarding any the model
-supplied. A scored `update_outcome` is refused too, since it cannot carry a
+snapshot for that statement and job, refuses a scored write without one (and
+opens a three-question fallback plan card when none is open), and attaches the
+plan's basis as the `claim_check`, discarding any the model supplied. A scored `update_outcome` is refused too, since it cannot carry a
 basis. A plan expires after 24 hours, after which the person is asked again.
 
 The browser assistant enforces the same gate with no sidecar. Which tools need

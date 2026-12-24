@@ -1236,6 +1236,23 @@ class StudioMemory:
             )
         return plan
 
+    def open_score_plan_for(
+        self, conversation_id: str, statement: str, job_id: str | None = None
+    ) -> ScorePlan | None:
+        """The live open plan for this statement and job, if one is waiting."""
+        statement_hash = _statement_hash(statement)
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM score_plans WHERE conversation_id = ? AND statement_hash = ? "
+                "AND status = 'open' ORDER BY updated_at DESC",
+                (conversation_id, statement_hash),
+            ).fetchall()
+        for row in rows:
+            plan = self._score_plan_from_row(row)
+            if plan.job_id == job_id and not plan.is_expired():
+                return plan
+        return None
+
     def get_score_plan(self, plan_id: str) -> ScorePlan | None:
         with self._lock:
             row = self._connection.execute(

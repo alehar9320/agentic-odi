@@ -376,3 +376,12 @@ def test_the_answers_are_readable_for_the_next_turn(memory: StudioMemory) -> Non
     assert [entry.answers for entry in recent] == [
         ["analysts", "a spreadsheet", "two hours a week"]
     ]
+
+
+def test_open_plan_lookup_is_scoped_to_the_statement_and_job(memory: StudioMemory) -> None:
+    conversation_id = _conversation(memory)
+    plan = memory.open_score_plan(conversation_id, STATEMENT, QUESTIONS, job_id="JOB-1")
+
+    found = memory.open_score_plan_for(conversation_id, STATEMENT, "JOB-1")
+    assert found is not None and found.id == plan.id
+    assert memory.open_score_plan_for(conversation_id, STATEMENT, "JOB-2") is None

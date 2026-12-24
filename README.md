@@ -331,8 +331,9 @@ customer does today and what that costs — and the person answers, or skips wit
 a reason, on the card in the thread before the number is recorded. The questions
 travel with the score as its `claim_check`, so a number never arrives without
 the basis behind it. The sidecar refuses a scored `add_outcome` without a
-resolved plan, and a scored `update_outcome` because it cannot carry a plan's
-basis. By-hand `POST /api/outcomes`, the CLI, and direct MCP use stay ungated.
+resolved plan, opening a three-question fallback plan if the agent skipped
+`prepare_score`, and refuses a scored `update_outcome` because it cannot carry
+a plan's basis. By-hand `POST /api/outcomes`, the CLI, and direct MCP use stay ungated.
 See [The Living Studio →](docs/living-studio.md).
 
 A score says *which outcome* to chase; the job map says *who* is underserved.

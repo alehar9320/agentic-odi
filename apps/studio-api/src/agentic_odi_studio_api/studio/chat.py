@@ -794,7 +794,63 @@ def _resolved_plan_for(
 
 #: The tools whose arguments can carry a score. The gate covers both, or a model
 #: could score by updating an existing outcome instead of filing a new one.
+#: Three questions opened when a scored write is refused before the model asked
+#: any: the person still gets a visible card with an answer and a skip exit.
+FALLBACK_SCORE_QUESTIONS: tuple[str, ...] = (
+    "Who feels this problem most sharply, and when does it bite?",
+    "What workaround do they use today instead?",
+    "What does that workaround cost them in time or money?",
+)
+
+
 SCORED_TOOLS: frozenset[str] = frozenset({"add_outcome", "update_outcome"})
+
+
+def _open_fallback_score_plan(
+    arguments: dict[str, Any],
+    memory: StudioMemory | None,
+    conversation_id: str | None,
+) -> dict[str, Any] | None:
+    """Leave a visible plan when a scored write arrives before any questions.
+
+    A live plan for the statement and job is re-emitted so the card can come
+    back after a reload. Otherwise three fallback questions are opened with the
+    proposed numbers, labelled not recorded until the person answers or skips.
+    Failure here is silent: the gate refusal is the primary result and the
+    model can still call ``prepare_score`` with its own questions.
+    """
+    if memory is None or conversation_id is None:
+        return None
+    statement = arguments.get("statement")
+    job_id = arguments.get("job_id")
+    if not isinstance(statement, str) or not statement.strip():
+        return None
+    if not isinstance(job_id, str) or not job_id.strip():
+        return None
+    clean_job = job_id.strip()
+    existing = memory.open_score_plan_for(conversation_id, statement, clean_job)
+    if existing is not None:
+        return existing.to_dict()
+    try:
+        plan = memory.open_score_plan(
+            conversation_id=conversation_id,
+            statement=statement,
+            questions=list(FALLBACK_SCORE_QUESTIONS),
+            importance=arguments.get("importance"),
+            satisfaction=arguments.get("satisfaction"),
+            job_id=clean_job,
+        )
+    except ValueError:
+        try:
+            plan = memory.open_score_plan(
+                conversation_id=conversation_id,
+                statement=statement,
+                questions=list(FALLBACK_SCORE_QUESTIONS),
+                job_id=clean_job,
+            )
+        except ValueError:
+            return None
+    return plan.to_dict()
 
 
 def _score_gate(
@@ -1670,6 +1726,10 @@ async def _turn_frames(
                         result_str = gate
                         yield frame("tool", {"name": name, "status": "error", "preview": gate})
                         yield frame("score_gate", {"name": name, "reason": gate})
+                        if name == "add_outcome":
+                            fallback = _open_fallback_score_plan(arguments, memory, conversation_id)
+                            if fallback is not None:
+                                yield frame("score_plan", fallback)
                     else:
                         yield frame("tool", {"name": name, "status": "start"})
                         if name == RENDER_UI_TOOL:

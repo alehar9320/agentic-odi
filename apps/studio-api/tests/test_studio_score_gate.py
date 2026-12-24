@@ -519,3 +519,49 @@ def test_the_person_answers_reach_the_next_turn() -> None:
 
     assert "two hours a week" in context
     assert STATEMENT in context
+
+
+def test_a_refused_scored_write_offers_a_fallback_plan(monkeypatch) -> None:
+    _install(
+        monkeypatch,
+        [
+            _FakeStream(
+                [
+                    _chunk(
+                        tool_calls=[
+                            _tool_call(
+                                json.dumps(
+                                    {
+                                        "job_id": "JOB-1",
+                                        "statement": STATEMENT,
+                                        "importance": 8.6,
+                                        "satisfaction": 4.9,
+                                    }
+                                ),
+                                "add_outcome",
+                            )
+                        ]
+                    )
+                ]
+            ),
+            _FakeStream([_chunk(content="I should ask you first.")]),
+        ],
+    )
+    memory = StudioMemory(":memory:")
+    conversation = memory.create_conversation()
+    try:
+        events = _collect(_request(conversation_id=conversation.id), memory)
+        plan = next(data for name, data in events if name == "score_plan")
+        stored = memory.open_score_plan_for(conversation.id, STATEMENT, "JOB-1")
+    finally:
+        memory.close()
+
+    assert _Mcp.calls == []
+    assert "score_gate" in [name for name, _ in events]
+    assert plan["status"] == "open"
+    assert plan["job_id"] == "JOB-1"
+    assert plan["importance"] == 8.6
+    assert plan["satisfaction"] == 4.9
+    assert len(plan["questions"]) == 3
+    assert any("workaround" in question.lower() for question in plan["questions"])
+    assert stored is not None and stored.id == plan["id"]
