@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import os
+import secrets
 import stat
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -29,6 +32,36 @@ def test_issue_then_load_round_trips_the_same_token(token_home) -> None:
     assert issued
     assert load_sidecar_token() == issued
     assert issue_sidecar_token() == issued
+
+
+def test_a_concurrent_issuer_converges_on_the_winners_token(token_home, monkeypatch) -> None:
+    token_home.touch()  # the winner created the file but has not written it yet
+    real = secrets.token_urlsafe
+
+    def slow(_n: int) -> str:
+        time.sleep(0.3)
+        return real(_n)
+
+    monkeypatch.setattr(secrets, "token_urlsafe", slow)
+    result: dict[str, str] = {}
+    thread = threading.Thread(target=lambda: result.update(token=issue_sidecar_token()))
+    thread.start()
+    time.sleep(0.05)
+    token_home.write_text("winner-token", encoding="utf-8")
+    thread.join(timeout=5)
+
+    assert result["token"] == "winner-token"
+    assert token_home.read_text(encoding="utf-8") == "winner-token"
+
+
+def test_an_abandoned_empty_token_file_is_recovered(token_home) -> None:
+    token_home.touch()
+
+    token = issue_sidecar_token()
+
+    assert token
+    assert token_home.read_text(encoding="utf-8") == token
+    assert stat.S_IMODE(token_home.stat().st_mode) == 0o600
 
 
 def test_issued_token_file_is_owner_only(token_home) -> None:
