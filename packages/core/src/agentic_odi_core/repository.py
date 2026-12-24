@@ -68,22 +68,53 @@ log = logging.getLogger(__name__)
 #: keys it by this constant rather than a generated one.
 V2MOM_ID = "v2mom"
 
+#: Fixed, values-free guidance for model-level validators, whose Pydantic error
+#: has an empty ``loc``. Keyed by model name so the update error still names the
+#: affected fields and how to correct them without copying validator messages,
+#: which may embed caller input.
+_MODEL_UPDATE_DIAGNOSTICS = {
+    "Outcome": (
+        "value_basis/value_source, importance_n/satisfaction_n/score_method, "
+        "opportunity_low/opportunity_high: set a value_source for a market or "
+        "pilot value_basis; a sample above one needs a survey or import "
+        "score_method; provide both opportunity band bounds together with "
+        "opportunity_low not exceeding opportunity_high"
+    ),
+    "SurveyInputSet": (
+        "respondent_refs/pairs: respondent_refs must be empty or one token per pair"
+    ),
+    "Study": (
+        "status/closed_at: a closed study needs closed_at and an open study must not carry it"
+    ),
+    "Theme": "parent_id/id: a theme cannot be its own parent",
+    "Link": (
+        "source_type/source_id/target_type/target_id/relationship_type, "
+        "external_system/external_id: a link cannot target itself, endpoints "
+        "must fit relationship_type, and external_system/external_id must be "
+        "set together or both omitted"
+    ),
+}
+
 
 def validate_model_update(model: type[Any], current: dict[str, Any]) -> Any:
     """Validate a merged live update, raising the domain ``ValidationError``.
 
-    Carries field locations and Pydantic error types without echoing caller
-    values, so diagnosed failures cannot leak unvalidated input.
+    Carries field locations and Pydantic error types (or fixed field guidance
+    for model-level failures) without echoing caller values, so diagnosed
+    failures cannot leak unvalidated input in the message or chained traceback.
     """
     try:
         return model.model_validate(current)
     except PydanticValidationError as exc:
         failures = ", ".join(
-            f"{'.'.join(str(part) for part in err['loc'])}: {err['type']}" for err in exc.errors()
+            f"{'.'.join(str(part) for part in err['loc'])}: {err['type']}"
+            if err["loc"]
+            else f"model: {_MODEL_UPDATE_DIAGNOSTICS.get(model.__name__, 'validation failed')}"
+            for err in exc.errors()
         )
         raise ValidationError(
             f"invalid {model.__name__} update: {failures or 'validation failed'}"
-        ) from exc
+        ) from None
 
 
 def rank_outcomes(outcomes: list[Outcome], by: str = "opportunity_score") -> list[Outcome]:
