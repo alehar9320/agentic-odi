@@ -1,0 +1,412 @@
+{
+  "canvases": [
+    {
+      "canvas": "empty",
+      "people": null,
+      "jobs": [],
+      "steps": [],
+      "outcomes": [],
+      "evidenced_outcome_ids": [],
+      "expected": []
+    },
+    {
+      "canvas": "all_unscored",
+      "people": null,
+      "jobs": [
+        {
+          "id": "job-renewals",
+          "name": "Renewals are manual",
+          "description": null
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-prepare",
+          "job_id": "job-renewals",
+          "name": "Prepare the renewal",
+          "order": 1
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o-prepare-time",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the time it takes to prepare a renewal when the contract ends",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        },
+        {
+          "id": "o-prepare-effort",
+          "job_id": "job-renewals",
+          "step_id": "step-prepare",
+          "statement": "Minimize the effort it takes to prepare a renewal when the contract ends",
+          "importance": null,
+          "satisfaction": null,
+          "opportunity_score": null
+        }
+      ],
+      "evidenced_outcome_ids": [],
+      "expected": [
+        {
+          "id": "67d03170-b094-52f6-a59d-0c1db4da5604",
+          "job_id": "job-renewals",
+          "name": "the people this job describes, Prepare the renewal",
+          "people": "the people this job describes",
+          "people_inferred": true,
+          "job_statement": "Renewals are manual",
+          "outcome_ids": [
+            "o-prepare-time",
+            "o-prepare-effort"
+          ],
+          "verdict": null,
+          "basis": "job_step_inference",
+          "rationale": "2 outcomes on Prepare the renewal (100% of the job's outcomes); no verdict; no outcome in this group is scored; the group was inferred from the outcomes, not named by the user.",
+          "confidence": 0.75
+        }
+      ]
+    },
+    {
+      "canvas": "one_underserved",
+      "people": null,
+      "jobs": [
+        {
+          "id": "job-quotes",
+          "name": "Quotes take a day",
+          "description": null
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-quote",
+          "job_id": "job-quotes",
+          "name": "Draft the quote",
+          "order": 1
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o-quote-speed",
+          "job_id": "job-quotes",
+          "step_id": "step-quote",
+          "statement": "Minimize the time it takes to draft a quote when a request arrives",
+          "importance": 9.0,
+          "satisfaction": 2.0,
+          "opportunity_score": 16.0
+        },
+        {
+          "id": "o-quote-reuse",
+          "job_id": "job-quotes",
+          "step_id": "step-quote",
+          "statement": "Minimize the effort it takes to draft a quote when a request arrives",
+          "importance": 6.0,
+          "satisfaction": 6.0,
+          "opportunity_score": 6.0
+        }
+      ],
+      "evidenced_outcome_ids": [],
+      "expected": [
+        {
+          "id": "ce53d66f-2da8-52cc-941e-86f5eebaa7e6",
+          "job_id": "job-quotes",
+          "name": "the people this job describes, Draft the quote",
+          "people": "the people this job describes",
+          "people_inferred": true,
+          "job_statement": "Quotes take a day",
+          "outcome_ids": [
+            "o-quote-speed",
+            "o-quote-reuse"
+          ],
+          "verdict": "underserved",
+          "basis": "job_step_inference",
+          "rationale": "2 outcomes on Draft the quote (100% of the job's outcomes); underserved: at least one outcome scores above 10; scores: o-quote-speed=16, o-quote-reuse=6; the group was inferred from the outcomes, not named by the user.",
+          "confidence": 0.75
+        }
+      ]
+    },
+    {
+      "canvas": "mixed_served_underserved",
+      "people": null,
+      "jobs": [
+        {
+          "id": "job-onboarding",
+          "name": "Onboarding is uneven",
+          "description": null
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-collect",
+          "job_id": "job-onboarding",
+          "name": "Collect documents",
+          "order": 1
+        },
+        {
+          "id": "step-verify",
+          "job_id": "job-onboarding",
+          "name": "Verify identity",
+          "order": 2
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o-collect-speed",
+          "job_id": "job-onboarding",
+          "step_id": "step-collect",
+          "statement": "Minimize the time it takes to collect documents when a hire starts",
+          "importance": 9.0,
+          "satisfaction": 2.0,
+          "opportunity_score": 16.0
+        },
+        {
+          "id": "o-collect-chase",
+          "job_id": "job-onboarding",
+          "step_id": "step-collect",
+          "statement": "Minimize the effort it takes to collect documents when a hire starts",
+          "importance": 8.0,
+          "satisfaction": 1.0,
+          "opportunity_score": 15.0
+        },
+        {
+          "id": "o-verify-speed",
+          "job_id": "job-onboarding",
+          "step_id": "step-verify",
+          "statement": "Minimize the time it takes to verify identity when a hire starts",
+          "importance": 5.0,
+          "satisfaction": 6.0,
+          "opportunity_score": 5.0
+        },
+        {
+          "id": "o-verify-error",
+          "job_id": "job-onboarding",
+          "step_id": "step-verify",
+          "statement": "Minimize the errors made to verify identity when a hire starts",
+          "importance": 4.0,
+          "satisfaction": 7.0,
+          "opportunity_score": 4.0
+        }
+      ],
+      "evidenced_outcome_ids": [],
+      "expected": [
+        {
+          "id": "8bfd8674-4a3c-5c3a-8ae3-0a5dee36d95e",
+          "job_id": "job-onboarding",
+          "name": "the people this job describes, Collect documents",
+          "people": "the people this job describes",
+          "people_inferred": true,
+          "job_statement": "Onboarding is uneven",
+          "outcome_ids": [
+            "o-collect-speed",
+            "o-collect-chase"
+          ],
+          "verdict": "underserved",
+          "basis": "job_step_inference",
+          "rationale": "2 outcomes on Collect documents (50% of the job's outcomes); underserved: at least one outcome scores above 10; scores: o-collect-speed=16, o-collect-chase=15; the group was inferred from the outcomes, not named by the user.",
+          "confidence": 0.5
+        },
+        {
+          "id": "ad74f804-62cb-5b8a-8077-17bdbe80fbd4",
+          "job_id": "job-onboarding",
+          "name": "the people this job describes, Verify identity",
+          "people": "the people this job describes",
+          "people_inferred": true,
+          "job_statement": "Onboarding is uneven",
+          "outcome_ids": [
+            "o-verify-speed",
+            "o-verify-error"
+          ],
+          "verdict": "overserved",
+          "basis": "job_step_inference",
+          "rationale": "2 outcomes on Verify identity (50% of the job's outcomes); overserved: satisfaction is at or above importance everywhere; scores: o-verify-speed=5, o-verify-error=4; the group was inferred from the outcomes, not named by the user.",
+          "confidence": 0.5
+        }
+      ]
+    },
+    {
+      "canvas": "all_overserved",
+      "people": null,
+      "jobs": [
+        {
+          "id": "job-reports",
+          "name": "Reports are covered",
+          "description": null
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-export",
+          "job_id": "job-reports",
+          "name": "Export the report",
+          "order": 1
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o-export-speed",
+          "job_id": "job-reports",
+          "step_id": "step-export",
+          "statement": "Minimize the time it takes to export a report when the week ends",
+          "importance": 5.0,
+          "satisfaction": 7.0,
+          "opportunity_score": 5.0
+        },
+        {
+          "id": "o-export-effort",
+          "job_id": "job-reports",
+          "step_id": "step-export",
+          "statement": "Minimize the effort it takes to export a report when the week ends",
+          "importance": 3.0,
+          "satisfaction": 8.0,
+          "opportunity_score": 3.0
+        }
+      ],
+      "evidenced_outcome_ids": [],
+      "expected": [
+        {
+          "id": "0caf0719-7439-557f-a81c-8c41728277e8",
+          "job_id": "job-reports",
+          "name": "the people this job describes, Export the report",
+          "people": "the people this job describes",
+          "people_inferred": true,
+          "job_statement": "Reports are covered",
+          "outcome_ids": [
+            "o-export-speed",
+            "o-export-effort"
+          ],
+          "verdict": "overserved",
+          "basis": "job_step_inference",
+          "rationale": "2 outcomes on Export the report (100% of the job's outcomes); overserved: satisfaction is at or above importance everywhere; scores: o-export-speed=5, o-export-effort=3; the group was inferred from the outcomes, not named by the user.",
+          "confidence": 0.75
+        }
+      ]
+    },
+    {
+      "canvas": "multi_step",
+      "people": "Payroll specialists",
+      "jobs": [
+        {
+          "id": "job-payroll",
+          "name": "Payroll runs in three passes",
+          "description": null
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-gather",
+          "job_id": "job-payroll",
+          "name": "Gather hours",
+          "order": 1
+        },
+        {
+          "id": "step-review",
+          "job_id": "job-payroll",
+          "name": "Review payroll",
+          "order": 2
+        },
+        {
+          "id": "step-file",
+          "job_id": "job-payroll",
+          "name": "File payroll",
+          "order": 3
+        }
+      ],
+      "outcomes": [
+        {
+          "id": "o-gather-speed",
+          "job_id": "job-payroll",
+          "step_id": "step-gather",
+          "statement": "Minimize the time it takes to gather hours when the period closes",
+          "importance": 9.0,
+          "satisfaction": 1.0,
+          "opportunity_score": 17.0
+        },
+        {
+          "id": "o-gather-error",
+          "job_id": "job-payroll",
+          "step_id": "step-gather",
+          "statement": "Minimize the errors made to gather hours when the period closes",
+          "importance": 7.0,
+          "satisfaction": 3.0,
+          "opportunity_score": 11.0
+        },
+        {
+          "id": "o-review-speed",
+          "job_id": "job-payroll",
+          "step_id": "step-review",
+          "statement": "Minimize the time it takes to review payroll when the period closes",
+          "importance": 6.0,
+          "satisfaction": 5.0,
+          "opportunity_score": 7.0
+        },
+        {
+          "id": "o-review-question",
+          "job_id": "job-payroll",
+          "step_id": "step-review",
+          "statement": "Minimize the questions raised to review payroll when the period closes",
+          "importance": 4.0,
+          "satisfaction": 4.0,
+          "opportunity_score": 4.0
+        },
+        {
+          "id": "o-file-speed",
+          "job_id": "job-payroll",
+          "step_id": "step-file",
+          "statement": "Minimize the time it takes to file payroll when the period closes",
+          "importance": 5.0,
+          "satisfaction": 3.0,
+          "opportunity_score": 7.0
+        },
+        {
+          "id": "o-file-overall",
+          "job_id": "job-payroll",
+          "step_id": null,
+          "statement": "Minimize the time it takes to run payroll when the period closes",
+          "importance": 8.0,
+          "satisfaction": 4.0,
+          "opportunity_score": 12.0
+        }
+      ],
+      "evidenced_outcome_ids": [
+        "o-gather-speed",
+        "o-gather-error",
+        "o-review-speed",
+        "o-review-question"
+      ],
+      "expected": [
+        {
+          "id": "f55f5749-3654-5b07-a4d1-871e27fb13f3",
+          "job_id": "job-payroll",
+          "name": "Payroll specialists, Gather hours",
+          "people": "Payroll specialists",
+          "people_inferred": false,
+          "job_statement": "Payroll runs in three passes",
+          "outcome_ids": [
+            "o-gather-speed",
+            "o-gather-error"
+          ],
+          "verdict": "underserved",
+          "basis": "research_evidence",
+          "rationale": "2 outcomes on Gather hours (33% of the job's outcomes); underserved: at least one outcome scores above 10; scores: o-gather-speed=17, o-gather-error=11.",
+          "confidence": 0.42
+        },
+        {
+          "id": "385cdbd9-5111-5b04-b393-0f3d0215287b",
+          "job_id": "job-payroll",
+          "name": "Payroll specialists, Review payroll",
+          "people": "Payroll specialists",
+          "people_inferred": false,
+          "job_statement": "Payroll runs in three passes",
+          "outcome_ids": [
+            "o-review-speed",
+            "o-review-question"
+          ],
+          "verdict": "appropriately_served",
+          "basis": "research_evidence",
+          "rationale": "2 outcomes on Review payroll (33% of the job's outcomes); appropriately served: scored, and nothing above the line; scores: o-review-speed=7, o-review-question=4.",
+          "confidence": 0.42
+        }
+      ]
+    }
+  ]
+}

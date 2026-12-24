@@ -75,3 +75,84 @@ def test_the_alternatives_fixture_names_every_solution_state() -> None:
     states = [step["expected"]["existing_solution"] for step in steps]
 
     assert set(states) == {"yes", "no_link_at_all", "no_linked_nothing"}
+
+
+# -- stage 5 + 6: segments and strategy --------------------------------
+
+
+def test_the_segments_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["segments", "--check"]) == 0
+
+
+def test_the_strategy_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["strategy", "--check"]) == 0
+
+
+def test_both_slices_pin_the_same_six_canvases() -> None:
+    expected = {
+        "empty",
+        "all_unscored",
+        "one_underserved",
+        "mixed_served_underserved",
+        "all_overserved",
+        "multi_step",
+    }
+    segments = export_domain_fixtures.build_segments_fixture()["canvases"]
+    strategy = export_domain_fixtures.build_strategy_fixture()["canvases"]
+
+    assert {canvas["canvas"] for canvas in segments} == expected
+    assert {canvas["canvas"] for canvas in strategy} == expected
+
+
+def test_the_segments_fixture_covers_every_verdict_and_basis() -> None:
+    canvases = export_domain_fixtures.build_segments_fixture()["canvases"]
+    verdicts = {segment["verdict"] for canvas in canvases for segment in canvas["expected"]}
+    bases = {segment["basis"] for canvas in canvases for segment in canvas["expected"]}
+
+    assert {"underserved", "overserved", "appropriately_served", None} <= verdicts
+    assert {"job_step_inference", "research_evidence"} <= bases
+
+
+def test_a_group_of_one_is_never_a_segment() -> None:
+    canvases = export_domain_fixtures.build_segments_fixture()["canvases"]
+    multi = next(canvas for canvas in canvases if canvas["canvas"] == "multi_step")
+    clustered = {oid for segment in multi["expected"] for oid in segment["outcome_ids"]}
+
+    # step-file and the job-as-a-whole each hold a single outcome, so neither
+    # becomes a segment — they stay unclustered rather than inflating a market.
+    assert "o-file-speed" not in clustered
+    assert "o-file-overall" not in clustered
+
+
+def test_the_strategy_fixture_covers_every_reachable_path() -> None:
+    canvases = export_domain_fixtures.build_strategy_fixture()["canvases"]
+    kinds = {canvas["expected"]["kind"] if canvas["expected"] else None for canvas in canvases}
+
+    # new_market needs an orphan outcome, which the six canvases do not carry;
+    # the reachable paths here are differentiated, disruptive and "no bet".
+    assert {"differentiated", "disruptive", None} <= kinds
+    for canvas in canvases:
+        expected = canvas["expected"]
+        if expected is None:
+            continue
+        assert {entry["kind"] for entry in expected["rejected"]} == {
+            "differentiated",
+            "disruptive",
+            "new_market",
+        } - {expected["kind"]}
+
+
+def test_the_committed_segments_fixture_is_what_core_renders() -> None:
+    path = export_domain_fixtures.FIXTURES / "segments.json"
+    assert (
+        json.loads(path.read_text(encoding="utf-8"))
+        == export_domain_fixtures.build_segments_fixture()
+    )
+
+
+def test_the_committed_strategy_fixture_is_what_core_renders() -> None:
+    path = export_domain_fixtures.FIXTURES / "strategy.json"
+    assert (
+        json.loads(path.read_text(encoding="utf-8"))
+        == export_domain_fixtures.build_strategy_fixture()
+    )

@@ -26,9 +26,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from agentic_odi_core.models import Job, Outcome
+from agentic_odi_core.models import Job, Outcome, Step, compute_opportunity_score
 from agentic_odi_core.repository import InMemoryRepository
+from agentic_odi_core.segmentation import OutcomeClusterStrategy
 from agentic_odi_core.services import ODIService
+from agentic_odi_core.strategy import propose_strategy
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "packages" / "core" / "tests" / "fixtures"
@@ -314,9 +316,339 @@ def render_alternatives() -> str:
     return json.dumps(build_alternatives_fixture(), indent=2, sort_keys=False) + "\n"
 
 
+# -- stage 5 + 6: segmentation and strategy ----------------------------------
+#
+# The browser ports in ``apps/studio/src/domain`` reproduce ``segment_verdict``,
+# ``OutcomeClusterStrategy`` and ``propose_strategy``. The fixture below is the
+# only source of expected values: it is produced by running the Python functions
+# over canvases with fixed ids, so a regeneration is byte-identical and the
+# drift test can fail on a real divergence.
+
+_NONDETERMINISTIC = ("created_at", "computed_at_event_id", "stale")
+
+
+def _job_input(job: Job) -> dict[str, Any]:
+    return {"id": job.id, "name": job.name, "description": job.description}
+
+
+def _step_input(step: Step) -> dict[str, Any]:
+    return {"id": step.id, "job_id": step.job_id, "name": step.name, "order": step.order}
+
+
+def _outcome_input(outcome: Outcome) -> dict[str, Any]:
+    return {
+        "id": outcome.id,
+        "job_id": outcome.job_id,
+        "step_id": outcome.step_id,
+        "statement": outcome.statement,
+        "importance": outcome.importance,
+        "satisfaction": outcome.satisfaction,
+        "opportunity_score": outcome.opportunity_score,
+    }
+
+
+def _strip_nondeterministic(payload: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in payload.items() if key not in _NONDETERMINISTIC}
+
+
+def _segment_result(segment: Any) -> dict[str, Any]:
+    return _strip_nondeterministic(segment.model_dump(mode="json"))
+
+
+def _strategy_result(strategy: Any) -> dict[str, Any]:
+    return _strip_nondeterministic(strategy.model_dump(mode="json"))
+
+
+def _job(job_id: str, name: str, description: str | None = None) -> Job:
+    return Job(id=job_id, name=name, description=description)
+
+
+def _step(step_id: str, job_id: str, name: str, order: int) -> Step:
+    return Step(id=step_id, job_id=job_id, name=name, order=order)
+
+
+def _outcome(
+    outcome_id: str,
+    job_id: str,
+    step_id: str | None,
+    statement: str,
+    importance: float | None = None,
+    satisfaction: float | None = None,
+) -> Outcome:
+    score = (
+        compute_opportunity_score(importance, satisfaction)
+        if importance is not None and satisfaction is not None
+        else None
+    )
+    return Outcome(
+        id=outcome_id,
+        job_id=job_id,
+        step_id=step_id,
+        statement=statement,
+        importance=importance,
+        satisfaction=satisfaction,
+        opportunity_score=score,
+    )
+
+
+def _canvases() -> list[dict[str, Any]]:
+    """Six representative canvases, fixed ids, covering every verdict path.
+
+    ``evidenced_outcome_ids`` + a supplied ``people`` are what promote a group
+    to ``research_evidence``; the multi-step canvas exercises that, the rest
+    stay ``job_step_inference``.
+    """
+    return [
+        {
+            "name": "empty",
+            "jobs": [],
+            "steps": [],
+            "outcomes": [],
+            "people": None,
+            "evidenced": [],
+        },
+        {
+            "name": "all_unscored",
+            "jobs": [_job("job-renewals", "Renewals are manual")],
+            "steps": [_step("step-prepare", "job-renewals", "Prepare the renewal", 1)],
+            "outcomes": [
+                _outcome(
+                    "o-prepare-time",
+                    "job-renewals",
+                    "step-prepare",
+                    "Minimize the time it takes to prepare a renewal when the contract ends",
+                ),
+                _outcome(
+                    "o-prepare-effort",
+                    "job-renewals",
+                    "step-prepare",
+                    "Minimize the effort it takes to prepare a renewal when the contract ends",
+                ),
+            ],
+            "people": None,
+            "evidenced": [],
+        },
+        {
+            "name": "one_underserved",
+            "jobs": [_job("job-quotes", "Quotes take a day")],
+            "steps": [_step("step-quote", "job-quotes", "Draft the quote", 1)],
+            "outcomes": [
+                _outcome(
+                    "o-quote-speed",
+                    "job-quotes",
+                    "step-quote",
+                    "Minimize the time it takes to draft a quote when a request arrives",
+                    9.0,
+                    2.0,
+                ),
+                _outcome(
+                    "o-quote-reuse",
+                    "job-quotes",
+                    "step-quote",
+                    "Minimize the effort it takes to draft a quote when a request arrives",
+                    6.0,
+                    6.0,
+                ),
+            ],
+            "people": None,
+            "evidenced": [],
+        },
+        {
+            "name": "mixed_served_underserved",
+            "jobs": [_job("job-onboarding", "Onboarding is uneven")],
+            "steps": [
+                _step("step-collect", "job-onboarding", "Collect documents", 1),
+                _step("step-verify", "job-onboarding", "Verify identity", 2),
+            ],
+            "outcomes": [
+                _outcome(
+                    "o-collect-speed",
+                    "job-onboarding",
+                    "step-collect",
+                    "Minimize the time it takes to collect documents when a hire starts",
+                    9.0,
+                    2.0,
+                ),
+                _outcome(
+                    "o-collect-chase",
+                    "job-onboarding",
+                    "step-collect",
+                    "Minimize the effort it takes to collect documents when a hire starts",
+                    8.0,
+                    1.0,
+                ),
+                _outcome(
+                    "o-verify-speed",
+                    "job-onboarding",
+                    "step-verify",
+                    "Minimize the time it takes to verify identity when a hire starts",
+                    5.0,
+                    6.0,
+                ),
+                _outcome(
+                    "o-verify-error",
+                    "job-onboarding",
+                    "step-verify",
+                    "Minimize the errors made to verify identity when a hire starts",
+                    4.0,
+                    7.0,
+                ),
+            ],
+            "people": None,
+            "evidenced": [],
+        },
+        {
+            "name": "all_overserved",
+            "jobs": [_job("job-reports", "Reports are covered")],
+            "steps": [_step("step-export", "job-reports", "Export the report", 1)],
+            "outcomes": [
+                _outcome(
+                    "o-export-speed",
+                    "job-reports",
+                    "step-export",
+                    "Minimize the time it takes to export a report when the week ends",
+                    5.0,
+                    7.0,
+                ),
+                _outcome(
+                    "o-export-effort",
+                    "job-reports",
+                    "step-export",
+                    "Minimize the effort it takes to export a report when the week ends",
+                    3.0,
+                    8.0,
+                ),
+            ],
+            "people": None,
+            "evidenced": [],
+        },
+        {
+            "name": "multi_step",
+            "jobs": [_job("job-payroll", "Payroll runs in three passes")],
+            "steps": [
+                _step("step-gather", "job-payroll", "Gather hours", 1),
+                _step("step-review", "job-payroll", "Review payroll", 2),
+                _step("step-file", "job-payroll", "File payroll", 3),
+            ],
+            "outcomes": [
+                _outcome(
+                    "o-gather-speed",
+                    "job-payroll",
+                    "step-gather",
+                    "Minimize the time it takes to gather hours when the period closes",
+                    9.0,
+                    1.0,
+                ),
+                _outcome(
+                    "o-gather-error",
+                    "job-payroll",
+                    "step-gather",
+                    "Minimize the errors made to gather hours when the period closes",
+                    7.0,
+                    3.0,
+                ),
+                _outcome(
+                    "o-review-speed",
+                    "job-payroll",
+                    "step-review",
+                    "Minimize the time it takes to review payroll when the period closes",
+                    6.0,
+                    5.0,
+                ),
+                _outcome(
+                    "o-review-question",
+                    "job-payroll",
+                    "step-review",
+                    "Minimize the questions raised to review payroll when the period closes",
+                    4.0,
+                    4.0,
+                ),
+                _outcome(
+                    "o-file-speed",
+                    "job-payroll",
+                    "step-file",
+                    "Minimize the time it takes to file payroll when the period closes",
+                    5.0,
+                    3.0,
+                ),
+                _outcome(
+                    "o-file-overall",
+                    "job-payroll",
+                    None,
+                    "Minimize the time it takes to run payroll when the period closes",
+                    8.0,
+                    4.0,
+                ),
+            ],
+            "people": "Payroll specialists",
+            "evidenced": [
+                "o-gather-speed",
+                "o-gather-error",
+                "o-review-speed",
+                "o-review-question",
+            ],
+        },
+    ]
+
+
+def _cluster(canvas: dict[str, Any]) -> Any:
+    return OutcomeClusterStrategy(
+        steps=canvas["steps"],
+        people=canvas["people"],
+        evidenced_outcome_ids=frozenset(canvas["evidenced"]),
+    )
+
+
+def build_segments_fixture() -> dict[str, Any]:
+    """Replay every canvas through ``OutcomeClusterStrategy``."""
+    canvases: list[dict[str, Any]] = []
+    for canvas in _canvases():
+        segments = _cluster(canvas).segment(canvas["jobs"], canvas["outcomes"])
+        canvases.append(
+            {
+                "canvas": canvas["name"],
+                "people": canvas["people"],
+                "jobs": [_job_input(job) for job in canvas["jobs"]],
+                "steps": [_step_input(step) for step in canvas["steps"]],
+                "outcomes": [_outcome_input(outcome) for outcome in canvas["outcomes"]],
+                "evidenced_outcome_ids": canvas["evidenced"],
+                "expected": [_segment_result(segment) for segment in segments],
+            }
+        )
+    return {"canvases": canvases}
+
+
+def build_strategy_fixture() -> dict[str, Any]:
+    """Replay every canvas through ``propose_strategy`` over its own segments."""
+    canvases: list[dict[str, Any]] = []
+    for canvas in _canvases():
+        segments = _cluster(canvas).segment(canvas["jobs"], canvas["outcomes"])
+        strategy = propose_strategy(segments, canvas["jobs"], canvas["outcomes"])
+        canvases.append(
+            {
+                "canvas": canvas["name"],
+                "segments": [_segment_result(segment) for segment in segments],
+                "jobs": [_job_input(job) for job in canvas["jobs"]],
+                "outcomes": [_outcome_input(outcome) for outcome in canvas["outcomes"]],
+                "expected": None if strategy is None else _strategy_result(strategy),
+            }
+        )
+    return {"canvases": canvases}
+
+
+def render_segments() -> str:
+    return json.dumps(build_segments_fixture(), indent=2, sort_keys=False) + "\n"
+
+
+def render_strategy() -> str:
+    return json.dumps(build_strategy_fixture(), indent=2, sort_keys=False) + "\n"
+
+
 GENERATORS = {
     "promote": ("promote-evidence.json", render_promote),
     "alternatives": ("alternatives.json", render_alternatives),
+    "segments": ("segments.json", render_segments),
+    "strategy": ("strategy.json", render_strategy),
 }
 
 
