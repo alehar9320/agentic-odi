@@ -1,6 +1,7 @@
 import { apiUrl } from "../bridge/desktopBridge";
 import { LocalAnonymousSession, STUDIO_TOKEN_KEY } from "../bff/auth/session";
 import { getStudioBff } from "../bff/index";
+import type { OutboxRecord } from "../bff/store/types";
 import { endpointReachability, isPrivateHost } from "../lib/modelEndpoint";
 import type {
   AddConnectorPayload,
@@ -286,10 +287,16 @@ async function sendJson<T>(
   method: "POST" | "PATCH" | "PUT",
   path: string,
   body: unknown,
+  headers: Record<string, string> = {},
 ): Promise<T> {
   const response = await fetch(apiUrl(path), {
     method,
-    headers: { "Content-Type": "application/json", Accept: "application/json", ...authHeaders() },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...headers,
+      ...authHeaders(),
+    },
     body: JSON.stringify(body),
   });
   if (!response.ok) {
@@ -301,8 +308,12 @@ async function sendJson<T>(
   return (await response.json()) as T;
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
-  return sendJson<T>("POST", path, body);
+async function postJson<T>(
+  path: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<T> {
+  return sendJson<T>("POST", path, body, headers);
 }
 
 async function putJson<T>(path: string, body: unknown): Promise<T> {
@@ -581,6 +592,35 @@ export function addOutcome(payload: AddOutcomePayload): Promise<Outcome> {
   );
 }
 
+/**
+ * Send one queued capture. The record's `id` is its idempotency key, minted at
+ * capture time, so a replay after a lost response carries the same key and the
+ * sidecar stores one record rather than two. The key travels in the standard
+ * `Idempotency-Key` header; a sidecar that does not honour it yet still sees
+ * the same body on a replay.
+ */
+export function sendQueuedCapture(record: OutboxRecord, mcpUrl: string): Promise<Outcome> {
+  const payload = record.payload as {
+    job_id: string;
+    statement: string;
+    importance: number | null;
+    satisfaction: number | null;
+    step_id?: string | null;
+  };
+  return postJson<Outcome>(
+    "/api/outcomes",
+    {
+      mcp_url: mcpUrl,
+      job_id: payload.job_id,
+      statement: payload.statement,
+      importance: payload.importance ?? undefined,
+      satisfaction: payload.satisfaction ?? undefined,
+      step_id: payload.step_id ?? undefined,
+    },
+    { "Idempotency-Key": record.id },
+  );
+}
+
 export function createJob(payload: CreateJobPayload): Promise<Job> {
   return queuedWrite<Job>(
     () => postJson<Job>("/api/jobs", payload),
@@ -750,9 +790,13 @@ export function fetchOutcomeInputs(
 
 /** Fetch the alternatives recorded for a job (M2-07). */
 export function fetchAlternatives(jobId: string, mcpUrl: string): Promise<Alternative[]> {
-  return getJson<{ result: Alternative[] }>(
-    `/api/alternatives?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: Alternative[] }>(
+        `/api/alternatives?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.list(jobId),
+  );
 }
 
 /** Record what a customer uses today for one job (M2-07). */
@@ -760,18 +804,29 @@ export function addAlternative(
   input: { job_id: string; name: string; kind: string; notes?: string; source_kind?: string },
   mcpUrl: string,
 ): Promise<Alternative> {
-  return postJson<{ result: Alternative }>("/api/alternatives", {
-    ...input,
-    mcp_url: mcpUrl,
-  }).then((body) => body.result);
+  return queuedWrite(
+    () =>
+      postJson<{ result: Alternative }>("/api/alternatives", {
+        ...input,
+        mcp_url: mcpUrl,
+      }).then((body) => body.result),
+    (bff) => bff.alternatives.add(input),
+  );
 }
 
 export function deleteAlternative(
   alternativeId: string,
   mcpUrl: string,
 ): Promise<{ ok: boolean }> {
-  return deleteJson<{ ok: boolean }>(
-    `/api/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return queuedWrite(
+    () =>
+      deleteJson<{ ok: boolean }>(
+        `/api/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ),
+    async (bff) => {
+      await bff.alternatives.remove(alternativeId);
+      return { ok: true };
+    },
   );
 }
 
@@ -781,10 +836,14 @@ export function linkAlternative(
   input: { alternative_id: string; adequacy: number; usage_n?: number; note?: string },
   mcpUrl: string,
 ): Promise<AlternativeLink> {
-  return postJson<{ result: AlternativeLink }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives`,
-    { ...input, mcp_url: mcpUrl },
-  ).then((body) => body.result);
+  return queuedWrite(
+    () =>
+      postJson<{ result: AlternativeLink }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives`,
+        { ...input, mcp_url: mcpUrl },
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.link(outcomeId, input),
+  );
 }
 
 export function unlinkAlternative(
@@ -792,8 +851,15 @@ export function unlinkAlternative(
   alternativeId: string,
   mcpUrl: string,
 ): Promise<{ ok: boolean }> {
-  return deleteJson<{ ok: boolean }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return queuedWrite(
+    () =>
+      deleteJson<{ ok: boolean }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ),
+    async (bff) => {
+      await bff.alternatives.unlink(outcomeId, alternativeId);
+      return { ok: true };
+    },
   );
 }
 
@@ -802,9 +868,13 @@ export function fetchOutcomeAlternatives(
   outcomeId: string,
   mcpUrl: string,
 ): Promise<OutcomeAlternative[]> {
-  return getJson<{ result: OutcomeAlternative[] }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: OutcomeAlternative[] }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.outcomeAlternatives(outcomeId),
+  );
 }
 
 /** Whether an existing solution is recorded for an outcome (M2-07). */
@@ -812,9 +882,13 @@ export function fetchExistingSolution(
   outcomeId: string,
   mcpUrl: string,
 ): Promise<ExistingSolution> {
-  return getJson<{ result: { outcome_id: string; existing_solution: ExistingSolution } }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/existing-solution?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result.existing_solution);
+  return withLocal(
+    () =>
+      getJson<{ result: { outcome_id: string; existing_solution: ExistingSolution } }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/existing-solution?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result.existing_solution),
+    (bff) => bff.alternatives.existingSolution(outcomeId),
+  );
 }
 
 /** Every recorded alternative for one job, with its outcome and link (M2-07.2). */
@@ -822,9 +896,13 @@ export function fetchAlternativeLinks(
   jobId: string,
   mcpUrl: string,
 ): Promise<OutcomeAlternativeLink[]> {
-  return getJson<{ result: OutcomeAlternativeLink[] }>(
-    `/api/alternative-links?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: OutcomeAlternativeLink[] }>(
+        `/api/alternative-links?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.links(jobId),
+  );
 }
 
 export function deleteOutcome(outcomeId: string, mcpUrl: string): Promise<{ deleted: string }> {

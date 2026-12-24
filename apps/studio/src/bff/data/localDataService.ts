@@ -1,9 +1,12 @@
 import type { CanvasData, Evidence, Job, Outcome, ScoreSnapshot, Step } from "../../types";
+import { toJobStatement } from "../../lib/jobStatement";
 import {
   countQueuedCaptures as countCaptures,
+  failCapture,
   listFailedCaptures as listFailed,
   listQueuedCaptures as listCaptures,
   outcomeFromCapture,
+  queueCapture as enqueueCapture,
 } from "../capture";
 import { confidenceWeightedInputs, opportunityScore } from "../../lib/odi";
 import { LocalAnonymousSession, type AuthSession } from "../auth/session";
@@ -331,7 +334,9 @@ export class LocalDataService {
     const job: StoredJob = {
       ...(await this.owned()),
       id: newId(),
-      name: validateName(input.name, "Job name"),
+      // Conversational input is massaged into the Job-to-be-Done format, the
+      // same rule the Python service applies; clean names pass through.
+      name: validateName(toJobStatement(input.name), "Job name"),
       description: (input.description ?? "").trim(),
       seq: await this.store.nextSeq(),
       created_at: now,
@@ -352,7 +357,10 @@ export class LocalDataService {
     const next: StoredJob = {
       ...existing,
       ...(await this.editor()),
-      name: input.name === undefined ? existing.name : validateName(input.name, "Job name"),
+      name:
+        input.name === undefined
+          ? existing.name
+          : validateName(toJobStatement(input.name), "Job name"),
       description:
         input.description === undefined ? existing.description : input.description.trim(),
       updated_at: nowIso(),
@@ -373,6 +381,7 @@ export class LocalDataService {
     for (const outcome of outcomes) {
       await this.deleteOutcome(outcome.id);
     }
+    await this.store.deleteAlternativesForJob(jobId);
     await this.store.deleteJob(jobId);
     // Research evidence survives a job delete; it is unlinked, never destroyed.
     await this.unlinkEvidence((item) => item.job_id === jobId, { job_id: null });
@@ -546,6 +555,7 @@ export class LocalDataService {
       throw notFound("Outcome", outcomeId);
     }
     await this.store.deleteScoreSnapshots(outcomeId);
+    await this.store.deleteAlternativeLinksForOutcome(outcomeId);
     await this.store.deleteOutcome(outcomeId);
     await this.unlinkEvidence((item) => item.outcome_id === outcomeId, { outcome_id: null });
     return { deleted: outcomeId };
@@ -670,7 +680,7 @@ export class LocalDataService {
         const jobRecord: StoredJob = {
           ...owned,
           id: newId(),
-          name: validateName(label, "Job name"),
+          name: validateName(toJobStatement(label), "Job name"),
           description: (evidence.content ?? "").trim(),
           seq: await tx.nextSeq(),
           created_at: now,
@@ -816,6 +826,36 @@ export class LocalDataService {
     );
   }
 
+  /**
+   * Queue a capture made while the sidecar is unreachable. The idempotency key
+   * is minted once here, at capture time, so a replay after a lost response
+   * stores exactly one record. The intent is validated against the same rules
+   * an online write uses, so a queued capture cannot become a stored record the
+   * sidecar would have refused.
+   */
+  async queueCapture(input: {
+    job_id: string;
+    statement: string;
+    importance: number | null;
+    satisfaction: number | null;
+    step_id?: string | null;
+  }): Promise<Outcome> {
+    if (!(await this.store.getJob(input.job_id))) {
+      throw notFound("Job", input.job_id);
+    }
+    if (input.step_id && !(await this.store.getStep(input.step_id))) {
+      throw notFound("Step", input.step_id);
+    }
+    const record = await enqueueCapture(this.store, {
+      job_id: input.job_id,
+      statement: validateName(input.statement, "Outcome statement"),
+      importance: validateScore(input.importance, "Importance"),
+      satisfaction: validateScore(input.satisfaction, "Satisfaction"),
+      step_id: input.step_id ?? null,
+    });
+    return this.captureOutcome(record);
+  }
+
   /** The captures still waiting to sync, oldest first. */
   async listQueuedCaptures(): Promise<Outcome[]> {
     const records = await listCaptures(this.store);
@@ -825,6 +865,14 @@ export class LocalDataService {
   /** How many captures are waiting, which is what the badge shows. */
   async countQueuedCaptures(): Promise<number> {
     return countCaptures(this.store);
+  }
+
+  /**
+   * A capture the sidecar refused while online: it is not retried forever, and
+   * it is not dropped. The record is kept as failed so the UI can surface it.
+   */
+  async failQueuedCapture(id: string, message: string): Promise<void> {
+    await failCapture(this.store, id, message);
   }
 
   /** The captures the sidecar refused, kept so the UI can surface them. */

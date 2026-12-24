@@ -1,11 +1,13 @@
 import { apiUrl } from "../bridge/desktopBridge";
 import { newId, nowIso } from "./id";
 import type { CanvasData, ChangelogData, Evidence, Job, Observation, Outcome, Step } from "../types";
-import type { LocalStore, OutboxEntity, OutboxKind, OutboxRecord, WorkspaceSnapshot } from "./store/types";
+import type { LocalStore, OutboxEntity, OutboxKind, OutboxRecord } from "./store/types";
 import { authHeaders } from "../api/studioApi";
-
+import { assertWorkspaceSnapshotShape, type WorkspaceSnapshot } from "./store/types";
 import { openLocalStore } from "./store/openStore";
+import { replayCaptures } from "./capture";
 import { LocalDataService } from "./data/localDataService";
+import { LocalAlternativesService } from "./data/localAlternativesService";
 import { LocalMemoryService } from "./memory/localMemoryService";
 import { ChatOrchestrator } from "./chat/orchestrator";
 import { CapabilityRegistry, capabilityRegistry } from "./capabilities/registry";
@@ -23,6 +25,7 @@ interface QueuedWriteInput {
 export class StudioBff {
   readonly store: LocalStore;
   readonly data: LocalDataService;
+  readonly alternatives: LocalAlternativesService;
   readonly memory: LocalMemoryService;
   readonly chat: ChatOrchestrator;
   readonly capabilities: CapabilityRegistry;
@@ -30,6 +33,7 @@ export class StudioBff {
   constructor(store: LocalStore) {
     this.store = store;
     this.data = new LocalDataService(store);
+    this.alternatives = new LocalAlternativesService(store);
     this.memory = new LocalMemoryService(store);
     this.chat = new ChatOrchestrator(store, this.data, this.memory);
     this.capabilities = capabilityRegistry;
@@ -300,6 +304,22 @@ export class StudioBff {
     });
   }
 
+  /**
+   * Queue a capture made while the sidecar is unreachable, so it survives the
+   * dead network and syncs once when it returns. The record is written to the
+   * local store and enqueued here; the idempotency key is minted at capture
+   * time inside the data service.
+   */
+  async queueCapture(input: {
+    job_id: string;
+    statement: string;
+    importance: number | null;
+    satisfaction: number | null;
+    step_id?: string | null;
+  }): Promise<Outcome> {
+    return this.data.queueCapture(input);
+  }
+
   /** The captures still waiting to sync, oldest first. */
   async listQueuedCaptures(): Promise<Outcome[]> {
     return this.data.listQueuedCaptures();
@@ -310,6 +330,11 @@ export class StudioBff {
     return this.data.countQueuedCaptures();
   }
 
+  /** Mark a capture the sidecar refused, so it is surfaced, not retried forever. */
+  async failQueuedCapture(id: string, message: string): Promise<void> {
+    return this.data.failQueuedCapture(id, message);
+  }
+
   /** The captures the sidecar refused, kept so the UI can surface them. */
   async listFailedCaptures(): Promise<Outcome[]> {
     return this.data.listFailedCaptures();
@@ -318,6 +343,17 @@ export class StudioBff {
   /** Drop a queued capture the person no longer wants. */
   async discardQueuedCapture(id: string): Promise<void> {
     return this.data.discardQueuedCapture(id);
+  }
+
+  /**
+   * Replay the queued captures through `send`, at most once across the tabs
+   * that share the outbox. `send` is the transport, so the BFF never speaks
+   * HTTP itself and the caller keeps the `Idempotency-Key`.
+   */
+  async replayCaptures(
+    send: (record: OutboxRecord) => Promise<void> | void,
+  ): Promise<number> {
+    return replayCaptures({ store: this.store, send });
   }
 
   /**
@@ -350,6 +386,19 @@ export class StudioBff {
       throw new BffError(
         "validation",
         `Unsupported workspace version ${snapshot?.version}.`,
+        { suggestion: "Export the workspace again and try importing the file unchanged." },
+      );
+    }
+    try {
+      assertWorkspaceSnapshotShape(snapshot);
+    } catch (err) {
+      throw new BffError(
+        "validation",
+        `The workspace file is not a valid version 1 workspace snapshot: ${
+          err instanceof Error
+            ? err.message.replace(/^workspace snapshot: /, "")
+            : String(err)
+        }`,
         { suggestion: "Export the workspace again and try importing the file unchanged." },
       );
     }

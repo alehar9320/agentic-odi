@@ -49,6 +49,7 @@ from agentic_odi_core import (
     ServiceImportTarget,
     Step,
     StepNotFoundError,
+    StoreCorrupt,
     StudyNotFoundError,
     Theme,
     ToolName,
@@ -67,7 +68,7 @@ from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.funnel import count_reset, read_counts
 from agentic_odi_core.models import V2MOM as CoreV2MOM
 from agentic_odi_core.recovery import snapshot_database
-from agentic_odi_core.remote import StudioError, StudioErrorCode
+from agentic_odi_core.remote import StudioError, StudioErrorCode, error_envelope
 from agentic_odi_core.services import ObservationNotFoundError as CoreObservationNotFound
 from agentic_odi_core.similarity import DUPLICATE_THRESHOLD
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
@@ -274,6 +275,15 @@ def _outcome_field(message: str) -> str | None:
 
 def _as_http_error(exc: Exception) -> StudioHTTPError:
     """Translate domain errors into typed HTTP responses without leaking 500s."""
+    if isinstance(exc, StoreCorrupt):
+        envelope = error_envelope(exc)
+        return StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.STORE_CORRUPT,
+                message=envelope["message"],
+                suggestion=envelope["suggestion"],
+            )
+        )
     if isinstance(exc, ValidationError):
         return StudioHTTPError(
             StudioError(code=StudioErrorCode.VALIDATION, message=_first_validation_error(exc)),
@@ -2008,6 +2018,10 @@ async def post_outcome(body: AddOutcomeRequest, request: Request) -> dict:
                 ),
             )
         )
+    if idempotency_key:
+        already_stored = _memory(request).get_idempotent_outcome(idempotency_key)
+        if already_stored is not None:
+            return already_stored
     claim_check = body.claim_check
     if claim_check is None and (body.importance is not None or body.satisfaction is not None):
         claim_check = manual_claim_check()
@@ -2039,23 +2053,33 @@ async def post_outcome(body: AddOutcomeRequest, request: Request) -> dict:
             ToolName.ADD_OUTCOME.value,
             payload,
         )
-        return _payload_from_text(result)
-    try:
-        outcome = _service(request).add_outcome(
-            job_id=body.job_id,
-            statement=body.statement,
-            importance=body.importance,
-            satisfaction=body.satisfaction,
-            step_id=body.step_id,
-            importance_n=body.importance_n,
-            satisfaction_n=body.satisfaction_n,
-            score_method=body.score_method,
-            note=body.note,
-            claim_check=claim_check,
-        )
-    except Exception as exc:  # noqa: BLE001
-        raise _as_http_error(exc) from exc
-    return outcome.model_dump(mode="json")
+        created = _payload_from_text(result)
+    else:
+        try:
+            outcome = _service(request).add_outcome(
+                job_id=body.job_id,
+                statement=body.statement,
+                importance=body.importance,
+                satisfaction=body.satisfaction,
+                step_id=body.step_id,
+                importance_n=body.importance_n,
+                satisfaction_n=body.satisfaction_n,
+                score_method=body.score_method,
+                note=body.note,
+                claim_check=claim_check,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise _as_http_error(exc) from exc
+        created = outcome.model_dump(mode="json")
+    if idempotency_key:
+        memory = _memory(request)
+        memory.remember_idempotent_outcome(idempotency_key, created)
+        #: Two requests can race the same key; the first stored outcome is the
+        #: one every replay reads back, so both callers agree.
+        first = memory.get_idempotent_outcome(idempotency_key)
+        if first is not None:
+            return first
+    return created
 
 
 @router.patch("/outcomes/{outcome_id}")

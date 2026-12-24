@@ -591,6 +591,8 @@ export interface StudioContextValue {
   queuedCaptureList: Outcome[];
   /** The captures the sidecar refused, kept so they are surfaced, not dropped. */
   failedCaptures: Outcome[];
+  /** Replay the queued captures now; returns how many were sent. */
+  replayCaptures: () => Promise<number>;
   /** Drop a queued capture the person no longer wants. */
   discardQueuedCapture: (id: string) => Promise<void>;
   createJob: (payload: { name: string; description?: string }) => Promise<string | null>;
@@ -948,7 +950,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [modelsMessage, setModelsMessage] = useState<string | null>(null);
   const [mcpReachable, setMcpReachable] = useState(false);
   const [sidecarReachable, setSidecarReachable] = useState<boolean | null>(null);
-  const captureQueue = useCaptureQueue();
+  const captureQueue = useCaptureQueue(settings.mcp_url);
+  /**
+   * A queued capture waits for the sidecar to answer, not for the browser's
+   * online flag: a phone can be online with the sidecar gone. Replay whenever a
+   * probe reports the sidecar reachable again — including the boot probe — so
+   * the queue drains as soon as it is back.
+   */
+  const sidecarWasReachable = useRef<boolean | null>(null);
+  const replayCaptureQueue = captureQueue.replay;
+  useEffect(() => {
+    const cameBack = sidecarReachable === true && sidecarWasReachable.current !== true;
+    sidecarWasReachable.current = sidecarReachable;
+    if (cameBack) {
+      void replayCaptureQueue().catch(() => undefined);
+    }
+  }, [sidecarReachable, replayCaptureQueue]);
   const [bootError, setBootError] = useState<StudioError | null>(null);
   // The URL is the single source of truth for what is on screen. The route is
   // parsed from the address bar on boot and updated on every navigation; the
@@ -4044,6 +4061,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       queuedCaptures: captureQueue.waiting,
       queuedCaptureList: captureQueue.queued,
       failedCaptures: captureQueue.failed,
+      replayCaptures: captureQueue.replay,
       discardQueuedCapture: captureQueue.discard,
       stageView,
       openStageView,

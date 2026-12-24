@@ -49,6 +49,12 @@ export interface DrainOptions {
    * `DEFAULT_MAX_ATTEMPTS`.
    */
   maxAttempts?: number;
+  /**
+   * Restrict the drain to the records this predicate accepts. Omitted, every
+   * pending record is sent; a caller that owns one kind of record passes its
+   * own test so a drain never sends a record another path queued.
+   */
+  select?: (record: OutboxRecord) => boolean;
 }
 
 export type DrainSkipReason = "locked" | "lease-held";
@@ -211,6 +217,7 @@ function resolveRecordForSend(
 async function drainPending(options: DrainOptions): Promise<{ sent: number; failed: number }> {
   const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const records = await options.store.listOutbox();
+  const select = options.select ?? (() => true);
   const byId = new Map(records.map((record) => [record.id, record]));
   const recordIndexById = new Map(records.map((record, index) => [record.id, index]));
   const serverIds = new Map<string, string>();
@@ -228,7 +235,7 @@ async function drainPending(options: DrainOptions): Promise<{ sent: number; fail
   let sent = 0;
   let failed = 0;
   for (const record of records) {
-    if (record.state !== "pending") {
+    if (record.state !== "pending" || !select(record)) {
       continue;
     }
     // A dependent whose dependency is in this drain but not yet acknowledged
@@ -245,6 +252,13 @@ async function drainPending(options: DrainOptions): Promise<{ sent: number; fail
     let updated: OutboxRecord;
     try {
       const sendResult = await options.send(dispatched);
+      // `send` may have moved the record on (a capture the sidecar refused is
+      // marked failed so it does not block the ones behind it). Acknowledge only
+      // what is still pending, so that decision is not overwritten.
+      const current = await options.store.getOutbox(record.id);
+      if (current && current.state !== "pending") {
+        continue;
+      }
       const returnedServerId =
         sendResult && typeof sendResult === "object" ? sendResult.serverId : undefined;
       const serverId = returnedServerId ?? dispatched.server_id ?? null;

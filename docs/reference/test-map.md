@@ -221,13 +221,14 @@ isolation, and coverage rules stay in
 | `apps/studio/src/banners/store.test.ts` | — |
 | `apps/studio/src/bff/auth/session.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
-| `apps/studio/src/bff/capture.test.ts` | A reload opens the same database again; nothing was held in memory. |
+| `apps/studio/src/bff/capture.test.ts` | A sidecar that stores each capture once, keyed by its idempotency key. */ |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | — |
 | `apps/studio/src/bff/chat/consent.test.ts` | A name that is neither declared nor on the ungated list would be a typo |
 | `apps/studio/src/bff/chat/localRouter.test.ts` | — |
 | `apps/studio/src/bff/chat/orchestrator.native.test.ts` | — |
 | `apps/studio/src/bff/chat/orchestrator.test.ts` | Ollama and LM Studio answer with no key at all, so the address is a real |
 | `apps/studio/src/bff/chat/webLlmAdapter.test.ts` | — |
+| `apps/studio/src/bff/data/alternatives.test.ts` | Replays the Python-generated alternatives fixture through the local service. |
 | `apps/studio/src/bff/data/conformance.test.ts` | The local write path is a second production implementation, not a mock |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
 | `apps/studio/src/bff/data/promote.test.ts` | Replays the Python-generated promote fixture through the local service. |
@@ -363,6 +364,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/greeting.test.ts` | — |
 | `apps/studio/src/lib/guidance.test.ts` | — |
 | `apps/studio/src/lib/intro.test.ts` | — |
+| `apps/studio/src/lib/jobStatement.test.ts` | The fixture is the contract between the Python service and the TypeScript |
 | `apps/studio/src/lib/modelEndpoint.test.ts` | Every shape a person may write it in, including the one docs/local-llm.md |
 | `apps/studio/src/lib/odi.test.ts` | The fixture is the contract between the Python service and the TypeScript |
 | `apps/studio/src/lib/offlinePage.test.ts` | #546: the offline shell is a page, not a React route, so the only way to keep |
@@ -386,7 +388,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/swUpdate.test.ts` | A worker whose state a test drives. */ |
 | `apps/studio/src/lib/theme.test.ts` | The provider keeps a subscription open and passes what it holds, so a |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — |
-| `apps/studio/src/lib/useCaptureQueue.test.tsx` | — |
+| `apps/studio/src/lib/useCaptureQueue.test.tsx` | A capture queued before a reload is replayed on load, not only when the |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | The preference is live, not read once at mount: toggling the OS setting has |
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |
 | `apps/studio/src/lib/windowState.test.ts` | #962: the desktop app opens focused, not sprawling, and remembers the size |
@@ -485,6 +487,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_history.py` | Pin the score history and delta contract (B6/ALH-29 reads, ALH-203). |
 | `packages/core/tests/test_intent_store.py` | Tests for the append-only Intent Store. |
 | `packages/core/tests/test_interview.py` | A1 — Interview records and quotes, persisted (ALH-14). |
+| `packages/core/tests/test_job_statements.py` | Conversational job input is massaged into the Job-to-be-Done format. |
 | `packages/core/tests/test_job_validation.py` | — |
 | `packages/core/tests/test_logging.py` | The shared logging configuration is idempotent and level-aware. |
 | `packages/core/tests/test_memo.py` | Pin the decision memo assembler (M3-11/ALH-97). |
@@ -636,6 +639,7 @@ isolation, and coverage rules stay in
 | `tests/test_docs_method.py` | The eight-stage guide must survive being followed, not just being read. |
 | `tests/test_guide_commands.py` | The spine guides' commands are checked against the live CLI, and run. |
 | `tests/test_integration_example.py` | ALH-129 — the integration guide is executed, not just written. |
+| `tests/test_job_statement_parity.py` | The job statement rule is one rule in two languages, not two rules. |
 | `tests/test_score_tolerance_parity.py` | The score-mismatch tolerance is one number, not two. |
 | `tests/test_timeout_ceiling.py` | — |
 | `tests/test_tour.py` | The ninety-second tour is generated, executed, and stays current. |

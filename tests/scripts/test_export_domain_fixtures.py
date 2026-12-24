@@ -64,3 +64,14 @@ def test_the_fixture_on_disk_is_the_one_core_renders() -> None:
         json.loads(path.read_text(encoding="utf-8"))
         == export_domain_fixtures.build_promote_fixture()
     )
+
+
+def test_the_alternatives_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["alternatives", "--check"]) == 0
+
+
+def test_the_alternatives_fixture_names_every_solution_state() -> None:
+    steps = export_domain_fixtures.build_alternatives_fixture()["steps"]
+    states = [step["expected"]["existing_solution"] for step in steps]
+
+    assert set(states) == {"yes", "no_link_at_all", "no_linked_nothing"}
