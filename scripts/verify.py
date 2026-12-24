@@ -269,11 +269,12 @@ def _tracked_worktree_changes() -> list[str]:
     that never saw the pending tracked edit; refuse instead.
     """
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
             ["git", "diff", "--name-only", "HEAD"],
             capture_output=True,
             text=True,
             check=False,
+            timeout=BUDGET_CEILING_SECONDS,
         )
     except (subprocess.SubprocessError, OSError) as exc:
         raise ValueError(f"cannot list pending tracked changes: {exc}") from exc

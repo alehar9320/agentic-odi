@@ -60,11 +60,19 @@ plugins = ["pydantic.mypy"]
 disable_error_code = ["prop-decorator"]
 
 # The website tree runs under this same config (it has no pyproject of its
-# own): its environment carries pygments without stubs, and its tests import
-# the repo-level scripts modules that are not on its import path. Those two
-# gaps stay ignored, narrowly; everything else is strict.
+# own): its environment carries pygments without stubs, it imports the
+# workspace `agentic_odi_cli` package (installed without a py.typed marker),
+# and its tests import the repo-level scripts modules that are not on its
+# import path. Those gaps stay ignored, narrowly; everything else is strict.
 [[tool.mypy.overrides]]
-module = ["pygments", "pygments.*", "assistant_ui_ledger", "artifact_a11y"]
+module = [
+    "pygments",
+    "pygments.*",
+    "assistant_ui_ledger",
+    "artifact_a11y",
+    "agentic_odi_cli",
+    "agentic_odi_cli.*",
+]
 ignore_missing_imports = true
 
 # openpyxl (the optional xlsx extra) ships without stubs and no stub package
