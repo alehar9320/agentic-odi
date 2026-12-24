@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { asStudioError } from "../../api/studioApi";
 import { formatOpportunityScore, isUnderserved, opportunityScore } from "../../lib/odi";
 import { useCanvasState, useCanvasActions } from "../../state/canvas/CanvasContext";
+import { useStudio } from "../../state/StudioContext";
 import type { StudioError } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 
@@ -11,7 +12,8 @@ type FailureField = "statement" | "range" | "form";
 
 export function DirectCapture() {
   const { canvas } = useCanvasState();
-  const { addOutcome, createJob } = useCanvasActions();
+  const { createJob } = useCanvasActions();
+  const { queueCapture, queuedCaptures, failedCaptures } = useStudio();
   const jobs = canvas?.jobs ?? [];
 
   const [jobId, setJobId] = useState<string | null>(null);
@@ -63,7 +65,10 @@ export function DirectCapture() {
     setBusy(true);
     setFailure(null);
     try {
-      await addOutcome({
+      // The queue-aware path: it tries the sidecar and, when the network is
+      // the only thing missing, saves the capture on this device instead of
+      // dropping it. A real refusal still throws and lands on the field.
+      await queueCapture({
         job_id: activeJobId,
         statement: statement.trim(),
         importance,
@@ -91,6 +96,21 @@ export function DirectCapture() {
 
   return (
     <div className="stack">
+      {queuedCaptures > 0 ? (
+        <p className="queue-badge" role="status">
+          {queuedCaptures === 1
+            ? "1 capture waiting to sync."
+            : `${queuedCaptures} captures waiting to sync.`}{" "}
+          They arrive once when the sidecar is back.
+        </p>
+      ) : null}
+      {failedCaptures.length > 0 ? (
+        <p className="queue-badge queue-badge--failed" role="alert">
+          {failedCaptures.length === 1
+            ? "1 capture was refused by the sidecar and is kept on this device."
+            : `${failedCaptures.length} captures were refused by the sidecar and are kept on this device.`}
+        </p>
+      ) : null}
       <form onSubmit={submit} className="form">
         <div className="field">
           <label htmlFor="dc-job">Job</label>

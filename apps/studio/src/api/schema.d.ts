@@ -2412,6 +2412,8 @@ export interface components {
             score_method: "estimate" | "survey" | "import";
             /** Statement */
             statement: string;
+            /** Step Id */
+            step_id?: string | null;
         };
         /**
          * AddSegmentRequest

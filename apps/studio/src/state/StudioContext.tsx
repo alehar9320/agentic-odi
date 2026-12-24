@@ -17,6 +17,7 @@ import type {
 } from "@assistant-ui/react";
 
 import { focusLabel, focusPointer } from "../lib/focus";
+import { useCaptureQueue } from "../lib/useCaptureQueue";
 import {
   applyDensity,
   loadUserProfile,
@@ -579,6 +580,21 @@ export interface StudioContextValue {
   offlineReplyFor: string | null;
   addStep: (payload: Omit<AddStepPayload, "mcp_url">) => Promise<void>;
   addOutcome: (payload: Omit<AddOutcomePayload, "mcp_url">) => Promise<void>;
+  /**
+   * Record a capture through the queue-aware write path and refresh the
+   * waiting/refused capture badge.
+   */
+  queueCapture: (payload: Omit<AddOutcomePayload, "mcp_url">) => Promise<void>;
+  /** How many captures are waiting to sync, which is what the badge shows. */
+  queuedCaptures: number;
+  /** The captures still waiting to sync, oldest first. */
+  queuedCaptureList: Outcome[];
+  /** The captures the sidecar refused, kept so they are surfaced, not dropped. */
+  failedCaptures: Outcome[];
+  /** Replay the queued captures now; returns how many were sent. */
+  replayCaptures: () => Promise<number>;
+  /** Drop a queued capture the person no longer wants. */
+  discardQueuedCapture: (id: string) => Promise<void>;
   createJob: (payload: { name: string; description?: string }) => Promise<string | null>;
   updateJob: (jobId: string, payload: { name?: string; description?: string }) => Promise<void>;
   deleteJob: (jobId: string) => Promise<void>;
@@ -934,6 +950,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [modelsMessage, setModelsMessage] = useState<string | null>(null);
   const [mcpReachable, setMcpReachable] = useState(false);
   const [sidecarReachable, setSidecarReachable] = useState<boolean | null>(null);
+  const captureQueue = useCaptureQueue(settings.mcp_url);
+  /**
+   * A queued capture waits for the sidecar to answer, not for the browser's
+   * online flag: a phone can be online with the sidecar gone. Replay whenever a
+   * probe reports the sidecar reachable again — including the boot probe — so
+   * the queue drains as soon as it is back.
+   */
+  const sidecarWasReachable = useRef<boolean | null>(null);
+  const replayCaptureQueue = captureQueue.replay;
+  useEffect(() => {
+    const cameBack = sidecarReachable === true && sidecarWasReachable.current !== true;
+    sidecarWasReachable.current = sidecarReachable;
+    if (cameBack) {
+      void replayCaptureQueue().catch(() => undefined);
+    }
+  }, [sidecarReachable, replayCaptureQueue]);
   const [bootError, setBootError] = useState<StudioError | null>(null);
   // The URL is the single source of truth for what is on screen. The route is
   // parsed from the address bar on boot and updated on every navigation; the
@@ -2077,6 +2109,19 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       await refreshCanvas();
     },
     [settings.mcp_url, pushToast, refreshCanvas, boardStoredLocally, commitStarterCanvas],
+  );
+
+  /**
+   * Record a capture through the queue-aware write path and refresh the
+   * waiting/refused badge. `addOutcome` already falls back to the local store
+   * and outbox on a transport failure; the badge reads that same outbox.
+   */
+  const queueCapture = useCallback(
+    async (payload: Omit<AddOutcomePayload, "mcp_url">) => {
+      await addOutcome(payload);
+      await captureQueue.refresh();
+    },
+    [addOutcome, captureQueue],
   );
 
   const createJob = useCallback(
@@ -4012,6 +4057,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      queueCapture,
+      queuedCaptures: captureQueue.waiting,
+      queuedCaptureList: captureQueue.queued,
+      failedCaptures: captureQueue.failed,
+      replayCaptures: captureQueue.replay,
+      discardQueuedCapture: captureQueue.discard,
       stageView,
       openStageView,
       closeStageView,
@@ -4156,6 +4207,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       clearMemory,
       pushNotice,
       offlineReplyFor,
+      queueCapture,
+      captureQueue,
       stageView,
       openStageView,
       closeStageView,
