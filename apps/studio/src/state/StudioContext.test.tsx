@@ -565,6 +565,7 @@ function route(
 afterEach(() => {
   activeConversationPreference = null;
   latestConversationFetches = 0;
+  window.history.replaceState({}, "", "/");
 });
 
 describe("StudioContext memory and resume", () => {
@@ -1067,6 +1068,7 @@ describe("StudioContext memory and resume", () => {
       "I own activation.",
       "Tell me more.",
     ]);
+    expect(window.location.pathname).toBe("/t/c-1");
   });
 
   it("toasts after creating a job and recording an outcome", async () => {
@@ -3906,11 +3908,14 @@ describe("legacy model-key migration", () => {
 
 describe("conversation switching race guard", () => {
   beforeEach(() => {
-    localStorage.removeItem(SETTINGS_KEY);
+    localStorage.clear();
+    activeConversationPreference = null;
+    window.history.replaceState({}, "", "/");
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/");
   });
 
   it("discards a stale conversation load when a newer switch resolves first or fails", async () => {
@@ -3973,6 +3978,7 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+    expect(window.location.pathname).toBe("/t/c-fast-b");
 
     // Earlier stale switch (c-slow-a) resolves afterwards and must be ignored.
     await act(async () => {
@@ -3996,6 +4002,7 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+    expect(window.location.pathname).toBe("/t/c-fast-b");
 
     // Even if a newer request fails, an even older pending request must still be ignored.
     let staleBeforeFail!: Promise<void>;
@@ -4031,6 +4038,181 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+    expect(window.location.pathname).toBe("/t/c-fast-b");
+  });
+
+  it("restores the historical thread transcript on popstate without pushing duplicate history", async () => {
+    window.history.replaceState({}, "", "/");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url === "/api/conversations/c-a/tree") {
+          return Promise.resolve(
+            json({
+              conversation: { ...CONVERSATION, id: "c-a", title: "Thread A" },
+              messages: [
+                {
+                  id: "ta-1",
+                  parent_id: null,
+                  role: "user",
+                  content: "Transcript A",
+                  created_at: "2026-10-22T10:00:00+00:00",
+                },
+              ],
+              head_id: "ta-1",
+            }),
+          );
+        }
+        if (url === "/api/conversations/c-b/tree") {
+          return Promise.resolve(
+            json({
+              conversation: { ...CONVERSATION, id: "c-b", title: "Thread B" },
+              messages: [
+                {
+                  id: "tb-1",
+                  parent_id: null,
+                  role: "user",
+                  content: "Transcript B",
+                  created_at: "2026-10-22T10:01:00+00:00",
+                },
+              ],
+              head_id: "tb-1",
+            }),
+          );
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await result.current.openConversation("c-a");
+    });
+    expect(result.current.conversationId).toBe("c-a");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript A"]);
+    expect(window.location.pathname).toBe("/t/c-a");
+
+    await act(async () => {
+      await result.current.openConversation("c-b");
+    });
+    expect(result.current.conversationId).toBe("c-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript B"]);
+    expect(window.location.pathname).toBe("/t/c-b");
+
+    const pushSpy = vi.spyOn(window.history, "pushState");
+    try {
+      act(() => {
+        window.history.replaceState({}, "", "/t/c-a");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+
+      await waitFor(() => {
+        expect(result.current.conversationId).toBe("c-a");
+        expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript A"]);
+      });
+      expect(pushSpy).not.toHaveBeenCalled();
+    } finally {
+      pushSpy.mockRestore();
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
+  it("ignores a slow popstate transcript load superseded by forward traversal", async () => {
+    window.history.replaceState({}, "", "/");
+    let resolveSlowA!: (value: Response) => void;
+    let aFetchCount = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url === "/api/conversations/c-a/tree") {
+          aFetchCount += 1;
+          if (aFetchCount === 1) {
+            return Promise.resolve(
+              json({
+                conversation: { ...CONVERSATION, id: "c-a", title: "Thread A" },
+                messages: [
+                  {
+                    id: "ta-1",
+                    parent_id: null,
+                    role: "user",
+                    content: "Transcript A",
+                    created_at: "2026-10-22T10:00:00+00:00",
+                  },
+                ],
+                head_id: "ta-1",
+              }),
+            );
+          }
+          return new Promise<Response>((resolve) => {
+            resolveSlowA = resolve;
+          });
+        }
+        if (url === "/api/conversations/c-b/tree") {
+          return Promise.resolve(
+            json({
+              conversation: { ...CONVERSATION, id: "c-b", title: "Thread B" },
+              messages: [
+                {
+                  id: "tb-1",
+                  parent_id: null,
+                  role: "user",
+                  content: "Transcript B",
+                  created_at: "2026-10-22T10:01:00+00:00",
+                },
+              ],
+              head_id: "tb-1",
+            }),
+          );
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await result.current.openConversation("c-a");
+      await result.current.openConversation("c-b");
+    });
+    expect(result.current.conversationId).toBe("c-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript B"]);
+
+    // Back to A (slow fetch starts), then immediately Forward back to B before A resolves.
+    act(() => {
+      window.history.replaceState({}, "", "/t/c-a");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      window.history.replaceState({}, "", "/t/c-b");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    await act(async () => {
+      resolveSlowA(
+        json({
+          conversation: { ...CONVERSATION, id: "c-a", title: "Thread A" },
+          messages: [
+            {
+              id: "ta-stale",
+              parent_id: null,
+              role: "user",
+              content: "Stale Transcript A",
+              created_at: "2026-10-22T10:00:00+00:00",
+            },
+          ],
+          head_id: "ta-stale",
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(result.current.conversationId).toBe("c-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript B"]);
+    window.history.replaceState({}, "", "/");
   });
 });
 

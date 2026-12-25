@@ -78,10 +78,10 @@ import { WorkspacePanel } from "./WorkspacePanel";
  * The docked lens is the second panel of the stage split, so every test renders
  * it inside the same group App renders (#407).
  */
-function Stage({ open = false, onClose }: { open?: boolean; onClose?: () => void } = {}) {
+function Stage({ open = false, onClose, children }: { open?: boolean; onClose?: () => void; children?: React.ReactNode } = {}) {
   return (
     <ResizablePanelGroup orientation="horizontal">
-      <ResizablePanel minSize="40%">thread</ResizablePanel>
+      <ResizablePanel minSize="40%">thread{children}</ResizablePanel>
       <WorkspacePanel open={open} onClose={onClose} />
     </ResizablePanelGroup>
   );
@@ -318,6 +318,18 @@ describe("WorkspacePanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /where to focus/i }));
     expect(studio.openDetail).toHaveBeenCalledWith("landscape");
   });
+
+  it("cycles from docked Settings into workspace panels with Ctrl+] and Ctrl+[", () => {
+    studio.activePanel = "settings";
+    studio.detail = { panel: "settings" };
+    render(<Stage />);
+
+    fireEvent.keyDown(window, { key: "]", ctrlKey: true });
+    expect(studio.openDetail).toHaveBeenCalledWith("dashboard");
+
+    fireEvent.keyDown(window, { key: "[", ctrlKey: true });
+    expect(studio.openDetail).toHaveBeenCalledWith("capture");
+  });
 });
 
 describe("WorkspacePanel as a mobile sheet", () => {
@@ -325,6 +337,7 @@ describe("WorkspacePanel as a mobile sheet", () => {
 
   beforeEach(() => {
     studio.detail = { panel: "landscape" };
+    studio.openDetail.mockClear();
     studio.closeDetail.mockClear();
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
@@ -462,6 +475,51 @@ describe("WorkspacePanel as a mobile sheet", () => {
     rerender(<Stage open={false} onClose={onClose} />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     trigger.remove();
+  });
+
+  it("cycles workspace panels with Ctrl+] and Ctrl+[ and wraps around", () => {
+    studio.activePanel = "landscape";
+    render(<Stage />);
+
+    // Next panel (landscape -> brief)
+    fireEvent.keyDown(window, { key: "]", ctrlKey: true });
+    expect(studio.openDetail).toHaveBeenCalledWith("brief");
+
+    // Previous panel (landscape -> catchup)
+    fireEvent.keyDown(window, { key: "[", ctrlKey: true });
+    expect(studio.openDetail).toHaveBeenCalledWith("catchup");
+  });
+
+  it("ignores Ctrl+] when focus is inside an editable input", () => {
+    studio.activePanel = "landscape";
+    render(
+      <Stage>
+        <input data-testid="editable" />
+      </Stage>
+    );
+
+    const input = screen.getByTestId("editable");
+    input.focus();
+
+    fireEvent.keyDown(input, { key: "]", ctrlKey: true });
+    expect(studio.openDetail).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkspacePanel resizing", () => {
+  beforeEach(() => {
+    studio.activePanel = "landscape";
+  });
+
+  it("resets stored lens width to 480 on double-clicking the resize separator", () => {
+    const setItemSpy = vi.spyOn(localStorage, "setItem");
+    render(<Stage />);
+
+    const handle = document.querySelector('[data-slot="resizable-handle"]');
+    expect(handle).not.toBeNull();
+    fireEvent.doubleClick(handle!);
+
+    expect(setItemSpy).toHaveBeenCalledWith("studio.lensWidth", "480");
   });
 });
 
