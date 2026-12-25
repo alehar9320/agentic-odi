@@ -27,7 +27,7 @@ import typer
 
 if TYPE_CHECKING:
     from agentic_odi_core import ODIService
-    from fastmcp.client.transports import StreamableHttpTransport
+    from fastmcp.client.transports import SSETransport, StreamableHttpTransport
 
 # Kept as literals so importing the CLI does not pull in the core package
 # (``agentic-odi --version`` must stay lightweight). ``tests/contract`` asserts
@@ -2225,16 +2225,21 @@ class MCPBackend(Backend):
         return _parse_remote(tool_name, text)
 
 
-def _mcp_transport(url: str) -> StreamableHttpTransport:
+def _mcp_transport(url: str) -> StreamableHttpTransport | SSETransport:
     """The HTTP transport every CLI MCP client uses.
 
-    The per-install bearer token is attached only for loopback origins
-    (#704), through the same core helper the sidecar's MCP client uses.
+    Preserves FastMCP's URL-based transport selection (``SSETransport`` for
+    ``/sse`` endpoints, ``StreamableHttpTransport`` otherwise) and attaches
+    the per-install bearer token only for loopback origins (#704), through
+    the same core helper the sidecar's MCP client uses.
     """
     from agentic_odi_core.sidecar_token import sidecar_auth_headers
-    from fastmcp.client.transports import StreamableHttpTransport
+    from fastmcp.client.transports import SSETransport, StreamableHttpTransport, infer_transport
 
-    return StreamableHttpTransport(url=url, headers=sidecar_auth_headers(url))
+    headers = sidecar_auth_headers(url)
+    if isinstance(infer_transport(url), SSETransport):
+        return SSETransport(url=url, headers=headers)
+    return StreamableHttpTransport(url=url, headers=headers)
 
 
 def _call_mcp(tool: str, args: dict[str, Any], mcp_url: str, timeout: float) -> str:

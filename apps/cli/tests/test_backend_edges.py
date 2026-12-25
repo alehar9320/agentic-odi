@@ -334,3 +334,22 @@ def test_call_mcp_does_not_send_the_studio_token_to_a_remote_origin(monkeypatch,
     assert backend._call_mcp("get_jobs", {}, "http://remote.example/mcp", 1.0) == "ok"
 
     assert "Authorization" not in seen["transport"].headers
+
+
+def test_mcp_transport_preserves_sse_for_sse_urls(monkeypatch, tmp_path) -> None:
+    from fastmcp.client.transports import SSETransport, StreamableHttpTransport
+
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+
+    local_sse = backend._mcp_transport("http://127.0.0.1:8000/sse")
+    remote_sse = backend._mcp_transport("http://remote.example/sse")
+    local_http = backend._mcp_transport("http://127.0.0.1:8000/mcp")
+
+    assert isinstance(local_sse, SSETransport)
+    assert local_sse.headers == {"Authorization": "Bearer tok123"}
+    assert isinstance(remote_sse, SSETransport)
+    assert "Authorization" not in remote_sse.headers
+    assert isinstance(local_http, StreamableHttpTransport)
+    assert local_http.headers == {"Authorization": "Bearer tok123"}
