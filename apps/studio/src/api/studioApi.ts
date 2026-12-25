@@ -1262,11 +1262,16 @@ export async function dismissSignal(signalId: string, mcpUrl: string): Promise<S
 }
 
 export async function fetchSegments(mcpUrl: string, jobId?: string): Promise<Segment[]> {
-  const params = new URLSearchParams({ mcp_url: mcpUrl });
-  if (jobId) {
-    params.set("job_id", jobId);
-  }
-  return getJson<Segment[]>(`/api/segments?${params.toString()}`);
+  return withLocal(
+    () => {
+      const params = new URLSearchParams({ mcp_url: mcpUrl });
+      if (jobId) {
+        params.set("job_id", jobId);
+      }
+      return getJson<Segment[]>(`/api/segments?${params.toString()}`);
+    },
+    (bff) => bff.data.listSegments(jobId),
+  );
 }
 
 /** The opened studies, or an empty list before any study has been opened. */
@@ -1299,15 +1304,24 @@ export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme
 
 /** The recorded Stage 6 path, or null when no strategy has been proposed yet. */
 export async function fetchStrategy(mcpUrl: string): Promise<Strategy | null> {
-  const params = new URLSearchParams({ mcp_url: mcpUrl });
-  return getJson<Strategy | null>(`/api/strategy?${params.toString()}`);
+  return withLocal(
+    () => {
+      const params = new URLSearchParams({ mcp_url: mcpUrl });
+      return getJson<Strategy | null>(`/api/strategy?${params.toString()}`);
+    },
+    (bff) => bff.data.getStrategy(),
+  );
 }
 
 export async function proposeStrategy(mcpUrl: string, jobId?: string): Promise<Strategy> {
-  return sendJson<Strategy>("POST", "/api/strategy/propose", {
-    mcp_url: mcpUrl,
-    job_id: jobId ?? null,
-  });
+  return withLocal(
+    () =>
+      sendJson<Strategy>("POST", "/api/strategy/propose", {
+        mcp_url: mcpUrl,
+        job_id: jobId ?? null,
+      }),
+    (bff) => bff.data.proposeStrategy(jobId),
+  );
 }
 
 
