@@ -178,6 +178,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/bff/data/localDataService.test.ts` | `apps/studio/src/bff/auth/session.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
 | `apps/studio/src/bff/data/promote.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/id.ts`<br>`apps/studio/src/bff/store/indexedDbStore.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
+| `apps/studio/src/bff/data/segments.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/index.test.ts` | `apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/index.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/memory/localMemoryService.test.ts` | `apps/studio/src/bff/memory/localMemoryService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/outbox.test.ts` | `apps/studio/src/bff/outbox.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts` |
@@ -290,6 +291,8 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/diagnostics/DiagnosticsModal.test.tsx` | `apps/studio/src/components/SettingsPanel.tsx`<br>`apps/studio/src/diagnostics/DiagnosticsModal.tsx`<br>`apps/studio/src/onboarding/OnboardingProvider.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/updater/types.ts` |
 | `apps/studio/src/diagnostics/bundle.test.ts` | `apps/studio/src/diagnostics/bundle.ts` |
 | `apps/studio/src/diagnostics/redact.test.ts` | `apps/studio/src/diagnostics/redact.ts` |
+| `apps/studio/src/domain/segmentation.test.ts` | `apps/studio/src/domain/segmentation.ts`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/domain/strategy.test.ts` | `apps/studio/src/domain/segmentation.ts`<br>`apps/studio/src/domain/strategy.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/features/flags.test.ts` | `apps/studio/src/features/flags.ts` |
 | `apps/studio/src/install.test.ts` | `apps/studio/src/install.ts` |
 | `apps/studio/src/lib/autocomplete.test.ts` | `apps/studio/src/lib/autocomplete.ts`<br>`apps/studio/src/types.ts` |
@@ -602,7 +605,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_doc_churn.py` | `scripts/doc_churn.py` |
 | `tests/scripts/test_doc_registers.py` | `scripts/doc_check.py`<br>`scripts/docs_index.py` |
 | `tests/scripts/test_docs_index.py` | `scripts/docs_index.py` |
-| `tests/scripts/test_export_domain_fixtures.py` | `scripts/export_domain_fixtures.py` |
+| `tests/scripts/test_export_domain_fixtures.py` | `packages/core/src/agentic_odi_core/models.py`<br>`packages/core/src/agentic_odi_core/segmentation.py`<br>`scripts/export_domain_fixtures.py` |
 | `tests/scripts/test_factory_pipeline_skill.py` | — no direct source pair |
 | `tests/scripts/test_factory_queue.py` | `scripts/factory_queue.py` |
 | `tests/scripts/test_factory_ui.py` | `scripts/factory_queue.py` |
