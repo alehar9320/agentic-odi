@@ -40,11 +40,12 @@ missing.
 | Opportunity score wording | `apps/studio/src/lib/odi.ts` (`formatOpportunityScore`, `isUnderserved`, `UNDERSERVED_THRESHOLD`) | `apps/studio/src/lib/records.ts` prints the stored number as-is, on purpose — that table reports what the store returned |
 | Opportunity score arithmetic | `packages/core/src/agentic_odi_core/models.py` (`compute_opportunity_score`) for Python, `apps/studio/src/lib/odi.ts` (`opportunityScore`) for the browser | none left — the BFF, chat orchestrator, and tests import the shared function; `apps/studio/src/lib/formula.test.ts` fails on a new copy, and `apps/studio/src/lib/odi.test.ts` pins both to `packages/core/tests/fixtures/opportunity-score.json` |
 | Local write path | `apps/studio/src/bff/data/localDataService.ts` | none — conformance-tested against `ODIService` by `tests/fixtures/local-path.json`; evidence is unlinked, not deleted, on job/step/outcome removal |
+| Browser ports of core domain logic | `apps/studio/src/domain/` (pure TS, fixture-pinned) | none — `scripts/export_domain_fixtures.py` generates the golden fixtures from the Python functions, and `tests/scripts/test_export_domain_fixtures.py` fails when either side drifts |
 | Number clamping | `apps/studio/src/ui/primitives.tsx` | `apps/studio/src/ui/cards.tsx`, `apps/studio/src/components/canvas/OpportunityLandscape.tsx` |
 | Which host the app is running in | `apps/studio/src/bridge/runtime.ts` (`detectRuntime`, `runtimeFacts`) | `isTauri()`/`isInstalled()` read directly by a caller that then re-derives host or install state |
 | The build version on screen | `apps/studio/src/lib/version.ts` (`STUDIO_VERSION`, `versionLabel`) | any component carrying its own version literal |
 | Id minting | `apps/studio/src/bff/id.ts` | inline id construction in `apps/studio/src/state/StudioContext.tsx` |
-| HTTP with retries | `packages/connectors/src/agentic_odi_connectors/http.py` | `urllib.request.urlopen` in `rest/connector.py` and `marketplace.py` |
+| HTTP with retries | `packages/connectors/src/agentic_odi_connectors/http.py` | none in `packages/connectors` (REST and marketplace use the shared client) |
 | HTTP from the CLI | `httpx` (declared by `apps/cli`) | `urllib.request.urlopen` in `apps/cli/src/agentic_odi_cli/update.py` |
 | ISO-8601 timestamps | `datetime.isoformat()` | `strftime("%Y-%m-%dT%H:%M:%SZ")` in `apps/cli/src/agentic_odi_cli/profile.py` and `apps/cli/src/agentic_odi_cli/flags.py` |
 | Handing a file to the browser's save dialog | `downloadFile` in `apps/studio/src/lib/download.ts` | the inline blob-and-anchor `save` in `apps/studio/src/diagnostics/DiagnosticsModal.tsx`, which revokes its object URL in the same turn as the click |
