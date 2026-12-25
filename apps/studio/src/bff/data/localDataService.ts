@@ -840,14 +840,16 @@ export class LocalDataService {
 
   /** The strategy this device last proposed, or null before any proposal. */
   async getStrategy(jobId?: string): Promise<Strategy | null> {
-    const stored = await this.store.getPreference(strategyKey(jobId));
+    const key = jobId ? strategyKey(jobId) : STRATEGY_LATEST;
+    const stored = await this.store.getPreference(key);
     return stored === null ? null : (JSON.parse(stored) as Strategy);
   }
 
   /**
    * Propose the strategy the local canvas supports and remember it under
-   * `strategy:<job_id>`, so no schema change is needed. A canvas with no
-   * evidence has no answer, and that is refused rather than invented.
+   * `strategy:<job_id>` plus a latest pointer, so no schema change is needed. A
+   * canvas with no evidence has no answer, and that is refused rather than
+   * invented.
    */
   async proposeStrategy(jobId?: string): Promise<Strategy> {
     const [segments, jobs, outcomes] = await Promise.all([
@@ -866,10 +868,16 @@ export class LocalDataService {
         "No strategy is supported yet; score outcomes against a job map before asking for one.",
       );
     }
-    await this.store.setPreference(strategyKey(jobId), JSON.stringify(strategy));
+    const encoded = JSON.stringify(strategy);
+    await Promise.all([
+      this.store.setPreference(strategyKey(jobId), encoded),
+      this.store.setPreference(STRATEGY_LATEST, encoded),
+    ]);
     return strategy;
   }
 }
+
+const STRATEGY_LATEST = "strategy:latest";
 
 function strategyKey(jobId?: string): string {
   return `strategy:${jobId ?? "all"}`;

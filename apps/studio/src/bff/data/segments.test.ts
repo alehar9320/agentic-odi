@@ -76,6 +76,8 @@ describe("the local segmentation path", () => {
       "new_market",
     ]);
     expect(await service.getStrategy(job.id)).toEqual(strategy);
+    // The canvas refresh asks without a job id; the latest pointer answers.
+    expect(await service.getStrategy()).toEqual(strategy);
   });
 
   it("refuses to invent a strategy when the canvas has no evidence", async () => {
