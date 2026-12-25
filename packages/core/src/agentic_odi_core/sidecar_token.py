@@ -48,15 +48,20 @@ def _tighten(path: Path) -> None:
             log.warning("could not tighten token path permissions (%s)", type(exc).__name__)
 
 
-def load_sidecar_token() -> str | None:
-    """Return the stored token, or ``None`` when none has been issued yet."""
+def load_sidecar_token(*, repair_permissions: bool = True) -> str | None:
+    """Return the stored token, or ``None`` when none has been issued yet.
+
+    Set ``repair_permissions=False`` for read-only callers such as
+    diagnostics that must not mutate token or directory permissions.
+    """
     path = sidecar_token_path()
     if not path.is_file():
         return None
     token = path.read_text(encoding="utf-8").strip()
     if not token:
         return None
-    _tighten(path)
+    if repair_permissions:
+        _tighten(path)
     return token
 
 
@@ -108,17 +113,22 @@ def is_loopback_url(url: str) -> bool:
         return False
 
 
-def sidecar_auth_headers(url: str) -> dict[str, str] | None:
+def sidecar_auth_headers(
+    url: str,
+    *,
+    repair_permissions: bool = True,
+) -> dict[str, str] | None:
     """Bearer headers for a loopback MCP URL, else ``None``.
 
     The token is the credential for this machine's API, so a foreign or
     LAN URL must never receive it — the same origin rule the sidecar's
     MCP client applies. A token file that cannot be read is treated as
     absent: a client degrades to an anonymous call instead of failing
-    before it sends anything.
+    before it sends anything. Set ``repair_permissions=False`` to keep
+    reads strictly non-mutating.
     """
     try:
-        token = load_sidecar_token()
+        token = load_sidecar_token(repair_permissions=repair_permissions)
     except (OSError, UnicodeDecodeError) as exc:
         log.warning("could not read the sidecar token (%s)", type(exc).__name__)
         return None
