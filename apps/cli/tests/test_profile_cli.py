@@ -118,6 +118,53 @@ def test_show_reports_a_malformed_profile_without_a_traceback(tmp_path, monkeypa
     assert "Traceback" not in res.output
 
 
+def test_show_ignores_unknown_profile_keys(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    from agentic_odi_cli.profile import baseline_file
+
+    target = baseline_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text('{"product_name": "Acme", "from_the_future": 1}')
+
+    res = runner.invoke(app, ["profile", "show", "--json"])
+
+    assert res.exit_code == 0
+    data = json.loads(res.output)
+    assert data["product_name"] == "Acme"
+    assert "from_the_future" not in res.output
+
+
+def test_show_reports_unknown_only_profile_without_a_traceback(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    from agentic_odi_cli.profile import baseline_file
+
+    target = baseline_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text('{"product_nam": "Acme"}')
+
+    res = runner.invoke(app, ["profile", "show"])
+
+    assert res.exit_code == 1
+    assert "none of the keys are known" in res.output
+    assert "product_nam" in res.output
+    assert "Traceback" not in res.output
+
+
+def test_show_reports_non_object_profile_without_a_traceback(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    from agentic_odi_cli.profile import baseline_file
+
+    target = baseline_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("[]")
+
+    res = runner.invoke(app, ["profile", "show"])
+
+    assert res.exit_code == 1
+    assert "expected a dict, got list" in res.output
+    assert "Traceback" not in res.output
+
+
 def test_show_distinguishes_none_from_empty(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     runner.invoke(app, ["profile", "set", "--product-name", ""])
