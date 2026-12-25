@@ -364,6 +364,54 @@ Cloudflare Worker proxy, a missing `SIDECAR_URL` is reported to the browser as
 marker is what tells the SPA this body came from the Worker, not the sidecar,
 so the turn still falls back to the local BFF instead of reading as an answer.
 
+### One list of what this device can do
+
+The nine capabilities the Studio reports — local data, local memory, the
+deterministic assistant, the browser model, a configured endpoint, and the four
+sidecar rows — are described in one data-only catalog,
+`apps/studio/src/bff/capabilities/catalog.ts`. It imports nothing and touches no
+DOM, so Wrangler bundles the same module into the hosted Worker
+(`infra/cloudflare/worker.ts`). Adding an id in one host and not the other fails a
+test (`tests/test_worker_capability_catalog.py`), which is the point: a
+capability can no longer be added in the SPA alone.
+
+The catalog owns ids, labels, descriptions, and the group each belongs to
+(`device`, `model`, `sidecar`), the same grouping the rest of the Studio uses
+(#517: **On this device**, **Needs a model**, **Needs the sidecar**). It never
+decides availability. Each host probes
+and answers with one of four states:
+
+| State | Meaning | Rendered as |
+|---|---|---|
+| `available` | Ready now, on this device. | **available** |
+| `downloadable` | Present but not ready — the browser offers a model it has not downloaded. | **needs setup** |
+| `unknown` | Configured, but no probe has proven it answers. | **configured, not checked** |
+| `unavailable` | Not reachable, with a reason. | **unavailable** |
+
+`downloadable` is a setup state, not an available one. It never renders as
+available and never starts a session; `capabilityGate` blocks on anything that is
+neither `available` nor `unknown`, so a downloadable browser model cannot be
+mistaken for a working one, while an unproven endpoint stays a wait rather than a
+refusal (#515).
+
+The browser model is probed through its real API. The shared `probeBrowserModel`
+in `apps/studio/src/bff/chat/browserModel.ts` reuses the same `LanguageModel` /
+`ai.languageModel` detection the chat router uses, resolves the modern global
+first, then the legacy one, and maps
+`availability()` values: `available`/`readily` become `available`;
+`downloadable`/`after-download`/`downloading` become `downloadable`; anything
+unknown, missing, or throwing becomes `unavailable` with a reason. A `navigator.gpu`
+without a model names WebGPU and claims no model, rather than inferring one.
+
+Each sidecar row is probed on its own route, and a probe that cannot answer is
+`unavailable`: `sidecar-llm` and `sidecar-import` read the capability manifest,
+`sidecar-connectors` asks `/api/connectors`, and `sidecar-mcp` posts the
+configured URL to `/api/health/mcp` and reads the body's `reachable`, because a
+bare 200 proves the sidecar answered, not that the MCP server did (#515). A
+configured endpoint is reported as `unknown` until the page and the endpoint
+share a side, and a host policy that refuses it is explained before the first
+call fails (#1295).
+
 ### Where the Studio is running
 
 The Studio can run in four places, and **Settings → About** says which one before

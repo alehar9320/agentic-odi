@@ -35,14 +35,16 @@ type Reach = boolean | null;
  * The sentence beside a capability row (#517): the one blocked-reason
  * vocabulary, unless the probe already composed a more specific cause.
  * The session-only store (#519), the eviction risk on an otherwise durable
- * store, the host-policy refusal naming its origin (#1295), and the
- * device-only endpoint each carry a fact the generic per-capability
- * sentence does not, so those pass through verbatim. Any other probe
- * detail is raw and stays hidden behind the generic sentence.
+ * store, the host-policy refusal naming its origin (#1295), the device-only
+ * endpoint, and the downloadable browser-model setup reason (#801) each carry
+ * a fact the generic per-capability sentence does not, so those pass through
+ * verbatim. Any other probe detail is raw and stays hidden behind the generic
+ * sentence.
  */
 function specificReason(capability: Capability): string | null {
   const reason = capability.reason;
   if (
+    (capability.status === "downloadable" && reason !== undefined) ||
     reason === LOCAL_SESSION_ONLY_REASON ||
     reason === LOCAL_EVICTION_REASON ||
     reason?.startsWith(HOST_POLICY_PREFIX) ||
@@ -181,11 +183,13 @@ export function ConnectionsSection({
               const statusLabel =
                 capability.status === "available"
                   ? "available"
-                  : capability.status === "unknown"
-                    ? "configured, not checked"
-                    : isSidecarOptional
-                      ? "optional (local service)"
-                      : "unavailable";
+                  : capability.status === "downloadable"
+                    ? "needs setup"
+                    : capability.status === "unknown"
+                      ? "configured, not checked"
+                      : isSidecarOptional
+                        ? "optional (local service)"
+                        : "unavailable";
               const rowSpecificReason = specificReason(capability);
               const explanation =
                 rowSpecificReason ??
