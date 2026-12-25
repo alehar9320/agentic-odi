@@ -113,3 +113,20 @@ def test_auth_headers_absent_when_the_token_is_undecodable(token_home) -> None:
 
     assert sidecar_auth_headers("http://127.0.0.1:8000/mcp") is None
     assert sidecar_auth_headers("https://example.com/mcp") is None
+
+
+def test_read_only_token_helpers_preserve_existing_permissions(tmp_path, monkeypatch) -> None:
+    token_dir = tmp_path / "profile"
+    token_dir.mkdir(mode=0o750)
+    os.chmod(token_dir, 0o750)
+    token_file = token_dir / "studio-token"
+    token_file.write_text("kept-token\n", encoding="utf-8")
+    os.chmod(token_file, 0o640)
+    monkeypatch.setenv(TOKEN_PATH_ENV, str(token_file))
+
+    assert load_sidecar_token(repair_permissions=False) == "kept-token"
+    assert sidecar_auth_headers("http://127.0.0.1:8100/api/config", repair_permissions=False) == {
+        "Authorization": "Bearer kept-token"
+    }
+    assert stat.S_IMODE(token_dir.stat().st_mode) == 0o750
+    assert stat.S_IMODE(token_file.stat().st_mode) == 0o640
