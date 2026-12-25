@@ -7,6 +7,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from agentic_odi_core.briefing import Briefing, BriefingItem
 from agentic_odi_core.errors import ConflictError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.models import (
@@ -111,6 +112,55 @@ def test_snapshot_reloads_every_event_type_from_disk(tmp_path) -> None:
     reloaded_outcome = reloaded.get_customer_outcome("co-1")
     assert reloaded_outcome is not None
     assert reloaded_outcome.customer_value.importance == 9.0
+
+
+def test_snapshot_reloads_briefings_and_keeps_the_latest(tmp_path) -> None:
+    db_path = str(tmp_path / "odi.db")
+    repo = SQLiteRepository(db_path)
+    repo.add_briefing(
+        Briefing(
+            run_id="run-1",
+            created_at="2026-11-04T02:00:00+00:00",
+            items=(
+                BriefingItem(
+                    kind="added",
+                    text="Two new quotes mention onboarding",
+                    record_id="EV-1",
+                    record_kind="evidence",
+                ),
+            ),
+        )
+    )
+    repo.add_briefing(Briefing(run_id="run-2", created_at="2026-11-05T02:00:00+00:00", items=()))
+
+    reloaded = SQLiteRepository(db_path)
+
+    stored = reloaded.get_briefing("run-1")
+    assert stored is not None
+    assert stored.items[0].record_id == "EV-1"
+    assert stored.items[0].record_kind == "evidence"
+    # The empty night is a briefing too, and it is the latest one.
+    assert reloaded.get_briefing("run-2") is not None
+    latest = reloaded.latest_briefing()
+    assert latest is not None
+    assert latest.run_id == "run-2"
+
+
+def test_a_briefing_write_advances_the_event_id_but_not_the_derived_input_revision(
+    tmp_path,
+) -> None:
+    repo = SQLiteRepository(db_path=str(tmp_path / "odi.db"))
+    repo.add_job(Job(id="job-1", name="Job"))
+    before_event = repo.last_event_id()
+    before_input = repo.last_input_event_id()
+
+    repo.add_briefing(Briefing(run_id="run-1", created_at="2026-11-04T02:00:00+00:00"))
+
+    # The briefing is a stored event, but it is derived: writing it must not
+    # make previously derived artifacts look stale.
+    assert repo.last_event_id() == before_event + 1
+    assert repo.last_input_event_id() == before_input
+    repo.close()
 
 
 def test_snapshot_drops_customer_outcomes_after_delete_event(tmp_path) -> None:

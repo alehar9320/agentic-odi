@@ -16,6 +16,7 @@ import { StudioRuntimeProvider } from "../assistant/StudioRuntime";
 import { SettingsProvider } from "../state/settings/SettingsContext";
 import { BriefLens } from "../components/brief/BriefLens";
 import { CatchUpFeed } from "../components/notifications/CatchUpFeed";
+import { BriefingBanner } from "../components/notifications/BriefingBanner";
 import { JobMap } from "../components/canvas/JobMap";
 import { OpportunityLandscape } from "../components/canvas/OpportunityLandscape";
 import { ChatStage } from "../components/chat/ChatStage";
@@ -133,6 +134,11 @@ const state = vi.hoisted(() => ({
   probeRetry: { state: "closed", retryInMs: 0 },
   connectorSuggestions: [] as string[],
   dismissConnectorSuggestion: vi.fn(),
+  // Morning briefing
+  briefing: null as unknown,
+  dismissedBriefings: [] as string[],
+  dismissBriefing: vi.fn(),
+  openRecord: vi.fn(),
   // Search (#539)
   searchOpen: false,
   openSearch: vi.fn(),
@@ -257,6 +263,8 @@ beforeEach(() => {
   state.brief = null;
   state.signals = [signal];
   state.unreadSignalCount = 1;
+  state.briefing = null;
+  state.dismissedBriefings = [];
 });
 
 describe("axe sweep", () => {
@@ -290,6 +298,43 @@ describe("axe sweep", () => {
     const { container } = renderWithUpdates(
       <Surface>
         <CatchUpFeed />
+      </Surface>,
+    );
+
+    await expectAccessible(container);
+  });
+
+  it("passes the morning briefing", async () => {
+    state.briefing = {
+      run_id: "run-1",
+      created_at: new Date().toISOString(),
+      items: [
+        {
+          kind: "added",
+          text: "Two new quotes mention onboarding",
+          record_id: "EV-1",
+          record_kind: "evidence",
+        },
+        { kind: "changed", text: "O-101 rose to 16.0", record_id: "O-101", record_kind: "outcome" },
+        { kind: "failed", text: "One schedule failed", record_id: "work-3", record_kind: "agent_work" },
+      ],
+    };
+
+    const { container } = renderWithUpdates(
+      <Surface>
+        <BriefingBanner />
+      </Surface>,
+    );
+
+    await expectAccessible(container);
+  });
+
+  it("passes the morning briefing when the night was empty", async () => {
+    state.briefing = { run_id: "run-1", created_at: new Date().toISOString(), items: [] };
+
+    const { container } = renderWithUpdates(
+      <Surface>
+        <BriefingBanner />
       </Surface>,
     );
 

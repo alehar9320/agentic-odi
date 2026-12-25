@@ -82,6 +82,7 @@ const api = vi.hoisted(() => ({
   fetchChangelog: vi.fn(async () => ({ releases: [] })),
   fetchSignals: vi.fn(async () => []),
   fetchUnreadSignalCount: vi.fn(async () => 0),
+  fetchLatestBriefing: vi.fn(async () => null),
   markSignalRead: vi.fn(async () => ({ id: "sig-1" })),
   dismissSignal: vi.fn(async () => ({ id: "sig-1" })),
 }));

@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
+from agentic_odi_core.briefing import Briefing
 from agentic_odi_core.errors import ConflictError, ValidationError
 from agentic_odi_core.models import (
     BusinessImpactCategory,
@@ -399,6 +400,18 @@ def test_stamping_the_same_signal_twice_spends_one_event_id() -> None:
     #: The second read changes nothing, so no event is appended and no id spent.
     assert repo.mark_signal_read("sig-1") is not None
     assert repo.last_event_id() == after_add + 1
+
+
+def test_a_briefing_write_advances_the_event_id_but_not_the_derived_input_revision() -> None:
+    repo = InMemoryRepository()
+    repo.add_job(Job(id="j1", name="Job"))
+    before_event = repo.last_event_id()
+    before_input = repo.last_input_event_id()
+
+    repo.add_briefing(Briefing(run_id="run-1", created_at="2026-11-04T02:00:00+00:00"))
+
+    assert repo.last_event_id() == before_event + 1
+    assert repo.last_input_event_id() == before_input
 
 
 def test_add_and_get_link() -> None:
