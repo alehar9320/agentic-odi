@@ -21,6 +21,7 @@ export interface ComposerSelectorState {
   thread: {
     isRunning: boolean;
     messages: readonly {
+      id?: string;
       role: string;
       content: readonly unknown[];
     }[];
@@ -51,16 +52,21 @@ export function deriveComposerState(input: ComposerStateInput): ComposerVisualSt
  * Pure `useAuiState` selector returning a primitive string union so `Object.is`
  * prevents per-token re-renders while streaming.
  */
-export function selectComposerRuntimeState(state: ComposerSelectorState): ComposerRuntimeState {
+export function selectComposerRuntimeState(
+  state: ComposerSelectorState,
+  activeTurnId?: string | null,
+): ComposerRuntimeState {
   const isDictating = state.composer.dictation != null;
   const messages = state.thread.messages;
-  const last = messages.length > 0 ? messages[messages.length - 1] : undefined;
+  const active =
+    (activeTurnId ? messages.find((message) => message.id === activeTurnId) : undefined) ??
+    (messages.length > 0 ? messages[messages.length - 1] : undefined);
 
   let hasPendingApproval = false;
   let hasAssistantOutput = false;
 
-  if (last?.role === "assistant") {
-    for (const rawPart of last.content) {
+  if (active?.role === "assistant") {
+    for (const rawPart of active.content) {
       if (!isRecord(rawPart)) continue;
       if (
         rawPart.type === "tool-call" &&

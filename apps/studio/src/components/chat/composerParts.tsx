@@ -14,6 +14,7 @@ import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 
 import { isCommandDraft, STUDIO_COMMANDS } from "../../lib/commands";
 import { groupPaletteItems, type PaletteItem } from "../../lib/palette";
+import { shortcutHint } from "../../lib/shortcuts";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
 import { LocalIntelligenceStatus } from "./LocalIntelligenceStatus";
@@ -315,8 +316,8 @@ export function ComposerHint({
   return (
     <div className="composer__hint">
       <span>
-        <kbd>{keys.focus}</kbd> to focus · <kbd>{keys.send}</kbd> to send · <kbd>/</kbd> for
-        commands
+        <kbd>{shortcutHint("escape")}</kbd> to focus · <kbd>{keys.send}</kbd> to send · <kbd>/</kbd> or{" "}
+        <kbd>{keys.focus}</kbd> for commands
         {brief ? ` · ${brief.product_name || "your job"}` : ""}
       </span>
       <span className="composer__hint-end">

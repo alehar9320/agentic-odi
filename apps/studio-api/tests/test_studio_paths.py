@@ -75,4 +75,14 @@ def test_load_token_returns_none_when_no_token_has_been_issued(
 
 def test_token_path_falls_back_to_the_profile_directory(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIC_ODI_STUDIO_TOKEN", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     assert token_path() == Path.home() / ".config" / "agentic-odi" / "studio-token"
+
+
+def test_token_path_follows_xdg_config_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("AGENTIC_ODI_STUDIO_TOKEN", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+
+    assert token_path() == tmp_path / "agentic-odi" / "studio-token"
