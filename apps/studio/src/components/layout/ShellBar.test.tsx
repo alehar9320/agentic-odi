@@ -79,7 +79,8 @@ describe("ShellBar", () => {
     const onToggleLeftDrawer = vi.fn();
     const onToggleRightDrawer = vi.fn();
 
-    render(
+    // One toggle per form factor: navigation on mobile, details on desktop.
+    const { rerender } = render(
       <ShellBar
         leftDrawerOpen={false}
         rightDrawerOpen={false}
@@ -90,6 +91,17 @@ describe("ShellBar", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Show navigation" }));
+
+    rerender(
+      <ShellBar
+        leftDrawerOpen={false}
+        rightDrawerOpen={false}
+        isMobile={false}
+        onToggleLeftDrawer={onToggleLeftDrawer}
+        onToggleRightDrawer={onToggleRightDrawer}
+      />,
+    );
+
     fireEvent.click(screen.getByRole("button", { name: "Show details panel" }));
 
     expect(onToggleLeftDrawer).toHaveBeenCalledOnce();
