@@ -19,6 +19,7 @@ const MOBILE_QUERY = "(max-width: 1023px)";
 const LENS_WIDTH_KEY = "studio.lensWidth";
 const LENS_WIDTH_MIN = 360;
 const LENS_WIDTH_MAX = 760;
+const DEFAULT_LENS_WIDTH = 480;
 
 function readLensWidth(): number | null {
   try {
@@ -302,8 +303,9 @@ export function WorkspacePanel({
   // chosen width can be restored on mount.
   const panelRef = useRef<PanelImperativeHandle | null>(null);
   const [expanded, setExpanded] = useState(false);
-  // The width to open at: the person's last choice, read once.
-  const [chosenWidth] = useState(() => readLensWidth() ?? 480);
+  // The width to open at: the person's last choice, kept in sync with resizes
+  // and resets so closing and reopening the panel restores the current width.
+  const [chosenWidth, setChosenWidth] = useState(() => readLensWidth() ?? DEFAULT_LENS_WIDTH);
   // The width the person was on before Expand, so Restore returns there rather
   // than to the ceiling Expand itself just wrote.
   const preExpandWidthRef = useRef<number | null>(null);
@@ -339,6 +341,47 @@ export function WorkspacePanel({
     document.addEventListener("click", rememberOpener, true);
     return () => document.removeEventListener("click", rememberOpener, true);
   }, []);
+
+  // ⌘[ / ⌘] workspace lens cycling when panel is open
+  useEffect(() => {
+    if (!panel) {
+      return;
+    }
+    const currentPanelId = panel.id;
+    const isWorkspacePanel = WORKSPACE_PANELS.some((p) => p.id === currentPanelId);
+    if (!isWorkspacePanel && currentPanelId !== "settings") {
+      return;
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
+        return;
+      }
+      if (event.key !== "[" && event.key !== "]") {
+        return;
+      }
+      if (isEditableTarget(event.target) || document.querySelector('[role="dialog"]:not(#studio-right-drawer)')) {
+        return;
+      }
+      const currentIndex = WORKSPACE_PANELS.findIndex((p) => p.id === currentPanelId);
+      let next: PanelDefinition;
+      if (currentIndex < 0) {
+        if (currentPanelId !== "settings" || WORKSPACE_PANELS.length === 0) {
+          return;
+        }
+        next =
+          event.key === "]"
+            ? WORKSPACE_PANELS[0]
+            : WORKSPACE_PANELS[WORKSPACE_PANELS.length - 1];
+      } else {
+        const delta = event.key === "]" ? 1 : -1;
+        next = WORKSPACE_PANELS[(currentIndex + delta + WORKSPACE_PANELS.length) % WORKSPACE_PANELS.length];
+      }
+      event.preventDefault();
+      openDetail(next.id);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [panel, openDetail]);
 
   // The header says where you are: the conversation this lens belongs to, and
   // the sibling lenses with the count each one holds (#324).
@@ -449,6 +492,7 @@ export function WorkspacePanel({
     // Expand writes the ceiling into the same store, so only a resize the
     // person made while not expanded is remembered as their chosen width.
     if (!expanded) {
+      setChosenWidth(Math.round(size.inPixels));
       writeLensWidth(size.inPixels);
     }
   }
@@ -465,6 +509,14 @@ export function WorkspacePanel({
       handle.resize(LENS_WIDTH_MAX);
     }
     setExpanded((value) => !value);
+  }
+
+  function resetWidth() {
+    panelRef.current?.resize(DEFAULT_LENS_WIDTH);
+    setExpanded(false);
+    preExpandWidthRef.current = null;
+    setChosenWidth(DEFAULT_LENS_WIDTH);
+    writeLensWidth(DEFAULT_LENS_WIDTH);
   }
 
   function rememberScroll() {
@@ -549,7 +601,7 @@ export function WorkspacePanel({
 
   return (
     <>
-      <ResizableHandle withHandle />
+      <ResizableHandle withHandle onDoubleClick={resetWidth} title="Drag to resize · Double-click to reset" />
       <ResizablePanel
         className="lens-panel"
         defaultSize={chosenWidth}
