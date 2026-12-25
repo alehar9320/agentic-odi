@@ -158,7 +158,7 @@ function ComposerBody({
   onClearAttachmentRefusal: () => void;
 }) {
   const aui = useAui();
-  const { llmHealth, canvas, messages } = useStudio();
+  const { llmHealth, canvas, messages, activeTurnId } = useStudio();
   const history = useComposerHistory();
   const [recall, setRecall] = useState("");
   // A page can mount more than one composer, so every id and description needs
@@ -184,7 +184,7 @@ function ComposerBody({
   const [ghostDismissedFor, setGhostDismissedFor] = useState<string | null>(null);
 
   const offline = llmHealth.healthy === false;
-  const runtimeState = useAuiState(selectComposerRuntimeState);
+  const runtimeState = useAuiState((state) => selectComposerRuntimeState(state, activeTurnId));
   const visualState = resolveComposerVisualState(runtimeState, offline);
   const recents = useMemo(() => readPaletteRecents(), []);
   const paletteItems = useMemo(() => {
@@ -526,6 +526,9 @@ function ComposerDropSurface({
   return (
     <ComposerPrimitive.Root {...rest} className="composer" data-dragging={dragging}>
       {dragging === "true" ? <p className="composer__drop-hint">Drop to attach</p> : null}
+      <div className="composer__drop-overlay" aria-hidden="true">
+        <span>Drop files to attach</span>
+      </div>
       {children}
     </ComposerPrimitive.Root>
   );
