@@ -2,13 +2,14 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { LogicalSize } from "@tauri-apps/api/dpi";
+import { PhysicalSize } from "@tauri-apps/api/dpi";
 import { BannerBridge, useBannerActionDispatcher } from "./banners/BannerBridge";
 import { BannerProvider, useBanner } from "./banners/BannerProvider";
 import { BannerStack } from "./banners/BannerStack";
 import { BannerToasts } from "./banners/BannerToasts";
 import { BootFailurePage } from "./components/BootFailurePage";
 import { ChangelogModal } from "./components/ChangelogModal";
+import { KeyboardShortcutsModal } from "./components/KeyboardShortcutsModal";
 import { ChatStage } from "./components/chat/ChatStage";
 import { ConnectorSuggestionModal } from "./components/customize/ConnectorSuggestionModal";
 const CustomizePage = lazy(() =>
@@ -23,6 +24,7 @@ import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
 import { SearchBox } from "./components/search/SearchBox";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
+import { findPanel } from "./components/workspace/panels";
 const WorkspaceStage = lazy(() =>
   import("./components/workspace/WorkspaceStage").then((m) => ({ default: m.WorkspaceStage })),
 );
@@ -33,12 +35,19 @@ import { sharedSnapshotFromLocation, sharedTokenFromPath } from "./lib/share";
 import { useMediaQuery } from "./lib/useMediaQuery";
 import { SHELL_MOBILE_QUERY } from "./lib/breakpoints";
 import { isTauri } from "./bridge/desktopBridge";
+import {
+  WINDOW_SIZE_STORAGE_KEY,
+  clampWindowSize,
+  createDebouncedWindowSizeSaver,
+  parseStoredWindowSize,
+} from "./lib/windowSize";
 import { FirstRunWizard, OnboardingProvider } from "./onboarding";
 import { useOnboarding } from "./onboarding/context";
 import { GuidedTourProvider } from "./onboarding/guidedTour";
 import { StudioRuntimeProvider } from "./assistant/StudioRuntime";
 import { StudioProvider, useStudio } from "./state/StudioContext";
 import type { WorkspacePanelId } from "./types";
+import type { Detail } from "./state/regions";
 import { UpdateProvider } from "./updater";
 import { initInstall } from "./install";
 
@@ -86,11 +95,14 @@ function StudioShell() {
     unreadSignalCount,
     migrationError,
     retryLegacyMigration,
+    activePanel,
   } = useStudio();
   const { view, raise, resolve } = useBanner();
   const { onIntent, onAction, onDismiss } = useBannerActionDispatcher();
   const [showChangelog, setShowChangelog] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const focusSnapshotRef = useRef<{ left: boolean; detail: Detail | null; rightOpen: boolean } | null>(null);
   const [captureOpen, setCaptureOpen] = useState(false);
 
   const isMobile = useMediaQuery(SHELL_MOBILE_QUERY);
@@ -146,8 +158,13 @@ function StudioShell() {
     const open = conversations.find((conversation) => conversation.id === conversationId);
     const base =
       messages.length > 0 ? threadTitle(open?.title) : homeTitle();
-    document.title = `${unreadPrefix(unreadSignalCount)}${base}`;
-  }, [conversationId, conversations, messages.length, unreadSignalCount]);
+    const lensLabel = activePanel !== null ? findPanel(activePanel)?.label : null;
+    if (lensLabel) {
+      document.title = `${unreadPrefix(unreadSignalCount)}${lensLabel} · ${base}`;
+    } else {
+      document.title = `${unreadPrefix(unreadSignalCount)}${base}`;
+    }
+  }, [conversationId, conversations, messages.length, unreadSignalCount, activePanel]);
 
   useEffect(() => {
     if (isMobile || typeof window === "undefined") {
@@ -177,14 +194,21 @@ function StudioShell() {
     setRightDrawerOpen(false);
   }, [closeDetail]);
 
-  function toggleLeftDrawer() {
+  const toggleLeftDrawer = useCallback(() => {
     const next = !leftDrawerOpen;
     if (next && isMobile) {
       closeRightDrawer();
     }
-    focusLeftToggleOnCloseRef.current = false;
+    const closingWithFocusInside =
+      !next &&
+      !isMobile &&
+      typeof document !== "undefined" &&
+      Boolean(
+        document.getElementById("studio-left-drawer")?.contains(document.activeElement),
+      );
+    focusLeftToggleOnCloseRef.current = closingWithFocusInside;
     setLeftDrawerOpen(next);
-  }
+  }, [leftDrawerOpen, isMobile, closeRightDrawer]);
 
   function closeLeftDrawerFromDrawer() {
     if (!isMobile) {
@@ -193,7 +217,7 @@ function StudioShell() {
     setLeftDrawerOpen(false);
   }
 
-  function toggleRightDrawer() {
+  const toggleRightDrawer = useCallback(() => {
     if (isRightDrawerOpen) {
       closeRightDrawer();
       return;
@@ -206,7 +230,32 @@ function StudioShell() {
     } else {
       setRightDrawerOpen(true);
     }
-  }
+  }, [isRightDrawerOpen, closeRightDrawer, isMobile, lastDetailPanel, openDetail]);
+
+  const toggleFocusMode = useCallback(() => {
+    const snapshot = focusSnapshotRef.current;
+    if (snapshot) {
+      focusSnapshotRef.current = null;
+      setLeftDrawerOpen(snapshot.left);
+      closeRightDrawer();
+      if (snapshot.detail) {
+        openDetail(snapshot.detail.panel, snapshot.detail.subject);
+      } else if (snapshot.rightOpen) {
+        setRightDrawerOpen(true);
+      }
+      return;
+    }
+    if (!leftDrawerOpen && !isRightDrawerOpen) {
+      return;
+    }
+    focusSnapshotRef.current = {
+      left: leftDrawerOpen,
+      detail,
+      rightOpen: rightDrawerOpen,
+    };
+    setLeftDrawerOpen(false);
+    closeRightDrawer();
+  }, [leftDrawerOpen, isRightDrawerOpen, detail, rightDrawerOpen, closeRightDrawer, openDetail]);
 
   function goHome() {
     // Home closes what is open; `newThread` starts the new one, so the brand
@@ -218,6 +267,15 @@ function StudioShell() {
     navigateTo({ name: "home" }, true);
   }
 
+  const newThread = useCallback((options?: { stop?: boolean }) => {
+    startNewThread(options);
+    closeRightDrawer();
+    closeStageView();
+    closeSetup();
+    closeCustomize();
+    navigateTo({ name: "home" }, true);
+  }, [startNewThread, closeRightDrawer, closeStageView, closeSetup, closeCustomize, navigateTo]);
+
   // The bottom nav's Home is the drawer's Home: it leaves for a fresh thread.
   // While a reply streams the drawer owns the "stop it?" ask, so Home opens it.
   function homeFromNav() {
@@ -227,15 +285,6 @@ function StudioShell() {
     }
     goHome();
     newThread();
-  }
-
-  function newThread(options?: { stop?: boolean }) {
-    startNewThread(options);
-    closeRightDrawer();
-    closeStageView();
-    closeSetup();
-    closeCustomize();
-    navigateTo({ name: "home" }, true);
   }
 
   // One listener for the keys the whole room shares. The composer registers
@@ -254,6 +303,62 @@ function StudioShell() {
         }
         event.preventDefault();
         setPaletteOpen(true);
+        return;
+      }
+
+      if (modifier && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "b") {
+        if (!dialogOpen()) {
+          event.preventDefault();
+          toggleLeftDrawer();
+        }
+        return;
+      }
+
+      if (modifier && !event.altKey && !event.shiftKey && event.key === ".") {
+        if (!dialogOpen()) {
+          event.preventDefault();
+          toggleRightDrawer();
+        }
+        return;
+      }
+
+      if (modifier && !event.altKey && !event.shiftKey && event.key === ",") {
+        if (!dialogOpen()) {
+          event.preventDefault();
+          openPanel("settings");
+        }
+        return;
+      }
+
+      if (modifier && !event.altKey && event.shiftKey && event.key.toLowerCase() === "o") {
+        if (!dialogOpen() && !streaming) {
+          event.preventDefault();
+          newThread();
+        }
+        return;
+      }
+
+      if (modifier && !event.altKey && !event.shiftKey && event.key === "/") {
+        if (!dialogOpen() || showShortcuts) {
+          event.preventDefault();
+          setShowShortcuts((v) => !v);
+        }
+        return;
+      }
+
+      if (event.key === "?" && !modifier && !event.altKey) {
+        if (!dialogOpen() && !isEditableTarget(event.target)) {
+          event.preventDefault();
+          setShowShortcuts(true);
+        }
+        return;
+      }
+
+      if (modifier && !event.altKey && event.shiftKey && (event.key === "\\" || event.code === "Backslash")) {
+        if (!dialogOpen()) {
+          event.preventDefault();
+          toggleFocusMode();
+        }
         return;
       }
 
@@ -294,7 +399,7 @@ function StudioShell() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [detail, rightDrawerOpen, closeRightDrawer, stageView, closeStageView, streaming, stopStreaming]);
+  }, [detail, rightDrawerOpen, closeRightDrawer, stageView, closeStageView, streaming, stopStreaming, showShortcuts, leftDrawerOpen, isRightDrawerOpen, newThread, openPanel, toggleFocusMode, toggleLeftDrawer, toggleRightDrawer]);
 
   // Capture the install prompt as early as possible so the browser's
   // beforeinstallprompt event is not missed before Settings is opened.
@@ -309,32 +414,56 @@ function StudioShell() {
     if (!isTauri()) return;
     const win = getCurrentWebviewWindow();
     let unlisten: (() => void) | undefined;
+    let latestSize: { width: number; height: number } | null = null;
+
+    const persist = (size: { width: number; height: number }) => {
+      const clamped = clampWindowSize(size);
+      if (clamped) {
+        try {
+          localStorage.setItem(WINDOW_SIZE_STORAGE_KEY, JSON.stringify(clamped));
+        } catch { /* ignored: storage may be unavailable or quota-full */ }
+      }
+    };
 
     const save = () => {
-      win.innerSize().then(({ width, height }) => {
-        try {
-          localStorage.setItem("studio:window-size", JSON.stringify({ width, height }));
-        } catch { /* ignored: storage may be unavailable or quota-full */ }
-      }).catch(() => {});
+      if (latestSize) {
+        persist(latestSize);
+        return;
+      }
+      win.innerSize().then(persist).catch(() => {});
     };
+
+    const saver = createDebouncedWindowSizeSaver(save);
 
     (async () => {
       try {
-        const raw = localStorage.getItem("studio:window-size");
-        if (raw) {
-          const { width, height } = JSON.parse(raw);
-          await win.setSize(new LogicalSize(width, height));
+        const raw = localStorage.getItem(WINDOW_SIZE_STORAGE_KEY);
+        const size = parseStoredWindowSize(raw);
+        if (size) {
+          await win.setSize(new PhysicalSize(size.width, size.height));
         }
       } catch { /* ignored: malformed stored size or tauri unavailable */ }
-      const un = await win.listen("tauri://resize", () => save());
+      const un = await win.listen("tauri://resize", (event) => {
+        const payload = event.payload as Partial<{ width: number; height: number }> | null;
+        if (
+          payload &&
+          typeof payload.width === "number" &&
+          typeof payload.height === "number"
+        ) {
+          latestSize = { width: payload.width, height: payload.height };
+        }
+        saver.schedule();
+      });
       unlisten = un;
     })();
 
-    window.addEventListener("beforeunload", save);
+    const handleBeforeUnload = () => saver.flush();
+    window.addEventListener("beforeunload", handleBeforeUnload);
 
     return () => {
+      saver.cancel();
       unlisten?.();
-      window.removeEventListener("beforeunload", save);
+      window.removeEventListener("beforeunload", handleBeforeUnload);
     };
   }, []);
 
@@ -395,6 +524,7 @@ function StudioShell() {
           onNew={newThread}
           onThreadSwitch={() => setRightDrawerOpen(false)}
           onChangelog={() => setShowChangelog(true)}
+          onShortcuts={() => setShowShortcuts(true)}
         />
         <div className="shell__center">
           <ShellBar
@@ -404,6 +534,7 @@ function StudioShell() {
             leftToggleRef={leftToggleRef}
             onToggleLeftDrawer={toggleLeftDrawer}
             onToggleRightDrawer={toggleRightDrawer}
+            onOpenPalette={() => setPaletteOpen(true)}
           />
           <main id="studio-stage" className="stage" tabIndex={-1}>
             <div className="stage__split">
@@ -452,6 +583,7 @@ function StudioShell() {
       </div>
       <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
+      <KeyboardShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
       <ConnectorSuggestionModal />
       <SearchBox />
       {captureOpen ? <CaptureSheet open onClose={() => setCaptureOpen(false)} /> : null}
