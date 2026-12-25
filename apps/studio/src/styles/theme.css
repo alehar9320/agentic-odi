@@ -12179,3 +12179,33 @@ html.theme-light .landscape__view[aria-pressed="true"] {
 .capture-sheet .button.is-listening {
   border-color: var(--accent);
 }
+
+.capture-sheet .button,
+.capture-sheet .quiet-action {
+  min-height: 44px;
+}
+
+.capture-sheet .quiet-action {
+  padding: 8px 12px;
+}
+
+.capture-sheet__head .quiet-action {
+  min-width: 44px;
+  justify-content: center;
+}
+
+.capture-sheet .input,
+.capture-sheet .select {
+  border-radius: 12px;
+  font-size: 16px;
+  min-height: 44px;
+}
+
+.capture-sheet .button:focus-visible,
+.capture-sheet .quiet-action:focus-visible,
+.capture-sheet .input:focus-visible,
+.capture-sheet .select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+

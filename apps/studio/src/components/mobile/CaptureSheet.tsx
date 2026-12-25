@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { addEvidence, asStudioError } from "../../api/studioApi";
 import { createDictationAdapter, dictationSupported } from "../../assistant/dictation";
-import { useCanvasState } from "../../state/canvas/CanvasContext";
-import { useStudio } from "../../state/StudioContext";
+import { useFocusTrap } from "../../lib/useFocusTrap";
+import { useCanvasActions, useCanvasState } from "../../state/canvas/CanvasContext";
+import { useStudio, writeReceipt } from "../../state/StudioContext";
 import type { StudioError } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 import { CloseIcon, MicIcon } from "../icons";
@@ -21,9 +22,14 @@ import { CloseIcon, MicIcon } from "../icons";
  */
 
 const SOURCE_NAME = "spoken capture";
-const ITEM_TYPE = "quote";
+const ITEM_TYPE = "manual";
 
 type Step = "capture" | "review";
+
+interface ActiveSession {
+  stop: () => Promise<void>;
+  cancel: () => void;
+}
 
 export function CaptureSheet({
   open,
@@ -35,12 +41,23 @@ export function CaptureSheet({
   onFiled?: () => void;
 }) {
   const { canvas } = useCanvasState();
+  const { refreshCanvas } = useCanvasActions();
   const studio = useStudio();
   const mcpUrl = studio.settings?.mcp_url ?? "";
+  const speaker = studio.displayName?.trim() ?? "";
+  const sessionOnly = (studio.capabilities ?? []).some(
+    (capability) => capability.id === "local-data" && capability.status === "unknown",
+  );
   const outcomes = useMemo(
-    () => (canvas?.outcomes ?? []).filter((outcome): outcome is { id: string; statement?: string } =>
-      Boolean(outcome.id),
-    ),
+    () =>
+      (canvas?.outcomes ?? []).filter(
+        (outcome): outcome is { id: string; job_id?: string; statement?: string } =>
+          Boolean(outcome.id),
+      ),
+    [canvas],
+  );
+  const jobIds = useMemo(
+    () => new Set((canvas?.jobs ?? []).map((job) => job.id).filter(Boolean)),
     [canvas],
   );
 
@@ -49,40 +66,104 @@ export function CaptureSheet({
   const [transcript, setTranscript] = useState("");
   const [target, setTarget] = useState("");
   const [listening, setListening] = useState(false);
+  const [micRefused, setMicRefused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<StudioError | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const sessionRef = useRef<{ stop: () => Promise<void> } | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const sessionRef = useRef<ActiveSession | null>(null);
+  const unsubscribesRef = useRef<(() => void)[]>([]);
+
+  useFocusTrap(dialogRef, open);
 
   const hasText = transcript.trim().length > 0;
+
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (!open) {
+      setListening(false);
+    }
+  }
+
+  function clearSessionListeners() {
+    for (const unsub of unsubscribesRef.current) {
+      unsub();
+    }
+    unsubscribesRef.current = [];
+  }
+
+  function cancelActiveSession() {
+    clearSessionListeners();
+    const session = sessionRef.current;
+    sessionRef.current = null;
+    if (session) {
+      session.cancel();
+    }
+    setListening(false);
+  }
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    return () => {
+      for (const unsub of unsubscribesRef.current) {
+        unsub();
+      }
+      unsubscribesRef.current = [];
+      const session = sessionRef.current;
+      sessionRef.current = null;
+      session?.cancel();
+    };
+  }, [open]);
 
   function startListening() {
     const adapter = createDictationAdapter();
     if (!adapter) {
+      setMicRefused(true);
+      setStep("review");
       return;
     }
     setFailure(null);
+    setMicRefused(false);
     const session = adapter.listen();
+    if (session.status.type === "ended") {
+      setListening(false);
+      setMicRefused(true);
+      setStep("review");
+      return;
+    }
+    clearSessionListeners();
     sessionRef.current = session;
     setListening(true);
-    session.onSpeech((result) => {
+    const unsubSpeech = session.onSpeech((result) => {
       setTranscript(result.transcript);
     });
-    session.onSpeechEnd((result) => {
+    const unsubEnd = session.onSpeechEnd((result) => {
+      clearSessionListeners();
       setTranscript(result.transcript);
       setListening(false);
       sessionRef.current = null;
       setStep("review");
     });
+    unsubscribesRef.current = [unsubSpeech, unsubEnd];
   }
 
   function stopListening() {
-    sessionRef.current?.stop();
+    const session = sessionRef.current;
     sessionRef.current = null;
+    clearSessionListeners();
+    void session?.stop();
     setListening(false);
     if (transcript.trim()) {
       setStep("review");
     }
+  }
+
+  function closeAndCleanup() {
+    cancelActiveSession();
+    onClose();
   }
 
   function requestClose() {
@@ -90,7 +171,7 @@ export function CaptureSheet({
       setConfirmDiscard(true);
       return;
     }
-    onClose();
+    closeAndCleanup();
   }
 
   async function file() {
@@ -100,18 +181,29 @@ export function CaptureSheet({
     }
     setBusy(true);
     setFailure(null);
+    const selectedOutcome = target ? outcomes.find((outcome) => outcome.id === target) : undefined;
+    const linkedJobId =
+      selectedOutcome?.job_id && jobIds.has(selectedOutcome.job_id)
+        ? selectedOutcome.job_id
+        : undefined;
     try {
-      await addEvidence({
-        source_name: SOURCE_NAME,
+      const result = await addEvidence({
+        source_name: speaker ? `${SOURCE_NAME} (${speaker})` : SOURCE_NAME,
         source_kind: SOURCE_NAME,
         item_type: ITEM_TYPE,
         name: "Spoken quote",
         content,
+        job_id: linkedJobId,
         outcome_id: target || undefined,
         mcp_url: mcpUrl,
       });
+      studio.pushToast?.(
+        "success",
+        writeReceipt(result, "Evidence captured.", sessionOnly),
+      );
+      await refreshCanvas();
       onFiled?.();
-      onClose();
+      closeAndCleanup();
     } catch (error) {
       setFailure(asStudioError(error));
     } finally {
@@ -132,12 +224,19 @@ export function CaptureSheet({
         onClick={requestClose}
       />
       <div
+        ref={dialogRef}
         className="capture-sheet"
         role="dialog"
         aria-modal="true"
         aria-labelledby="capture-heading"
         onKeyDown={(event) => {
           if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            if (confirmDiscard) {
+              setConfirmDiscard(false);
+              return;
+            }
             requestClose();
           }
         }}
@@ -165,7 +264,7 @@ export function CaptureSheet({
               >
                 Keep editing
               </button>
-              <button type="button" className="button" onClick={onClose}>
+              <button type="button" className="button" onClick={closeAndCleanup}>
                 Discard
               </button>
             </div>
@@ -187,7 +286,14 @@ export function CaptureSheet({
                 {transcript}
               </p>
             ) : null}
-            <button type="button" className="quiet-action" onClick={() => setStep("review")}>
+            <button
+              type="button"
+              className="quiet-action"
+              onClick={() => {
+                cancelActiveSession();
+                setStep("review");
+              }}
+            >
               Type instead
             </button>
           </div>
@@ -197,12 +303,16 @@ export function CaptureSheet({
               <p className="field__hint">
                 Spoken capture isn’t available in this browser — type the quote instead.
               </p>
+            ) : micRefused ? (
+              <p className="field__hint">
+                Microphone isn’t available — type the quote instead.
+              </p>
             ) : null}
             <label className="field" htmlFor="capture-transcript">
               <span>Quote</span>
               <textarea
                 id="capture-transcript"
-                className="input"
+                className="input input--area"
                 rows={4}
                 value={transcript}
                 onChange={(event) => setTranscript(event.target.value)}
