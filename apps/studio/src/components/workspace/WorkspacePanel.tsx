@@ -286,7 +286,7 @@ function EmptyDetailsChrome({
  * there is no room for both, so it becomes a sheet over the thread. Both shells
  * come from the copied `resizable`/`sheet` primitives (#407).
  *
- * The mobile sheet is deliberately non-modal: the persistent `MobileTabBar`
+ * The mobile sheet is deliberately non-modal: the persistent `MobileBottomNav`
  * sits outside the sheet, and a modal sheet would disable its pointer events,
  * hide it from assistive technology, and trap focus inside the lens, leaving
  * a visible bar that cannot switch destinations. Non-modal keeps the bar
