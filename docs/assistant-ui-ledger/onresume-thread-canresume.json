@@ -1,8 +1,8 @@
 {
   "capability": "`onResume` / `thread.canResume`",
   "group": "runtime-store-and-adapters",
-  "status": "Planned",
-  "file": null,
-  "delivered": "#424",
-  "notes": "Continues a dropped run."
+  "status": "Partial",
+  "file": "apps/studio/src/state/StudioContext.tsx",
+  "delivered": null,
+  "notes": "Dropped replies resume in place via `resumeTurn` and `resumeChatStream` from the message's `resumeFrom` event id when the sidecar advertises `chat-resume` (#424), rather than through `useExternalStoreRuntime`'s thread-level `onResume` / `canResume`."
 }

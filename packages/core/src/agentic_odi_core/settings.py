@@ -35,6 +35,12 @@ NO_UPDATE_ENV = "AGENTIC_ODI_NO_UPDATE"
 DISABLE_SPA_ENV = "AGENTIC_ODI_DISABLE_SPA"
 XDG_CONFIG_HOME_ENV = "XDG_CONFIG_HOME"
 
+#: Installer-only knobs (read by ``scripts/install.sh``, which no Python
+#: process imports): strict signature mode and the minisign binary path.
+#: Declared here so the names have one documented home.
+REQUIRE_SIGNATURE_ENV = "AGENTIC_ODI_REQUIRE_SIGNATURE"  # nosec B105 - env var name
+MINISIGN_ENV = "AGENTIC_ODI_MINISIGN"  # nosec B105 - env var name, not a secret
+
 _TRUE_SPELLINGS = frozenset({"1", "true", "yes", "on"})
 _FALSE_SPELLINGS = frozenset({"0", "false", "no", "off"})
 BOOLEAN_FORM = "use 1/true/yes/on or 0/false/no/off"
