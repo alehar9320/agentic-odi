@@ -159,20 +159,46 @@ def baseline_exists() -> bool:
     return baseline_file().exists()
 
 
+def _migrate_legacy_baseline(cfg_dir: Path) -> None:
+    """Move a legacy baseline from ``~/agentic-odi`` to the shared config dir.
+
+    The CLI previously wrote ``baseline.json`` under ``~/agentic-odi`` while
+    every other component reads ``~/.config/agentic-odi``. Carry the old file
+    over before the first read or save so a configured profile is not silently
+    abandoned. Only moves when the legacy file exists and the current location
+    does not, so a newer profile is never clobbered.
+    """
+    legacy = Path.home() / "agentic-odi" / BASELINE_FILE_NAME
+    current = cfg_dir / BASELINE_FILE_NAME
+    if not legacy.exists() or current.exists():
+        return
+    try:
+        current.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(legacy, current)
+    except OSError as exc:
+        log.warning("Could not migrate legacy baseline from %s to %s: %s", legacy, current, exc)
+        return
+    log.info("Migrated legacy baseline from %s to %s", legacy, current)
+
+
 def load_baseline() -> Baseline | None:
     """Load the baseline file, returning None if it does not exist.
 
     Raises ProfileFileError naming the path and whether reading or parsing failed.
     """
-    if not baseline_exists():
+    cfg_dir = config_dir()
+    _migrate_legacy_baseline(cfg_dir)
+    target = cfg_dir / BASELINE_FILE_NAME
+    if not target.exists():
         return None
-    return Baseline.from_dict(_read_json_object(baseline_file()))
+    return Baseline.from_dict(_read_json_object(target))
 
 
 def save_baseline(b: Baseline) -> Path:
     """Save the baseline atomically, setting created_at ISO-8601 UTC when None."""
     cfg_dir = config_dir()
     cfg_dir.mkdir(parents=True, exist_ok=True)
+    _migrate_legacy_baseline(cfg_dir)
     b = (
         b
         if b.created_at is not None
@@ -318,18 +344,17 @@ def save_llm_profile(p: LLMProfile) -> Path:
     Sets ``updated_at`` to UTC ISO-8601 on every save.
     Sets ``created_at`` if it is currently None.
     """
-    cfg_dir = config_dir()
-    cfg_dir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     d = p.to_dict()
     if d["created_at"] is None:
         d["created_at"] = now
     d["updated_at"] = now
     target = llm_profile_file()
-    tmp = target.with_name(target.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(json.dumps(d))
-    os.replace(tmp, target)
+    # Owner-only atomic write: the profile holds the plaintext API key, so
+    # it must never land world-readable via a predictable temp name.
+    from agentic_odi_core.settings import write_private_json
+
+    write_private_json(target, d)
     return target
 
 

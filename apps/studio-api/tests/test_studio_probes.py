@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -355,6 +356,57 @@ def test_load_profile_fallback_reads_utf8_non_ascii(monkeypatch, tmp_path) -> No
     assert loaded.get("base_url") == "http://localhost:8001/v1"
 
 
+def test_load_profile_fallback_reads_the_shared_config_dir(monkeypatch, tmp_path) -> None:
+    """The Studio reads the llm_profile.json the CLI writes.
+
+    settings.config_dir() and agentic_odi_cli.paths.config_dir() must agree on
+    ``~/.config/agentic-odi`` (XDG unset) so the Studio's fallback finds the
+    profile the CLI saved.
+    """
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    from agentic_odi_cli import paths, profile
+
+    expected = tmp_path / ".config" / "agentic-odi"
+    assert probes._profile_file().parent == expected
+    assert probes._profile_file().parent == paths.config_dir()
+
+    profile.save_llm_profile(
+        profile.LLMProfile(model="shared-model", base_url="http://localhost:8001/v1")
+    )
+
+    loaded = probes._load_profile_fallback()
+    assert loaded.get("model") == "shared-model"
+    assert loaded.get("base_url") == "http://localhost:8001/v1"
+
+
+def test_probe_llm_health_fingerprints_off_the_event_loop_thread(monkeypatch) -> None:
+    main_thread = threading.get_ident()
+    fingerprint_threads: list[int] = []
+
+    def _fake_fingerprint(api_key: str) -> str:
+        fingerprint_threads.append(threading.get_ident())
+        return "fp"
+
+    class _Models:
+        async def list(self) -> Any:
+            return type("Page", (), {"data": []})()
+
+    class _FakeOpenAI(_AsyncFakeOpenAI):
+        def __init__(self, **kwargs: Any) -> None:
+            self.models = _Models()
+
+    monkeypatch.setattr(probes, "credential_fingerprint", _fake_fingerprint)
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(probes, "AsyncOpenAI", _FakeOpenAI)
+
+    asyncio.run(probes.probe_llm_health("http://llm", "key", "model"))
+
+    assert fingerprint_threads
+    assert all(t != main_thread for t in fingerprint_threads)
+
+
 def test_the_profile_fallback_reads_the_one_config_directory(monkeypatch, tmp_path) -> None:
     from pathlib import Path
 
@@ -367,14 +419,3 @@ def test_the_profile_fallback_reads_the_one_config_directory(monkeypatch, tmp_pa
 
     assert profile_file == Path(tmp_path) / ".config" / "agentic-odi" / "llm_profile.json"
     assert profile_file.parent == settings.config_dir()
-
-
-def test_the_profile_fallback_reads_back_what_save_profile_writes(monkeypatch, tmp_path) -> None:
-    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
-
-    written = probes.save_profile({"model": "cli-written-7b"})
-
-    assert written["model"] == "cli-written-7b"
-    assert probes._load_profile_fallback()["model"] == "cli-written-7b"
-    assert probes._profile_file().exists()

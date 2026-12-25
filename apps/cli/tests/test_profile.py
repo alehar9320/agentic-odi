@@ -1,4 +1,5 @@
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from agentic_odi_cli import paths, profile
 
 def _isolate(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.delenv("AGENTIC_ODI_BASELINE_FILE", raising=False)
 
 
@@ -52,6 +54,57 @@ def test_save_and_load_baseline(monkeypatch, tmp_path):
     assert loaded.source == "url"
     assert loaded.product_name == "Acme"
     assert loaded.product_url == "https://acme.com"
+
+
+def test_load_baseline_migrates_legacy_baseline(monkeypatch, tmp_path):
+    """Reading finds a legacy ``~/agentic-odi/baseline.json`` instead of ignoring it.
+
+    The migration runs before the first read so a profile configured with the old
+    CLI is still available to commands (and to the setup wizard's defaults).
+    """
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+
+    legacy = tmp_path / "agentic-odi" / profile.BASELINE_FILE_NAME
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text('{"product_name": "Legacy"}')
+
+    current = tmp_path / ".config" / "agentic-odi" / profile.BASELINE_FILE_NAME
+    assert not current.exists()
+
+    loaded = profile.load_baseline()
+
+    assert loaded is not None
+    assert loaded.product_name == "Legacy"
+    assert not legacy.exists(), "legacy baseline should have been moved, not copied"
+    assert current.exists()
+
+
+def test_save_baseline_migrates_legacy_baseline(monkeypatch, tmp_path):
+    """The legacy ``~/agentic-odi/baseline.json`` is carried into the shared dir.
+
+    On the first save with an empty current location, the legacy baseline is moved
+    (not copied) to ``~/.config/agentic-odi/baseline.json`` so a configured
+    profile is not silently abandoned. A save never clobbers a newer profile because
+    the move only runs when the current location is empty.
+    """
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+
+    legacy = tmp_path / "agentic-odi" / profile.BASELINE_FILE_NAME
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text('{"product_name": "Legacy"}')
+
+    current = tmp_path / ".config" / "agentic-odi" / profile.BASELINE_FILE_NAME
+    assert not current.exists()
+
+    saved = profile.save_baseline(profile.Baseline(product_name="Next"))
+
+    assert not legacy.exists(), "legacy baseline should have been moved, not left behind"
+    assert saved == current
+    assert profile.load_baseline().product_name == "Next"
 
 
 def test_load_baseline_returns_none_without_a_file(monkeypatch, tmp_path):
@@ -118,9 +171,12 @@ def test_an_unreadable_file_names_permissions_not_parsing(monkeypatch, tmp_path)
         assert str(target) in message
         assert "parse" not in message.lower()
     else:  # pragma: no cover - unreadable file must raise
+        if sys.platform == "win32" or os.geteuid() == 0:
+            pytest.skip("Cannot test unreadable file as root or on Windows")
         raise AssertionError("expected ProfileFileError")
     finally:
-        target.chmod(0o600)
+        if sys.platform != "win32" and os.geteuid() != 0:
+            target.chmod(0o600)
 
 
 def test_malformed_json_names_the_line_and_column(monkeypatch, tmp_path):
@@ -358,6 +414,22 @@ def test_llm_profile_round_trips_to_disk(monkeypatch, tmp_path):
     assert loaded.schema_version == p.schema_version
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_llm_profile_file_is_owner_only(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    p = profile.LLMProfile(
+        base_url="http://localhost:8001/v1",
+        api_key="secret",
+        model="my-model",
+        mcp_url="http://localhost:8000/mcp",
+    )
+    profile.save_llm_profile(p)
+
+    target = tmp_path / "agentic-odi" / "llm_profile.json"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert stat.S_IMODE(target.parent.stat().st_mode) == 0o700
+
+
 def test_llm_profile_returns_none_when_missing(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert profile.load_llm_profile() is None
@@ -487,16 +559,26 @@ def test_config_dir_is_absolute_when_home_is_unset(monkeypatch, tmp_path):
 
 
 def test_profile_and_paths_agree_on_one_config_directory(monkeypatch, tmp_path):
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
-    assert profile.config_dir() == paths.config_dir()
+    """The CLI's config directory and paths.config_dir() resolve to one place.
 
+    Guard against the CLI and paths modules diverging again: both must point at
+    ``~/.config/agentic-odi`` (or XDG_CONFIG_HOME) so a profile saved from the
+    CLI is the profile the Studio finds.
+    """
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     assert profile.config_dir() == paths.config_dir()
 
+
+def test_profile_and_paths_agree_with_xdg_config_home(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    assert profile.config_dir() == paths.config_dir() == tmp_path / "cfg" / "agentic-odi"
+
+
+def test_profile_and_paths_agree_on_windows(monkeypatch, tmp_path):
     monkeypatch.setattr(paths.sys, "platform", "win32")
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
-    assert profile.config_dir() == paths.config_dir()
+    assert profile.config_dir() == paths.config_dir() == tmp_path / "roaming" / "agentic-odi"
 
 
 def test_the_cli_and_core_agree_on_one_config_directory(monkeypatch, tmp_path):
@@ -506,6 +588,27 @@ def test_the_cli_and_core_agree_on_one_config_directory(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
 
     assert profile.config_dir() == settings.config_dir() == tmp_path / ".config" / "agentic-odi"
+
+
+def test_the_cli_and_core_agree_on_the_windows_config_directory(monkeypatch, tmp_path):
+    from agentic_odi_core import settings
+
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+
+    expected = tmp_path / "roaming" / "agentic-odi"
+    assert profile.config_dir() == paths.config_dir() == settings.config_dir() == expected
+
+
+def test_the_cli_and_core_agree_on_the_windows_fallback_directory(monkeypatch, tmp_path):
+    from agentic_odi_core import settings
+
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.delenv("APPDATA", raising=False)
+    monkeypatch.setattr(paths.Path, "home", classmethod(lambda cls: tmp_path))
+
+    expected = tmp_path / "AppData" / "Roaming" / "agentic-odi"
+    assert profile.config_dir() == settings.config_dir() == expected
 
 
 def test_a_legacy_baseline_is_moved_into_the_config_directory(monkeypatch, tmp_path):
@@ -578,27 +681,6 @@ def test_migrating_with_no_legacy_profile_is_a_noop(monkeypatch, tmp_path):
 
     assert profile.migrate_legacy_config_files() == []
     assert not (tmp_path / ".config").exists()
-
-
-def test_the_cli_and_core_agree_on_the_windows_config_directory(monkeypatch, tmp_path):
-    from agentic_odi_core import settings
-
-    monkeypatch.setattr(paths.sys, "platform", "win32")
-    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
-
-    expected = tmp_path / "roaming" / "agentic-odi"
-    assert profile.config_dir() == paths.config_dir() == settings.config_dir() == expected
-
-
-def test_the_cli_and_core_agree_on_the_windows_fallback_directory(monkeypatch, tmp_path):
-    from agentic_odi_core import settings
-
-    monkeypatch.setattr(paths.sys, "platform", "win32")
-    monkeypatch.delenv("APPDATA", raising=False)
-    monkeypatch.setattr(paths.Path, "home", classmethod(lambda cls: tmp_path))
-
-    expected = tmp_path / "AppData" / "Roaming" / "agentic-odi"
-    assert profile.config_dir() == settings.config_dir() == expected
 
 
 def test_a_failed_migration_does_not_crash_a_profile_read(monkeypatch, tmp_path, caplog):

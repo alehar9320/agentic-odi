@@ -13,9 +13,14 @@ elsewhere is drift this module exists to prevent.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+import tempfile
+from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -27,8 +32,14 @@ DEFAULT_MCP_KEEPALIVE = 15.0
 TIMEOUT_ENV = "AGENTIC_ODI_MCP_TIMEOUT"
 KEEPALIVE_ENV = "AGENTIC_ODI_MCP_KEEPALIVE"
 API_KEY_ENV = "AGENTIC_ODI_API_KEY"
+NO_UPDATE_ENV = "AGENTIC_ODI_NO_UPDATE"
+DISABLE_SPA_ENV = "AGENTIC_ODI_DISABLE_SPA"
 XDG_CONFIG_HOME_ENV = "XDG_CONFIG_HOME"
 APPDATA_ENV = "APPDATA"
+
+_TRUE_SPELLINGS = frozenset({"1", "true", "yes", "on"})
+_FALSE_SPELLINGS = frozenset({"0", "false", "no", "off"})
+BOOLEAN_FORM = "use 1/true/yes/on or 0/false/no/off"
 
 
 def _raw(name: str) -> str | None:
@@ -79,6 +90,34 @@ def non_negative_float_or_none(name: str, default: float) -> float | None:
     return value or None
 
 
+def boolean(name: str, default: bool) -> bool:
+    """Read ``name`` as a strict boolean, or fall back to ``default``.
+
+    A bare ``0`` means false. Previously a consumer read the raw string, so
+    ``AGENTIC_ODI_NO_UPDATE=0`` was truthy and switched the feature *off* — the
+    opposite of what the value says.
+    """
+    raw = _raw(name)
+    if raw is None:
+        return default
+    lowered = raw.lower()
+    if lowered in _TRUE_SPELLINGS:
+        return True
+    if lowered in _FALSE_SPELLINGS:
+        return False
+    raise ConfigurationError(f"{name}={raw!r} is not a boolean; {BOOLEAN_FORM}")
+
+
+def no_update() -> bool:
+    """Whether automatic update checks are switched off."""
+    return boolean(NO_UPDATE_ENV, False)
+
+
+def disable_spa() -> bool:
+    """Whether the Studio API should stop serving the built Studio UI."""
+    return boolean(DISABLE_SPA_ENV, False)
+
+
 def config_dir() -> Path:
     """Resolve the per-user config directory for ODI and Studio.
 
@@ -101,6 +140,37 @@ def config_dir() -> Path:
     if xdg:
         return Path(xdg) / "agentic-odi"
     return Path.home() / ".config" / "agentic-odi"
+
+
+def write_private_json(path: Path, payload: Mapping[str, Any]) -> None:
+    """Write ``payload`` as JSON to ``path`` owner-only and atomically.
+
+    The shared writer for credential-bearing config files (the LLM
+    profile): a unique temp file in the destination directory, flushed
+    and fsynced, chmodded ``0o600`` before being ``os.replace``d into
+    place, with the temp removed on any failure — the secret store's
+    pattern, centralized so every writer gets the same guarantees. The
+    parent directory is tightened to ``0o700`` best-effort (including
+    pre-existing looser directories, on POSIX).
+    """
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with suppress(OSError):
+        os.chmod(path.parent, 0o700)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    installed = False
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        with suppress(OSError):
+            os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, path)
+        installed = True
+    finally:
+        if not installed:
+            with suppress(OSError):
+                os.unlink(tmp_name)
 
 
 def api_key() -> str | None:

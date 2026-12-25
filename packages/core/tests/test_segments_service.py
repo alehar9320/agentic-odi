@@ -324,3 +324,71 @@ def test_a_strategy_goes_stale_when_an_outcome_is_rescored(
     stale_strategy = service.get_strategy()
     assert stale_strategy is not None
     assert stale_strategy.stale is True
+
+
+def _seed_for_basis(service: ODIService, *, evidenced: int, source_kind: str = "rest") -> str:
+    job = service.add_job("Rotate a leaked secret")
+    step = service.add_step(job.id, "Gather the current values", order=1, allow_empty_job_map=True)
+    outcome_ids = []
+    for index in range(2):
+        outcome = service.add_outcome(
+            job.id,
+            statement=f"Minimize the time to rotate secret {index} when it leaks",
+            importance=9,
+            satisfaction=2,
+            step_id=step.id,
+        )
+        outcome_ids.append(outcome.id)
+    for outcome_id in outcome_ids[:evidenced]:
+        service.add_evidence(
+            "gong",
+            source_kind,
+            f"quote-{outcome_id}",
+            "I rotate it by hand every time",
+            outcome_id=outcome_id,
+        )
+    return job.id
+
+
+def test_segment_basis_is_inference_without_evidence(service: ODIService) -> None:
+    from agentic_odi_core.models import SegmentBasis
+
+    job_id = _seed_for_basis(service, evidenced=0)
+    (segment,) = service.segment_market(job_id=job_id, people="Platform engineers")
+    assert segment.basis is SegmentBasis.JOB_STEP_INFERENCE
+
+
+def test_segment_basis_is_research_evidence_when_every_outcome_is_evidenced(
+    service: ODIService,
+) -> None:
+    from agentic_odi_core.models import SegmentBasis
+
+    job_id = _seed_for_basis(service, evidenced=2)
+    (segment,) = service.segment_market(job_id=job_id, people="Platform engineers")
+    assert segment.basis is SegmentBasis.RESEARCH_EVIDENCE
+
+
+def test_segment_basis_stays_inference_when_only_some_outcomes_are_evidenced(
+    service: ODIService,
+) -> None:
+    from agentic_odi_core.models import SegmentBasis
+
+    job_id = _seed_for_basis(service, evidenced=1)
+    (segment,) = service.segment_market(job_id=job_id, people="Platform engineers")
+    assert segment.basis is SegmentBasis.JOB_STEP_INFERENCE
+
+
+def test_fixture_evidence_never_counts_as_research(service: ODIService) -> None:
+    """A demo row is stored, but it records nothing anybody said (#78, #475)."""
+    from agentic_odi_core.models import SegmentBasis
+
+    job_id = _seed_for_basis(service, evidenced=2, source_kind="demo")
+    (segment,) = service.segment_market(job_id=job_id, people="Platform engineers")
+    assert segment.basis is SegmentBasis.JOB_STEP_INFERENCE
+
+
+def test_inferred_segment_signal_says_candidate(service: ODIService) -> None:
+    job_id = _seed_for_basis(service, evidenced=0)
+    service.segment_market(job_id=job_id, people="Platform engineers")
+    titles = [signal.title for signal in service.list_signals(limit=1000)]
+    assert any("Candidate segment" in title for title in titles)
