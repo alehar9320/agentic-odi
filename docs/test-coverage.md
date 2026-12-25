@@ -256,6 +256,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/layout/LeftDrawer.tsx`<br>`apps/studio/src/state/settings/SettingsContext.tsx` |
 | `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | `apps/studio/src/components/layout/UpdateIndicator.tsx`<br>`apps/studio/src/updater/machine.ts` |
 | `apps/studio/src/components/layout/ViewsMenu.test.tsx` | `apps/studio/src/components/layout/ViewsMenu.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/test/axe.ts` |
+| `apps/studio/src/components/mobile/CaptureSheet.test.tsx` | `apps/studio/src/components/mobile/CaptureSheet.tsx` |
 | `apps/studio/src/components/notifications/CatchUpFeed.test.tsx` | `apps/studio/src/App.tsx`<br>`apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/components/notifications/CatchUpFeed.tsx`<br>`apps/studio/src/components/notifications/__fixtures__/signals.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/notifications/noFabricatedSignals.test.ts` | — no direct source pair |
 | `apps/studio/src/components/profile/ProfileMenu.test.tsx` | `apps/studio/src/components/profile/ProfileMenu.tsx`<br>`apps/studio/src/lib/profile.ts`<br>`apps/studio/src/state/StudioContext.tsx` |
