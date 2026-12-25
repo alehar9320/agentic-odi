@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Living Studio</title>
+    <!-- The desktop splash (#963). A plain page, not a React route: it has to
+         paint before the bundle parses, so it ships no module and no request of
+         its own beyond the local mascot the shell already bundles. The Rust
+         shell closes this window and reveals `main` once the app reports in. -->
+    <link rel="stylesheet" href="/splash.css" />
+    <!-- Resolve the theme before first paint, from the same key the shell writes,
+         so the splash and the window it hands over to agree on one palette. -->
+    <script src="/boot-theme.js"></script>
+  </head>
+  <body>
+    <main class="splash" aria-label="Living Studio is starting">
+      <img
+        class="splash__mascot"
+        src="/odi-mascot-256.png"
+        width="96"
+        height="96"
+        alt="Odi the otter"
+      />
+      <p class="splash__wordmark">Living Studio</p>
+      <p class="splash__status" role="status">Waking up</p>
+    </main>
+  </body>
+</html>

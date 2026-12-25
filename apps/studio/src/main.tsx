@@ -10,6 +10,7 @@ import { startOutboxSync } from "./bff/sync/startOutboxSync";
 import { installDiagnosticsConsoleCapture } from "./diagnostics/bundle";
 import { removeBootShell } from "./lib/boot";
 import { sharedSnapshotFromLocation, sharedTokenFromPath } from "./lib/share";
+import { signalSplashComplete } from "./lib/splash";
 import { initServiceWorker } from "./lib/swUpdate";
 import { loadSettings } from "./state/settings/SettingsContext";
 // The cascade order has one home: entry.css layers the product sheets and pulls
@@ -61,10 +62,34 @@ if (!rootElement) {
  * or focusable once the app is up. Removing it here — after the commit that
  * replaces the container — keeps the shell on screen until React has something
  * to show, so the handover is one colour and no blank frame.
+ *
+ * The same commit is what the desktop splash waits for (#963): the shell reveals
+ * `main` and closes the splash when this reports in. It is sent on the frame
+ * after the commit, so the window never appears half-painted, and it is a no-op
+ * in the browser, which keeps this boot shell.
  */
 function Boot() {
   useEffect(() => {
     removeBootShell();
+    // Report once, on the frame after the commit so the window never appears
+    // half-painted. A hidden macOS window can suspend requestAnimationFrame,
+    // so a short timer reports anyway rather than stranding the splash until
+    // its watchdog. Whichever fires first is the only report; cleanup cancels
+    // the other.
+    let reported = false;
+    const report = () => {
+      if (reported) {
+        return;
+      }
+      reported = true;
+      void signalSplashComplete();
+    };
+    const frame = requestAnimationFrame(report);
+    const fallback = window.setTimeout(report, 250);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(fallback);
+    };
   }, []);
   return <App />;
 }

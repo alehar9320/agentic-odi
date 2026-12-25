@@ -1118,8 +1118,36 @@ full-desktop canvas — with a usable floor of 900 × 600 and `resizable: true`,
 the person grows it rather than shrinking it. Size, position, and the maximized
 flag are restored on the next launch by `tauri-plugin-window-state`, so the
 small default only applies to the first run. Only those three are restored:
-decorations, fullscreen, and visibility stay the shell's business, and a stale
-`visible: false` would open a window nobody can see.
+decorations, fullscreen, and visibility stay the shell's business — the shell
+keeps `main` hidden until the splash hands over.
+
+### The launch splash (#963)
+
+The desktop app opens on a branded splash — Odi the otter, the *Living Studio*
+wordmark, and a short status line — then hands over to the main window. It
+follows Tauri's splash pattern: `tauri.conf.json` declares two windows, `main`
+with `visible: false` and a `splashscreen` window that setup shows only when the
+splash is enabled, loading `splashscreen.html`. The frontend signals
+`set_complete` one frame after React's first commit (with a short timer fallback
+when a hidden window suspends animation frames); it does not wait for first-boot
+work, so `main` can appear while background initialization continues. The Rust
+shell reveals `main`, focuses it, and closes the splash.
+
+Three details keep the splash from becoming a boot tax:
+
+- **A short minimum display.** The splash stays up for at least 900 ms from
+  visibility so a fast boot cannot blink it past, but a boot under 250 ms skips
+  the wait entirely.
+- **A bounded call and a watchdog.** The frontend stops waiting for the shell
+  after 2 s, so a lost acknowledgement cannot hang startup; the shell's 8 s
+  watchdog still reveals `main` if the report never arrives, so a bundle that
+  failed to load or a renderer that crashed still gets a window.
+- **An opt-out.** `AGENTIC_ODI_SPLASH=off` (or `0`) launches straight into `main`
+  with no splash window at all.
+
+The splash is a desktop window only. The browser build never renders it and keeps
+its existing boot shell in `index.html`; the handover helper
+(`src/lib/splash.ts`) is a no-op where Tauri is absent.
 
 > [!NOTE]
 > **Tauri prerequisites.** The desktop build needs the WebKitGTK toolchain and
