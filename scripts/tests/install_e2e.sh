@@ -14,6 +14,8 @@
 #   9. installer pubkey pin matches tauri.conf.json
 #  10. file:// base URLs work both signed and unsigned (and respect strict mode)
 #  11. missing sha256 tool fails closed instead of installing unverified archive
+#  12. file://localhost/... and percent-encoded paths verify signatures (no silent 404 fallback)
+#  13. dangling symlink checksums.txt.minisig in file:// base fails closed without strict mode
 #
 # Usage: bash scripts/tests/install_e2e.sh   (PORT=8731 by default)
 #
@@ -371,5 +373,96 @@ grep -q "No sha256 tool found" "$WORK/installer.log" \
   || { cat "$WORK/installer.log" >&2; fail "expected missing sha256 tool message"; }
 [[ ! -e "$WORK/home11-bin/odi" ]] || fail "binary was installed without sha256 verification"
 pass "missing sha256 tool refused"
+
+echo "== 12. file://localhost/... and percent-encoded paths verify signatures (no 404 fallback)"
+rm -rf "$WORK/release dir"
+cp -R "$WORK/release" "$WORK/release dir"
+cp "$WORK/checksums.good" "$WORK/release dir/download/v${VERSION}/checksums.txt"
+cp "$WORK/archive.good" "$WORK/release dir/download/v${VERSION}/${ARCHIVE}"
+cp "$WORK/signature.good" "$WORK/release dir/download/v${VERSION}/checksums.txt.minisig"
+env -i "PATH=${PATH}" "HOME=$WORK" \
+  "AGENTIC_ODI_VERSION=$VERSION" \
+  "AGENTIC_ODI_BASE_URL=file://localhost${WORK}/release%20dir" \
+  "AGENTIC_ODI_INSTALL_DIR=$WORK/home12a" \
+  "AGENTIC_ODI_BIN_DIR=$WORK/home12a-bin" \
+  "AGENTIC_ODI_MINISIGN=$WORK/fakebin/minisign" \
+  bash "$INSTALLER" >"$WORK/installer.log" 2>&1 \
+  || { cat "$WORK/installer.log" >&2; fail "signed file://localhost/...%20dir install failed"; }
+[[ -L "$WORK/home12a-bin/odi" ]] || fail "odi was not symlinked (signed file://localhost/...%20dir)"
+if grep -q "no checksums.txt.minisig published" "$WORK/installer.log"; then
+  cat "$WORK/installer.log" >&2
+  fail "file://localhost/...%20dir silently fell back to unsigned warning"
+fi
+
+# Prove signature verification actually ran (not silent 404) by refusing a wrong-key signature
+cp "$WORK/signature.wrongkey" "$WORK/release dir/download/v${VERSION}/checksums.txt.minisig"
+if env -i "PATH=${PATH}" "HOME=$WORK" \
+  "AGENTIC_ODI_VERSION=$VERSION" \
+  "AGENTIC_ODI_BASE_URL=file://localhost${WORK}/release%20dir" \
+  "AGENTIC_ODI_INSTALL_DIR=$WORK/home12b" \
+  "AGENTIC_ODI_BIN_DIR=$WORK/home12b-bin" \
+  "AGENTIC_ODI_MINISIGN=$WORK/fakebin/minisign" \
+  bash "$INSTALLER" >"$WORK/installer.log" 2>&1; then
+  fail "file://localhost/...%20dir accepted wrong-key signature"
+fi
+grep -q "Signature verification failed" "$WORK/installer.log" \
+  || { cat "$WORK/installer.log" >&2; fail "expected signature failure for file://localhost/...%20dir"; }
+[[ ! -e "$WORK/home12b-bin/odi" ]] || fail "binary installed despite bad signature on file://localhost/...%20dir"
+
+# Also check file:///...%20dir without localhost host
+if env -i "PATH=${PATH}" "HOME=$WORK" \
+  "AGENTIC_ODI_VERSION=$VERSION" \
+  "AGENTIC_ODI_BASE_URL=file://${WORK}/release%20dir" \
+  "AGENTIC_ODI_INSTALL_DIR=$WORK/home12c" \
+  "AGENTIC_ODI_BIN_DIR=$WORK/home12c-bin" \
+  "AGENTIC_ODI_MINISIGN=$WORK/fakebin/minisign" \
+  bash "$INSTALLER" >"$WORK/installer.log" 2>&1; then
+  fail "file:///...%20dir accepted wrong-key signature"
+fi
+grep -q "Signature verification failed" "$WORK/installer.log" \
+  || { cat "$WORK/installer.log" >&2; fail "expected signature failure for file:///...%20dir"; }
+[[ ! -e "$WORK/home12c-bin/odi" ]] || fail "binary installed despite bad signature on file:///...%20dir"
+
+# Genuinely absent signature in file://localhost/...%20dir still falls back to unsigned warning
+rm -f "$WORK/release dir/download/v${VERSION}/checksums.txt.minisig"
+env -i "PATH=${PATH}" "HOME=$WORK" \
+  "AGENTIC_ODI_VERSION=$VERSION" \
+  "AGENTIC_ODI_BASE_URL=file://localhost${WORK}/release%20dir" \
+  "AGENTIC_ODI_INSTALL_DIR=$WORK/home12d" \
+  "AGENTIC_ODI_BIN_DIR=$WORK/home12d-bin" \
+  bash "$INSTALLER" >"$WORK/installer.log" 2>&1 \
+  || { cat "$WORK/installer.log" >&2; fail "unsigned file://localhost/...%20dir install failed"; }
+grep -q "no checksums.txt.minisig published" "$WORK/installer.log" \
+  || { cat "$WORK/installer.log" >&2; fail "expected unsigned warning for genuinely missing signature in file://localhost/...%20dir"; }
+pass "file://localhost/... and percent-encoded paths verify signatures consistently"
+
+echo "== 13. dangling symlink checksums.txt.minisig in file:// base fails closed"
+rm -f "$WORK/release/download/v${VERSION}/checksums.txt.minisig"
+ln -s "$WORK/does-not-exist.minisig" "$WORK/release/download/v${VERSION}/checksums.txt.minisig"
+if env -i "PATH=${PATH}" "HOME=$WORK" \
+  "AGENTIC_ODI_VERSION=$VERSION" \
+  "AGENTIC_ODI_BASE_URL=file://${WORK}/release" \
+  "AGENTIC_ODI_INSTALL_DIR=$WORK/home13a" \
+  "AGENTIC_ODI_BIN_DIR=$WORK/home13a-bin" \
+  bash "$INSTALLER" >"$WORK/installer.log" 2>&1; then
+  fail "installer proceeded with dangling symlink signature (file://)"
+fi
+grep -q "Could not fetch checksums.txt.minisig" "$WORK/installer.log" \
+  || { cat "$WORK/installer.log" >&2; fail "expected fetch failure message for dangling symlink"; }
+[[ ! -e "$WORK/home13a-bin/odi" ]] || fail "binary installed despite dangling symlink signature"
+
+ln -s "$WORK/does-not-exist.minisig" "$WORK/release dir/download/v${VERSION}/checksums.txt.minisig"
+if env -i "PATH=${PATH}" "HOME=$WORK" \
+  "AGENTIC_ODI_VERSION=$VERSION" \
+  "AGENTIC_ODI_BASE_URL=file://localhost${WORK}/release%20dir" \
+  "AGENTIC_ODI_INSTALL_DIR=$WORK/home13b" \
+  "AGENTIC_ODI_BIN_DIR=$WORK/home13b-bin" \
+  bash "$INSTALLER" >"$WORK/installer.log" 2>&1; then
+  fail "installer proceeded with dangling symlink signature (file://localhost/...%20dir)"
+fi
+grep -q "Could not fetch checksums.txt.minisig" "$WORK/installer.log" \
+  || { cat "$WORK/installer.log" >&2; fail "expected fetch failure message for dangling symlink in release%20dir"; }
+[[ ! -e "$WORK/home13b-bin/odi" ]] || fail "binary installed despite dangling symlink signature in release%20dir"
+pass "dangling symlink signature refused without strict mode"
 
 echo "ALL CHECKS DONE"

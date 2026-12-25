@@ -69,18 +69,59 @@ verify_checksums_signature() {
   local http_code
   rm -f "$sig_path"
   if [[ "$dl_base" == file://* ]]; then
-    local local_sig="${dl_base#file://}/${sig_name}"
-    if [[ -f "$local_sig" ]]; then
-      if ! cp "$local_sig" "$sig_path" 2>/dev/null; then
+    local sig_url="${dl_base}/${sig_name}"
+    local curl_rc=0
+    curl -fsSL "$sig_url" -o "$sig_path" 2>/dev/null || curl_rc=$?
+    if [ "$curl_rc" -eq 0 ]; then
+      http_code=200
+    elif [ "$curl_rc" -eq 37 ]; then
+      local raw_path=""
+      local local_sig=""
+      case "$sig_url" in
+        file://localhost/*) raw_path="${sig_url#file://localhost}" ;;
+        file:///*)          raw_path="${sig_url#file://}" ;;
+      esac
+      if [ -n "$raw_path" ]; then
+        local_sig="$(LC_ALL=C RAW_PATH="$raw_path" awk '
+          BEGIN {
+            hex = "0123456789ABCDEF"
+            s = ENVIRON["RAW_PATH"]
+            sub(/[?#].*/, "", s)
+            out = ""
+            while (length(s) > 0) {
+              i = index(s, "%")
+              if (i == 0) {
+                out = out s
+                break
+              }
+              out = out substr(s, 1, i - 1)
+              if (length(s) >= i + 2) {
+                h1 = index(hex, toupper(substr(s, i + 1, 1))) - 1
+                h2 = index(hex, toupper(substr(s, i + 2, 1))) - 1
+                if (h1 >= 0 && h2 >= 0) {
+                  val = h1 * 16 + h2
+                  if (val == 0) exit 2
+                  out = out sprintf("%c", val)
+                  s = substr(s, i + 3)
+                  continue
+                }
+              }
+              out = out "%"
+              s = substr(s, i + 1)
+            }
+            printf "%s", out
+          }
+        ' 2>/dev/null)" || local_sig=""
+      fi
+      if [ -n "$local_sig" ] && [ ! -e "$local_sig" ] && [ ! -L "$local_sig" ]; then
+        http_code=404
+      else
         echo "Could not fetch ${sig_name}; refusing to continue without checking its signature" >&2
         exit 1
       fi
-      http_code=200
-    elif [[ -e "$local_sig" ]]; then
+    else
       echo "Could not fetch ${sig_name}; refusing to continue without checking its signature" >&2
       exit 1
-    else
-      http_code=404
     fi
   elif ! http_code="$(curl -sSL -o "$sig_path" -w '%{http_code}' "${dl_base}/${sig_name}" 2>/dev/null)"; then
     echo "Could not fetch ${sig_name}; refusing to continue without checking its signature" >&2
