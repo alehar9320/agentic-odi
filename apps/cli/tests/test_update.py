@@ -46,6 +46,31 @@ def test_perform_update_flips_current(tmp_path):
     assert (version_dir / "odi").exists()
 
 
+def test_extract_archive_strips_the_enclosing_odi_directory(tmp_path):
+    """Release tarballs wrap the bundle in `odi/`; the version dir must not."""
+    stage = tmp_path / "stage" / "odi"
+    (stage / "_internal").mkdir(parents=True)
+    (stage / "odi").write_text("#!/bin/sh\necho odi")
+    (stage / "_internal" / "lib.so").write_text("so")
+    archive = tmp_path / "odi_0.2.0_macos_arm64.tar.gz"
+    with tarfile.open(archive, "w:gz") as tf:
+        tf.add(stage, arcname="odi")
+
+    dest = tmp_path / "out"
+    update.extract_archive(archive, dest)
+
+    assert (dest / "odi").is_file()
+    assert (dest / "_internal" / "lib.so").is_file()
+    assert not (dest / "odi").is_dir()
+
+
+def test_extract_archive_keeps_flat_archives_flat(tmp_path):
+    archive, _ = _make_archive(tmp_path, "0.2.0")
+    dest = tmp_path / "out"
+    update.extract_archive(archive, dest)
+    assert (dest / "odi").is_file()
+
+
 def test_perform_update_rejects_bad_checksum(tmp_path):
     archive, _ = _make_archive(tmp_path, "0.2.0")
     with pytest.raises(update.UpdateError):
