@@ -214,7 +214,7 @@ jobs:
             echo "The Preview does not inherit production secrets. Connect a sidecar with \`npx wrangler preview secret put SIDECAR_URL --name ${PREVIEW_NAME}\`."
           } > "$body_file"
           comment_id="$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and ((.body | contains("<!-- deploy-worker-preview -->")) or (.body | contains("Built by the `Deploy Worker` workflow")))) | .id' |
+            --jq '.[] | select(.user.login == "github-actions[bot]" and ((.body | contains("<!-- deploy-worker-preview -->")) or (.body | contains("Built by the \u0060Deploy Worker\u0060 workflow")))) | .id' |
             tail -n 1)"
           if [ -n "$comment_id" ]; then
             gh api --method PATCH "repos/${REPO}/issues/comments/${comment_id}" \
