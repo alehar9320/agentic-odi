@@ -689,6 +689,15 @@ describe("ThreadComposer visual state", () => {
   });
 });
 
+describe("ThreadComposer drop overlay", () => {
+  it("renders .composer__drop-overlay with 'Drop files to attach' inside the drop surface", () => {
+    const { root } = composerWithFiles();
+    const overlay = root.querySelector(".composer__drop-overlay");
+    expect(overlay).toBeInTheDocument();
+    expect(overlay).toHaveTextContent("Drop files to attach");
+  });
+});
+
 describe("ThreadComposer Element shell", () => {
   it("renders the composer shell and actions from the vendored Element", () => {
     renderComposer();
