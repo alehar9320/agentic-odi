@@ -344,10 +344,14 @@ export function WorkspacePanel({
 
   // ⌘[ / ⌘] workspace lens cycling when panel is open
   useEffect(() => {
-    if (!panel || !WORKSPACE_PANELS.some((p) => p.id === panel.id)) {
+    if (!panel) {
       return;
     }
     const currentPanelId = panel.id;
+    const isWorkspacePanel = WORKSPACE_PANELS.some((p) => p.id === currentPanelId);
+    if (!isWorkspacePanel && currentPanelId !== "settings") {
+      return;
+    }
     function onKeyDown(event: KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
         return;
@@ -359,11 +363,19 @@ export function WorkspacePanel({
         return;
       }
       const currentIndex = WORKSPACE_PANELS.findIndex((p) => p.id === currentPanelId);
+      let next: PanelDefinition;
       if (currentIndex < 0) {
-        return;
+        if (currentPanelId !== "settings" || WORKSPACE_PANELS.length === 0) {
+          return;
+        }
+        next =
+          event.key === "]"
+            ? WORKSPACE_PANELS[0]
+            : WORKSPACE_PANELS[WORKSPACE_PANELS.length - 1];
+      } else {
+        const delta = event.key === "]" ? 1 : -1;
+        next = WORKSPACE_PANELS[(currentIndex + delta + WORKSPACE_PANELS.length) % WORKSPACE_PANELS.length];
       }
-      const delta = event.key === "]" ? 1 : -1;
-      const next = WORKSPACE_PANELS[(currentIndex + delta + WORKSPACE_PANELS.length) % WORKSPACE_PANELS.length];
       event.preventDefault();
       openDetail(next.id);
     }

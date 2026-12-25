@@ -318,6 +318,18 @@ describe("WorkspacePanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /where to focus/i }));
     expect(studio.openDetail).toHaveBeenCalledWith("landscape");
   });
+
+  it("cycles from docked Settings into workspace panels with Ctrl+] and Ctrl+[", () => {
+    studio.activePanel = "settings";
+    studio.detail = { panel: "settings" };
+    render(<Stage />);
+
+    fireEvent.keyDown(window, { key: "]", ctrlKey: true });
+    expect(studio.openDetail).toHaveBeenCalledWith("dashboard");
+
+    fireEvent.keyDown(window, { key: "[", ctrlKey: true });
+    expect(studio.openDetail).toHaveBeenCalledWith("capture");
+  });
 });
 
 describe("WorkspacePanel as a mobile sheet", () => {

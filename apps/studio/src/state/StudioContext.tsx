@@ -115,7 +115,7 @@ import {
   SESSION_SCHEMA_VERSION,
   type StudioSession,
 } from "../lib/session";
-import { parseRoute, routeToPath, type Route, withSearch } from "../lib/routes";
+import { currentPath, parseRoute, routeToPath, type Route, withSearch } from "../lib/routes";
 import { downloadJson, workspaceExportFilename } from "../lib/export";
 import {
   addStarterOutcome,
@@ -337,16 +337,6 @@ const DISPLAY_NAME_KEY = "studio.displayName";
 const BRIEF_KEY = "studio.brief";
 const THESES_KEY = "studio.theses";
 
-/**
- * The current browser path, honoring the file/protocol split: http(s) uses
- * the pathname; anything else (Tauri's asset protocol) uses the hash.
- */
-function currentPath(): string {
-  if (window.location.protocol === "http:" || window.location.protocol === "https:") {
-    return window.location.pathname;
-  }
-  return window.location.hash.replace(/^#/, "") || "/";
-}
 
 /** How often a focused window re-reads the signal inbox from the store. */
 const SIGNAL_POLL_INTERVAL_MS = 60_000;
@@ -977,6 +967,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       ? currentRoute.threadId
       : null,
   );
+  const conversationIdRef = useRef<string | null>(conversationId);
+  useEffect(() => {
+    conversationIdRef.current = conversationId;
+  }, [conversationId]);
   const persistedConversation = useRef<string | null>(null);
   useEffect(() => {
     if (conversationId === persistedConversation.current) return;
@@ -1091,6 +1085,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [theses, setTheses] = useState<Thesis[]>(loadTheses);
   const abortRef = useRef<AbortController | null>(null);
   const openRequestIdRef = useRef(0);
+  const openingThreadRef = useRef<string | null>(null);
+  const openConversationRef = useRef<
+    (targetId: string, options?: { syncRoute?: boolean }) => Promise<void>
+  >(async () => undefined);
   /** The id of the newest turn on the wire; a steered cut-in takes it over (#410). */
   const liveTurnId = useRef<string | null>(null);
   const abortLiveTurn = useCallback(() => {
@@ -1155,6 +1153,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       const customize =
         route.name === "customize" || route.name === "customizeListing";
 
+      conversationIdRef.current = threadId;
       setConversationId(threadId);
       if (panel === null) {
         regions.closeDetail();
@@ -1175,18 +1174,50 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   /**
    * Restore the route from the address bar: once on boot, and again on every
    * back/forward. The URL names the thread, the panel and its subject, so all
-   * three come back, never only the lens. The thread itself is opened by the
-   * boot effect below; later navigation goes through `navigateTo`, which writes
-   * the same state and the address bar together.
+   * three come back, never only the lens. On boot, the thread itself is opened
+   * by the boot effect below; on back/forward, switching to another thread
+   * loads its turns without pushing a duplicate history entry.
    */
   useEffect(() => {
-    function applyRoute(route: Route) {
+    function routeThreadId(route: Route): string | null {
+      return route.name === "thread" ||
+        route.name === "threadPanel" ||
+        route.name === "threadPanelSubject"
+        ? route.threadId
+        : null;
+    }
+
+    function applyRoute(route: Route, fromPopState = false) {
       setCurrentRoute(route);
-      setConversationId(
-        route.name === "thread" || route.name === "threadPanel" || route.name === "threadPanelSubject"
-          ? route.threadId
-          : null
-      );
+      const targetThreadId = routeThreadId(route);
+
+      if (fromPopState) {
+        if (targetThreadId === null) {
+          openRequestIdRef.current += 1;
+          openingThreadRef.current = null;
+          if (conversationIdRef.current !== null) {
+            abortLiveTurn();
+            setStreaming(false);
+            setThinkingPhase(null);
+            setOfflineReplyFor(null);
+            setToolActivity([]);
+            setMessages([]);
+          }
+          conversationIdRef.current = null;
+          setConversationId(null);
+        } else if (targetThreadId !== conversationIdRef.current) {
+          void openConversationRef.current(targetThreadId, { syncRoute: false }).catch(() => {
+            pushToast("error", "I couldn't open that conversation.");
+          });
+        } else if (openingThreadRef.current && openingThreadRef.current !== targetThreadId) {
+          openRequestIdRef.current += 1;
+          openingThreadRef.current = null;
+        }
+      } else {
+        conversationIdRef.current = targetThreadId;
+        setConversationId(targetThreadId);
+      }
+
       if (route.name === "threadPanel" || route.name === "threadPanelSubject") {
         regions.openDetail(route.panel);
       } else {
@@ -1196,13 +1227,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       adoptRouteSubject(route);
     }
 
-    applyRoute(initialRoute);
+    applyRoute(initialRoute, false);
     function onPopState() {
-      applyRoute(parseRoute(currentPath(), window.location.search));
+      applyRoute(parseRoute(currentPath(), window.location.search), true);
     }
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [adoptRouteSubject, initialRoute, regions.closeDetail, regions.openDetail]);
+  }, [abortLiveTurn, adoptRouteSubject, initialRoute, pushToast, regions.closeDetail, regions.openDetail]);
   const signals = useMemo(
     () => [...serverSignals].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
     [serverSignals],
@@ -3543,6 +3574,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const openConversation = useCallback(
     async (targetId: string, options?: { syncRoute?: boolean }) => {
       const requestId = ++openRequestIdRef.current;
+      openingThreadRef.current = targetId;
       abortLiveTurn();
       setStreaming(false);
       setThinkingPhase(null);
@@ -3551,19 +3583,32 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // The tree, not the flat turn list: a thread with branches must open on
       // the branch that was visible when it was left. A conversation is never
       // opened without its turns.
-      const tree = await fetchConversationTree(targetId);
-      if (openRequestIdRef.current !== requestId) {
-        return;
+      try {
+        const tree = await fetchConversationTree(targetId);
+        if (openRequestIdRef.current !== requestId) {
+          return;
+        }
+        openingThreadRef.current = null;
+        conversationIdRef.current = targetId;
+        setConversationId(targetId);
+        setMessages(turnsToMessages(tree.messages, tree.head_id));
+        if (options?.syncRoute !== false) {
+          navigateTo({ name: "thread", threadId: targetId });
+        }
+        void refreshConversations();
+      } catch (error) {
+        if (openRequestIdRef.current === requestId) {
+          openingThreadRef.current = null;
+        }
+        throw error;
       }
-      setConversationId(targetId);
-      setMessages(turnsToMessages(tree.messages, tree.head_id));
-      if (options?.syncRoute !== false) {
-        navigateTo({ name: "thread", threadId: targetId });
-      }
-      void refreshConversations();
     },
     [abortLiveTurn, refreshConversations, navigateTo],
   );
+
+  useEffect(() => {
+    openConversationRef.current = openConversation;
+  }, [openConversation]);
 
   // A deep link is a promise: the thread named in the address bar is opened,
   // not merely named, so a reload lands in the lens the person left. Later

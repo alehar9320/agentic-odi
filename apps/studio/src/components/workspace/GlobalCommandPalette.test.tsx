@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { StudioContextValue } from "../../state/StudioContext";
 import { GlobalCommandPalette } from "./GlobalCommandPalette";
@@ -22,6 +22,7 @@ const stubContext = {
   ],
   conversationId: "conv-other",
   openConversation: vi.fn(),
+  navigateTo: vi.fn(),
   closeCustomize: vi.fn(),
   closeSetup: vi.fn(),
   closeStageView: vi.fn(),
@@ -32,6 +33,9 @@ const stubContext = {
 } as unknown as StudioContextValue;
 
 describe("GlobalCommandPalette", () => {
+  afterEach(() => {
+    window.history.replaceState({}, "", "/");
+  });
   it("displays matching conversation under Conversations when typing title", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext);
     const onClose = vi.fn();
@@ -77,8 +81,10 @@ describe("GlobalCommandPalette", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("does not reopen the conversation that is already open", () => {
+  it("does not reopen the conversation that is already open and syncs the route when needed", () => {
+    window.history.replaceState({}, "", "/");
     const openConversation = vi.fn(async () => undefined);
+    const navigateTo = vi.fn();
     const closeCustomize = vi.fn();
     const closeSetup = vi.fn();
     const closeStageView = vi.fn();
@@ -88,6 +94,7 @@ describe("GlobalCommandPalette", () => {
       ...stubContext,
       conversationId: "conv-1",
       openConversation,
+      navigateTo,
       closeCustomize,
       closeSetup,
       closeStageView,
@@ -100,9 +107,34 @@ describe("GlobalCommandPalette", () => {
     fireEvent.click(screen.getByRole("option"));
 
     expect(openConversation).not.toHaveBeenCalled();
+    expect(navigateTo).toHaveBeenCalledWith({ name: "thread", threadId: "conv-1" });
     expect(closeCustomize).toHaveBeenCalled();
     expect(closeSetup).toHaveBeenCalled();
     expect(closeStageView).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("skips navigation when the active conversation is already on its thread route", () => {
+    window.history.replaceState({}, "", "/t/conv-1");
+    const openConversation = vi.fn(async () => undefined);
+    const navigateTo = vi.fn();
+    const onClose = vi.fn();
+
+    vi.mocked(useStudio).mockReturnValue({
+      ...stubContext,
+      conversationId: "conv-1",
+      openConversation,
+      navigateTo,
+    });
+
+    render(<GlobalCommandPalette open={true} onClose={onClose} />);
+
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "Alpha" } });
+    fireEvent.click(screen.getByRole("option"));
+
+    expect(openConversation).not.toHaveBeenCalled();
+    expect(navigateTo).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
   });
 });

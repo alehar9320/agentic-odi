@@ -17,6 +17,7 @@ import {
 } from "../../lib/palette";
 import { addPaletteRecent, readPaletteRecents } from "../../lib/paletteRecents";
 import { hasCommandRunner, runStudioCommand } from "../../lib/composerFocus";
+import { currentPath, routeToPath } from "../../lib/routes";
 import { useStudio } from "../../state/StudioContext";
 import { CommandPalette } from "../chat/composerParts";
 
@@ -62,6 +63,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     conversations = [],
     conversationId,
     openConversation,
+    navigateTo,
     closeSetup,
     pushToast,
   } = useStudio();
@@ -111,7 +113,12 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
       closeCustomize();
       closeSetup?.();
       closeStageView();
-      if (openConversation && item.destination.id !== conversationId) {
+      if (item.destination.id === conversationId) {
+        const threadRoute = { name: "thread" as const, threadId: item.destination.id };
+        if (currentPath() !== routeToPath(threadRoute)) {
+          navigateTo?.(threadRoute);
+        }
+      } else if (openConversation) {
         void openConversation(item.destination.id).catch(() =>
           pushToast?.("error", "I couldn't open that conversation."),
         );
