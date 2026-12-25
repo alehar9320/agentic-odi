@@ -268,7 +268,7 @@ def _studio_token(url: str) -> str | None:
         return None
     if not (path == "/api" or path.startswith("/api/")):
         return None
-    auth = (sidecar_auth_headers(url) or {}).get("Authorization", "")
+    auth = (sidecar_auth_headers(url, repair_permissions=False) or {}).get("Authorization", "")
     return auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else None
 
 

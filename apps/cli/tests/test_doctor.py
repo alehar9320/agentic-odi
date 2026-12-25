@@ -1,8 +1,10 @@
 """`odi doctor` explains why the Studio will not start, and never changes the machine."""
 
 import json
+import os
 import socket
 import sqlite3
+import stat
 from pathlib import Path
 
 import pytest
@@ -840,3 +842,37 @@ def test_run_cli_refuses_a_non_positive_timeout():
         doctor.run_cli(json_output=False, offline=True, timeout=0)
 
     assert raised.value.exit_code == 2
+
+
+def test_doctor_does_not_mutate_token_or_directory_permissions(monkeypatch, tmp_path):
+    token_dir = tmp_path / "studio-dir"
+    token_dir.mkdir(mode=0o750)
+    os.chmod(token_dir, 0o750)
+    token_file = token_dir / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    os.chmod(token_file, 0o640)
+
+    monkeypatch.setenv("AGENTIC_ODI_DB", str(tmp_path / "odi.db"))
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    monkeypatch.setattr(doctor, "_tcp", lambda host, port, timeout: (True, "connected"))
+
+    seen_auth: list[str | None] = []
+
+    def fake_get(url, timeout=None, **kwargs):
+        seen_auth.append(kwargs.get("headers", {}).get("Authorization"))
+        if url.endswith("/api/config"):
+            return _Response({"mcp_url": "http://127.0.0.1:8000/mcp"})
+        return _Response({"status": "ok"})
+
+    monkeypatch.setattr(doctor.httpx, "get", fake_get)
+    monkeypatch.setattr(
+        doctor.httpx,
+        "post",
+        lambda url, json=None, timeout=None, **kwargs: _Response({"healthy": True}),
+    )
+
+    run_doctor(offline=False, timeout=0.05)
+
+    assert "Bearer tok123" in seen_auth
+    assert stat.S_IMODE(token_dir.stat().st_mode) == 0o750
+    assert stat.S_IMODE(token_file.stat().st_mode) == 0o640
