@@ -301,7 +301,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/arrivalCount.test.ts` | The arrival arithmetic behind the scroll control. |
 | `apps/studio/src/components/chat/composerState.test.ts` | — |
 | `apps/studio/src/components/customize/ConnectorSuggestionModal.test.tsx` | — |
-| `apps/studio/src/components/customize/CustomizePage.test.tsx` | `com.acme/thing` installs as `thing`, so matching on the raw name would |
+| `apps/studio/src/components/customize/CustomizePage.test.tsx` | The default fixture's marketplace listing is verified, so exactly one |
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | — |
 | `apps/studio/src/components/interview/answered.test.ts` | The answered record's pure mapping (issue #400). |
 | `apps/studio/src/components/layout/LeftDrawer.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
@@ -475,6 +475,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_connection.py` | MCP connection settings, read and validated in one place (issue #1084). |
 | `packages/core/tests/test_consent_pause.py` | The agent must not act on the workspace before the PM agrees. |
 | `packages/core/tests/test_conversations.py` | A thread outlives the browser, the process, and the branch it was left on. |
+| `packages/core/tests/test_core_studio_token.py` | The per-install token path resolves through the profile config directory. |
 | `packages/core/tests/test_decisions.py` | Pin the recorded decision (C6, ALH-37) and its supersession contract. |
 | `packages/core/tests/test_default_db_path.py` | Tests for the canonical ODI database path resolution. |
 | `packages/core/tests/test_demo.py` | The demo workspace loads on purpose, and never masquerades as real data. |
