@@ -92,8 +92,12 @@ The Living Studio SPA is deployed to Cloudflare Workers:
 | Pull request preview | Posted automatically by the `Deploy Worker` workflow as a PR comment |
 | Fallback preview (static SPA) | Posted by the `Studio fallback preview` workflow as a PR comment or in the run summary when Netlify secrets exist |
 
-Production deploys on every push to `main` from GitHub Actions
-([`.github/workflows/deploy-worker.yml`](../.github/workflows/deploy-worker.yml)).
+Production deploys from GitHub Actions
+([`.github/workflows/deploy-worker.yml`](../.github/workflows/deploy-worker.yml))
+on pushes to `main` that change Worker inputs (`apps/studio/**`,
+`infra/cloudflare/**`, `wrangler.jsonc`, or
+`.github/workflows/deploy-worker.yml`), or on manual `workflow_dispatch` from
+`main`.
 The Worker is `agentic-odi`; keep `name` in `wrangler.jsonc` aligned with the
 Worker in the dashboard. Pull request previews are created with Cloudflare Worker
 Previews and are ephemeral: the workflow's PR comment is the source of truth, so
@@ -230,12 +234,15 @@ the current rate), so keep the repository public to stay at zero cost.
 | Cloudflare Worker requests | 100,000 requests/day | Production and preview traffic while the Worker is visited |
 | GitHub Actions standard runners | Free for public repositories | `Deploy Worker` builds and uploads only when Worker inputs change |
 
-The workflow only runs when a push or pull request changes the inputs the
-Worker ships: `apps/studio/**`, `infra/cloudflare/**`, `wrangler.jsonc`, or
-`.github/workflows/deploy-worker.yml`. Python, docs, and website-only changes
-do not start a build. A pull request from a fork, or a Dependabot run, cannot
-read repository secrets, so it skips the preview with a notice instead of
-failing.
+Production deploys only run on pushes to `main` that change the inputs the
+Worker ships (`apps/studio/**`, `infra/cloudflare/**`, `wrangler.jsonc`, or
+`.github/workflows/deploy-worker.yml`) or on manual `workflow_dispatch` from
+`main`. Pull request preview builds check those same Worker inputs before
+installing or building, so Python, docs, and website-only changes do not start a
+build (while closed pull requests still run the lightweight cleanup check so a
+preview whose Worker changes were reverted before closure is still deleted). A
+pull request from a fork, or a Dependabot run, cannot read repository secrets,
+so it skips the preview with a notice instead of failing.
 
 > [!IMPORTANT]
 > Disconnecting Workers Builds is a dashboard change no workflow can make.
@@ -266,9 +273,11 @@ failing.
    set **Build watch paths** to the four Worker inputs above. That stops
    topic-branch pushes from draining the monthly allowance, but `main` pushes
    still spend Cloudflare build minutes until you disconnect.
-5. Push a commit to `main` and confirm the `Deploy Worker` workflow finishes
-   green and `GET /api/deploy` reports that commit. A new entry in the Worker's
-   **Builds** tab means Workers Builds is still connected.
+5. Dispatch `Deploy Worker` on `main` (`gh workflow run deploy-worker.yml --ref main`,
+   or **Actions → Deploy Worker → Run workflow**), or push a commit to `main`
+   that changes a Worker input, and confirm the workflow finishes green and
+   `GET /api/deploy` reports that commit. A new entry in the Worker's **Builds**
+   tab means Workers Builds is still connected.
 
 A missing secret fails the production deploy with a message naming both secrets.
 On a pull request the workflow only posts a notice and skips the preview, so an
@@ -318,7 +327,7 @@ Cloudflare dashboard:
 
 | Setting | Value |
 |---|---|
-| Trigger | Push to `main`, pull requests touching Worker inputs, or `workflow_dispatch` on `main` |
+| Trigger | Push to `main` (Worker inputs), `pull_request` to `main` (preview builds only when Worker inputs change; cleanup on `closed`), or `workflow_dispatch` on `main` |
 | Install command | `npm --prefix apps/studio ci` |
 | Build command | `npm --prefix apps/studio run build`, run by Wrangler from `wrangler.jsonc` `build.command` |
 | Deploy command (production) | `npx wrangler deploy --var COMMIT_SHA:$(git rev-parse HEAD) --var BUILD_ID:$(git rev-parse --short HEAD)` |

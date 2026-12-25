@@ -64,10 +64,19 @@ def test_runs_on_main_pushes_pull_requests_and_dispatch() -> None:
     assert "workflow_dispatch" in triggers
 
 
-def test_both_push_and_pull_request_only_start_when_worker_inputs_change() -> None:
+def test_push_filters_worker_inputs_while_pull_request_allows_cleanup() -> None:
     triggers = _triggers()
     assert triggers["push"]["paths"] == WORKER_INPUTS
-    assert triggers["pull_request"]["paths"] == WORKER_INPUTS
+    assert "paths" not in triggers["pull_request"]
+    preview_text = _step_text(_job("preview"))
+    for pattern in (
+        "apps/studio/",
+        "infra/cloudflare/",
+        r"wrangler\.jsonc$",
+        r"\.github/workflows/deploy-worker\.yml$",
+    ):
+        assert pattern in preview_text
+    assert "steps.worker-inputs.outputs.changed == 'true'" in _raw()
 
 
 def test_wrangler_is_pinned_and_no_third_party_deploy_action_is_used() -> None:
@@ -110,8 +119,10 @@ def test_previews_use_worker_previews_and_comment_the_url_once() -> None:
     assert '--name "$PREVIEW_NAME"' in text
     assert "WRANGLER_OUTPUT_FILE_PATH" in text
     assert ".preview_urls[0]" in text
+    assert "<!-- deploy-worker-preview -->" in text
+    assert "gh api --method PATCH" in text
     assert "gh pr comment" in text
-    assert "--edit-last --create-if-none" in text
+    assert "--edit-last" not in text
     assert "preview secret put SIDECAR_URL" in text
 
 
@@ -122,11 +133,14 @@ def test_previews_skip_with_a_notice_when_credentials_are_missing() -> None:
     assert "steps.credentials.outputs.configured == 'true'" in _raw()
 
 
-def test_closed_pull_requests_delete_their_preview() -> None:
+def test_closed_pull_requests_delete_their_preview_and_fail_on_errors() -> None:
     job = _job("cleanup")
     assert "github.event.action == 'closed'" in job["if"]
     text = _step_text(job)
     assert 'preview delete --name "$PREVIEW_NAME" --skip-confirmation' in text
+    assert 'http_code" = "404"' in text
+    assert "::error" in text
+    assert 'exit "$status"' in text
 
 
 def test_worker_config_keeps_the_previews_block_and_build_command() -> None:
@@ -143,6 +157,7 @@ def test_the_guide_documents_the_free_tier_split_and_manual_setup() -> None:
     assert "gh secret set CLOUDFLARE_ACCOUNT_ID" in guide
     assert "Disconnect" in guide
     assert "npx wrangler preview secret put SIDECAR_URL" in guide
+    assert "gh workflow run deploy-worker.yml --ref main" in guide
     assert "Posted automatically by Cloudflare Workers Builds" not in guide
     assert "Workers Builds posts the build status and Preview URL" not in guide
 
@@ -150,4 +165,6 @@ def test_the_guide_documents_the_free_tier_split_and_manual_setup() -> None:
 def test_the_pull_request_template_points_at_the_github_actions_preview() -> None:
     template = TEMPLATE.read_text(encoding="utf-8")
     assert "`Deploy Worker` workflow" in template
+    assert "No Worker-input changes" in template
+    assert "Merging Worker-input changes to `main`" in template
     assert "Cloudflare Workers Builds posts the preview URL" not in template

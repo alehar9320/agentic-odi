@@ -66,8 +66,8 @@
 The `Deploy Worker` workflow (GitHub Actions) posts the Cloudflare preview URL on this PR. When Netlify secrets are configured, the `Studio fallback preview` workflow also posts a static Netlify preview URL. If a preview is missing, paste it here:
 
 - Preview URL:
-- [ ] Docs-only, fork PR, or Cloudflare secrets not configured, so no preview is expected.
-- [ ] Merging to `main` will update the hosted Studio at https://agentic-odi.alehar.workers.dev/.
+- [ ] No Worker-input changes (`apps/studio/**`, `infra/cloudflare/**`, `wrangler.jsonc`, `.github/workflows/deploy-worker.yml`), fork PR, or Cloudflare secrets not configured, so no preview is expected.
+- [ ] Merging Worker-input changes to `main` will update the hosted Studio at https://agentic-odi.alehar.workers.dev/.
 
 ## Related issue
 
