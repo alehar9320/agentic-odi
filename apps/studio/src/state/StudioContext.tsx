@@ -507,6 +507,8 @@ export interface StudioContextValue {
   /** Set when reopening the stored thread threw; home says so once, quietly. */
   restoreFailed: boolean;
   streaming: boolean;
+  /** The assistant message id currently streaming (including an earlier resumed turn). */
+  activeTurnId: string | null;
   thinkingPhase: string | null;
   toolActivity: ToolActivity[];
   /**
@@ -984,6 +986,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [memory, setMemory] = useState<Observation[]>([]);
   const [memoryLoading, setMemoryLoading] = useState(false);
   const [streaming, setStreaming] = useState(false);
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const [thinkingPhase, setThinkingPhase] = useState<string | null>(null);
   const [toolActivity, setToolActivity] = useState<ToolActivity[]>([]);
   // The three-region contract (#735), declared once in its own module so this
@@ -1003,6 +1006,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [connectorsError, setConnectorsError] = useState<StudioError | null>(null);
   const [connectorsLoading, setConnectorsLoading] = useState(false);
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
+  const capabilitiesRef = useRef<Capability[]>([]);
   const [capabilitiesCheckedAt, setCapabilitiesCheckedAt] = useState<string | null>(null);
   // True while the local store is the memory fallback (#519): writes live in
   // this tab only, and every receipt says so. Held in a ref the write
@@ -1010,6 +1014,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   // must see the current answer without re-subscribing to capabilities.
   const sessionOnlyRef = useRef(false);
   useEffect(() => {
+    capabilitiesRef.current = capabilities;
     sessionOnlyRef.current = capabilities.some(
       (capability) => capability.id === "local-data" && capability.status === "unknown",
     );
@@ -2725,6 +2730,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         ]);
       }
       setStreaming(true);
+      setActiveTurnId(assistantId);
       setThinkingPhase("health_check");
       setOfflineReplyFor(null);
       setToolActivity([]);
@@ -3076,10 +3082,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           case "error": {
             terminal = true;
             failure = readStudioError(event.data.error);
-            // A retryable failure whose turn still has a resume point can be
-            // rejoined by hand. The frame ids are the sidecar's advertisement:
-            // a stream without them (the browser BFF) never reaches this.
-            if (!resume && failure.retryable && lastEventId) {
+            // A server-emitted error frame ends the generator, so no later
+            // frames exist to rejoin. Only client transport exhaustion after
+            // automatic replay gives up keeps a resume point (#424).
+            if (
+              !resume &&
+              event.data.transport_exhausted === true &&
+              failure.retryable &&
+              lastEventId
+            ) {
               resumeFrom = lastEventId;
             }
             publish();
@@ -3156,6 +3167,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           }
           publish();
         }
+        if (
+          resumeFrom &&
+          !capabilitiesRef.current.some((capability) => capability.id === "chat-resume")
+        ) {
+          void refreshCapabilities();
+        }
         recordStream({
           assistant_id: assistantId,
           frames: streamFrames,
@@ -3166,6 +3183,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           // Only the newest turn on the wire may clear the running state: a
           // steered cut-in is already live while this one settles (#410).
           liveTurnId.current = null;
+          setActiveTurnId(null);
           setStreaming(false);
           setThinkingPhase(null);
           abortRef.current = null;
@@ -3178,6 +3196,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       conversationId,
       focusedSubject,
       refreshCanvas,
+      refreshCapabilities,
       refreshConnectors,
       refreshConversations,
       cancelScheduledProbes,
@@ -3352,18 +3371,23 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       if (!question || question.role !== "user") {
         return;
       }
-      await runTurn(
-        messages.slice(0, questionIndex + 1),
-        question.content,
-        question.attachments ?? [],
-        question,
-        null,
-        {
-          assistantId: failed.id,
-          lastEventId: failed.resumeFrom,
-          message: failed,
-        },
-      );
+      turnQueueRef.current?.notifyBusy();
+      try {
+        await runTurn(
+          messages.slice(0, questionIndex + 1),
+          question.content,
+          question.attachments ?? [],
+          question,
+          null,
+          {
+            assistantId: failed.id,
+            lastEventId: failed.resumeFrom,
+            message: failed,
+          },
+        );
+      } finally {
+        turnQueueRef.current?.notifyIdle();
+      }
     },
     [messages, runTurn, streaming],
   );
@@ -4078,6 +4102,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       threadRestoring,
       restoreFailed,
       streaming,
+      activeTurnId,
       thinkingPhase,
       toolActivity,
       sendMessage,
@@ -4223,6 +4248,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       threadRestoring,
       restoreFailed,
       streaming,
+      activeTurnId,
       thinkingPhase,
       toolActivity,
       sendMessage,

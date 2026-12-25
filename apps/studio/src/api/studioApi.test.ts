@@ -347,6 +347,52 @@ describe("streamChat", () => {
     expect(calls[0].lastEventId).toBe("a1:5");
   });
 
+  it("keeps a completed resume successful if the transport fails after a terminal frame", async () => {
+    const encoder = new TextEncoder();
+    const rest =
+      'id: a1:6\nevent: delta\ndata: {"text":"lo"}\n\n' +
+      'id: a1:7\nevent: message\ndata: {"content":"Hello"}\n\n';
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(droppingStream(encoder, rest), {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+      ),
+    );
+
+    const seen: string[] = [];
+    await expect(
+      resumeChatStream("a1", "a1:5", (event) =>
+        seen.push(`${event.event}:${String(event.data.text ?? event.data.content ?? "")}`),
+      ),
+    ).resolves.toBeUndefined();
+    expect(seen).toEqual(["delta:lo", "message:Hello"]);
+  });
+
+  it("still rejects when the transport fails before a terminal frame on resume", async () => {
+    const encoder = new TextEncoder();
+    const partial = 'id: a1:6\nevent: delta\ndata: {"text":"lo"}\n\n';
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(droppingStream(encoder, partial), {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+      ),
+    );
+
+    const seen: string[] = [];
+    await expect(
+      resumeChatStream("a1", "a1:5", (event) =>
+        seen.push(`${event.event}:${String(event.data.text ?? "")}`),
+      ),
+    ).rejects.toThrow("socket dropped");
+    expect(seen).toEqual(["delta:lo"]);
+  });
+
   it("resumes from the last complete frame when the drop splits a frame", async () => {
     const encoder = new TextEncoder();
     // The socket dies inside frame 2, after its `id:` line. Frame 2 must be

@@ -1115,6 +1115,7 @@ export async function streamChat(
         emit({
           event: "error",
           data: {
+            transport_exhausted: true,
             error: {
               code: "internal",
               message: "That reply could not be resumed.",
@@ -1231,17 +1232,39 @@ export async function resumeChatStream(
   const parser = createSseParser();
   const decoder = new TextDecoder();
   const reader = response.body.getReader();
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) {
-      break;
+  let sawTerminal = false;
+  const emit = (event: RawSseEvent) => {
+    if (event.event === "message" || event.event === "error") {
+      sawTerminal = true;
     }
-    for (const event of parser.push(decoder.decode(value, { stream: true }))) {
-      onEvent(event);
-    }
-  }
-  for (const event of parser.push(decoder.decode())) {
     onEvent(event);
+  };
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      for (const event of parser.push(decoder.decode(value, { stream: true }))) {
+        emit(event);
+      }
+    }
+    for (const event of parser.push(decoder.decode())) {
+      emit(event);
+    }
+    for (const event of parser.end()) {
+      emit(event);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
+    if (!isTransportFailure(error) || !sawTerminal) {
+      throw error;
+    }
+    for (const event of parser.end()) {
+      emit(event);
+    }
   }
 }
 
