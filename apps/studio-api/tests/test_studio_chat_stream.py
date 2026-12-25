@@ -1027,7 +1027,7 @@ def test_hung_tool_call_times_out_into_a_tool_error_frame(monkeypatch) -> None:
             _FakeStream([_chunk(content="done")]),
         ],
     )
-    monkeypatch.setattr(chat, "McpClient", _HangCallMcp)
+    monkeypatch.setattr(mcp_data, "McpClient", _HangCallMcp)
     _HangCallMcp.calls = []
 
     events = _parse(_collect(_request()))
@@ -1052,7 +1052,7 @@ def test_hung_mutating_tool_call_marks_canvas_dirty(monkeypatch) -> None:
             _FakeStream([_chunk(content="done")]),
         ],
     )
-    monkeypatch.setattr(chat, "McpClient", _HangCallMcp)
+    monkeypatch.setattr(mcp_data, "McpClient", _HangCallMcp)
     _HangCallMcp.calls = []
 
     events = _parse(_collect(_request(approvals=False)))
@@ -1071,7 +1071,7 @@ def test_hung_mutating_tool_call_marks_canvas_dirty(monkeypatch) -> None:
 def test_hung_list_tools_times_out_into_a_clean_error_frame(monkeypatch) -> None:
     monkeypatch.setattr(chat, "MCP_LIST_TOOLS_TIMEOUT_S", 0.05)
     _install(monkeypatch, [_FakeStream([_chunk(content="hi")])])
-    monkeypatch.setattr(chat, "McpClient", _HangListMcp)
+    monkeypatch.setattr(mcp_data, "McpClient", _HangListMcp)
 
     events = _parse(_collect(_request()))
 
