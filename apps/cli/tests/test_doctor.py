@@ -1,8 +1,10 @@
 """`odi doctor` explains why the Studio will not start, and never changes the machine."""
 
 import json
+import os
 import socket
 import sqlite3
+import stat
 from pathlib import Path
 
 import pytest
@@ -184,20 +186,22 @@ def test_get_reports_http_error_status_as_failure(monkeypatch) -> None:
     monkeypatch.setattr(
         doctor.httpx,
         "get",
-        lambda url, timeout=None: doctor.httpx.Response(500, json={"error": {"message": "boom"}}),
+        lambda url, timeout=None, **_kw: doctor.httpx.Response(
+            500, json={"error": {"message": "boom"}}
+        ),
     )
 
     ok, payload = doctor._get("http://x/health", 0.1)
 
     assert ok is False
-    assert payload == {"error": {"message": "boom"}}
+    assert payload == "HTTP 500: boom"
 
 
 def test_get_reports_success_status(monkeypatch) -> None:
     monkeypatch.setattr(
         doctor.httpx,
         "get",
-        lambda url, timeout=None: doctor.httpx.Response(200, json={"status": "ok"}),
+        lambda url, timeout=None, **_kw: doctor.httpx.Response(200, json={"status": "ok"}),
     )
 
     assert doctor._get("http://x/health", 0.1) == (True, {"status": "ok"})
@@ -207,30 +211,35 @@ def test_get_reports_text_error_body_as_failure(monkeypatch) -> None:
     monkeypatch.setattr(
         doctor.httpx,
         "get",
-        lambda url, timeout=None: doctor.httpx.Response(404, text="nope"),
+        lambda url, timeout=None, **_kw: doctor.httpx.Response(404, text="nope"),
     )
 
-    assert doctor._get("http://x/health", 0.1) == (False, "nope")
+    assert doctor._get("http://x/health", 0.1) == (False, "HTTP 404: nope")
 
 
 def test_post_reports_http_error_status_as_failure(monkeypatch) -> None:
     monkeypatch.setattr(
         doctor.httpx,
         "post",
-        lambda url, json=None, timeout=None: doctor.httpx.Response(503, json={"healthy": False}),
+        lambda url, json=None, timeout=None, **_kw: doctor.httpx.Response(
+            503, json={"healthy": False}
+        ),
     )
 
     ok, payload = doctor._post("http://x/api/health/llm", {}, 0.1)
 
     assert ok is False
-    assert payload == {"healthy": False}
+    assert "503" in payload
+    assert "healthy" in payload
 
 
 def test_post_reports_success_status(monkeypatch) -> None:
     monkeypatch.setattr(
         doctor.httpx,
         "post",
-        lambda url, json=None, timeout=None: doctor.httpx.Response(200, json={"healthy": True}),
+        lambda url, json=None, timeout=None, **_kw: doctor.httpx.Response(
+            200, json={"healthy": True}
+        ),
     )
 
     assert doctor._post("http://x/api/health/llm", {}, 0.1) == (True, {"healthy": True})
@@ -575,9 +584,13 @@ class _Response:
 
 
 def test_http_helpers_return_json_text_and_transport_errors(monkeypatch):
-    monkeypatch.setattr(doctor.httpx, "get", lambda url, timeout: _Response({"ok": True}))
     monkeypatch.setattr(
-        doctor.httpx, "post", lambda url, json, timeout: _Response(None, text="pong")
+        doctor.httpx, "get", lambda url, timeout=None, **kw: _Response({"ok": True})
+    )
+    monkeypatch.setattr(
+        doctor.httpx,
+        "post",
+        lambda url, json=None, timeout=None, **kw: _Response(None, text="pong"),
     )
 
     assert doctor._get("http://x", 0.01) == (True, {"ok": True})
@@ -592,6 +605,234 @@ def test_http_helpers_return_json_text_and_transport_errors(monkeypatch):
     assert doctor._post("http://x", {}, 0.01)[0] is False
 
 
+def test_http_helpers_attach_the_studio_token_when_present(monkeypatch, tmp_path):
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    seen: dict[str, object] = {}
+
+    def fake_get(url, timeout=None, **kwargs):
+        seen.update(kwargs)
+        seen["timeout"] = timeout
+        return _Response({"ok": True})
+
+    monkeypatch.setattr(doctor.httpx, "get", fake_get)
+
+    assert doctor._get("http://127.0.0.1:8100/api/config", 0.05) == (True, {"ok": True})
+    assert seen["headers"] == {"Authorization": "Bearer tok123"}
+    assert seen["follow_redirects"] is False
+    assert seen["timeout"] == 0.05
+
+
+def test_http_helpers_do_not_attach_the_studio_token_to_health_probe(monkeypatch, tmp_path):
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    seen: dict[str, object] = {}
+
+    def fake_get(url, timeout=None, **kwargs):
+        seen.update(kwargs)
+        return _Response({"status": "ok"})
+
+    monkeypatch.setattr(doctor.httpx, "get", fake_get)
+
+    assert doctor._get("http://127.0.0.1:8100/health", 0.05) == (True, {"status": "ok"})
+    assert "Authorization" not in seen.get("headers", {})
+    assert seen["follow_redirects"] is False
+
+
+def test_http_helpers_attach_the_studio_token_to_post(monkeypatch, tmp_path):
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    seen: dict[str, object] = {}
+
+    def fake_post(url, json=None, timeout=None, **kwargs):
+        seen.update(kwargs)
+        return _Response({"healthy": True})
+
+    monkeypatch.setattr(doctor.httpx, "post", fake_post)
+
+    assert doctor._post("http://127.0.0.1:8100/api/health/llm", {}, 0.01) == (
+        True,
+        {"healthy": True},
+    )
+    assert seen["headers"] == {"Authorization": "Bearer tok123"}
+    assert seen["follow_redirects"] is False
+
+
+def test_http_helpers_send_no_authorization_without_a_token_file(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "absent-token"))
+    seen: dict[str, object] = {}
+
+    def fake_get(url, timeout=None, **kwargs):
+        seen.update(kwargs)
+        return _Response({"ok": True})
+
+    monkeypatch.setattr(doctor.httpx, "get", fake_get)
+
+    assert doctor._get("http://127.0.0.1:8100/api/config", 0.01) == (True, {"ok": True})
+    assert "Authorization" not in seen.get("headers", {})
+
+
+def test_http_helpers_send_no_authorization_to_a_non_loopback_url(monkeypatch, tmp_path):
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    seen: dict[str, object] = {}
+
+    def fake_get(url, timeout=None, **kwargs):
+        seen.update(kwargs)
+        return _Response({"ok": True})
+
+    monkeypatch.setattr(doctor.httpx, "get", fake_get)
+
+    assert doctor._get("https://example.com/api/config", 0.01) == (True, {"ok": True})
+    assert "Authorization" not in seen.get("headers", {})
+
+
+def test_http_helpers_treat_an_undecodable_token_file_as_absent(monkeypatch, tmp_path):
+    token_file = tmp_path / "studio-token"
+    token_file.write_bytes(b"\xff\xfe\x00\x80")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    seen: dict[str, object] = {}
+
+    def fake_get(url, timeout=None, **kwargs):
+        seen.update(kwargs)
+        return _Response({"ok": True})
+
+    monkeypatch.setattr(doctor.httpx, "get", fake_get)
+
+    assert doctor._get("http://127.0.0.1:8100/api/config", 0.01) == (True, {"ok": True})
+    assert "Authorization" not in seen.get("headers", {})
+
+
+def test_http_helpers_treat_redirects_as_failure(monkeypatch):
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None, **kw: _Response(None, text="redirect", status_code=307),
+    )
+
+    ok, payload = doctor._get("http://127.0.0.1:8100/api/config", 0.01)
+
+    assert ok is False
+    assert payload == "HTTP 307: redirect"
+
+
+def test_http_helpers_surface_an_http_error_status(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "absent-token"))
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None, **kw: _Response(
+            {"error": {"message": "Unauthorized"}}, status_code=401
+        ),
+    )
+    monkeypatch.setattr(
+        doctor.httpx,
+        "post",
+        lambda url, json=None, timeout=None, **kw: _Response(
+            None, text="server boom", status_code=500
+        ),
+    )
+
+    ok, payload = doctor._get("http://x", 0.01)
+    assert ok is False
+    assert "401" in payload
+    assert "Unauthorized" in payload
+
+    ok, payload = doctor._post("http://x", {}, 0.01)
+    assert ok is False
+    assert "500" in payload
+    assert "server boom" in payload
+
+
+def test_http_helpers_never_echo_the_token_from_an_error_body(monkeypatch, tmp_path):
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None, **kw: _Response(
+            {"error": {"message": "bad header: Bearer tok123"}}, status_code=401
+        ),
+    )
+
+    ok, payload = doctor._get("http://127.0.0.1:8100/api/config", 0.01)
+
+    assert ok is False
+    assert "tok123" not in payload
+    assert "***" in payload
+
+
+def test_http_helpers_surface_a_403_status(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "absent-token"))
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None, **kw: _Response(
+            {"error": {"message": "Forbidden"}}, status_code=403
+        ),
+    )
+
+    ok, payload = doctor._get("http://127.0.0.1:8100/api/config", 0.01)
+
+    assert ok is False
+    assert payload == "HTTP 403: Forbidden"
+
+
+def test_http_helpers_scrub_the_token_before_truncating_an_error_body(monkeypatch, tmp_path):
+    token = "SECRETTOKEN" + "A" * 32
+    token_file = tmp_path / "studio-token"
+    token_file.write_text(token + "\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    monkeypatch.setattr(
+        doctor.httpx,
+        "get",
+        lambda url, timeout=None, **kw: _Response(
+            None, text="x" * 158 + token + "tail", status_code=500
+        ),
+    )
+
+    ok, payload = doctor._get("http://127.0.0.1:8100/api/config", 0.01)
+
+    assert ok is False
+    assert "SECRETTOKEN" not in payload
+    assert "***" in payload
+
+
+def test_a_failed_http_probe_sets_exit_code_one(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTIC_ODI_DB", str(tmp_path / "odi.db"))
+    monkeypatch.setattr(doctor, "_tcp", lambda host, port, timeout: (True, "connected"))
+    monkeypatch.setattr(
+        doctor,
+        "_get",
+        lambda url, timeout: (
+            (True, {"mcp_url": "http://localhost:8000/mcp"})
+            if url.endswith("/api/config")
+            else (True, {"status": "ok"})
+        ),
+    )
+    monkeypatch.setattr(doctor, "_post", lambda url, body, timeout: (False, "HTTP 500: boom"))
+
+    report = run_doctor(offline=False, timeout=0.01)
+
+    assert _checks(report)["mcp.endpoint"].status == "fail"
+    assert report.exit_code == 1
+
+
+def test_studio_api_warns_with_the_status_when_the_probe_is_rejected(monkeypatch):
+    studio = doctor.StudioState(reachable=True)
+    monkeypatch.setattr(doctor, "_get", lambda url, timeout: (False, "HTTP 401: Unauthorized"))
+
+    check = doctor.check_studio_api(studio, 0.01, offline=False)
+
+    assert check.status == "warn"
+    assert "401" in (check.detail or "")
+
+
 def test_a_malformed_port_in_a_url_is_not_a_port():
     assert doctor._url_port("http://example.com:not-a-port/mcp") is None
 
@@ -601,3 +842,37 @@ def test_run_cli_refuses_a_non_positive_timeout():
         doctor.run_cli(json_output=False, offline=True, timeout=0)
 
     assert raised.value.exit_code == 2
+
+
+def test_doctor_does_not_mutate_token_or_directory_permissions(monkeypatch, tmp_path):
+    token_dir = tmp_path / "studio-dir"
+    token_dir.mkdir(mode=0o750)
+    os.chmod(token_dir, 0o750)
+    token_file = token_dir / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    os.chmod(token_file, 0o640)
+
+    monkeypatch.setenv("AGENTIC_ODI_DB", str(tmp_path / "odi.db"))
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    monkeypatch.setattr(doctor, "_tcp", lambda host, port, timeout: (True, "connected"))
+
+    seen_auth: list[str | None] = []
+
+    def fake_get(url, timeout=None, **kwargs):
+        seen_auth.append(kwargs.get("headers", {}).get("Authorization"))
+        if url.endswith("/api/config"):
+            return _Response({"mcp_url": "http://127.0.0.1:8000/mcp"})
+        return _Response({"status": "ok"})
+
+    monkeypatch.setattr(doctor.httpx, "get", fake_get)
+    monkeypatch.setattr(
+        doctor.httpx,
+        "post",
+        lambda url, json=None, timeout=None, **kwargs: _Response({"healthy": True}),
+    )
+
+    run_doctor(offline=False, timeout=0.05)
+
+    assert "Bearer tok123" in seen_auth
+    assert stat.S_IMODE(token_dir.stat().st_mode) == 0o750
+    assert stat.S_IMODE(token_file.stat().st_mode) == 0o640

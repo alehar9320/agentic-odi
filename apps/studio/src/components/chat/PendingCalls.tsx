@@ -62,10 +62,14 @@ function PendingRow({ call }: { call: PendingCall }) {
 }
 
 export function PendingCalls() {
-  // The calls in flight live on the turn being streamed: the last message, when
-  // it is the assistant's. An earlier turn cannot still be running.
-  const last = useStudio().messages.at(-1);
-  const pending = pendingCalls(last?.role === "assistant" ? (last.parts ?? []) : []);
+  // The calls in flight live on the active assistant turn (which may be an
+  // earlier reply being resumed in place); fall back to the last message when
+  // no active turn id is tracked.
+  const { messages, activeTurnId } = useStudio();
+  const target =
+    (activeTurnId ? messages.find((message) => message.id === activeTurnId) : undefined) ??
+    messages.at(-1);
+  const pending = pendingCalls(target?.role === "assistant" ? (target.parts ?? []) : []);
 
   if (pending.length === 0) {
     return null;
