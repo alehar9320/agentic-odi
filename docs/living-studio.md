@@ -1078,8 +1078,10 @@ The built SPA is also served from Cloudflare Workers at
 **[https://agentic-odi.alehar.workers.dev/](https://agentic-odi.alehar.workers.dev/)**.
 The UI loads without a backend. With no sidecar, chat is answered by the browser
 BFF and captures are saved to IndexedDB; live MCP data needs the local sidecar
-and MCP server. Pull requests get preview URLs from Cloudflare Workers
-Builds. See [Deployment](deployment.md) for the Worker setup.
+and MCP server. Pull requests get preview URLs from the `Deploy Worker` GitHub
+Actions workflow; when Cloudflare is unavailable, the `Studio fallback preview`
+workflow posts a static Netlify preview instead. See [Deployment](deployment.md)
+for both setups.
 
 ## 1. Web — production build (recommended for a quick look)
 
