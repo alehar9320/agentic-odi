@@ -23,11 +23,14 @@ import {
   fetchOutcomeEvidence,
   fetchOutcomeHistory,
   fetchOutcomeInterval,
+  fetchSegments,
+  fetchStrategy,
   healthLlm,
   isTransportFailure,
   linkAlternative,
   listConversations,
   promoteEvidence,
+  proposeStrategy,
   renameConversation,
   saveBrief,
   setActiveConversationId,
@@ -39,7 +42,14 @@ import type { OutboxRecord } from "../bff/store/types";
 const outbox: OutboxRecord[] = [];
 
 const bff = {
-  data: { fetchCanvas: vi.fn(), listScoreHistory: vi.fn(), listOutcomeEvidence: vi.fn() },
+  data: {
+    fetchCanvas: vi.fn(),
+    listScoreHistory: vi.fn(),
+    listOutcomeEvidence: vi.fn(),
+    listSegments: vi.fn(),
+    getStrategy: vi.fn(),
+    proposeStrategy: vi.fn(),
+  },
   alternatives: {
     list: vi.fn(),
     add: vi.fn(),
@@ -121,6 +131,9 @@ beforeEach(() => {
   vi.mocked(bff.data.fetchCanvas).mockReset();
   vi.mocked(bff.data.listScoreHistory).mockReset();
   vi.mocked(bff.data.listOutcomeEvidence).mockReset();
+  vi.mocked(bff.data.listSegments).mockReset();
+  vi.mocked(bff.data.getStrategy).mockReset();
+  vi.mocked(bff.data.proposeStrategy).mockReset();
   vi.mocked(bff.alternatives.list).mockReset();
   vi.mocked(bff.alternatives.add).mockReset();
   vi.mocked(bff.alternatives.remove).mockReset();
@@ -1041,3 +1054,73 @@ describe("alternatives local fallback", () => {
     expect(bff.alternatives.add).not.toHaveBeenCalled();
   });
 });
+
+describe("segments and strategy local fallback", () => {
+  const segment = {
+    id: "seg-1",
+    job_id: "j-1",
+    name: "the people working on the renewal, Complete the renewal",
+    people: "the people working on the renewal",
+    people_inferred: true,
+    basis: "job_step_inference" as const,
+    job_statement: "Renew contracts without manual rework",
+    outcome_ids: ["o-1", "o-2"],
+    verdict: "underserved" as const,
+    rationale: "2 outcomes on Complete the renewal",
+    confidence: 0.75,
+    created_at: "2026-01-01T00:00:00Z",
+  };
+  const strategy = {
+    id: "strat-1",
+    kind: "differentiated" as const,
+    segment_id: "seg-1",
+    basis: "job_step_inference" as const,
+    thesis: "Improve the existing product against the gap.",
+    bets: ['Build against "Minimize the time" (o-1, score 16)'],
+    rejected: [
+      { kind: "disruptive" as const, why: "none of the 1 segment(s) is overserved" },
+      { kind: "new_market" as const, why: "every outcome maps to a job already in the store" },
+    ],
+    created_at: "2026-01-01T00:00:00Z",
+  };
+
+  it("reads segments, reads strategy, and proposes strategy locally when the sidecar is offline", async () => {
+    vi.mocked(fetch).mockResolvedValue(offlineResponse());
+    vi.mocked(bff.data.listSegments).mockResolvedValueOnce([segment]);
+    vi.mocked(bff.data.getStrategy).mockResolvedValueOnce(null);
+    vi.mocked(bff.data.proposeStrategy).mockResolvedValueOnce(strategy);
+
+    expect(await fetchSegments("http://mcp", "j-1")).toEqual([segment]);
+    expect(bff.data.listSegments).toHaveBeenCalledWith("j-1");
+
+    expect(await fetchStrategy("http://mcp")).toBeNull();
+    expect(bff.data.getStrategy).toHaveBeenCalledTimes(1);
+
+    expect(await proposeStrategy("http://mcp", "j-1")).toEqual(strategy);
+    expect(bff.data.proposeStrategy).toHaveBeenCalledWith("j-1");
+  });
+
+  it("serves sidecar segments and strategy while the sidecar answers", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse([segment]))
+      .mockResolvedValueOnce(jsonResponse(strategy))
+      .mockResolvedValueOnce(jsonResponse(strategy));
+
+    expect(await fetchSegments("http://mcp")).toEqual([segment]);
+    expect(await fetchStrategy("http://mcp")).toEqual(strategy);
+    expect(await proposeStrategy("http://mcp")).toEqual(strategy);
+    expect(bff.data.listSegments).not.toHaveBeenCalled();
+    expect(bff.data.getStrategy).not.toHaveBeenCalled();
+    expect(bff.data.proposeStrategy).not.toHaveBeenCalled();
+  });
+
+  it("does not fall back for sidecar application errors when proposing a strategy", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({ error: { code: "validation", message: "No evidence", retryable: false } }, 422),
+    );
+
+    await expect(proposeStrategy("http://mcp", "j-1")).rejects.toThrow();
+    expect(bff.data.proposeStrategy).not.toHaveBeenCalled();
+  });
+});
+

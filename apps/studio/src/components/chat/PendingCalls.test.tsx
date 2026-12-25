@@ -24,6 +24,7 @@ const harness = vi.hoisted(() => ({
   state: {
     messages: [] as unknown[],
     streaming: true,
+    activeTurnId: null as string | null,
     thinkingPhase: null as string | null,
     toolActivity: [] as unknown[],
     offlineReplyFor: null as string | null,
@@ -69,6 +70,7 @@ function renderTurn(messages: ChatMessage[]) {
 
 beforeEach(() => {
   harness.state.streaming = true;
+  harness.state.activeTurnId = null;
   harness.state.messages = [];
   harness.state.respondToApproval.mockClear();
 });
@@ -141,5 +143,30 @@ describe("the pending-call strip", () => {
     const strip = container.querySelector(".pending-calls") as HTMLElement;
     expect(strip.querySelector("[role='status'], [aria-live]")).toBeNull();
     expect(screen.getAllByRole("status")).toHaveLength(1);
+  });
+
+  it("reads the active resumed turn by id even when a later turn exists", () => {
+    harness.state.activeTurnId = "a-1";
+    const { container } = renderTurn([
+      {
+        id: "a-1",
+        parentId: null,
+        role: "assistant",
+        content: "",
+        parts: [awaiting("c-1", "add_job", "Add the retention job?")],
+      },
+      {
+        id: "a-2",
+        parentId: "a-1",
+        role: "assistant",
+        content: "Later settled reply",
+        parts: [{ kind: "text", text: "Later settled reply" }],
+      },
+    ]);
+
+    const rows = container.querySelectorAll(".pending-calls__row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain("add job");
+    expect(rows[0].textContent).toContain("waiting for your answer");
   });
 });
