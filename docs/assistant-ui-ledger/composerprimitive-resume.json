@@ -1,8 +1,8 @@
 {
   "capability": "`ComposerPrimitive.Resume`",
   "group": "composer",
-  "status": "Planned",
-  "file": null,
-  "delivered": "#424",
-  "notes": "Appears only with a checkpoint."
+  "status": "Partial",
+  "file": "apps/studio/src/components/chat/Conversation.tsx",
+  "delivered": null,
+  "notes": "Rendered per turn inside `FailurePanel` when `resumeFrom` and the sidecar's `chat-resume` capability are present (#424), rather than in the composer via `ComposerPrimitive.Resume` (which targets only the thread's last message through `onResume`)."
 }
