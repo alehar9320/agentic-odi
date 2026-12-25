@@ -219,6 +219,7 @@ describe("CapabilityRegistry", () => {
             JSON.stringify({
               capabilities: [
                 { id: "sidecar-llm", available: true },
+                { id: "chat-resume", available: true },
                 { id: "sidecar-import", available: true },
               ],
             }),
@@ -246,6 +247,7 @@ describe("CapabilityRegistry", () => {
     });
     const byId = Object.fromEntries(statuses.map((c) => [c.id, c]));
     expect(byId["sidecar-llm"].status).toBe("available");
+    expect(byId["chat-resume"].status).toBe("available");
     expect(byId["sidecar-connectors"].status).toBe("available");
     expect(byId["sidecar-mcp"].status).toBe("available");
     expect(byId["sidecar-import"].status).toBe("available");
@@ -268,6 +270,7 @@ describe("CapabilityRegistry", () => {
             JSON.stringify({
               capabilities: [
                 { id: "sidecar-llm", available: true },
+                { id: "chat-resume", available: true },
                 { id: "sidecar-import", available: true },
               ],
             }),
@@ -303,7 +306,7 @@ describe("CapabilityRegistry", () => {
     localStorage.removeItem("studio.token");
   });
 
-  it("returns all eight capability ids", async () => {
+  it("returns all capability ids", async () => {
     const statuses = await capabilityRegistry.statuses({
       base_url: "http://localhost:8001/v1",
       api_key: "local",
@@ -320,11 +323,12 @@ describe("CapabilityRegistry", () => {
       "browser-model",
       "endpoint-model",
       "sidecar-llm",
+      "chat-resume",
       "sidecar-connectors",
       "sidecar-mcp",
       "sidecar-import",
     ]);
-    expect(statuses).toHaveLength(9);
+    expect(statuses).toHaveLength(10);
   });
 });
 
