@@ -24,6 +24,7 @@ def test_capabilities_manifest_describes_sidecar_features() -> None:
         "browser-model",
         "endpoint-model",
         "sidecar-llm",
+        "chat-resume",
         "sidecar-connectors",
         "sidecar-mcp",
         "sidecar-import",
