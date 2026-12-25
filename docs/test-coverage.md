@@ -256,6 +256,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/layout/LeftDrawer.tsx`<br>`apps/studio/src/state/settings/SettingsContext.tsx` |
 | `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | `apps/studio/src/components/layout/UpdateIndicator.tsx`<br>`apps/studio/src/updater/machine.ts` |
 | `apps/studio/src/components/layout/ViewsMenu.test.tsx` | `apps/studio/src/components/layout/ViewsMenu.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/test/axe.ts` |
+| `apps/studio/src/components/mobile/CaptureSheet.test.tsx` | `apps/studio/src/components/mobile/CaptureSheet.tsx` |
 | `apps/studio/src/components/notifications/CatchUpFeed.test.tsx` | `apps/studio/src/App.tsx`<br>`apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/components/notifications/CatchUpFeed.tsx`<br>`apps/studio/src/components/notifications/__fixtures__/signals.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/notifications/noFabricatedSignals.test.ts` | — no direct source pair |
 | `apps/studio/src/components/profile/ProfileMenu.test.tsx` | `apps/studio/src/components/profile/ProfileMenu.tsx`<br>`apps/studio/src/lib/profile.ts`<br>`apps/studio/src/state/StudioContext.tsx` |
@@ -655,6 +656,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/test_integration_example.py` | `packages/core/src/agentic_odi_core/contract.py` |
 | `tests/test_job_statement_parity.py` | `packages/core/src/agentic_odi_core/job_statements.py`<br>`packages/core/src/agentic_odi_core/models.py` |
 | `tests/test_score_tolerance_parity.py` | `packages/core/src/agentic_odi_core/models.py` |
+| `tests/test_studio_preview_workflow.py` | — no direct source pair |
 | `tests/test_timeout_ceiling.py` | — no direct source pair |
 | `tests/test_tour.py` | `scripts/tour.py` |
 | `tests/test_underserved_threshold_parity.py` | `packages/core/src/agentic_odi_core/evaluation.py` |
@@ -662,6 +664,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/test_worker_capabilities_route.py` | — no direct source pair |
 | `tests/test_worker_csp_rationale.py` | — no direct source pair |
 | `tests/test_worker_deploy_route.py` | — no direct source pair |
+| `tests/test_worker_deploy_workflow.py` | — no direct source pair |
 | `tests/test_worker_error_origin.py` | — no direct source pair |
 | `tests/test_worker_error_shape.py` | — no direct source pair |
 | `tests/test_worker_header_forwarding.py` | — no direct source pair |
