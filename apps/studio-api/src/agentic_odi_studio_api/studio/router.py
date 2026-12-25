@@ -3572,6 +3572,12 @@ def get_capabilities(request: Request) -> CapabilitiesResponse:
                 available=True,
             ),
             CapabilityItem(
+                id="chat-resume",
+                label="Resume a dropped reply",
+                description="Rejoins a dropped reply from the last event it received.",
+                available=True,
+            ),
+            CapabilityItem(
                 id="sidecar-connectors",
                 label="Sidecar connectors",
                 description="Third-party data sources through the sidecar.",
