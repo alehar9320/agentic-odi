@@ -127,14 +127,16 @@ function PaletteOption({
   }, [active, reducedMotion]);
 
   const isRecents = item.group === "Recents";
+  const isThread = item.destination.kind === "thread";
   const label = item.title;
-  const command = STUDIO_COMMANDS.find((c) => c.id === item.id);
+  const command = isThread ? undefined : STUDIO_COMMANDS.find((c) => c.id === item.id);
   const description = !item.enabled && item.disabledReason
     ? item.disabledReason
-    : isRecents
-      ? "Recent destination"
-      : command?.description ?? "";
-  const commandName = isRecents ? item.id : command?.name ?? item.id;
+    : item.description ??
+      (isRecents
+        ? "Recent destination"
+        : command?.description ?? "");
+  const commandName = isThread ? "thread" : isRecents ? item.id : command?.name ?? item.id;
 
   return (
     <button

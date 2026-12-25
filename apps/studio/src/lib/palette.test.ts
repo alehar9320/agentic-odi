@@ -5,6 +5,7 @@ import {
   buildPaletteItems,
   groupPaletteItems,
   paletteOptionId,
+  threadPaletteItems,
 } from "./palette";
 import { STUDIO_COMMANDS } from "./commands";
 
@@ -121,7 +122,14 @@ describe("buildPaletteItems", () => {
   });
 
   it("exposes a stable GROUP_ORDER", () => {
-    expect(GROUP_ORDER).toEqual(["Recents", "Start", "Explore", "Act", "Studio"]);
+    expect(GROUP_ORDER).toEqual([
+      "Recents",
+      "Threads",
+      "Start",
+      "Explore",
+      "Act",
+      "Studio",
+    ]);
   });
 
   it("recents group appears first when present with query results", () => {
@@ -148,5 +156,45 @@ describe("groupPaletteItems / paletteOptionId", () => {
 
   it("returns undefined when there is no active item", () => {
     expect(paletteOptionId("list", [], 0)).toBeUndefined();
+  });
+});
+
+describe("threadPaletteItems (#736)", () => {
+  const threads = [
+    { id: "c-1", title: "Propagate secrets" },
+    { id: "c-2", title: "Interview notes" },
+    { id: "c-3", title: "   " },
+  ];
+
+  it("lists every thread under Threads, naming an empty one", () => {
+    const items = threadPaletteItems("", threads);
+    expect(items.map((item) => item.title)).toEqual([
+      "Propagate secrets",
+      "Interview notes",
+      "New conversation",
+    ]);
+    expect(items.every((item) => item.group === "Threads")).toBe(true);
+    expect(items[0].destination).toEqual({ kind: "thread", conversationId: "c-1" });
+  });
+
+  it("matches on the title, not the id", () => {
+    expect(threadPaletteItems("interview", threads).map((item) => item.id)).toEqual([
+      "thread-c-2",
+    ]);
+    expect(threadPaletteItems("c-1", threads)).toEqual([]);
+  });
+
+  it("labels the thread already on the mainstage", () => {
+    const [current, other] = threadPaletteItems("", threads, "c-1");
+    expect(current.description).toBe("Current thread");
+    expect(other.description).toBe("Recent thread");
+  });
+
+  it("caps the rows so the commands stay reachable", () => {
+    const many = Array.from({ length: 9 }, (_, index) => ({
+      id: `c-${index}`,
+      title: `Thread ${index}`,
+    }));
+    expect(threadPaletteItems("", many)).toHaveLength(6);
   });
 });
