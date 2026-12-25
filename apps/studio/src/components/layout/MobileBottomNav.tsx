@@ -1,13 +1,13 @@
-import { CompassIcon, HomeIcon, MoreIcon, TableIcon } from "../icons";
+import { CaptureIcon, CompassIcon, HomeIcon, MoreIcon, TableIcon } from "../icons";
 
 /**
- * The four primary destinations on a phone (#578).
+ * The five primary destinations on a phone (#578, #579).
  *
  * The drawer is a sheet on mobile, so the destinations that matter most stay
- * one tap from the composer without opening it: Home, Records, Where to focus,
- * and More. More opens the drawer, which carries everything else (new thread,
- * what changed, edit context, the derived workbench rail, history, settings),
- * so no desktop destination is hidden — it is moved into the drawer.
+ * one tap from the composer without opening it: Home, Records, Capture, Where
+ * to focus, and More. More opens the drawer, which carries everything else
+ * (new thread, what changed, edit context, the derived workbench rail, history,
+ * settings), so no desktop destination is hidden — it is moved into the drawer.
  *
  * The bar is rendered only below the shell breakpoint; on desktop the drawer
  * and the workspace rail stay in place. The component owns no layout width:
@@ -23,6 +23,7 @@ export function MobileBottomNav({
   moreExpanded,
   onHome,
   onRecords,
+  onCapture,
   onFocus,
   onMore,
 }: {
@@ -33,6 +34,7 @@ export function MobileBottomNav({
   moreExpanded: boolean;
   onHome: () => void;
   onRecords: () => void;
+  onCapture: () => void;
   onFocus: () => void;
   onMore: () => void;
 }) {
@@ -64,6 +66,19 @@ export function MobileBottomNav({
           <TableIcon size={20} />
         </span>
         <span className="mobile-bottom-nav__label">Records</span>
+      </button>
+
+      <button
+        type="button"
+        className="mobile-bottom-nav__item"
+        aria-label="Capture a quote"
+        aria-haspopup="dialog"
+        onClick={onCapture}
+      >
+        <span className="mobile-bottom-nav__icon" aria-hidden="true">
+          <CaptureIcon size={20} />
+        </span>
+        <span className="mobile-bottom-nav__label">Capture</span>
       </button>
 
       <button
