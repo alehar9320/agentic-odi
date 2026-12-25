@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { readActions, useUiActions, type UiAction } from "./actions";
+import { clamp } from "./clamp";
 import type { UiNode } from "./protocol";
 import { num, str, tone, type Tone } from "./props";
 import { Markdown } from "../components/chat/Markdown";
@@ -8,10 +9,6 @@ import { Markdown } from "../components/chat/Markdown";
 export interface NodeProps {
   node: UiNode;
   renderChildren: (children: UiNode[]) => ReactNode;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 /* ------------------------------------------------------------------ */

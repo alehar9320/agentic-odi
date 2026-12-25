@@ -5,7 +5,13 @@
  * the same way. A value that will not parse is "Recently" rather than a crash
  * or a bare "NaN ago".
  */
-export function formatRelativeTime(isoString: string, now: Date = new Date()): string {
+export function formatRelativeTime(
+  isoString: string | null | undefined,
+  now: Date = new Date(),
+): string {
+  if (!isoString) {
+    return "Recently";
+  }
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) {
     return "Recently";
