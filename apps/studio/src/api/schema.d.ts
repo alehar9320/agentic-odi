@@ -1613,6 +1613,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/score-plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Score Plan */
+        get: operations["get_score_plan_api_score_plans__plan_id__get"];
+        put?: never;
+        /**
+         * Resolve Score Plan
+         * @description Answer or skip a score plan. Answering writes nothing here — the score is
+         *     filed on the next ``add_outcome``, which now carries the resolved basis.
+         */
+        post: operations["resolve_score_plan_api_score_plans__plan_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/search": {
         parameters: {
             query?: never;
@@ -3650,6 +3672,16 @@ export interface components {
             mcp_url: string;
         };
         /**
+         * ResolveScorePlanRequest
+         * @description The person's answer to an open plan: answers, or a skip with a reason.
+         */
+        ResolveScorePlanRequest: {
+            /** Answers */
+            answers?: string[];
+            /** Skip Reason */
+            skip_reason?: string | null;
+        };
+        /**
          * ReviewDecisionRequest
          * @description Re-examine a past decision against today's numbers.
          */
@@ -3734,6 +3766,62 @@ export interface components {
             satisfaction?: number | null;
             /** Why */
             why?: string | null;
+        };
+        /**
+         * ScorePlanModel
+         * @description A score's open questions, or the basis of a resolved one.
+         *
+         *     ``status`` is ``open`` until the person answers or skips; the proposed
+         *     ``importance`` and ``satisfaction`` travel with the plan but are not recorded
+         *     while it is open.
+         */
+        ScorePlanModel: {
+            /** Answers */
+            answers?: string[];
+            /** Conversation Id */
+            conversation_id: string;
+            /**
+             * Created At
+             * @default
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * @default
+             */
+            expires_at: string;
+            /** Id */
+            id: string;
+            /** Importance */
+            importance?: number | null;
+            /** Job Id */
+            job_id?: string | null;
+            /** Questions */
+            questions?: string[];
+            /** Satisfaction */
+            satisfaction?: number | null;
+            /** Skip Reason */
+            skip_reason?: string | null;
+            /** Skips */
+            skips?: {
+                [key: string]: unknown;
+            }[];
+            /** Statement */
+            statement: string;
+            /**
+             * Status
+             * @default open
+             */
+            status: string;
+            /**
+             * Updated At
+             * @default
+             */
+            updated_at: string;
+        };
+        /** ScorePlanResponse */
+        ScorePlanResponse: {
+            plan: components["schemas"]["ScorePlanModel"];
         };
         /** SearchGroupOut */
         SearchGroupOut: {
@@ -7873,6 +7961,72 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_score_plan_api_score_plans__plan_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScorePlanResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_score_plan_api_score_plans__plan_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveScorePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScorePlanResponse"];
                 };
             };
             /** @description Validation Error */

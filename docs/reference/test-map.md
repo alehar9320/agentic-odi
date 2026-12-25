@@ -176,6 +176,8 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_roadmap.py` | C7 / C7.2 (ALH-38, ALH-160): the roadmap derivation endpoint. |
 | `apps/studio-api/tests/test_studio_router.py` | Tests for successful passthrough responses from the Studio router. |
 | `apps/studio-api/tests/test_studio_schedule_retry.py` | The schedule route tells the truth about a failed run, not just its status. |
+| `apps/studio-api/tests/test_studio_score_gate.py` | The Studio's two-turn score gate: ``prepare_score`` before any scored write. |
+| `apps/studio-api/tests/test_studio_score_plans.py` | The score-plan store: the questions a score must answer before it is written. |
 | `apps/studio-api/tests/test_studio_search.py` | ``GET /api/search``: grouped, bounded search over every stored artifact (#538). |
 | `apps/studio-api/tests/test_studio_secrets.py` | The model key leaves the browser for the sidecar's write-only store. |
 | `apps/studio-api/tests/test_studio_segments.py` | Stages 5 and 6 through the sidecar: the same records under both backends. |
@@ -291,6 +293,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/PendingCalls.test.tsx` | The pending-call strip (issue #390). |
 | `apps/studio/src/components/chat/PlanPanel.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/QueueLane.test.tsx` | A turn that only settles when the test says so: everything queued behind it |
+| `apps/studio/src/components/chat/ScoreBasisCard.test.tsx` | The score-plan card (issue #341). |
 | `apps/studio/src/components/chat/SelectionToolbar.test.tsx` | jsdom has a Range but no layout; assistant-ui only needs a rectangle to |
 | `apps/studio/src/components/chat/Speech.test.tsx` | — |
 | `apps/studio/src/components/chat/StallNotice.test.tsx` | The notice's own polite region, beside the transcript's phase status. */ |

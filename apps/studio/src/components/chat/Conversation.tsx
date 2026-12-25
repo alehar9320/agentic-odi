@@ -46,6 +46,7 @@ import { FailurePanel } from "../FailurePanel";
 import { CheckIcon, CopyIcon, DownloadIcon, MoreIcon, SpeakerIcon } from "../icons";
 import { Markdown } from "./Markdown";
 import { PendingCalls } from "./PendingCalls";
+import { ScoreBasisCard } from "./ScoreBasisCard";
 import { StallNotice } from "./StallNotice";
 import { WorkBlock } from "./WorkBlock";
 import { workGrouping } from "./workGrouping";
@@ -537,6 +538,7 @@ export function Conversation() {
               is the record of what happened, and this is the one place that
               answers what has not happened yet. */}
           <PendingCalls />
+          <ScoreBasisCard />
         </div>
       </TranscriptClockContext.Provider>
     </UiActionContext.Provider>

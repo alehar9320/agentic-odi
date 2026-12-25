@@ -9136,6 +9136,145 @@ textarea,
   font-size: 12.5px;
 }
 
+/* The score plan card: the questions a person answers or skips before a scored
+   outcome is written. Shared theme variables keep it readable in both themes. */
+.score-basis__list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 2px 0 12px;
+}
+
+.score-basis {
+  margin: 2px 0 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.score-basis__list .score-basis {
+  margin: 0;
+}
+
+.score-basis__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.score-basis__title {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.score-basis__tag {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.score-basis__proposal,
+.score-basis__expiry,
+.score-basis__status {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.score-basis__form {
+  margin-top: 12px;
+}
+
+.score-basis__questions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.score-basis__question {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.score-basis__question label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.score-basis__question textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.score-basis__question textarea:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.score-basis__hint {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.score-basis__error {
+  margin: 8px 0 0;
+  color: var(--danger, #e5484d);
+  font-size: 12.5px;
+}
+
+.score-basis__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.score-basis__record,
+.score-basis__skip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.score-basis__record {
+  background: var(--accent-strong);
+  border-color: transparent;
+  color: var(--accent-contrast);
+}
+
+.score-basis__record:hover:not(:disabled),
+.score-basis__skip:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.score-basis__record:disabled,
+.score-basis__skip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* blocked actions */
 /* The reason sits under the control it explains, quieter than the control and
    never a second alert: the person reads why at the moment they pressed. */

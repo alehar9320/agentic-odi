@@ -1,11 +1,13 @@
 """Conversational helper with offline fallbacks and a streaming tool loop.
 
-The loop fans the MCP tools and three local tools — ``render_ui``,
-``remember``, and ``add_connector`` — into the completion. Local tools are
-intercepted rather than forwarded: ``render_ui`` validates its spec against the
-catalog the client sent and streams a ``ui`` event, ``remember`` stores a
-proposed observation and streams a ``memory`` event, and ``add_connector``
-writes the shared connector registry and streams a ``connector`` event.
+The loop fans the MCP tools and four local tools — ``render_ui``,
+``remember``, ``add_connector``, and ``prepare_score`` — into the completion.
+Local tools are intercepted rather than forwarded: ``render_ui`` validates its
+spec against the catalog the client sent and streams a ``ui`` event,
+``remember`` stores a proposed observation and streams a ``memory`` event,
+``add_connector`` writes the shared connector registry and streams a
+``connector`` event, and ``prepare_score`` opens the plan that must resolve
+before a score is written and streams a ``score_plan`` event.
 
 The conversation is persisted when a memory store is supplied, in the same
 event-sourced store the canvas uses, so a PM can leave and come back to the
@@ -61,7 +63,12 @@ from agentic_odi_studio_api.studio.claims import (
 )
 from agentic_odi_studio_api.studio.connectors import ConnectorService
 from agentic_odi_studio_api.studio.memory import MAX_TEXT as MAX_OBSERVATION_TEXT
-from agentic_odi_studio_api.studio.memory import OBSERVATION_KINDS, StudioMemory, Turn
+from agentic_odi_studio_api.studio.memory import (
+    OBSERVATION_KINDS,
+    ScorePlan,
+    StudioMemory,
+    Turn,
+)
 from agentic_odi_studio_api.studio.observability import log_turn
 from agentic_odi_studio_api.studio.probes import check_llm_health, is_endpoint_reachable
 from agentic_odi_studio_api.studio.schemas import (
@@ -81,9 +88,10 @@ log = logging.getLogger(__name__)
 MCP_LIST_TOOLS_TIMEOUT_S = 10.0
 MCP_TOOL_CALL_TIMEOUT_S = 30.0
 
-#: Local tools deliberately handled without a write approval: rendering a UI
-#: and suggesting a memory observation retain their existing conversation flow.
-_LOCAL_UNGATED_TOOLS = frozenset({"remember", RENDER_UI_TOOL})
+#: Local tools deliberately handled without a write approval: rendering a UI,
+#: suggesting a memory observation, and opening a score plan retain their
+#: existing conversation flow.
+_LOCAL_UNGATED_TOOLS = frozenset({"remember", RENDER_UI_TOOL, "prepare_score"})
 
 #: Attachments are context, not a corpus: five files (MAX_ATTACHMENTS,
 #: single-sourced in schemas where the parse bound lives), bounded slices.
@@ -187,7 +195,7 @@ How to work:
 2. Mirror their words back, then offer a sharp hypothesis they can correct.
 3. When they give you context worth keeping — a career goal, a constraint, a stakeholder, a belief — call `remember` with the smallest useful observation. Do not ask permission first; the UI lets them confirm, edit, or dismiss it.
 4. Use ODI when it earns its keep: a job statement clarifies, a desired outcome sharpens, an opportunity score compares. Never lead with the framework or lecture about stages. When the PM describes a job conversationally, rewrite it into the form [Verb] + [Object] + [Contextual Clarifier] — e.g. 'Pass on life lessons to children' — instead of copying a conversational sentence verbatim, and keep an already-formatted statement as-is; keep their own words in the description when they add context.
-5. Opportunity Score = Importance + max(Importance - Satisfaction, 0). Above 10 means underserved. Before either number, put three questions to the PM about the claim — four when it is broad — and record their replies as the answers; never answer your own question and count it. A skip with a reason is honest, a guess is not.
+5. Opportunity Score = Importance + max(Importance - Satisfaction, 0). Above 10 means underserved. Before either number, put three questions to the PM about the claim — four when it is broad — and record their replies as the answers; never answer your own question and count it. A skip with a reason is honest, a guess is not. Call `prepare_score` first with the job_id, the statement, your two proposed numbers, and the questions; the Studio will refuse a score with no resolved plan, so wait for the person to answer or skip before you file the outcome.
 6. When a surface carries the evidence better than a paragraph, call `render_ui` once, then write one short sentence. Never describe in prose what a card can already show. A card's action is one of two things: an `intent` comes back to you as the user's next message, while a `detail` opens the record it names in the right-hand panel and sends nothing. Use a detail action when the next useful move is to inspect the record the card is about; use an intent when the next move is more conversation.
 7. The conversation is the product: every surface you render lands in the thread the PM is already reading. Never tell them to open a panel, a tab, or a view to see something you can show inline.
 8. Capture and simulation are conversations, not forms: ask for the customer's words or the bet in plain language, render the card that carries it, and offer the next move as an action on that card.
@@ -621,6 +629,55 @@ REMEMBER_TOOL: dict[str, Any] = {
 }
 
 
+PREPARE_SCORE_TOOL: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "prepare_score",
+        "description": (
+            "Open the questions that must be answered before an opportunity score is "
+            "written. Call this before add_outcome whenever the outcome carries an "
+            "importance or satisfaction number: the Studio will refuse a score with no "
+            "resolved plan in this conversation. Provide the outcome statement, the two "
+            "numbers you propose (they are shown as 'not recorded' until the person "
+            "answers), and three to five distinct questions, at least one about the "
+            "current workaround or what it costs. The person answers or skips with a "
+            "reason on the card that appears, and only then does the score become "
+            "writable."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "statement": {
+                    "type": "string",
+                    "description": "The desired-outcome statement the score belongs to.",
+                },
+                "questions": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Three to five distinct questions to put to the person.",
+                },
+                "importance": {
+                    "type": "number",
+                    "description": "Proposed importance, 1-10. Not recorded until resolved.",
+                },
+                "satisfaction": {
+                    "type": "number",
+                    "description": "Proposed satisfaction, 1-10. Not recorded until resolved.",
+                },
+                "job_id": {
+                    "type": "string",
+                    "description": (
+                        "The job the outcome belongs to. Required, and must match the "
+                        "job_id passed to add_outcome."
+                    ),
+                },
+            },
+            "required": ["job_id", "statement", "questions"],
+        },
+    },
+}
+
+
 def _apply_add_connector(
     arguments: dict[str, Any], service: ConnectorService
 ) -> tuple[str, list[dict[str, Any]]]:
@@ -680,6 +737,196 @@ def _apply_remember(
     )
 
 
+def _apply_prepare_score(
+    arguments: dict[str, Any],
+    memory: StudioMemory | None,
+    conversation_id: str | None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Open the questions that must be answered before this score is written.
+
+    The proposed numbers travel with the plan but are *not recorded*: they reach
+    the canvas only after the person answers or skips and the model files the
+    outcome again with the resolved basis.
+    """
+    if memory is None or conversation_id is None:
+        return "Score planning is not available in this conversation.", None
+
+    statement = str(arguments.get("statement", ""))
+    questions = arguments.get("questions")
+    if not isinstance(questions, list):
+        return "prepare_score needs a 'questions' list of three to five questions.", None
+    job_id = arguments.get("job_id")
+    if not isinstance(job_id, str) or not job_id.strip():
+        return "prepare_score needs the job_id of the outcome it will score.", None
+    try:
+        plan = memory.open_score_plan(
+            conversation_id=conversation_id,
+            statement=statement,
+            questions=[str(question) for question in questions],
+            importance=arguments.get("importance"),
+            satisfaction=arguments.get("satisfaction"),
+            job_id=job_id.strip(),
+        )
+    except ValueError as exc:
+        return f"Could not prepare the score: {exc}", None
+    return (
+        "Asked the questions. Record the score only after the person answers or skips.",
+        plan.to_dict(),
+    )
+
+
+def _resolved_plan_for(
+    memory: StudioMemory | None, conversation_id: str | None, arguments: dict[str, Any]
+) -> ScorePlan | None:
+    """The resolved score plan backing this scored write, if any."""
+    if memory is None or conversation_id is None:
+        return None
+    statement = arguments.get("statement")
+    if not isinstance(statement, str) or not statement.strip():
+        return None
+    job_id = arguments.get("job_id")
+    # Answers belong to a job: two jobs can share an outcome statement, and the
+    # first job's answers may not unlock the second job's score.
+    return memory.resolved_score_plan(
+        conversation_id, statement, str(job_id) if job_id is not None else None
+    )
+
+
+#: The tools whose arguments can carry a score. The gate covers both, or a model
+#: could score by updating an existing outcome instead of filing a new one.
+#: Three questions opened when a scored write is refused before the model asked
+#: any: the person still gets a visible card with an answer and a skip exit.
+FALLBACK_SCORE_QUESTIONS: tuple[str, ...] = (
+    "Who feels this problem most sharply, and when does it bite?",
+    "What workaround do they use today instead?",
+    "What does that workaround cost them in time or money?",
+)
+
+
+SCORED_TOOLS: frozenset[str] = frozenset({"add_outcome", "update_outcome"})
+
+
+def _open_fallback_score_plan(
+    arguments: dict[str, Any],
+    memory: StudioMemory | None,
+    conversation_id: str | None,
+) -> dict[str, Any] | None:
+    """Leave a visible plan when a scored write arrives before any questions.
+
+    A live plan for the statement and job is re-emitted so the card can come
+    back after a reload. Otherwise three fallback questions are opened with the
+    proposed numbers, labelled not recorded until the person answers or skips.
+    Failure here is silent: the gate refusal is the primary result and the
+    model can still call ``prepare_score`` with its own questions.
+    """
+    if memory is None or conversation_id is None:
+        return None
+    statement = arguments.get("statement")
+    job_id = arguments.get("job_id")
+    if not isinstance(statement, str) or not statement.strip():
+        return None
+    if not isinstance(job_id, str) or not job_id.strip():
+        return None
+    clean_job = job_id.strip()
+    existing = memory.open_score_plan_for(conversation_id, statement, clean_job)
+    if existing is not None:
+        return existing.to_dict()
+    try:
+        plan = memory.open_score_plan(
+            conversation_id=conversation_id,
+            statement=statement,
+            questions=list(FALLBACK_SCORE_QUESTIONS),
+            importance=arguments.get("importance"),
+            satisfaction=arguments.get("satisfaction"),
+            job_id=clean_job,
+        )
+    except ValueError:
+        try:
+            plan = memory.open_score_plan(
+                conversation_id=conversation_id,
+                statement=statement,
+                questions=list(FALLBACK_SCORE_QUESTIONS),
+                job_id=clean_job,
+            )
+        except ValueError:
+            return None
+    return plan.to_dict()
+
+
+def _score_gate(
+    name: str, arguments: dict[str, Any], memory: StudioMemory | None, conversation_id: str | None
+) -> tuple[str | None, ScorePlan | None]:
+    """Why a scored write may not run yet, plus the plan a permitted one uses.
+
+    The MCP gate proves a ``claim_check`` is present, not that a person answered.
+    This is the Studio half: a score is written only when a plan resolved in this
+    conversation, so a model cannot self-certify a number in its first turn. The
+    plan is read once and handed to the basis injection, so an expiry between two
+    reads cannot reopen the gate.
+    """
+    if name not in SCORED_TOOLS or memory is None or conversation_id is None:
+        return None, None
+    scored = arguments.get("importance") is not None or arguments.get("satisfaction") is not None
+    if not scored:
+        return None, None
+    if name == "update_outcome":
+        return (
+            "No score was changed: update_outcome cannot carry a score plan's basis, so a "
+            "score cannot be written through it here. Call prepare_score, resolve the plan, "
+            "and file the score with add_outcome; use update_outcome only for non-score fields."
+        ), None
+    plan = _resolved_plan_for(memory, conversation_id, arguments)
+    if plan is not None:
+        return None, plan
+    return (
+        "No score was written: this outcome has no resolved score plan in this conversation. "
+        "Call prepare_score first with three to five questions, then ask the person to answer "
+        "or skip before recording the number."
+    ), None
+
+
+def _inject_score_basis(arguments: dict[str, Any], plan: ScorePlan | None) -> dict[str, Any] | None:
+    """Attach the resolved plan's basis, discarding any the model supplied.
+
+    ``None`` means a scored write reached injection without the resolved plan
+    snapshot: that fails closed rather than forwarding the model's own
+    ``claim_check``.
+    """
+    if arguments.get("importance") is None and arguments.get("satisfaction") is None:
+        return arguments
+    if plan is None:
+        return None
+    return {**arguments, "claim_check": plan.basis().model_dump(mode="json")}
+
+
+def _score_plan_context(memory: StudioMemory | None, conversation_id: str | None) -> str:
+    """The answers behind recent scores, so the model can read what a person said.
+
+    A plan lives on the server; the next turn sees only the number unless the
+    answers travel with the context. Bounded to the latest five plans.
+    """
+    if memory is None or conversation_id is None:
+        return ""
+    blocks: list[str] = []
+    for plan in memory.recent_resolved_score_plans(conversation_id):
+        lines = [f"- {plan.statement}"]
+        if plan.answers:
+            for question, answer in zip(plan.questions, plan.answers, strict=False):
+                lines.append(f"  Q: {question}")
+                lines.append(f"  A: {answer}")
+        elif plan.skip_reason:
+            lines.append(f"  Skipped: {plan.skip_reason}")
+            for question in plan.questions:
+                lines.append(f"  Q: {question}")
+        blocks.append("\n".join(lines))
+    if not blocks:
+        return ""
+    return (
+        "\n\nScores already interrogated in this conversation, with the person's "
+        "own answers. Treat these as given; do not ask again:\n" + "\n".join(blocks)
+    )
+
+
 def _render_ui_tool(catalog: UiCatalog) -> dict[str, Any]:
     return {
         "type": "function",
@@ -700,7 +947,7 @@ def _render_ui_tool(catalog: UiCatalog) -> dict[str, Any]:
 
 def _local_tools(catalog: UiCatalog | None) -> list[dict[str, Any]]:
     tools = [_render_ui_tool(catalog)] if catalog is not None else []
-    return [*tools, REMEMBER_TOOL, ADD_CONNECTOR_TOOL]
+    return [*tools, REMEMBER_TOOL, ADD_CONNECTOR_TOOL, PREPARE_SCORE_TOOL]
 
 
 def _parse_arguments(raw: str) -> dict[str, Any]:
@@ -1246,6 +1493,7 @@ async def _turn_frames(
     llm_client = AsyncOpenAI(base_url=request.base_url, api_key=request.api_key, timeout=15.0)
     connector_service = service if service is not None else ConnectorService()
     memory_context = memory.memory_context() if memory is not None else ""
+    memory_context += _score_plan_context(memory, conversation_id)
     # What the person is looking at, re-read from the store before it is repeated.
     focus_context = _focus_context(request.focus, local_service)
     # Every id the turn actually received, with the label that came with it.
@@ -1443,87 +1691,127 @@ async def _turn_frames(
                     else:
                         yield frame("tool", {"name": name, "status": "ok"})
                         yield frame("memory", memory_event)
-                else:
+                elif name == "prepare_score":
                     yield frame("tool", {"name": name, "status": "start"})
-                    if name == RENDER_UI_TOOL:
-                        if catalog is None:
-                            result_str = (
-                                "UI is not available to this client. Answer in prose instead."
-                            )
-                            counters["tool_errors"] += 1
-                            yield frame(
-                                "tool", {"name": name, "status": "error", "preview": result_str}
-                            )
-                        else:
-                            problem = catalog.validate(arguments)
-                            if problem:
-                                result_str = (
-                                    f"UI rejected: {problem}. Nothing was shown to the user. "
-                                    "Fix it and try once more."
-                                )
-                                counters["tool_errors"] += 1
-                                yield frame(
-                                    "tool", {"name": name, "status": "error", "preview": problem}
-                                )
-                            else:
-                                ui_count += 1
-                                result_str = "Rendered inline for the user."
-                                yield frame("tool", {"name": name, "status": "ok"})
-                                # The raw spec is stored, not a rendering of it: a
-                                # later catalog version degrades it, not the record.
-                                parts.append(
-                                    {"kind": "ui", "id": f"ui-{ui_count}", "node": arguments}
-                                )
-                                yield frame("ui", {"id": f"ui-{ui_count}", "spec": arguments})
+                    result_str, plan_event = _apply_prepare_score(
+                        arguments, memory, conversation_id
+                    )
+                    if plan_event is None:
+                        counters["tool_errors"] += 1
+                        yield frame(
+                            "tool", {"name": name, "status": "error", "preview": result_str}
+                        )
                     else:
-                        try:
-                            result = await asyncio.wait_for(
-                                mcp_client.call_tool(name, arguments),
-                                timeout=MCP_TOOL_CALL_TIMEOUT_S,
-                            )
-                            result_str = tool_result_text(result)
-                        except (asyncio.TimeoutError, TimeoutError):
-                            result_str = (
-                                f"Error calling {name}: timed out after "
-                                f"{MCP_TOOL_CALL_TIMEOUT_S:g}s"
-                            )
-                            counters["tool_errors"] += 1
-                            canvas_dirty = canvas_dirty or is_mutating_tool(name)
-                            yield frame(
-                                "tool", {"name": name, "status": "error", "preview": result_str}
-                            )
-                        except Exception as exc:  # noqa: BLE001
-                            result_str = f"Error calling {name}: {exc}"
-                            counters["tool_errors"] += 1
-                            yield frame(
-                                "tool", {"name": name, "status": "error", "preview": result_str}
+                        yield frame("tool", {"name": name, "status": "ok"})
+                        yield frame("score_plan", plan_event)
+                else:
+                    gate, plan = _score_gate(name, arguments, memory, conversation_id)
+                    if gate is None and name == "add_outcome":
+                        # Attach the basis from the plan snapshot the gate read:
+                        # no second lookup, and no plan means fail closed rather
+                        # than forwarding the model's own claim_check.
+                        with_basis = _inject_score_basis(arguments, plan)
+                        if with_basis is None:
+                            gate = (
+                                "No score was written: the score plan is no longer resolved. "
+                                "Call prepare_score again with the job_id, statement and questions, "
+                                "then ask the person to answer or skip before recording the number."
                             )
                         else:
-                            failure = parse_tool_result(result_str)
-                            if failure is not None:
-                                # The model can recover from a tool error, so it
-                                # stays a tool result — but it is never dressed
-                                # up as a success.
+                            arguments = with_basis
+                    if gate is not None:
+                        # The model may self-certify a number in its first turn;
+                        # the gate refuses the write and names the missing step.
+                        counters["tool_errors"] += 1
+                        result_str = gate
+                        yield frame("tool", {"name": name, "status": "error", "preview": gate})
+                        yield frame("score_gate", {"name": name, "reason": gate})
+                        if name == "add_outcome":
+                            fallback = _open_fallback_score_plan(arguments, memory, conversation_id)
+                            if fallback is not None:
+                                yield frame("score_plan", fallback)
+                    else:
+                        yield frame("tool", {"name": name, "status": "start"})
+                        if name == RENDER_UI_TOOL:
+                            if catalog is None:
+                                result_str = (
+                                    "UI is not available to this client. Answer in prose instead."
+                                )
                                 counters["tool_errors"] += 1
                                 yield frame(
-                                    "tool",
-                                    {
-                                        "name": name,
-                                        "status": "error",
-                                        "preview": result_str[:280],
-                                        "error": failure.model_dump(mode="json"),
-                                    },
+                                    "tool", {"name": name, "status": "error", "preview": result_str}
                                 )
                             else:
-                                canvas_dirty = True
-                                evidence.ingest(name, arguments, result_str)
-                                yield frame(
-                                    "tool",
-                                    {"name": name, "status": "ok", "preview": result_str[:280]},
+                                problem = catalog.validate(arguments)
+                                if problem:
+                                    result_str = (
+                                        f"UI rejected: {problem}. Nothing was shown to the user. "
+                                        "Fix it and try once more."
+                                    )
+                                    counters["tool_errors"] += 1
+                                    yield frame(
+                                        "tool",
+                                        {"name": name, "status": "error", "preview": problem},
+                                    )
+                                else:
+                                    ui_count += 1
+                                    result_str = "Rendered inline for the user."
+                                    yield frame("tool", {"name": name, "status": "ok"})
+                                    # The raw spec is stored, not a rendering of it: a
+                                    # later catalog version degrades it, not the record.
+                                    parts.append(
+                                        {"kind": "ui", "id": f"ui-{ui_count}", "node": arguments}
+                                    )
+                                    yield frame("ui", {"id": f"ui-{ui_count}", "spec": arguments})
+                        else:
+                            try:
+                                result = await asyncio.wait_for(
+                                    mcp_client.call_tool(name, arguments),
+                                    timeout=MCP_TOOL_CALL_TIMEOUT_S,
                                 )
-                                source = _source_frame(counters, name, result_str)
-                                parts.append({"kind": "source", **source["data"]})
-                                yield frame(source["event"], source["data"])
+                                result_str = tool_result_text(result)
+                            except (asyncio.TimeoutError, TimeoutError):
+                                result_str = (
+                                    f"Error calling {name}: timed out after "
+                                    f"{MCP_TOOL_CALL_TIMEOUT_S:g}s"
+                                )
+                                counters["tool_errors"] += 1
+                                canvas_dirty = canvas_dirty or is_mutating_tool(name)
+                                yield frame(
+                                    "tool", {"name": name, "status": "error", "preview": result_str}
+                                )
+                            except Exception as exc:  # noqa: BLE001
+                                result_str = f"Error calling {name}: {exc}"
+                                counters["tool_errors"] += 1
+                                yield frame(
+                                    "tool", {"name": name, "status": "error", "preview": result_str}
+                                )
+                            else:
+                                failure = parse_tool_result(result_str)
+                                if failure is not None:
+                                    # The model can recover from a tool error, so it
+                                    # stays a tool result — but it is never dressed
+                                    # up as a success.
+                                    counters["tool_errors"] += 1
+                                    yield frame(
+                                        "tool",
+                                        {
+                                            "name": name,
+                                            "status": "error",
+                                            "preview": result_str[:280],
+                                            "error": failure.model_dump(mode="json"),
+                                        },
+                                    )
+                                else:
+                                    canvas_dirty = True
+                                    evidence.ingest(name, arguments, result_str)
+                                    yield frame(
+                                        "tool",
+                                        {"name": name, "status": "ok", "preview": result_str[:280]},
+                                    )
+                                    source = _source_frame(counters, name, result_str)
+                                    parts.append({"kind": "source", **source["data"]})
+                                    yield frame(source["event"], source["data"])
 
                 status = (
                     "declined"
@@ -1663,6 +1951,7 @@ async def stream_chat(
 
 
 __all__ = [
+    "PREPARE_SCORE_TOOL",
     "REMEMBER_TOOL",
     "RESUME_BUFFER_MAX_BYTES",
     "RESUME_BUFFER_TTL_SECONDS",
