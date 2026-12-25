@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import typer
@@ -275,3 +276,80 @@ def test_call_mcp_reports_timeouts(monkeypatch) -> None:
 
     with pytest.raises(backend.BackendError, match="timed out after 0s"):
         backend._call_mcp("get_jobs", {}, "http://mcp", 0.001)
+
+
+def test_call_mcp_presents_the_issued_studio_token(monkeypatch, tmp_path) -> None:
+    _Client.error = None
+    seen: dict[str, Any] = {}
+
+    class _Capturing(_Client):
+        def __init__(self, transport, **kwargs) -> None:
+            super().__init__(transport, **kwargs)
+            seen["transport"] = transport
+
+    monkeypatch.setattr("fastmcp.Client", _Capturing)
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+
+    loopback = "http://127.0.0.1:8000/mcp"
+    assert backend._call_mcp("get_jobs", {}, loopback, 1.0) == "ok"
+
+    transport = seen["transport"]
+    assert transport.headers == {"Authorization": "Bearer tok123"}
+    assert str(transport.url) == loopback
+
+
+def test_call_mcp_without_a_token_file_sends_no_authorization_header(monkeypatch, tmp_path) -> None:
+    _Client.error = None
+    seen: dict[str, Any] = {}
+
+    class _Capturing(_Client):
+        def __init__(self, transport, **kwargs) -> None:
+            super().__init__(transport, **kwargs)
+            seen["transport"] = transport
+
+    monkeypatch.setattr("fastmcp.Client", _Capturing)
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "absent-token"))
+
+    assert backend._call_mcp("get_jobs", {}, "http://127.0.0.1:8000/mcp", 1.0) == "ok"
+
+    assert "Authorization" not in seen["transport"].headers
+
+
+def test_call_mcp_does_not_send_the_studio_token_to_a_remote_origin(monkeypatch, tmp_path) -> None:
+    _Client.error = None
+    seen: dict[str, Any] = {}
+
+    class _Capturing(_Client):
+        def __init__(self, transport, **kwargs) -> None:
+            super().__init__(transport, **kwargs)
+            seen["transport"] = transport
+
+    monkeypatch.setattr("fastmcp.Client", _Capturing)
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+
+    assert backend._call_mcp("get_jobs", {}, "http://remote.example/mcp", 1.0) == "ok"
+
+    assert "Authorization" not in seen["transport"].headers
+
+
+def test_mcp_transport_preserves_sse_for_sse_urls(monkeypatch, tmp_path) -> None:
+    from fastmcp.client.transports import SSETransport, StreamableHttpTransport
+
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+
+    local_sse = backend._mcp_transport("http://127.0.0.1:8000/sse")
+    remote_sse = backend._mcp_transport("http://remote.example/sse")
+    local_http = backend._mcp_transport("http://127.0.0.1:8000/mcp")
+
+    assert isinstance(local_sse, SSETransport)
+    assert local_sse.headers == {"Authorization": "Bearer tok123"}
+    assert isinstance(remote_sse, SSETransport)
+    assert "Authorization" not in remote_sse.headers
+    assert isinstance(local_http, StreamableHttpTransport)
+    assert local_http.headers == {"Authorization": "Bearer tok123"}
