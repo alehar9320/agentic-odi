@@ -94,6 +94,25 @@ function chunkedSse(body: string): Response {
   });
 }
 
+function droppingSse(body: string): Response {
+  const encoder = new TextEncoder();
+  let sent = false;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (!sent) {
+        sent = true;
+        controller.enqueue(encoder.encode(body));
+      } else {
+        controller.error(new TypeError("socket dropped"));
+      }
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "text/event-stream" },
+  });
+}
+
 let chatBody: Record<string, unknown> | null = null;
 let chatAttempts = 0;
 
@@ -127,8 +146,16 @@ let modelKeySaveFails = false;
 let catalogFetches = 0;
 let featuredFetches = 0;
 let capabilityProbes = 0;
+let advertisedCapabilities: { id: string; available: boolean }[] = [];
 let approvalCalls: Record<string, unknown>[] = [];
 let cancelCalls: string[] = [];
+/** Manual rejoin (#424): the GETs a Resume makes and the id each carried. */
+let resumeRequests: { url: string; lastEventId: string | null }[] = [];
+let resumedStream: string | null = null;
+let chatDrops = false;
+let resumeFailuresRemaining = 0;
+let gateResumes = false;
+let gatedResumes: GatedTurn[] = [];
 let scoreCalls: unknown[] = [];
 let headPatches: Record<string, unknown>[] = [];
 /** When true, a memory write never reaches the sidecar and falls to the BFF. */
@@ -159,7 +186,8 @@ type GatedTurn = {
 let gateChats = false;
 let gatedTurns: GatedTurn[] = [];
 
-function gatedChatResponse(
+function gatedResponseFor(
+  bucket: GatedTurn[],
   body: Record<string, unknown>,
   signal?: AbortSignal | null,
 ): Response {
@@ -183,7 +211,7 @@ function gatedChatResponse(
     },
   };
   signal?.addEventListener("abort", turn.abort, { once: true });
-  gatedTurns.push(turn);
+  bucket.push(turn);
   return new Response(
     new ReadableStream<Uint8Array>({
       start(controller) {
@@ -244,7 +272,10 @@ function route(
       });
     }
     if (gateChats) {
-      return gatedChatResponse(chatBody as Record<string, unknown>, init?.signal);
+      return gatedResponseFor(gatedTurns, chatBody as Record<string, unknown>, init?.signal);
+    }
+    if (chatDrops) {
+      return droppingSse(chatStream ?? DEFAULT_CHAT_STREAM);
     }
     if (chatChunked) {
       return chunkedSse(chatStream ?? DEFAULT_CHAT_STREAM);
@@ -351,7 +382,7 @@ function route(
   }
   if (url === "/api/capabilities") {
     capabilityProbes += 1;
-    return json({ capabilities: [] });
+    return json({ capabilities: advertisedCapabilities });
   }
   if (url === "/api/connectors") {
     if (init?.method === "POST") {
@@ -514,6 +545,20 @@ function route(
     cancelCalls.push(url);
     return json({ ok: true, assistant_id: "x", cancelled: true });
   }
+  if (url.startsWith("/api/chat/streams/")) {
+    resumeRequests.push({
+      url,
+      lastEventId: new Headers(init?.headers).get("Last-Event-ID"),
+    });
+    if (resumeFailuresRemaining > 0) {
+      resumeFailuresRemaining -= 1;
+      throw new TypeError("sidecar down");
+    }
+    if (gateResumes) {
+      return gatedResponseFor(gatedResumes, { url }, init?.signal);
+    }
+    return sse(resumedStream ?? DEFAULT_CHAT_STREAM);
+  }
   return json({});
 }
 
@@ -543,6 +588,13 @@ describe("StudioContext memory and resume", () => {
     memoryWriteFails = false;
     renamePatches = [];
     renameFails = false;
+    advertisedCapabilities = [];
+    resumeRequests = [];
+    resumedStream = null;
+    chatDrops = false;
+    resumeFailuresRemaining = 0;
+    gateResumes = false;
+    gatedResumes = [];
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(input, init)));
   });
 
@@ -688,6 +740,145 @@ describe("StudioContext memory and resume", () => {
       { id: "t-2", parent_id: "t-1", role: "assistant", content: "Tell me more." },
       expect.objectContaining({ role: "user", content: "What should I do next?", parent_id: "t-2" }),
     ]);
+  });
+
+  it("keeps a dropped answer and rejoins it from the last event (#424)", async () => {
+    advertisedCapabilities = [{ id: "chat-resume", available: true }];
+    chatDrops = true;
+    resumeFailuresRemaining = 3;
+    chatStream =
+      "retry: 1\n" +
+      Array.from(
+        { length: 5 },
+        (_unused, index) => `id: a1:${index + 1}\nevent: delta\ndata: {"text":"w${index} "}\n\n`,
+      ).join("");
+    resumedStream =
+      'id: a1:5\nevent: delta\ndata: {"text":"w4 "}\n\n' +
+      'id: a1:6\nevent: delta\ndata: {"text":"!"}\n\n' +
+      'id: a1:7\nevent: message\ndata: {"content":"w0 w1 w2 w3 w4 !"}\n\n';
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+    await act(async () => {
+      await result.current.sendMessage("hello");
+    });
+    await waitFor(() => expect(result.current.messages.at(-1)?.error).toBeDefined());
+    await waitFor(() =>
+      expect(
+        result.current.capabilities.some((c) => c.id === "chat-resume" && c.status === "available"),
+      ).toBe(true),
+    );
+
+    const partial = result.current.messages.at(-1)!;
+    expect(partial.role).toBe("assistant");
+    expect(partial.content).toBe("w0 w1 w2 w3 w4 ");
+    expect(partial.resumeFrom).toBe("a1:5");
+
+    const priorManualResumes = resumeRequests.length;
+    await act(async () => {
+      await result.current.resumeTurn(partial.id);
+    });
+
+    const resumed = result.current.messages.at(-1)!;
+    // The same reply continues: no second assistant row, no duplicated text.
+    expect(resumed.id).toBe(partial.id);
+    expect(resumed.content).toBe("w0 w1 w2 w3 w4 !");
+    expect(resumed.error).toBeUndefined();
+    expect(resumed.resumeFrom).toBeUndefined();
+    // A rejoin is a GET, never a second POST: one question, one answer.
+    expect(chatAttempts).toBe(1);
+    expect(resumeRequests).toHaveLength(priorManualResumes + 1);
+    expect(resumeRequests.at(-1)?.url).toContain(`/api/chat/streams/${partial.id}`);
+    expect(resumeRequests.at(-1)?.lastEventId).toBe("a1:5");
+  });
+
+  it("keeps Retry rather than Resume when the server ends the turn with a terminal error frame (#424)", async () => {
+    chatStream =
+      'retry: 1\nid: a1:1\nevent: delta\ndata: {"text":"Half "}\n\n' +
+      'id: a1:2\nevent: error\ndata: {"error":{"code":"llm_unreachable","message":"The model stopped responding.","retryable":true}}\n\n';
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+    await act(async () => {
+      await result.current.sendMessage("hello");
+    });
+    await waitFor(() => expect(result.current.messages.at(-1)?.error).toBeDefined());
+
+    const failed = result.current.messages.at(-1)!;
+    expect(failed.error?.retryable).toBe(true);
+    expect(failed.resumeFrom).toBeUndefined();
+  });
+
+  it("marks the turn queue busy during resumeTurn so a follow-up waits (#424)", async () => {
+    advertisedCapabilities = [{ id: "chat-resume", available: true }];
+    chatDrops = true;
+    resumeFailuresRemaining = 3;
+    chatStream = 'retry: 1\nid: a1:1\nevent: delta\ndata: {"text":"Half "}\n\n';
+
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+    await act(async () => {
+      await result.current.sendMessage("first");
+    });
+    await waitFor(() => expect(result.current.messages.at(-1)?.resumeFrom).toBe("a1:1"));
+    const partial = result.current.messages.at(-1)!;
+
+    gateResumes = true;
+    gateChats = true;
+    gatedTurns = [];
+    let resumePromise!: Promise<void>;
+    await act(async () => {
+      resumePromise = result.current.resumeTurn(partial.id);
+    });
+    await waitFor(() => expect(gatedResumes).toHaveLength(1));
+    expect(result.current.activeTurnId).toBe(partial.id);
+
+    await act(async () => {
+      await result.current.sendMessage("follow-up");
+    });
+    // The follow-up is queued behind the resumed GET, not dispatched concurrently.
+    expect(chatAttempts).toBe(1);
+    expect(gatedTurns).toHaveLength(0);
+
+    await act(async () => {
+      gatedResumes[0].respond(
+        'id: a1:2\nevent: delta\ndata: {"text":"done"}\n\nid: a1:3\nevent: message\ndata: {"content":"Half done"}\n\n',
+      );
+      await resumePromise;
+    });
+
+    await waitFor(() => expect(chatAttempts).toBe(2));
+    expect(gatedTurns).toHaveLength(1);
+    await act(async () => {
+      gatedTurns[0].respond(
+        'event: delta\ndata: {"text":"Next"}\n\nevent: message\ndata: {"content":"Next"}\n\n',
+      );
+    });
+    await waitFor(() => expect(result.current.streaming).toBe(false));
+    expect(result.current.activeTurnId).toBeNull();
+    gateChats = false;
   });
 
   it("regenerates an answer from its existing user turn without duplicating it", async () => {

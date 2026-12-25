@@ -17,6 +17,7 @@ const CustomizePage = lazy(() =>
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LeftDrawer } from "./components/layout/LeftDrawer";
 import { MobileBottomNav } from "./components/layout/MobileBottomNav";
+import { CaptureSheet } from "./components/mobile/CaptureSheet";
 import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
@@ -90,6 +91,7 @@ function StudioShell() {
   const { onIntent, onAction, onDismiss } = useBannerActionDispatcher();
   const [showChangelog, setShowChangelog] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(false);
 
   const isMobile = useMediaQuery(SHELL_MOBILE_QUERY);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(() => {
@@ -443,6 +445,7 @@ function StudioShell() {
           moreExpanded={leftDrawerOpen}
           onHome={homeFromNav}
           onRecords={() => openPanel("records")}
+          onCapture={() => setCaptureOpen(true)}
           onFocus={() => openPanel("landscape")}
           onMore={toggleLeftDrawer}
         />
@@ -451,6 +454,7 @@ function StudioShell() {
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       <ConnectorSuggestionModal />
       <SearchBox />
+      {captureOpen ? <CaptureSheet open onClose={() => setCaptureOpen(false)} /> : null}
     </div>
   );
 }
