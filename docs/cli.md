@@ -1164,10 +1164,18 @@ baseline wizard. Before `setup` overwrites an existing baseline it writes a
 dated `baseline.json.bak-<UTC>` copy beside it and keeps only the newest five,
 so the config directory does not grow without bound.
 
-When a profile file cannot be read or parsed, `profile show`, `profile set` and
-`setup` print one sentence naming the file and the reason, then exit 1. A
-permissions problem says `Could not read <path>: permission denied`; malformed
-JSON says `<path> is not valid JSON: <reason> (line N, column M)`.
+When a profile file cannot be read, parsed, or validated, `profile show`,
+`profile set` and `setup` print one sentence naming the file and the reason,
+then exit 1. A permissions problem says `Could not read <path>: permission
+denied`; malformed JSON says `<path> is not valid JSON: <reason> (line N,
+column M)`.
+
+Unknown keys in `baseline.json` or `llm_profile.json` are ignored when at least
+one known key is present. A DEBUG line names the dropped keys; set
+`AGENTIC_ODI_LOG_LEVEL=DEBUG` to see it. A file whose JSON root is not an
+object, or that has no known keys, exits 1 as an invalid profile. `profile set`
+and `setup` save the known fields only, so unknown keys are dropped from the
+file on the next save.
 
 ## Manage Customer Outcomes
 
