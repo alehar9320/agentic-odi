@@ -14,7 +14,7 @@ import urllib.parse
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from agentic_odi_connectors.http import new_http_client
+from agentic_odi_connectors.http import MAX_RESPONSE_BYTES, new_http_client
 from agentic_odi_connectors.models import (
     HealthStatus,
     IngestBatch,
@@ -88,9 +88,8 @@ def _store_health(name: str, status: HealthStatus) -> None:
 # A malformed cursor chain must not become an unbounded crawl.
 MAX_PAGES = 100
 
-# Bound the default async transport: an endpoint streaming unbounded bytes must
-# not exhaust memory.
-MAX_RESPONSE_BYTES = 10_000_000
+# The response cap is MAX_RESPONSE_BYTES from agentic_odi_connectors.http: one
+# bound for every fetcher that reads a body whole.
 
 _validate_http_url = validate_http_url
 
