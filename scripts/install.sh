@@ -68,7 +68,21 @@ verify_checksums_signature() {
   local sig_path="${tmpdir}/${sig_name}"
   local http_code
   rm -f "$sig_path"
-  if ! http_code="$(curl -sSL -o "$sig_path" -w '%{http_code}' "${dl_base}/${sig_name}" 2>/dev/null)"; then
+  if [[ "$dl_base" == file://* ]]; then
+    local local_sig="${dl_base#file://}/${sig_name}"
+    if [[ -f "$local_sig" ]]; then
+      if ! cp "$local_sig" "$sig_path" 2>/dev/null; then
+        echo "Could not fetch ${sig_name}; refusing to continue without checking its signature" >&2
+        exit 1
+      fi
+      http_code=200
+    elif [[ -e "$local_sig" ]]; then
+      echo "Could not fetch ${sig_name}; refusing to continue without checking its signature" >&2
+      exit 1
+    else
+      http_code=404
+    fi
+  elif ! http_code="$(curl -sSL -o "$sig_path" -w '%{http_code}' "${dl_base}/${sig_name}" 2>/dev/null)"; then
     echo "Could not fetch ${sig_name}; refusing to continue without checking its signature" >&2
     exit 1
   fi
@@ -128,7 +142,8 @@ sha256_verify() {
     fi
     return
   fi
-  echo "Warning: no sha256 tool found; skipping verification" >&2
+  echo "No sha256 tool found (sha256sum or shasum); refusing to install unverified archive" >&2
+  exit 1
 }
 
 main() {

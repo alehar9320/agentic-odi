@@ -12,6 +12,8 @@
 #   7. strict mode refuses an unsigned release
 #   8. a non-404 signature fetch failure fails closed instead of looking absent
 #   9. installer pubkey pin matches tauri.conf.json
+#  10. file:// base URLs work both signed and unsigned (and respect strict mode)
+#  11. missing sha256 tool fails closed instead of installing unverified archive
 #
 # Usage: bash scripts/tests/install_e2e.sh   (PORT=8731 by default)
 #
@@ -320,5 +322,54 @@ CONF_PUBKEY="$(cat "$WORK/conf-pubkey")"
 [[ "$INSTALLER_PUBKEY" == "$CONF_PUBKEY" ]] || fail "install.sh pubkey pin drifts from tauri.conf.json"
 [[ "$(cat "$WORK/stub-pubkey")" == "$CONF_PUBKEY" ]] || fail "stub minisign was not handed the pinned pubkey"
 pass "pubkey pins agree"
+
+echo "== 10. file:// base URL handles signed and unsigned releases"
+cp "$WORK/checksums.good" "$WORK/release/download/v${VERSION}/checksums.txt"
+cp "$WORK/archive.good" "$WORK/release/download/v${VERSION}/${ARCHIVE}"
+cp "$WORK/signature.good" "$WORK/release/download/v${VERSION}/checksums.txt.minisig"
+env -i "PATH=${PATH}" "HOME=$WORK" \
+  "AGENTIC_ODI_VERSION=$VERSION" \
+  "AGENTIC_ODI_BASE_URL=file://${WORK}/release" \
+  "AGENTIC_ODI_INSTALL_DIR=$WORK/home10a" \
+  "AGENTIC_ODI_BIN_DIR=$WORK/home10a-bin" \
+  "AGENTIC_ODI_MINISIGN=$WORK/fakebin/minisign" \
+  bash "$INSTALLER" >"$WORK/installer.log" 2>&1 \
+  || { cat "$WORK/installer.log" >&2; fail "signed file:// install failed"; }
+[[ -L "$WORK/home10a-bin/odi" ]] || fail "odi was not symlinked (signed file://)"
+
+rm -f "$WORK/release/download/v${VERSION}/checksums.txt.minisig"
+env -i "PATH=${PATH}" "HOME=$WORK" \
+  "AGENTIC_ODI_VERSION=$VERSION" \
+  "AGENTIC_ODI_BASE_URL=file://${WORK}/release" \
+  "AGENTIC_ODI_INSTALL_DIR=$WORK/home10b" \
+  "AGENTIC_ODI_BIN_DIR=$WORK/home10b-bin" \
+  bash "$INSTALLER" >"$WORK/installer.log" 2>&1 \
+  || { cat "$WORK/installer.log" >&2; fail "unsigned file:// install failed"; }
+grep -q "no checksums.txt.minisig published" "$WORK/installer.log" \
+  || { cat "$WORK/installer.log" >&2; fail "expected unsigned warning for file://"; }
+pass "file:// base URL works for signed and unsigned releases"
+
+echo "== 11. missing sha256 tool fails closed"
+mkdir -p "$WORK/no-sha-bin"
+for tool in bash env uname curl mktemp rm mkdir awk basename dirname cat ln mv tar; do
+  tool_path="$(command -v "$tool" || true)"
+  [[ -n "$tool_path" ]] && ln -sf "$tool_path" "$WORK/no-sha-bin/$tool"
+done
+ln -sf "$(python3 -c 'import sys; print(sys.executable)')" "$WORK/no-sha-bin/python3"
+cp "$WORK/checksums.good" "$WORK/release/download/v${VERSION}/checksums.txt"
+cp "$WORK/signature.good" "$WORK/release/download/v${VERSION}/checksums.txt.minisig"
+if env -i "PATH=$WORK/no-sha-bin" "HOME=$WORK" \
+  "AGENTIC_ODI_VERSION=$VERSION" \
+  "AGENTIC_ODI_BASE_URL=http://127.0.0.1:${PORT}" \
+  "AGENTIC_ODI_INSTALL_DIR=$WORK/home11" \
+  "AGENTIC_ODI_BIN_DIR=$WORK/home11-bin" \
+  "AGENTIC_ODI_MINISIGN=$WORK/fakebin/minisign" \
+  bash "$INSTALLER" >"$WORK/installer.log" 2>&1; then
+  fail "installer proceeded without sha256sum or shasum"
+fi
+grep -q "No sha256 tool found" "$WORK/installer.log" \
+  || { cat "$WORK/installer.log" >&2; fail "expected missing sha256 tool message"; }
+[[ ! -e "$WORK/home11-bin/odi" ]] || fail "binary was installed without sha256 verification"
+pass "missing sha256 tool refused"
 
 echo "ALL CHECKS DONE"

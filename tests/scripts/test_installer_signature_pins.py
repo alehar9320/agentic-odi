@@ -26,11 +26,17 @@ def _installer() -> str:
 
 
 def test_the_installer_reads_the_declared_strict_mode_name() -> None:
-    assert settings.REQUIRE_SIGNATURE_ENV in _installer()
+    assert re.search(
+        r"\$\{" + re.escape(settings.REQUIRE_SIGNATURE_ENV) + r"[:}-]",
+        _installer(),
+    )
 
 
 def test_the_installer_reads_the_declared_minisign_name() -> None:
-    assert settings.MINISIGN_ENV in _installer()
+    assert re.search(
+        r"\$\{" + re.escape(settings.MINISIGN_ENV) + r"[:}-]",
+        _installer(),
+    )
 
 
 def test_the_installer_pubkey_equals_the_tauri_updater_pin() -> None:
