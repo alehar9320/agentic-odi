@@ -1,0 +1,479 @@
+[
+  {
+    "canvas": "empty",
+    "jobs": [],
+    "steps": [],
+    "outcomes": [],
+    "segments": [],
+    "expected": null
+  },
+  {
+    "canvas": "all_unscored",
+    "jobs": [
+      {
+        "id": "job-renewals",
+        "name": "Renewals are manual",
+        "description": "Renew contracts without manual rework"
+      }
+    ],
+    "steps": [
+      {
+        "id": "step-time",
+        "job_id": "job-renewals",
+        "name": "Complete the renewal",
+        "order": 1
+      }
+    ],
+    "outcomes": [
+      {
+        "id": "outcome-1",
+        "job_id": "job-renewals",
+        "step_id": "step-time",
+        "statement": "Minimize the time to complete the renewal when the contract ends",
+        "importance": null,
+        "satisfaction": null,
+        "opportunity_score": null
+      },
+      {
+        "id": "outcome-2",
+        "job_id": "job-renewals",
+        "step_id": "step-time",
+        "statement": "Minimize the time to complete the renewal while the team is remote",
+        "importance": null,
+        "satisfaction": null,
+        "opportunity_score": null
+      }
+    ],
+    "segments": [
+      {
+        "id": "56640ec0-6166-58f9-ac0d-6a69cb500d52",
+        "job_id": "job-renewals",
+        "name": "the people working on the time to complete the renewal, Complete the renewal",
+        "people": "the people working on the time to complete the renewal",
+        "people_inferred": true,
+        "basis": "job_step_inference",
+        "job_statement": "Renew contracts without manual rework",
+        "outcome_ids": [
+          "outcome-1",
+          "outcome-2"
+        ],
+        "verdict": null,
+        "rationale": "2 outcomes on Complete the renewal (100% of the job's outcomes); no verdict; no outcome in this group is scored; the group was inferred from the outcomes, not named by the user.",
+        "confidence": 0.75
+      }
+    ],
+    "expected": null
+  },
+  {
+    "canvas": "one_underserved_outcome",
+    "jobs": [
+      {
+        "id": "job-renewals",
+        "name": "Renewals are manual",
+        "description": "Renew contracts without manual rework"
+      }
+    ],
+    "steps": [
+      {
+        "id": "step-time",
+        "job_id": "job-renewals",
+        "name": "Complete the renewal",
+        "order": 1
+      }
+    ],
+    "outcomes": [
+      {
+        "id": "outcome-1",
+        "job_id": "job-renewals",
+        "step_id": "step-time",
+        "statement": "Minimize the time to complete the renewal when the contract ends",
+        "importance": 9.0,
+        "satisfaction": 2.0,
+        "opportunity_score": 16.0
+      },
+      {
+        "id": "outcome-2",
+        "job_id": "job-renewals",
+        "step_id": "step-time",
+        "statement": "Minimize the time to complete the renewal while the team is remote",
+        "importance": 6.0,
+        "satisfaction": 5.0,
+        "opportunity_score": 7.0
+      }
+    ],
+    "segments": [
+      {
+        "id": "56640ec0-6166-58f9-ac0d-6a69cb500d52",
+        "job_id": "job-renewals",
+        "name": "the people working on the time to complete the renewal, Complete the renewal",
+        "people": "the people working on the time to complete the renewal",
+        "people_inferred": true,
+        "basis": "job_step_inference",
+        "job_statement": "Renew contracts without manual rework",
+        "outcome_ids": [
+          "outcome-1",
+          "outcome-2"
+        ],
+        "verdict": "underserved",
+        "rationale": "2 outcomes on Complete the renewal (100% of the job's outcomes); underserved: at least one outcome scores above 10; scores: outcome-1=16, outcome-2=7; the group was inferred from the outcomes, not named by the user.",
+        "confidence": 0.75
+      }
+    ],
+    "expected": {
+      "id": "4c25c153-2a41-5d1e-9685-ce7eb65b66de",
+      "kind": "differentiated",
+      "segment_id": "56640ec0-6166-58f9-ac0d-6a69cb500d52",
+      "basis": "job_step_inference",
+      "thesis": "the people working on the time to complete the renewal are underserved on \"Minimize the time to complete the renewal when the contract ends\" (outcome-1, score 16) while the same job is already served on \"Minimize the time to complete the renewal while the team is remote\" (outcome-2, score 7). Improve the existing product against the gap instead of building a second one: the job is the same, the unmet need is not.",
+      "bets": [
+        "Build against \"Minimize the time to complete the renewal when the contract ends\" (outcome-1, score 16) for the people working on the time to complete the renewal"
+      ],
+      "rejected": [
+        {
+          "kind": "disruptive",
+          "why": "none of the 1 segment(s) is overserved, so a low-cost offer has nobody to win"
+        },
+        {
+          "kind": "new_market",
+          "why": "every outcome maps to a job already in the store, so there is no job that is entirely unaddressed"
+        }
+      ]
+    }
+  },
+  {
+    "canvas": "mixed_served_and_underserved",
+    "jobs": [
+      {
+        "id": "job-renewals",
+        "name": "Renewals are manual",
+        "description": "Renew contracts without manual rework"
+      }
+    ],
+    "steps": [
+      {
+        "id": "step-time",
+        "job_id": "job-renewals",
+        "name": "Complete the renewal",
+        "order": 1
+      },
+      {
+        "id": "step-errors",
+        "job_id": "job-renewals",
+        "name": "Check the renewal",
+        "order": 2
+      }
+    ],
+    "outcomes": [
+      {
+        "id": "outcome-1",
+        "job_id": "job-renewals",
+        "step_id": "step-time",
+        "statement": "Minimize the time to complete the renewal when the contract ends",
+        "importance": 9.0,
+        "satisfaction": 2.0,
+        "opportunity_score": 16.0
+      },
+      {
+        "id": "outcome-2",
+        "job_id": "job-renewals",
+        "step_id": "step-time",
+        "statement": "Minimize the time to complete the renewal while the team is remote",
+        "importance": 8.0,
+        "satisfaction": 1.0,
+        "opportunity_score": 15.0
+      },
+      {
+        "id": "outcome-3",
+        "job_id": "job-renewals",
+        "step_id": "step-errors",
+        "statement": "Minimize the errors in the renewal when the contract ends",
+        "importance": 5.0,
+        "satisfaction": 7.0,
+        "opportunity_score": 5.0
+      },
+      {
+        "id": "outcome-4",
+        "job_id": "job-renewals",
+        "step_id": "step-errors",
+        "statement": "Minimize the errors in the renewal while the team is remote",
+        "importance": 3.0,
+        "satisfaction": 8.0,
+        "opportunity_score": 3.0
+      }
+    ],
+    "segments": [
+      {
+        "id": "56640ec0-6166-58f9-ac0d-6a69cb500d52",
+        "job_id": "job-renewals",
+        "name": "the people working on the time to complete the renewal, Complete the renewal",
+        "people": "the people working on the time to complete the renewal",
+        "people_inferred": true,
+        "basis": "job_step_inference",
+        "job_statement": "Renew contracts without manual rework",
+        "outcome_ids": [
+          "outcome-1",
+          "outcome-2"
+        ],
+        "verdict": "underserved",
+        "rationale": "2 outcomes on Complete the renewal (50% of the job's outcomes); underserved: at least one outcome scores above 10; scores: outcome-1=16, outcome-2=15; the group was inferred from the outcomes, not named by the user.",
+        "confidence": 0.5
+      },
+      {
+        "id": "389cca83-6197-5628-9103-1c09f03a6049",
+        "job_id": "job-renewals",
+        "name": "the people working on the errors in the renewal, Check the renewal",
+        "people": "the people working on the errors in the renewal",
+        "people_inferred": true,
+        "basis": "job_step_inference",
+        "job_statement": "Renew contracts without manual rework",
+        "outcome_ids": [
+          "outcome-3",
+          "outcome-4"
+        ],
+        "verdict": "overserved",
+        "rationale": "2 outcomes on Check the renewal (50% of the job's outcomes); overserved: satisfaction is at or above importance everywhere; scores: outcome-3=5, outcome-4=3; the group was inferred from the outcomes, not named by the user.",
+        "confidence": 0.5
+      }
+    ],
+    "expected": {
+      "id": "4c25c153-2a41-5d1e-9685-ce7eb65b66de",
+      "kind": "differentiated",
+      "segment_id": "56640ec0-6166-58f9-ac0d-6a69cb500d52",
+      "basis": "job_step_inference",
+      "thesis": "the people working on the time to complete the renewal are underserved on \"Minimize the time to complete the renewal when the contract ends\" (outcome-1, score 16) while the same job is already served on \"Minimize the errors in the renewal when the contract ends\" (outcome-3, score 5). Improve the existing product against the gap instead of building a second one: the job is the same, the unmet need is not.",
+      "bets": [
+        "Build against \"Minimize the time to complete the renewal when the contract ends\" (outcome-1, score 16) for the people working on the time to complete the renewal",
+        "Build against \"Minimize the time to complete the renewal while the team is remote\" (outcome-2, score 15) for the people working on the time to complete the renewal"
+      ],
+      "rejected": [
+        {
+          "kind": "disruptive",
+          "why": "an underserved segment is the better place to spend"
+        },
+        {
+          "kind": "new_market",
+          "why": "every outcome maps to a job already in the store, so there is no job that is entirely unaddressed"
+        }
+      ]
+    }
+  },
+  {
+    "canvas": "all_overserved",
+    "jobs": [
+      {
+        "id": "job-renewals",
+        "name": "Renewals are manual",
+        "description": "Renew contracts without manual rework"
+      }
+    ],
+    "steps": [
+      {
+        "id": "step-time",
+        "job_id": "job-renewals",
+        "name": "Complete the renewal",
+        "order": 1
+      }
+    ],
+    "outcomes": [
+      {
+        "id": "outcome-1",
+        "job_id": "job-renewals",
+        "step_id": "step-time",
+        "statement": "Minimize the time to complete the renewal when the contract ends",
+        "importance": 5.0,
+        "satisfaction": 7.0,
+        "opportunity_score": 5.0
+      },
+      {
+        "id": "outcome-2",
+        "job_id": "job-renewals",
+        "step_id": "step-time",
+        "statement": "Minimize the time to complete the renewal while the team is remote",
+        "importance": 3.0,
+        "satisfaction": 8.0,
+        "opportunity_score": 3.0
+      },
+      {
+        "id": "outcome-3",
+        "job_id": "job-renewals",
+        "step_id": "step-time",
+        "statement": "Minimize the time to prepare the renewal when the contract ends",
+        "importance": 6.0,
+        "satisfaction": 6.0,
+        "opportunity_score": 6.0
+      }
+    ],
+    "segments": [
+      {
+        "id": "56640ec0-6166-58f9-ac0d-6a69cb500d52",
+        "job_id": "job-renewals",
+        "name": "the people working on the time to complete the renewal, Complete the renewal",
+        "people": "the people working on the time to complete the renewal",
+        "people_inferred": true,
+        "basis": "job_step_inference",
+        "job_statement": "Renew contracts without manual rework",
+        "outcome_ids": [
+          "outcome-1",
+          "outcome-2",
+          "outcome-3"
+        ],
+        "verdict": "overserved",
+        "rationale": "3 outcomes on Complete the renewal (100% of the job's outcomes); overserved: satisfaction is at or above importance everywhere; scores: outcome-1=5, outcome-2=3, outcome-3=6; the group was inferred from the outcomes, not named by the user.",
+        "confidence": 0.88
+      }
+    ],
+    "expected": {
+      "id": "ca2c2505-fd1e-5170-b9f1-3656b4f2e319",
+      "kind": "disruptive",
+      "segment_id": "56640ec0-6166-58f9-ac0d-6a69cb500d52",
+      "basis": "job_step_inference",
+      "thesis": "the people working on the time to complete the renewal already get \"Minimize the time to complete the renewal when the contract ends\" (outcome-1, score 5) and are not asking for more. The way to win this segment is a lower-cost, simpler offer that does the same job with fewer moving parts. Nothing here is a full-service purchase, so a simpler offer does not have to promise less of what they already rely on.",
+      "bets": [
+        "Price a stripped-down version that still delivers \"Minimize the time to complete the renewal when the contract ends\" (outcome-1, score 5)",
+        "Price a stripped-down version that still delivers \"Minimize the time to complete the renewal while the team is remote\" (outcome-2, score 3)",
+        "Price a stripped-down version that still delivers \"Minimize the time to prepare the renewal when the contract ends\" (outcome-3, score 6)"
+      ],
+      "rejected": [
+        {
+          "kind": "differentiated",
+          "why": "no segment is underserved, so there is nothing for an existing product to improve against"
+        },
+        {
+          "kind": "new_market",
+          "why": "every outcome maps to a job already in the store, so there is no job that is entirely unaddressed"
+        }
+      ]
+    }
+  },
+  {
+    "canvas": "multi_step_job",
+    "jobs": [
+      {
+        "id": "job-renewals",
+        "name": "Renewals are manual",
+        "description": "Renew contracts without manual rework"
+      }
+    ],
+    "steps": [
+      {
+        "id": "step-time",
+        "job_id": "job-renewals",
+        "name": "Complete the renewal",
+        "order": 1
+      },
+      {
+        "id": "step-errors",
+        "job_id": "job-renewals",
+        "name": "Check the renewal",
+        "order": 2
+      },
+      {
+        "id": "step-prepare",
+        "job_id": "job-renewals",
+        "name": "Prepare the renewal",
+        "order": 3
+      }
+    ],
+    "outcomes": [
+      {
+        "id": "outcome-1",
+        "job_id": "job-renewals",
+        "step_id": "step-time",
+        "statement": "Minimize the time to complete the renewal when the contract ends",
+        "importance": 9.0,
+        "satisfaction": 2.0,
+        "opportunity_score": 16.0
+      },
+      {
+        "id": "outcome-2",
+        "job_id": "job-renewals",
+        "step_id": "step-time",
+        "statement": "Minimize the time to complete the renewal while the team is remote",
+        "importance": 7.0,
+        "satisfaction": 6.0,
+        "opportunity_score": 8.0
+      },
+      {
+        "id": "outcome-3",
+        "job_id": "job-renewals",
+        "step_id": "step-errors",
+        "statement": "Minimize the errors in the renewal when the contract ends",
+        "importance": 4.0,
+        "satisfaction": 4.0,
+        "opportunity_score": 4.0
+      },
+      {
+        "id": "outcome-4",
+        "job_id": "job-renewals",
+        "step_id": "step-errors",
+        "statement": "Minimize the errors in the renewal while the team is remote",
+        "importance": 3.0,
+        "satisfaction": 7.0,
+        "opportunity_score": 3.0
+      },
+      {
+        "id": "outcome-5",
+        "job_id": "job-renewals",
+        "step_id": "step-prepare",
+        "statement": "Minimize the time to prepare the renewal when the contract ends",
+        "importance": 6.0,
+        "satisfaction": 5.0,
+        "opportunity_score": 7.0
+      }
+    ],
+    "segments": [
+      {
+        "id": "56640ec0-6166-58f9-ac0d-6a69cb500d52",
+        "job_id": "job-renewals",
+        "name": "the people working on the time to complete the renewal, Complete the renewal",
+        "people": "the people working on the time to complete the renewal",
+        "people_inferred": true,
+        "basis": "job_step_inference",
+        "job_statement": "Renew contracts without manual rework",
+        "outcome_ids": [
+          "outcome-1",
+          "outcome-2"
+        ],
+        "verdict": "underserved",
+        "rationale": "2 outcomes on Complete the renewal (40% of the job's outcomes); underserved: at least one outcome scores above 10; scores: outcome-1=16, outcome-2=8; the group was inferred from the outcomes, not named by the user.",
+        "confidence": 0.45
+      },
+      {
+        "id": "389cca83-6197-5628-9103-1c09f03a6049",
+        "job_id": "job-renewals",
+        "name": "the people working on the errors in the renewal, Check the renewal",
+        "people": "the people working on the errors in the renewal",
+        "people_inferred": true,
+        "basis": "job_step_inference",
+        "job_statement": "Renew contracts without manual rework",
+        "outcome_ids": [
+          "outcome-3",
+          "outcome-4"
+        ],
+        "verdict": "overserved",
+        "rationale": "2 outcomes on Check the renewal (40% of the job's outcomes); overserved: satisfaction is at or above importance everywhere; scores: outcome-3=4, outcome-4=3; the group was inferred from the outcomes, not named by the user.",
+        "confidence": 0.45
+      }
+    ],
+    "expected": {
+      "id": "4c25c153-2a41-5d1e-9685-ce7eb65b66de",
+      "kind": "differentiated",
+      "segment_id": "56640ec0-6166-58f9-ac0d-6a69cb500d52",
+      "basis": "job_step_inference",
+      "thesis": "the people working on the time to complete the renewal are underserved on \"Minimize the time to complete the renewal when the contract ends\" (outcome-1, score 16) while the same job is already served on \"Minimize the time to complete the renewal while the team is remote\" (outcome-2, score 8). Improve the existing product against the gap instead of building a second one: the job is the same, the unmet need is not.",
+      "bets": [
+        "Build against \"Minimize the time to complete the renewal when the contract ends\" (outcome-1, score 16) for the people working on the time to complete the renewal"
+      ],
+      "rejected": [
+        {
+          "kind": "disruptive",
+          "why": "an underserved segment is the better place to spend"
+        },
+        {
+          "kind": "new_market",
+          "why": "every outcome maps to a job already in the store, so there is no job that is entirely unaddressed"
+        }
+      ]
+    }
+  }
+]

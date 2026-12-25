@@ -1,0 +1,191 @@
+name: Studio fallback preview
+
+# Builds the Studio SPA on GitHub Actions and uploads it to Netlify as a draft
+# preview for topic branches that change the Studio. This is the fallback when
+# Cloudflare is unavailable (Workers Builds minutes spent, daily Worker request
+# quota spent, or Cloudflare secrets not set): it uses no Cloudflare builds and
+# no Worker requests. The preview is static, so /api/* is absent and the SPA
+# runs in its browser-local mode.
+#
+# Setup: add NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID as repository secrets; see
+# docs/deployment.md. Without them the job skips with a notice and does not fail.
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - "apps/studio/**"
+      - ".github/workflows/preview-studio.yml"
+  pull_request:
+    branches: [main]
+    types: [opened, reopened]
+    paths:
+      - "apps/studio/**"
+      - ".github/workflows/preview-studio.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Pinned so every preview uses the same Netlify CLI release. Draft/preview
+  # deploys cost 0 Netlify credits; only bandwidth and requests are metered.
+  NETLIFY_CLI_VERSION: "27.33.0"
+
+concurrency:
+  # A newer push supersedes the previous preview for the same PR or branch.
+  group: studio-fallback-preview-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Deploy static fallback preview
+    if: ${{ github.event.deleted != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check Netlify credentials
+        id: credentials
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          if [ -n "$NETLIFY_AUTH_TOKEN" ] && [ -n "$NETLIFY_SITE_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Studio fallback preview::NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID are not available to this run, so no fallback preview was deployed. Add them as repository secrets (docs/deployment.md)."
+          fi
+
+      - uses: actions/setup-node@v7
+        if: ${{ steps.credentials.outputs.configured == 'true' }}
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - name: Install Studio dependencies
+        if: ${{ steps.credentials.outputs.configured == 'true' }}
+        run: npm --prefix apps/studio ci
+
+      - name: Build the Studio
+        if: ${{ steps.credentials.outputs.configured == 'true' }}
+        env:
+          STUDIO_BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: npm --prefix apps/studio run build
+
+      # Netlify serves the SPA at the root of its preview domain. /api/* must
+      # answer 404 before the SPA catch-all, or a probe that accepts any 200
+      # would report the absent sidecar as available.
+      - name: Add SPA routing rules
+        if: ${{ steps.credentials.outputs.configured == 'true' }}
+        run: |
+          cat > apps/studio/dist/_redirects <<'EOF'
+          /api/*  /index.html  404
+          /*      /index.html  200
+          EOF
+
+      - name: Deploy the preview
+        id: deploy
+        if: ${{ steps.credentials.outputs.configured == 'true' }}
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_EVENT_NUMBER: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          pr_number=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            pr_number="$PR_EVENT_NUMBER"
+          else
+            # A topic-branch push has no pull_request payload. Find its open PR
+            # so the URL lands on the PR and uses the same pr-<number> alias.
+            pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq '.[0].number // empty' || true)"
+          fi
+          case "$pr_number" in
+            ''|*[!0-9]*) pr_number="" ;;
+          esac
+          if [ -n "$pr_number" ]; then
+            alias_name="pr-${pr_number}"
+            message="PR #${pr_number} ${HEAD_SHA:0:7}"
+          else
+            # Netlify aliases are DNS labels: lowercase letters, digits, and
+            # hyphens, at most 37 characters. "br-" + a 34-character slug fits.
+            slug="$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-34 | sed -E 's/-+$//')"
+            alias_name="br-${slug}"
+            [ "$alias_name" != "br-" ] || alias_name="br-${GITHUB_RUN_ID}"
+            message="branch ${BRANCH} ${HEAD_SHA:0:7}"
+          fi
+          echo "pr_number=$pr_number" >> "$GITHUB_OUTPUT"
+          echo "alias=$alias_name" >> "$GITHUB_OUTPUT"
+          npx --yes "netlify-cli@${NETLIFY_CLI_VERSION}" deploy \
+            --no-build \
+            --dir apps/studio/dist \
+            --site "$NETLIFY_SITE_ID" \
+            --alias "$alias_name" \
+            --message "$message" \
+            --json > "$RUNNER_TEMP/netlify-deploy.json"
+          preview_url="$(jq -r '.deploy_url // .url // empty' "$RUNNER_TEMP/netlify-deploy.json" | tail -1)"
+          if [ -z "$preview_url" ]; then
+            echo "::error title=Studio fallback preview::netlify deploy did not report a preview URL"
+            cat "$RUNNER_TEMP/netlify-deploy.json"
+            exit 1
+          fi
+          echo "preview_url=$preview_url" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Studio fallback preview (Netlify)"
+            echo ""
+            echo "[${preview_url}](${preview_url})"
+            echo ""
+            echo "Static SPA fallback for \`${BRANCH}\` at \`${HEAD_SHA:0:7}\`, built on GitHub Actions. It uses no Cloudflare builds and no Worker requests."
+            echo "Live sidecar data is not available on this static preview; local browser data and the deterministic assistant work."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$pr_number" ]; then
+            echo "::notice title=Studio fallback preview::${preview_url} (branch ${BRANCH})"
+          fi
+
+      - name: Comment the preview URL on the pull request
+        if: ${{ steps.credentials.outputs.configured == 'true' && steps.deploy.outputs.pr_number != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.deploy.outputs.pr_number }}
+          PREVIEW_URL: ${{ steps.deploy.outputs.preview_url }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          message="$RUNNER_TEMP/studio-fallback-preview.md"
+          {
+            echo "## Studio fallback preview (Netlify)"
+            echo ""
+            echo "Preview: ${PREVIEW_URL}"
+            echo ""
+            echo "Static SPA fallback for \`${BRANCH}\` at \`${HEAD_SHA:0:7}\`, built by the \`Studio fallback preview\` workflow on GitHub Actions. It does not use Cloudflare Workers Builds or Worker requests. \`/api/*\` is not available here; local browser data, the deterministic assistant, and a directly configured public model endpoint work."
+            echo ""
+            echo "[Workflow run](${RUN_URL})"
+          } > "$message"
+          comment_id="$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq '.[] | select(.body | startswith("## Studio fallback preview (Netlify)")) | .id' |
+            head -n 1)"
+          if [ -n "$comment_id" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$comment_id" \
+              -F body=@"$message" >/dev/null
+          else
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file "$message"
+          fi

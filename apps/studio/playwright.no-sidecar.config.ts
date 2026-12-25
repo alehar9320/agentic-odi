@@ -22,7 +22,7 @@ export default defineConfig({
   // `consent.spec.ts` (#1286) belongs to this lane for the same reason
   // `no-sidecar.spec.ts` does: it routes every `/api/**` call dead itself.
   testMatch:
-    /no-sidecar\.spec\.ts|promote\.spec\.ts|alternatives\.spec\.ts|share-snapshot\.spec\.ts|consent\.spec\.ts/,
+    /no-sidecar\.spec\.ts|promote\.spec\.ts|alternatives\.spec\.ts|segments\.spec\.ts|share-snapshot\.spec\.ts|consent\.spec\.ts/,
   // One preview server, one test at a time: the suite asserts on persistence,
   // and a second worker would share the same origin with a different context.
   workers: 1,
