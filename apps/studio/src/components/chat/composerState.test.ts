@@ -240,6 +240,37 @@ describe("selectComposerRuntimeState", () => {
     });
     expect(Object.is(first, second)).toBe(true);
   });
+
+  it("reads approval and streaming output from activeTurnId even when a later turn exists", () => {
+    const state = {
+      thread: {
+        isRunning: true,
+        messages: [
+          {
+            id: "a-1",
+            role: "assistant",
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "tc-1",
+                toolName: "record_outcome",
+                approval: { id: "ap-1", prompt: "Allow?" },
+              },
+            ],
+          },
+          {
+            id: "a-2",
+            role: "assistant",
+            content: [{ type: "text", text: "Later settled turn" }],
+          },
+        ],
+      },
+      composer: { dictation: null },
+    };
+
+    expect(selectComposerRuntimeState(state, "a-1")).toBe("approval");
+    expect(selectComposerRuntimeState(state)).toBe("streaming");
+  });
 });
 
 describe("resolveComposerVisualState", () => {
