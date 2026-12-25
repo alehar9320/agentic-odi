@@ -250,6 +250,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/BootFailurePage.test.tsx` | — |
 | `apps/studio/src/components/ChangelogModal.test.tsx` | The primitive dismisses on a keydown it receives from the document, |
 | `apps/studio/src/components/FailurePanel.visual.test.tsx` | The build table would otherwise name this `FailurePanel.visual` after the |
+| `apps/studio/src/components/KeyboardShortcutsModal.test.tsx` | — |
 | `apps/studio/src/components/LinkPreview.test.tsx` | The id is truncated to a short prefix; assert on the prefix rather than |
 | `apps/studio/src/components/OdiMascot.test.tsx` | Smoothing is what we want on a curved mark; crisp edges would snap the |
 | `apps/studio/src/components/OdiMascot.visual.test.tsx` | The build table would otherwise name this `OdiMascot.visual` after the test |
@@ -305,7 +306,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | — |
 | `apps/studio/src/components/interview/answered.test.ts` | The answered record's pure mapping (issue #400). |
 | `apps/studio/src/components/layout/LeftDrawer.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
-| `apps/studio/src/components/layout/ShellBar.test.tsx` | — |
+| `apps/studio/src/components/layout/ShellBar.test.tsx` | Responsive ShellBar chrome: the left toggle is mobile-only (desktop uses the |
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | The build table would otherwise name this `StudioBar.visual` after the file; |
 | `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | — |
 | `apps/studio/src/components/layout/ViewsMenu.test.tsx` | — |
@@ -337,6 +338,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/status/StatusDot.visual.test.tsx` | Chromatic would otherwise name this build `StatusDot.visual` after the file. |
 | `apps/studio/src/components/studies/StudyComparison.test.tsx` | The two-wave study comparison (#1150): exact unique statement pairing, |
 | `apps/studio/src/components/studies/StudyInspector.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
+| `apps/studio/src/components/workspace/GlobalCommandPalette.test.tsx` | — |
 | `apps/studio/src/components/workspace/WorkbenchRail.parity.test.tsx` | The map promises a number; the lens below it renders rows. This suite renders |
 | `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/workspace/WorkspacePanel.test.tsx` | The docked lens is the second panel of the stage split, so every test renders |
@@ -385,6 +387,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/setup.test.ts` | — |
 | `apps/studio/src/lib/share.test.ts` | A token with a broken percent escape must not crash the boot; it is simply |
 | `apps/studio/src/lib/shareSnapshot.test.ts` | Incompressible text, so the encoded length is a real bound rather than a |
+| `apps/studio/src/lib/shortcuts.test.ts` | — |
 | `apps/studio/src/lib/starterCanvases.test.ts` | — |
 | `apps/studio/src/lib/starterReferences.test.ts` | — |
 | `apps/studio/src/lib/swRouting.test.ts` | A request that never settles: the timeout is the only way out. |
@@ -393,6 +396,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | The preference is live, not read once at mount: toggling the OS setting has |
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |
+| `apps/studio/src/lib/windowSize.test.ts` | advancing time should not trigger another call |
 | `apps/studio/src/lib/windowState.test.ts` | #962: the desktop app opens focused, not sprawling, and remembers the size |
 | `apps/studio/src/onboarding/FirstRunWizard.test.tsx` | Render and let the user ask for the tour, the only way it can open. */ |
 | `apps/studio/src/onboarding/LandScene.test.tsx` | Deselect the initially selected sample point; with no hover, nothing is inspected. |
