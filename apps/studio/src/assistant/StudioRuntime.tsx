@@ -273,7 +273,7 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
             if (streaming) {
               return;
             }
-            await openConversation(conversationId);
+            await openConversation(conversationId, { syncRoute: false });
           },
         }
       : {}),
