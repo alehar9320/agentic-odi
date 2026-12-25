@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { searchMessages, stepMatchIndex } from "../../assistant/conversationSearch";
 import { useReducedMotion } from "../../lib/useReducedMotion";
@@ -25,11 +25,24 @@ function scrollToHit(messageId: string | undefined, reducedMotion: boolean) {
 }
 
 /** Studio container wiring `ConversationSearch` to the active transcript messages. */
-export function ConversationSearchBar({ onClose }: { onClose: () => void }) {
+export function ConversationSearchBar({
+  onClose,
+  focusRequest = 0,
+}: {
+  onClose: () => void;
+  focusRequest?: number;
+}) {
   const { messages } = useStudio();
   const reducedMotion = useReducedMotion();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (focusRequest > 0) {
+      containerRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+    }
+  }, [focusRequest]);
 
   const hits = useMemo(() => searchMessages(messages, query), [messages, query]);
   const clampedIndex = hits.length === 0 ? -1 : Math.min(Math.max(activeIndex, 0), hits.length - 1);
@@ -59,7 +72,7 @@ export function ConversationSearchBar({ onClose }: { onClose: () => void }) {
   );
 
   return (
-    <div className="mainstage__search">
+    <div className="mainstage__search" ref={containerRef}>
       <ConversationSearch
         autoFocus
         query={query}
