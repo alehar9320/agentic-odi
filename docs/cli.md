@@ -1164,10 +1164,18 @@ baseline wizard. Before `setup` overwrites an existing baseline it writes a
 dated `baseline.json.bak-<UTC>` copy beside it and keeps only the newest five,
 so the config directory does not grow without bound.
 
-When a profile file cannot be read or parsed, `profile show`, `profile set` and
-`setup` print one sentence naming the file and the reason, then exit 1. A
-permissions problem says `Could not read <path>: permission denied`; malformed
-JSON says `<path> is not valid JSON: <reason> (line N, column M)`.
+When a profile file cannot be read, parsed, or validated, `profile show`,
+`profile set` and `setup` print one sentence naming the file and the reason,
+then exit 1. A permissions problem says `Could not read <path>: permission
+denied`; malformed JSON says `<path> is not valid JSON: <reason> (line N,
+column M)`.
+
+Unknown keys in `baseline.json` or `llm_profile.json` are ignored when at least
+one known key is present. A DEBUG line names the dropped keys; set
+`AGENTIC_ODI_LOG_LEVEL=DEBUG` to see it. A file whose JSON root is not an
+object, or that has no known keys, exits 1 as an invalid profile. `profile set`
+and `setup` save the known fields only, so unknown keys are dropped from the
+file on the next save.
 
 ## Manage Customer Outcomes
 
@@ -1311,8 +1319,11 @@ odi doctor --timeout 5     # seconds per network check (default 2)
 ```
 
 Exit code `0` means every check passed or warned, `1` means at least one failed,
-and `2` means doctor could not run. Credentials are never printed: the value of
-`AGENTIC_ODI_API_KEY` is redacted, and URL userinfo is stripped.
+and `2` means doctor could not run. Failed HTTP probes report `HTTP <code>: <detail>`,
+using the response's error message or a short excerpt of the body. Credentials
+are never printed: the values of `AGENTIC_ODI_API_KEY` and the studio token are
+redacted, and URL userinfo is stripped. Doctor reads the shared sidecar token
+(load-only) and sends it only to loopback `/api` probes.
 
 ## Updates
 
