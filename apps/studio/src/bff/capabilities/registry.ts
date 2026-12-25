@@ -23,6 +23,7 @@ export type CapabilityId =
   | "browser-model"
   | "endpoint-model"
   | "sidecar-llm"
+  | "chat-resume"
   | "sidecar-connectors"
   | "sidecar-mcp"
   | "sidecar-import";
@@ -64,6 +65,7 @@ const CAPABILITY_GROUP_BY_ID: Record<CapabilityId, CapabilityGroup> = {
   "browser-model": "model",
   "endpoint-model": "model",
   "sidecar-llm": "sidecar",
+  "chat-resume": "sidecar",
   "sidecar-connectors": "sidecar",
   "sidecar-mcp": "sidecar",
   "sidecar-import": "sidecar",
@@ -145,6 +147,12 @@ const localStatuses: Record<CapabilityId, Capability> = {
     id: "sidecar-llm",
     label: "Sidecar model proxy",
     description: "Streams model responses through the local Python sidecar.",
+    status: "unavailable",
+  },
+  "chat-resume": {
+    id: "chat-resume",
+    label: "Resume a dropped reply",
+    description: "Rejoins a dropped reply from the last event it received.",
     status: "unavailable",
   },
   "sidecar-connectors": {
@@ -321,6 +329,12 @@ export class CapabilityRegistry {
       label: localStatuses["sidecar-llm"].label,
       description: localStatuses["sidecar-llm"].description,
       check: async () => ({ ok: await probeSidecar("/api/capabilities", "sidecar-llm") }),
+    },
+    {
+      id: "chat-resume",
+      label: localStatuses["chat-resume"].label,
+      description: localStatuses["chat-resume"].description,
+      check: async () => ({ ok: await probeSidecar("/api/capabilities", "chat-resume") }),
     },
     {
       id: "sidecar-connectors",
