@@ -541,6 +541,44 @@ function route(
     signalFetches += 1;
     return json([]);
   }
+  if (url === "/api/models/catalog" || url === "/api/models/preferences") {
+    return json({
+      selection: "auto",
+      priority_order: ["local"],
+      active: {
+        mode: "auto",
+        tier: "local",
+        provider_id: "local",
+        provider_label: "Local",
+        model: "local-tools-model",
+        base_url: "http://localhost:8001/v1",
+        is_local: true,
+        reason: "Local model.",
+        priority_order: ["local"],
+        candidates_considered: ["local"],
+      },
+      providers: [
+        {
+          id: "local",
+          label: "Local",
+          configured: true,
+          set_at: null,
+          is_local: true,
+          is_custom: false,
+          base_url: "http://localhost:8001/v1",
+          models: [
+            {
+              id: "local-tools-model",
+              full_id: "local:local-tools-model",
+              name: "Local model",
+              description: "Local",
+              is_default: true,
+            },
+          ],
+        },
+      ],
+    });
+  }
   if (url.startsWith("/api/chat/streams/") && url.endsWith("/cancel")) {
     cancelCalls.push(url);
     return json({ ok: true, assistant_id: "x", cancelled: true });
@@ -741,6 +779,24 @@ describe("StudioContext memory and resume", () => {
       { id: "t-2", parent_id: "t-1", role: "assistant", content: "Tell me more." },
       expect.objectContaining({ role: "user", content: "What should I do next?", parent_id: "t-2" }),
     ]);
+  });
+
+  it("forwards settings.model_selection into POST /api/chat requests", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.settings.model_selection).toBe("auto"));
+
+    act(() => {
+      result.current.saveSettings({
+        ...result.current.settings,
+        model_selection: "anthropic:claude-sonnet-4-5",
+      });
+    });
+
+    await act(async () => {
+      await result.current.sendMessage("What should we build next?");
+    });
+
+    expect(chatBody?.model_selection).toBe("anthropic:claude-sonnet-4-5");
   });
 
   it("keeps a dropped answer and rejoins it from the last event (#424)", async () => {

@@ -1105,6 +1105,7 @@ async def _turn_frames(
     approvals: ApprovalRegistry | None = None,
     local_service: ODIService | None = None,
     usage: dict[str, Any] | None = None,
+    resolution: Any | None = None,
 ) -> AsyncIterator[str]:
     """Yield the frames of one turn, raising ``_TurnFailure`` on a fatal error."""
 
@@ -1156,10 +1157,71 @@ async def _turn_frames(
     target_tier = router.resolve_tier(remote_available=healthy, local_available=local_available)
 
     # Report which tier answered so the UI can show an honest indicator.
-    yield frame(
-        "status",
-        {"phase": "tier", "tier": target_tier.value, "local_available": local_available},
-    )
+    tier_payload: dict[str, Any] = {
+        "phase": "tier",
+        "tier": target_tier.value,
+        "local_available": local_available,
+    }
+    if resolution is not None:
+        if target_tier == ModelTier.REMOTE_LLM:
+            tier_payload.update(
+                {
+                    "provider": resolution.provider_id,
+                    "model": resolution.model,
+                    "is_local": resolution.is_local,
+                    "reason": resolution.reason,
+                }
+            )
+        elif target_tier == ModelTier.LOCAL_LLM:
+            if resolution.is_local:
+                tier_payload.update(
+                    {
+                        "provider": resolution.provider_id,
+                        "model": resolution.model,
+                        "is_local": True,
+                        "reason": resolution.reason,
+                    }
+                )
+            else:
+                local_model = router.local_engine.model_name or request.model
+                tier_payload.update(
+                    {
+                        "provider": "local",
+                        "model": local_model,
+                        "is_local": True,
+                        "reason": (
+                            f"{resolution.provider_label} ({resolution.model}) was unreachable; "
+                            "fell back to local tier."
+                        ),
+                        "requested_provider": resolution.provider_id,
+                        "requested_model": resolution.model,
+                    }
+                )
+        else:
+            if resolution.tier == ModelTier.DETERMINISTIC:
+                tier_payload.update(
+                    {
+                        "provider": resolution.provider_id,
+                        "model": resolution.model,
+                        "is_local": False,
+                        "reason": resolution.reason,
+                    }
+                )
+            else:
+                tier_payload.update(
+                    {
+                        "provider": "deterministic",
+                        "model": "deterministic",
+                        "is_local": False,
+                        "reason": (
+                            f"{resolution.provider_label} ({resolution.model}) was unreachable; "
+                            "using the honest deterministic responder."
+                        ),
+                        "requested_provider": resolution.provider_id,
+                        "requested_model": resolution.model,
+                    }
+                )
+    yield frame("status", tier_payload)
 
     if target_tier == ModelTier.REMOTE_LLM and not healthy:
         # A forced remote tier still has to answer when the backend is down:
@@ -1170,6 +1232,9 @@ async def _turn_frames(
             {
                 "phase": "tier_demoted",
                 "tier": target_tier.value,
+                "provider": "deterministic",
+                "model": "deterministic",
+                "is_local": False,
                 "reason": "remote backend unreachable",
             },
         )
@@ -1206,6 +1271,9 @@ async def _turn_frames(
                 {
                     "phase": "tier_demoted",
                     "tier": ModelTier.DETERMINISTIC.value,
+                    "provider": "deterministic",
+                    "model": "deterministic",
+                    "is_local": False,
                     "reason": "local model stopped responding",
                 },
             )
@@ -1573,6 +1641,7 @@ async def stream_chat(
     request_id: str | None = None,
     approvals: ApprovalRegistry | None = None,
     local_service: ODIService | None = None,
+    resolution: Any | None = None,
 ) -> AsyncIterator[str]:
     """Yield SSE frames: status, conversation, reasoning, delta, tool, approval,
     source, ui, memory, connector, message, error.
@@ -1599,7 +1668,7 @@ async def stream_chat(
     }
     try:
         async for chunk in _turn_frames(
-            request, service, memory, rid, counters, approvals, local_service, usage
+            request, service, memory, rid, counters, approvals, local_service, usage, resolution
         ):
             yield chunk
         outcome = "completed"

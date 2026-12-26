@@ -24,7 +24,7 @@ for (const theme of THEMES) {
     await openStudio(page);
 
     const picker = page.locator(".model-picker");
-    expect(await fontSize(picker.locator(".model-picker__label"))).toBeGreaterThanOrEqual(MIN);
+    expect(await fontSize(picker.locator(".model-picker__trigger"))).toBeGreaterThanOrEqual(MIN);
     expect(await fontSize(picker.locator(".model-picker__value"))).toBeGreaterThanOrEqual(MIN);
 
     await page.getByRole("button", { name: /^Studio menu/ }).click();

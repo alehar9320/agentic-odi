@@ -3149,6 +3149,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
                 api_key: settings.api_key,
                 model: settings.model_name,
                 mcp_url: settings.mcp_url,
+                model_selection:
+                  settingsRef.current.model_selection ?? settings.model_selection ?? "auto",
                 messages: history,
                 brief,
                 ui_catalog: catalogManifest(),
