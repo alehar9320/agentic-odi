@@ -639,10 +639,9 @@ def _aged_backup(folder, name: str, age_seconds: int, *, now: float) -> None:
 def test_prune_keeps_the_newest_n(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("AGENTIC_ODI_BACKUP_KEEP", raising=False)
     backups = tmp_path / "backups"
-    # Pin the clock: the backup ages below are minutes apart, so using wall-clock
-    # time would straddle midnight when the suite runs just after UTC 00:00 and
-    # the per-day protection would keep an extra file.
-    now = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc)
+    # Pin the clock to local midday so backups minutes apart never straddle
+    # local midnight regardless of the host's TZ offset.
+    now = datetime(2026, 1, 20, 12, 0).astimezone()
     names = [f"odi-2026010{i}T000000Z.db" for i in range(10)]
     names += [f"odi-2026011{i}T000000Z.db" for i in range(10)]
     for index, name in enumerate(names):
@@ -661,11 +660,10 @@ def test_prune_keeps_the_newest_n(tmp_path, monkeypatch) -> None:
 def test_prune_never_deletes_one_per_day_for_a_week(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("AGENTIC_ODI_BACKUP_KEEP", raising=False)
     backups = tmp_path / "backups"
-    # Pin the clock: the per-day guarantee groups snapshots by calendar day, so
-    # wall-clock time straddling UTC midnight would shift which slot represents
-    # a day (a -1 slot instead of -0) and flake the assertion. 18:00 UTC keeps
-    # the anchor mid-day for every real offset (-12h..+14h), never midnight.
-    now = datetime(2026, 1, 20, 18, 0, tzinfo=timezone.utc)
+    # Pin the clock to local midday: prune_backups groups snapshots by local
+    # calendar date, so a hardcoded UTC instant (e.g. 18:00 UTC) lands on
+    # midnight at UTC+06:00 and shifts the one-minute-old slot to yesterday.
+    now = datetime(2026, 1, 20, 12, 0).astimezone()
     for day in range(10):
         for slot in range(3):
             _aged_backup(

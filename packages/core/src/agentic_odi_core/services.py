@@ -4072,6 +4072,8 @@ class ODIService:
         members = [str(member) for member in match.members]
         for existing in self.repo.list_segments(job_id):
             if existing.name == label and list(existing.outcome_ids) == members:
+                if is_stale(existing, self.repo.last_input_event_id()):
+                    return self.refresh_segment(existing.id)
                 return self._label_freshness(existing)
         return self.add_segment(
             job_id=job_id,
@@ -4128,6 +4130,7 @@ class ODIService:
         and nothing else is: the PR's ``origin`` becomes main's
         ``people_inferred`` when the group was proposed rather than typed.
         """
+        stamp = self.repo.last_input_event_id()
         cited = list(outcome_ids or [])
         group = [o for o in (self.repo.get_outcome(oid) for oid in cited) if o is not None]
         fields = Segment.model_fields
@@ -4145,7 +4148,25 @@ class ODIService:
         if "confidence" in fields:
             size = min(len(cited) / _FULL_EVIDENCE_COUNT, 1.0)
             kwargs["confidence"] = round(0.5 + 0.5 * size, 2)
+        if "computed_at_event_id" in fields:
+            kwargs["computed_at_event_id"] = stamp
         return self.save_segment(Segment(**kwargs))
+
+    def refresh_segment(self, segment_id: str) -> Segment:
+        """Recompute a segment's verdict from current outcomes while keeping its id."""
+        segment = self.repo.get_segment(segment_id)
+        if segment is None:
+            raise SegmentNotFoundError(segment_id)
+        stamp = self.repo.last_input_event_id()
+        group = [
+            outcome
+            for oid in segment.outcome_ids
+            if (outcome := self.repo.get_outcome(oid)) is not None
+        ]
+        verdict = segment_verdict(group) if group else None
+        return self.save_segment(
+            segment.model_copy(update={"verdict": verdict, "computed_at_event_id": stamp})
+        )
 
     def choose_strategy(
         self,

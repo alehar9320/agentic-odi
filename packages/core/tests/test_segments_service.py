@@ -465,3 +465,202 @@ def test_inferred_segment_signal_says_candidate(service: ODIService) -> None:
     service.segment_market(job_id=job_id, people="Platform engineers")
     titles = [signal.title for signal in service.list_signals(limit=1000)]
     assert any("Candidate segment" in title for title in titles)
+
+
+def _make_service(repo_kind: str, tmp_path) -> ODIService:
+    from agentic_odi_core.sqlite_repository import SQLiteRepository
+
+    if repo_kind == "memory":
+        return ODIService(InMemoryRepository())
+    return ODIService(SQLiteRepository(str(tmp_path / "odi.db")))
+
+
+def test_manual_segment_from_add_segment_is_fresh_and_accepted_by_propose_strategy(
+    seeded: tuple[ODIService, str],
+) -> None:
+    service, job_id = seeded
+    underserved = [o.id for o in service.get_outcomes(job_id) if (o.opportunity_score or 0) > 10]
+
+    segment = service.add_segment(
+        job_id=job_id,
+        name="Security leads",
+        criterion="Rotating leaked secrets manually",
+        outcome_ids=underserved,
+    )
+
+    assert segment.computed_at_event_id is not None
+    assert segment.stale is False
+    assert service.propose_strategy().kind is StrategyKind.DIFFERENTIATED
+    assert service.propose_strategy(segment_ids=[segment.id]).segment_id == segment.id
+
+
+def test_accepted_candidate_segment_is_fresh_and_accepted_by_propose_strategy(
+    service: ODIService,
+) -> None:
+    job = service.add_job("Rotate a leaked secret")
+    for idx in range(3):
+        service.add_outcome(
+            job.id,
+            statement=f"Minimize the time it takes to rotate secret {idx} when a secret leaks",
+            importance=9,
+            satisfaction=2,
+        )
+    service.add_outcome(
+        job.id,
+        statement="Minimize the time it takes to verify the new value when deploying",
+        importance=5,
+        satisfaction=5,
+    )
+    candidates = service.suggest_segments(job.id)
+    assert candidates.has_candidates
+
+    segment = service.accept_segment_candidate(job.id, candidates.candidates[0].fingerprint)
+
+    assert segment.computed_at_event_id is not None
+    assert segment.stale is False
+    assert service.propose_strategy().kind is StrategyKind.DIFFERENTIATED
+    assert service.propose_strategy(segment_ids=[segment.id]).segment_id == segment.id
+
+
+def test_legacy_unstamped_segment_is_still_refused_as_stale_by_propose_strategy(
+    seeded: tuple[ODIService, str],
+) -> None:
+    service, job_id = seeded
+    underserved = [o.id for o in service.get_outcomes(job_id) if (o.opportunity_score or 0) > 10]
+    legacy = service.save_segment(
+        _segment(job_id, underserved).model_copy(update={"verdict": SegmentVerdict.UNDERSERVED})
+    )
+
+    assert legacy.computed_at_event_id is None
+    assert legacy.stale is True
+    with pytest.raises(NoStrategyEvidenceError, match="stale"):
+        service.propose_strategy()
+    with pytest.raises(NoStrategyEvidenceError, match=legacy.id):
+        service.propose_strategy(segment_ids=[legacy.id])
+
+
+def test_refresh_segment_recomputes_verdict_and_preserves_custom_segment_identity(
+    seeded: tuple[ODIService, str],
+) -> None:
+    service, job_id = seeded
+    underserved = [o.id for o in service.get_outcomes(job_id) if (o.opportunity_score or 0) > 10]
+    segment = service.add_segment(
+        job_id=job_id,
+        name="Security leads",
+        criterion="Rotating leaked secrets manually",
+        outcome_ids=underserved,
+    )
+    for outcome_id in underserved:
+        service.update_outcome(outcome_id, {"satisfaction": 9})
+
+    assert service.get_segment(segment.id).stale is True
+    with pytest.raises(NoStrategyEvidenceError, match="stale"):
+        service.propose_strategy(segment_ids=[segment.id])
+
+    refreshed = service.refresh_segment(segment.id)
+
+    assert refreshed.id == segment.id
+    assert refreshed.name == segment.name
+    assert refreshed.verdict is SegmentVerdict.OVERSERVED
+    assert refreshed.stale is False
+    strategy = service.propose_strategy(segment_ids=[segment.id])
+    assert strategy.kind is StrategyKind.DISRUPTIVE
+
+    with pytest.raises(SegmentNotFoundError):
+        service.refresh_segment("missing-segment")
+
+
+@pytest.mark.parametrize("repo_kind", ["memory", "sqlite"])
+def test_chat_message_preserves_freshness_while_outcome_update_invalidates(
+    repo_kind: str, tmp_path
+) -> None:
+    service = _make_service(repo_kind, tmp_path)
+    job = service.add_job("Rotate a leaked secret")
+    step = service.add_step(job.id, "Gather values", order=1, allow_empty_job_map=True)
+    o1 = service.add_outcome(
+        job.id,
+        statement="Minimize the time it takes to rotate the secret when it leaks",
+        importance=9,
+        satisfaction=2,
+        step_id=step.id,
+    )
+    service.add_outcome(
+        job.id,
+        statement="Minimize the number of missed values after rotation",
+        importance=8,
+        satisfaction=3,
+        step_id=step.id,
+    )
+    verify = service.add_step(job.id, "Verify value", order=2, allow_empty_job_map=True)
+    service.add_outcome(
+        job.id,
+        statement="Minimize the time it takes to verify the new value when deploying",
+        importance=5,
+        satisfaction=5,
+        step_id=verify.id,
+    )
+    segment = service.segment_market()[0]
+    before_input = service.repo.last_input_event_id()
+    before_event = service.repo.last_event_id()
+
+    conv = service.start_conversation("Strategy review")
+    service.append_message(conv.id, "user", "What strategy should we pick?")
+    service.append_message(conv.id, "assistant", "Let me propose one from the segment.")
+    service.save_brief(product_name="SecretGuard")
+    service.remember("Keep recommendations grounded in evidence")
+
+    assert service.repo.last_event_id() > before_event
+    assert service.repo.last_input_event_id() == before_input
+    assert service.get_segment(segment.id).stale is False
+    assert service.propose_strategy(segment_ids=[segment.id]).kind is StrategyKind.DIFFERENTIATED
+
+    service.update_outcome(o1.id, {"satisfaction": 8})
+
+    assert service.repo.last_input_event_id() > before_input
+    assert service.get_segment(segment.id).stale is True
+    with pytest.raises(NoStrategyEvidenceError, match="stale"):
+        service.propose_strategy(segment_ids=[segment.id])
+
+
+@pytest.mark.parametrize("repo_kind", ["memory", "sqlite"])
+def test_attaching_evidence_invalidates_segment_freshness(repo_kind: str, tmp_path) -> None:
+    service = _make_service(repo_kind, tmp_path)
+    job = service.add_job("Rotate a leaked secret")
+    step = service.add_step(job.id, "Gather values", order=1, allow_empty_job_map=True)
+    o1 = service.add_outcome(
+        job.id,
+        statement="Minimize the time it takes to rotate the secret when it leaks",
+        importance=9,
+        satisfaction=2,
+        step_id=step.id,
+    )
+    service.add_outcome(
+        job.id,
+        statement="Minimize the number of missed values after rotation",
+        importance=8,
+        satisfaction=3,
+        step_id=step.id,
+    )
+    verify = service.add_step(job.id, "Verify value", order=2, allow_empty_job_map=True)
+    service.add_outcome(
+        job.id,
+        statement="Minimize the time it takes to verify the new value when deploying",
+        importance=5,
+        satisfaction=5,
+        step_id=verify.id,
+    )
+    segment = service.segment_market(people="Platform engineers")[0]
+    before_input = service.repo.last_input_event_id()
+
+    service.add_evidence(
+        "gong",
+        "rest",
+        "quote-1",
+        "Rotating secrets takes half a day.",
+        outcome_id=o1.id,
+    )
+
+    assert service.repo.last_input_event_id() > before_input
+    assert service.get_segment(segment.id).stale is True
+    with pytest.raises(NoStrategyEvidenceError, match="stale"):
+        service.propose_strategy(segment_ids=[segment.id])
