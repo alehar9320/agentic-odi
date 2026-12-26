@@ -336,6 +336,53 @@ describe("downloading and installing", () => {
     expect(service.getSnapshot().phase).toBe("ready");
   });
 
+  it("retries a failed install once and records one install-started and one installed", async () => {
+    const install = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error("permission denied"))
+      .mockResolvedValueOnce(undefined);
+    const handle = makeHandle({ install });
+    const transport = makeTransport({ check: vi.fn(async () => handle) });
+    const service = createService(transport);
+
+    await service.check();
+    expect(service.getSnapshot().error).toMatch(/latest release/i);
+
+    // check() already recorded one install-started for its own failed install
+    // attempt, so measure only what retry() appends (actions are newest-first).
+    const before = service.getSnapshot().actions.length;
+    await service.retry();
+    const added = service.getSnapshot().actions.slice(0, service.getSnapshot().actions.length - before);
+
+    expect(added.filter((a) => a.kind === "install-started")).toHaveLength(1);
+    expect(added.filter((a) => a.kind === "installed")).toHaveLength(1);
+    expect(service.getSnapshot().installed).toBe(true);
+    expect(install).toHaveBeenCalledTimes(2);
+    expect(handle.download).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a failed install again and records install-failed when it fails again", async () => {
+    const error = new Error("permission denied");
+    const install = vi.fn<() => Promise<void>>().mockRejectedValue(error);
+    const handle = makeHandle({ install });
+    const transport = makeTransport({ check: vi.fn(async () => handle) });
+    const service = createService(transport);
+
+    await service.check();
+    expect(service.getSnapshot().error).toMatch(/latest release/i);
+
+    const before = service.getSnapshot().actions.length;
+    await service.retry();
+    const added = service.getSnapshot().actions.slice(0, service.getSnapshot().actions.length - before);
+
+    expect(added.filter((a) => a.kind === "install-started")).toHaveLength(1);
+    const failed = added.find((a) => a.kind === "install-failed");
+    expect(failed).toBeDefined();
+    expect(failed?.detail).toBe(describeUpdateFailure(error, "install"));
+    expect(service.getSnapshot().error).toBe(describeUpdateFailure(error, "install"));
+    expect(install).toHaveBeenCalledTimes(2);
+  });
+
   it("reports a signature failure in plain language", async () => {
     const handle = makeHandle({
       download: vi.fn(async () => {
