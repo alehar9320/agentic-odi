@@ -110,14 +110,15 @@
 
     <h2>Evidence</h2>
     <table>
-      <caption>What practitioners said, one quote per row, each named with its source.</caption>
+      <caption>What practitioners said, one quote per row, each naming its source and the outcome it supports.</caption>
       <thead>
-        <tr><th scope="col">Source</th><th scope="col">Quote</th><th scope="col">Origin</th></tr>
+        <tr><th scope="col">Source</th><th scope="col">Outcome</th><th scope="col">Quote</th><th scope="col">Origin</th></tr>
       </thead>
       <tbody>
         {% for item in evidence %}
         <tr>
           <td>{{ item.source }}</td>
+          <td>{{ item.outcome_id }}</td>
           <td>{{ item.quote }}</td>
           <td><span class="marker">Sample</span></td>
         </tr>
@@ -128,10 +129,10 @@
 
   <footer>
     <p>
-      Nothing here is live and nothing here is yours — it is a sample. Load a demo
-      workspace of your own, or read the <a href="../docs/">documentation</a>.
+      Nothing here is live and nothing here is yours — it is a sample. Read the
+      <a href="../docs/">documentation</a>, or go back to <a href="../">Agentic ODI</a>
+      to open the Living Studio.
     </p>
-    <p><a href="../">Back to Agentic ODI</a></p>
   </footer>
 </body>
 </html>
