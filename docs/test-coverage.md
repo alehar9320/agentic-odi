@@ -136,7 +136,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/e2e/workspace.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/src/App.test.tsx` | `apps/studio/src/App.tsx`<br>`apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/state/scheduleProbe.ts` |
 | `apps/studio/src/api/sse.test.ts` | `apps/studio/src/api/sse.ts` |
-| `apps/studio/src/api/studioApi.local.test.ts` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/bff/store/types.ts` |
+| `apps/studio/src/api/studioApi.local.test.ts` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/state/StudioContext.tsx` |
 | `apps/studio/src/api/studioApi.test.ts` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/bff/errors.ts` |
 | `apps/studio/src/assistant/attachments.test.ts` | `apps/studio/src/assistant/attachments.ts` |
 | `apps/studio/src/assistant/claims.test.ts` | `apps/studio/src/assistant/claims.ts`<br>`apps/studio/src/types.ts` |
@@ -380,6 +380,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/test/renderCounts.test.tsx` | `apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/state/notices/NoticesContext.tsx`<br>`apps/studio/src/state/settings/SettingsContext.tsx`<br>`apps/studio/src/test/renderCounts.tsx` |
 | `apps/studio/src/test/standaloneBrowserLlm.test.tsx` | `apps/studio/src/api/sse.ts`<br>`apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/onboarding/steps.tsx` |
 | `apps/studio/src/ui/UiRenderer.test.tsx` | `apps/studio/src/ui/UiRenderer.tsx`<br>`apps/studio/src/ui/actions.ts`<br>`apps/studio/src/ui/catalog.ts`<br>`apps/studio/src/ui/protocol.ts`<br>`apps/studio/src/ui/registry.ts` |
+| `apps/studio/src/ui/clamp.test.ts` | `apps/studio/src/ui/clamp.ts` |
 | `apps/studio/src/ui/protocol.test.ts` | `apps/studio/src/ui/catalog.ts`<br>`apps/studio/src/ui/protocol.ts` |
 | `apps/studio/src/updater/UpdateSettings.test.tsx` | `apps/studio/src/updater/UpdateProvider.tsx`<br>`apps/studio/src/updater/UpdateSettings.tsx`<br>`apps/studio/src/updater/service.ts`<br>`apps/studio/src/updater/types.ts` |
 | `apps/studio/src/updater/machine.test.ts` | `apps/studio/src/updater/machine.ts`<br>`apps/studio/src/updater/types.ts` |

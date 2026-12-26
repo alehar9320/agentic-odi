@@ -16,6 +16,7 @@ import {
   fetchAlternatives,
   fetchBrief,
   fetchCanvas,
+  fetchConversationTree,
   fetchExistingSolution,
   fetchMemory,
   fetchModels,
@@ -37,6 +38,7 @@ import {
   streamChat,
   unlinkAlternative,
 } from "./studioApi";
+import { pathToHead } from "../state/StudioContext";
 import type { OutboxRecord } from "../bff/store/types";
 
 const outbox: OutboxRecord[] = [];
@@ -63,6 +65,7 @@ const bff = {
   memory: {
     listObservations: vi.fn(),
     listConversations: vi.fn(),
+    conversationTree: vi.fn(),
     renameConversation: vi.fn(),
     deleteConversation: vi.fn(),
     clearMemory: vi.fn(async () => ({ ok: true })),
@@ -145,6 +148,7 @@ beforeEach(() => {
   vi.mocked(bff.alternatives.links).mockReset();
   vi.mocked(bff.memory.listObservations).mockReset();
   vi.mocked(bff.memory.listConversations).mockReset();
+  vi.mocked(bff.memory.conversationTree).mockReset();
   vi.mocked(bff.memory.renameConversation).mockReset();
   vi.mocked(bff.memory.deleteConversation).mockReset();
   vi.mocked(bff.store.getPreference).mockReset();
@@ -477,6 +481,112 @@ describe("deleteConversation fallback", () => {
     await expect(deleteConversation("c-1")).resolves.toEqual({ ok: true });
 
     expect(bff.memory.deleteConversation).toHaveBeenCalledWith("c-1");
+  });
+});
+
+describe("fetchConversationTree fallback", () => {
+  it("maps local turn.message_id so pathToHead resolves parent_id and head_id across multi-turn conversations", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(offlineResponse());
+    vi.mocked(bff.memory.conversationTree).mockResolvedValueOnce({
+      conversation: {
+        id: "c-1",
+        title: "Multi-turn",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:03:00Z",
+        head_id: "a-2",
+      },
+      messages: [
+        {
+          id: "1",
+          conversation_id: "c-1",
+          message_id: "u-1",
+          parent_id: null,
+          role: "user",
+          content: "First question",
+          created_at: "2026-01-01T00:00:00Z",
+        },
+        {
+          id: "2",
+          conversation_id: "c-1",
+          message_id: "a-1",
+          parent_id: "u-1",
+          role: "assistant",
+          content: "First answer",
+          created_at: "2026-01-01T00:01:00Z",
+        },
+        {
+          id: "3",
+          conversation_id: "c-1",
+          message_id: "u-2",
+          parent_id: "a-1",
+          role: "user",
+          content: "Second question",
+          created_at: "2026-01-01T00:02:00Z",
+        },
+        {
+          id: "4",
+          conversation_id: "c-1",
+          message_id: "a-2",
+          parent_id: "u-2",
+          role: "assistant",
+          content: "Second answer",
+          created_at: "2026-01-01T00:03:00Z",
+        },
+      ],
+      head_id: "a-2",
+    });
+
+    const tree = await fetchConversationTree("c-1");
+
+    expect(tree.messages.map((turn) => turn.id)).toEqual(["u-1", "a-1", "u-2", "a-2"]);
+    expect(pathToHead(tree.messages, tree.head_id).map((turn) => turn.id)).toEqual([
+      "u-1",
+      "a-1",
+      "u-2",
+      "a-2",
+    ]);
+  });
+
+  it("falls back to storage turn.id when a legacy row has no message_id", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(offlineResponse());
+    vi.mocked(bff.memory.conversationTree).mockResolvedValueOnce({
+      conversation: {
+        id: "c-legacy",
+        title: "Legacy",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:01:00Z",
+        head_id: "row-2",
+      },
+      messages: [
+        {
+          id: "row-1",
+          conversation_id: "c-legacy",
+          message_id: null,
+          parent_id: null,
+          role: "user",
+          content: "Legacy question",
+          created_at: "2026-01-01T00:00:00Z",
+        },
+        {
+          id: "row-2",
+          conversation_id: "c-legacy",
+          message_id: null,
+          parent_id: "row-1",
+          role: "assistant",
+          content: "Legacy answer",
+          created_at: "2026-01-01T00:01:00Z",
+        },
+      ],
+      head_id: "row-2",
+    });
+
+    const tree = await fetchConversationTree("c-legacy");
+
+    expect(tree.messages.map((turn) => turn.id)).toEqual(["row-1", "row-2"]);
+    expect(pathToHead(tree.messages, tree.head_id).map((turn) => turn.id)).toEqual([
+      "row-1",
+      "row-2",
+    ]);
   });
 });
 
