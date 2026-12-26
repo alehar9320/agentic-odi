@@ -36,7 +36,19 @@ vi.mock("../../state/StudioContext", () => ({
   useStudio: () => harness.state,
 }));
 
+function resetCaptureState() {
+  harness.state.canvas = {
+    jobs: [{ id: "JOB-1", name: "Ship a service" }],
+    steps: [],
+    outcomes: [],
+  } as unknown;
+  harness.state.addOutcome = vi.fn(async () => undefined);
+  harness.state.createJob = vi.fn(async () => null);
+}
+
 describe("DirectCapture", () => {
+  beforeEach(resetCaptureState);
+
   it("explains what to enter and what each rating means", () => {
     render(<DirectCapture />);
 
@@ -68,6 +80,7 @@ describe("DirectCapture", () => {
 
   it("says the displayed score is a preview, not verified customer evidence", () => {
     render(<DirectCapture />);
+    fireEvent.change(screen.getByLabelText(/^Importance/), { target: { value: "9" } });
 
     expect(screen.getByText(/Opportunity/)).toHaveAccessibleDescription(
       /preview.*not customer evidence.*not independently verified/i,
@@ -235,11 +248,105 @@ describe("DirectCapture", () => {
 });
 
 describe("DirectCapture score preview", () => {
+  beforeEach(resetCaptureState);
   // The capture form is where a score is born, and it showed two decimals while
   // the card it produces shows one — "13.50" here, "13.5" there.
-  it("shows the computed opportunity score to one decimal", () => {
+  it("hides the score preview until a rating is touched", () => {
     const { container } = render(<DirectCapture />);
 
-    expect(container.querySelector(".score-preview b")?.textContent).toBe("13.5");
+    expect(container.querySelector(".score-preview")).toBeNull();
+    expect(container.textContent).toContain(
+      "Score appears when you set importance and satisfaction.",
+    );
+  });
+
+  it("shows the computed opportunity score to one decimal once a rating is touched", () => {
+    const { container } = render(<DirectCapture />);
+    fireEvent.change(screen.getByLabelText(/^Importance/), { target: { value: "9" } });
+
+    expect(container.querySelector(".score-preview b")?.textContent).toBe("14.5");
+  });
+});
+
+describe("DirectCapture empty canvas", () => {
+  beforeEach(resetCaptureState);
+
+  it("renders the Add a job form inline above the outcome form, open, and disables the outcome fields", () => {
+    harness.state.canvas = { jobs: [], steps: [], outcomes: [] } as unknown;
+
+    render(<DirectCapture />);
+
+    // The job form sits above, as a plain open form (not a collapsed details).
+    expect(screen.getByLabelText("Job name")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /add job/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Add the job below first/)).toBeNull();
+    expect(screen.queryByText("No job yet")).toBeInTheDocument();
+
+    // Every outcome field is disabled, and the submit is disabled.
+    expect(screen.getByLabelText(/desired outcome/i)).toBeDisabled();
+    expect(screen.getByLabelText(/^Importance/)).toBeDisabled();
+    expect(screen.getByLabelText(/^Current satisfaction/)).toBeDisabled();
+    expect(screen.getByLabelText("Job")).toBeDisabled();
+    expect(screen.getByRole("button", { name: /record outcome/i })).toBeDisabled();
+  });
+
+  it("explains the blocker with the add-a-job note and points the statement at it", () => {
+    harness.state.canvas = { jobs: [], steps: [], outcomes: [] } as unknown;
+
+    render(<DirectCapture />);
+
+    expect(screen.getByText(/Add a job first/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /record outcome/i })).toHaveAttribute(
+      "aria-describedby",
+      "dc-submit-reason",
+    );
+    expect(screen.getByLabelText(/desired outcome/i)).toHaveAttribute(
+      "aria-describedby",
+      "dc-statement-hint dc-submit-reason",
+    );
+  });
+});
+
+describe("DirectCapture disabled reasons", () => {
+  beforeEach(resetCaptureState);
+
+  it("asks for a statement when a job exists but it is empty", () => {
+    render(<DirectCapture />);
+
+    expect(screen.queryByText(/Add a job first/)).toBeNull();
+    expect(screen.getByText(/Describe the outcome first/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /record outcome/i })).toHaveAttribute(
+      "aria-describedby",
+      "dc-submit-reason",
+    );
+    expect(screen.getByLabelText(/desired outcome/i)).toHaveAttribute(
+      "aria-describedby",
+      "dc-statement-hint",
+    );
+  });
+});
+
+describe("DirectCapture focus after adding the first job", () => {
+  beforeEach(resetCaptureState);
+
+  it("focuses the statement once the first job resolves", async () => {
+    harness.state.canvas = { jobs: [], steps: [], outcomes: [] } as unknown;
+    harness.state.createJob = vi.fn(async (payload: unknown) => {
+      const name = (payload as { name?: string } | null)?.name;
+      harness.state.canvas = {
+        jobs: [{ id: "JOB-NEW", name: name ?? "Job" }],
+        steps: [],
+        outcomes: [],
+      } as unknown;
+      return "JOB-NEW";
+    });
+
+    render(<DirectCapture />);
+    fireEvent.change(screen.getByLabelText("Job name"), { target: { value: "Ship a service" } });
+    fireEvent.click(screen.getByRole("button", { name: /add job/i }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/desired outcome/i)).toHaveFocus();
+    });
   });
 });

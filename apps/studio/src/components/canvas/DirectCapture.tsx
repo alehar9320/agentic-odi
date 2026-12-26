@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { asStudioError } from "../../api/studioApi";
 import { formatOpportunityScore, isUnderserved, opportunityScore } from "../../lib/odi";
@@ -23,8 +23,18 @@ export function DirectCapture() {
   const [satisfaction, setSatisfaction] = useState(3.5);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ error: StudioError; field: FailureField } | null>(null);
+  const [touched, setTouched] = useState(false);
+  const focusStatementAfterJob = useRef(false);
+  const statementRef = useRef<HTMLInputElement>(null);
 
+  const noJobs = jobs.length === 0;
   const activeJobId = jobId ?? jobs[0]?.id ?? "";
+
+  const blockedNote = !activeJobId
+    ? "Add a job first - every outcome is measured for a job."
+    : !statement.trim()
+      ? "Describe the outcome first."
+      : null;
 
   const calcOpp = useMemo(
     () => opportunityScore(importance, satisfaction),
@@ -45,6 +55,7 @@ export function DirectCapture() {
       });
       if (id) {
         setJobId(id);
+        focusStatementAfterJob.current = true;
       }
       setJobName("");
       setJobDescription("");
@@ -89,16 +100,61 @@ export function DirectCapture() {
     }
   }
 
+  useEffect(() => {
+    if (!focusStatementAfterJob.current) {
+      return;
+    }
+    statementRef.current?.focus();
+    focusStatementAfterJob.current = false;
+  }, [jobId]);
+
+  const jobForm = (
+    <form onSubmit={createNewJob} className="form">
+      <div className="field">
+        <label htmlFor="dc-new-job">Job name</label>
+        <input
+          id="dc-new-job"
+          className="input"
+          placeholder="Get a service from commit to production"
+          value={jobName}
+          onChange={(event) => setJobName(event.target.value)}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="dc-new-job-desc">
+          Who is doing it? <span className="field__hint">optional</span>
+        </label>
+        <input
+          id="dc-new-job-desc"
+          className="input"
+          placeholder="Platform engineers shipping services"
+          value={jobDescription}
+          onChange={(event) => setJobDescription(event.target.value)}
+        />
+      </div>
+      <button
+        type="submit"
+        className="button button--ghost"
+        disabled={creatingJob || !jobName.trim()}
+      >
+        {creatingJob ? "Adding…" : "Add job"}
+      </button>
+      {failure?.field === "form" ? <FailurePanel error={failure.error} /> : null}
+    </form>
+  );
+
   return (
     <div className="stack">
+      {noJobs ? jobForm : null}
       <form onSubmit={submit} className="form">
         <div className="field">
           <label htmlFor="dc-job">Job</label>
           <select
             id="dc-job"
             className="select"
-            aria-describedby={jobs.length ? "dc-job-hint" : "dc-job-hint dc-job-first-hint"}
+            aria-describedby="dc-job-hint"
             value={activeJobId}
+            disabled={noJobs}
             onChange={(event) => setJobId(event.target.value)}
           >
             {jobs.length ? (
@@ -115,11 +171,6 @@ export function DirectCapture() {
             The job is what the customer is trying to get done. Every outcome measures how
             well they get it done.
           </p>
-          {!jobs.length && (
-            <p className="field__hint" id="dc-job-first-hint">
-              Add the job below first — an outcome is always a metric for a job.
-            </p>
-          )}
         </div>
 
         <div className="field">
@@ -127,12 +178,16 @@ export function DirectCapture() {
           <input
             id="dc-statement"
             className="input"
+            ref={statementRef}
             placeholder="Minimize the time it takes to…"
             aria-describedby={
               failure?.field === "statement"
                 ? "dc-statement-hint dc-statement-error"
-                : "dc-statement-hint"
+                : !activeJobId
+                  ? "dc-statement-hint dc-submit-reason"
+                  : "dc-statement-hint"
             }
+            disabled={noJobs}
             value={statement}
             onChange={(event) => setStatement(event.target.value)}
           />
@@ -155,7 +210,11 @@ export function DirectCapture() {
             step={0.1}
             value={importance}
             aria-describedby="dc-importance-hint"
-            onChange={(event) => setImportance(Number(event.target.value))}
+            disabled={noJobs}
+            onChange={(event) => {
+              setTouched(true);
+              setImportance(Number(event.target.value));
+            }}
           />
           <p className="field__hint" id="dc-importance-hint">
             How much this outcome matters, from 1 (not at all) to 10 (extremely), in steps of
@@ -175,7 +234,11 @@ export function DirectCapture() {
             aria-describedby={
               failure?.field === "range" ? "dc-satisfaction-hint dc-range-error" : "dc-satisfaction-hint"
             }
-            onChange={(event) => setSatisfaction(Number(event.target.value))}
+            disabled={noJobs}
+            onChange={(event) => {
+              setTouched(true);
+              setSatisfaction(Number(event.target.value));
+            }}
           />
           <p className="field__hint" id="dc-satisfaction-hint">
             How well it is met today, from 1 (not at all) to 10 (completely), in steps of 0.1.
@@ -185,59 +248,40 @@ export function DirectCapture() {
           ) : null}
         </div>
 
-        <p className="score-preview" aria-describedby="dc-score-hint">
-          Opportunity <b>{formatOpportunityScore(calcOpp)}</b>
-          <span>{isUnderserved(calcOpp) ? "underserved" : "appropriately served"}</span>
-        </p>
-        <p className="field__hint" id="dc-score-hint">
-          A preview calculated from the two numbers you chose above — not customer evidence,
-          and not independently verified.
-        </p>
+        {!touched ? (
+          <p className="field__hint">Score appears when you set importance and satisfaction.</p>
+        ) : (
+          <>
+            <p className="score-preview" aria-describedby="dc-score-hint">
+              Opportunity <b>{formatOpportunityScore(calcOpp)}</b>
+              <span>{isUnderserved(calcOpp) ? "underserved" : "appropriately served"}</span>
+            </p>
+            <p className="field__hint" id="dc-score-hint">
+              A preview calculated from the two numbers you set above — not customer evidence,
+              and not independently verified.
+            </p>
+          </>
+        )}
 
+        {blockedNote && !busy ? (
+          <p className="blocked-reason" id="dc-submit-reason">{blockedNote}</p>
+        ) : null}
         <button
           type="submit"
           className="button button--block"
           disabled={busy || !statement.trim() || !activeJobId}
+          aria-describedby={blockedNote && !busy ? "dc-submit-reason" : undefined}
         >
           Record outcome
         </button>
       </form>
 
-      <details className="disclosure" open={!jobs.length}>
-        <summary>Add a job</summary>
-        <form onSubmit={createNewJob} className="form">
-          <div className="field">
-            <label htmlFor="dc-new-job">Job name</label>
-            <input
-              id="dc-new-job"
-              className="input"
-              placeholder="Get a service from commit to production"
-              value={jobName}
-              onChange={(event) => setJobName(event.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="dc-new-job-desc">
-              Who is doing it? <span className="field__hint">optional</span>
-            </label>
-            <input
-              id="dc-new-job-desc"
-              className="input"
-              placeholder="Platform engineers shipping services"
-              value={jobDescription}
-              onChange={(event) => setJobDescription(event.target.value)}
-            />
-          </div>
-          <button
-            type="submit"
-            className="button button--ghost"
-            disabled={creatingJob || !jobName.trim()}
-          >
-            {creatingJob ? "Adding…" : "Add job"}
-          </button>
-          {failure?.field === "form" ? <FailurePanel error={failure.error} /> : null}
-        </form>
-      </details>
+      {!noJobs ? (
+        <details className="disclosure" open={!jobs.length}>
+          <summary>Add a job</summary>
+          {jobForm}
+        </details>
+      ) : null}
     </div>
   );
 }
