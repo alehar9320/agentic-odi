@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import io
 import json
 import os
 import tarfile
+import zlib
 from pathlib import Path
 
+import httpx
 import pytest
 from agentic_odi_cli import update
 
@@ -220,6 +223,10 @@ class _Response:
         self._offset += len(chunk)
         return chunk
 
+    def iter_raw(self, chunk_size: int = 65536):
+        while chunk := self.read(chunk_size):
+            yield chunk
+
     def iter_bytes(self):
         while chunk := self.read(65536):
             yield chunk
@@ -251,6 +258,7 @@ def test_default_fetchers_read_https_responses(monkeypatch, fetcher, expected) -
         seen["url"] = url
         seen["timeout"] = kwargs.get("timeout")
         seen["follow_redirects"] = kwargs.get("follow_redirects")
+        seen["headers"] = kwargs.get("headers")
         return _FakeHttpxStream(_Response(b"body", url=url))
 
     monkeypatch.setattr(update.httpx, "stream", fake_stream)
@@ -260,7 +268,8 @@ def test_default_fetchers_read_https_responses(monkeypatch, fetcher, expected) -
         "method": "GET",
         "url": "https://example.test",
         "timeout": 10,
-        "follow_redirects": True,
+        "follow_redirects": False,
+        "headers": {"Accept-Encoding": "identity"},
     }
 
 
@@ -436,6 +445,166 @@ def test_open_https_refuses_downgraded_final_response_url(monkeypatch) -> None:
     with pytest.raises(update.UpdateError, match="refusing non-HTTPS URL"):
         update._default_fetch("https://example.test/data")
     assert response.closed is True
+
+
+def test_open_https_rejects_https_to_http_to_https_redirect_before_http_request(
+    monkeypatch,
+) -> None:
+    dispatched: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        dispatched.append(str(request.url))
+        if request.url.host == "a.example.test":
+            return httpx.Response(302, headers={"Location": "http://downgrade.example.test/hop"})
+        if request.url.host == "downgrade.example.test":
+            return httpx.Response(302, headers={"Location": "https://final.example.test/ok"})
+        return httpx.Response(200, content=b"ok")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(update.httpx, "stream", client.stream)
+    try:
+        with pytest.raises(update.UpdateError, match="refusing non-HTTPS URL"):
+            update._default_fetch("https://a.example.test/start")
+    finally:
+        client.close()
+
+    assert dispatched == ["https://a.example.test/start"]
+
+
+def test_open_https_follows_all_https_redirects_and_rejects_excess_hops(monkeypatch) -> None:
+    dispatched: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        dispatched.append(str(request.url))
+        if str(request.url) == "https://a.example.test/1":
+            return httpx.Response(302, headers={"Location": "/2"})
+        if str(request.url) == "https://a.example.test/2":
+            return httpx.Response(307, headers={"Location": "https://b.example.test/3"})
+        return httpx.Response(200, stream=httpx.ByteStream(b"ok"))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(update.httpx, "stream", client.stream)
+    try:
+        assert update._default_fetch("https://a.example.test/1") == "ok"
+    finally:
+        client.close()
+
+    assert dispatched == [
+        "https://a.example.test/1",
+        "https://a.example.test/2",
+        "https://b.example.test/3",
+    ]
+
+    monkeypatch.setattr(update, "_MAX_REDIRECTS", 1)
+    loop_client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(302, headers={"Location": "https://a.example.test/next"})
+        )
+    )
+    monkeypatch.setattr(update.httpx, "stream", loop_client.stream)
+    try:
+        with pytest.raises(update.UpdateError, match="too many redirects"):
+            update._default_fetch("https://a.example.test/start")
+    finally:
+        loop_client.close()
+
+
+def test_open_https_sends_identity_encoding_and_bounds_gzip_bomb_chunks(monkeypatch) -> None:
+    bomb = gzip.compress(b"A" * 512_000)
+    seen_accept_encoding: list[str | None] = []
+    chunk_sizes: list[int] = []
+
+    class _TrackingStream(httpx.SyncByteStream):
+        def __init__(self, data: bytes) -> None:
+            self._data = data
+
+        def __iter__(self):
+            for offset in range(0, len(self._data), 256):
+                yield self._data[offset : offset + 256]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_accept_encoding.append(request.headers.get("accept-encoding"))
+        return httpx.Response(
+            200,
+            stream=_TrackingStream(bomb),
+            headers={"Content-Encoding": "gzip", "Content-Length": str(len(bomb))},
+        )
+
+    monkeypatch.setattr(update, "MAX_TEXT_BYTES", 1024)
+    monkeypatch.setattr(update, "_CHUNK_SIZE", 512)
+    orig_iter = update._iter_bounded_zlib
+
+    def _spy_iter(*args, **kwargs):
+        for chunk in orig_iter(*args, **kwargs):
+            chunk_sizes.append(len(chunk))
+            yield chunk
+
+    monkeypatch.setattr(update, "_iter_bounded_zlib", _spy_iter)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(update.httpx, "stream", client.stream)
+    try:
+        with pytest.raises(update.UpdateError, match="exceeds 1024 bytes"):
+            update._default_fetch("https://example.test/bomb")
+    finally:
+        client.close()
+
+    assert seen_accept_encoding == ["identity"]
+    assert chunk_sizes
+    assert all(size <= 512 for size in chunk_sizes)
+    assert sum(chunk_sizes) <= 2048
+
+
+def _raw_deflate(data: bytes) -> bytes:
+    compressor = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    return compressor.compress(data) + compressor.flush()
+
+
+@pytest.mark.parametrize(
+    ("encoding", "payload", "expected"),
+    [
+        ("gzip", gzip.compress(b"hello-gzip"), b"hello-gzip"),
+        ("deflate", zlib.compress(b"hello-deflate"), b"hello-deflate"),
+        ("deflate", _raw_deflate(b"hello-raw"), b"hello-raw"),
+    ],
+    ids=["gzip", "zlib-deflate", "raw-deflate"],
+)
+def test_open_https_decodes_bounded_compressed_responses(
+    monkeypatch, encoding: str, payload: bytes, expected: bytes
+) -> None:
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _r: httpx.Response(
+                200,
+                stream=httpx.ByteStream(payload),
+                headers={"Content-Encoding": encoding},
+            )
+        )
+    )
+    monkeypatch.setattr(update.httpx, "stream", client.stream)
+    try:
+        assert update._default_fetch_bytes("https://example.test/item") == expected
+    finally:
+        client.close()
+
+
+def test_open_https_rejects_unsupported_content_encoding(monkeypatch) -> None:
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _r: httpx.Response(
+                200,
+                stream=httpx.ByteStream(b"br-bytes"),
+                headers={"Content-Encoding": "br"},
+            )
+        )
+    )
+    monkeypatch.setattr(update.httpx, "stream", client.stream)
+    try:
+        with pytest.raises(update.UpdateError, match="unsupported Content-Encoding"):
+            update._default_fetch("https://example.test/br")
+    finally:
+        client.close()
 
 
 def test_download_refuses_an_oversized_archive_stream(tmp_path: Path, monkeypatch) -> None:
