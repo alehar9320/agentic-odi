@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { BREAKPOINTS, SHELL_MOBILE_QUERY } from "../lib/breakpoints";
 import themeCss from "./theme.css?raw";
+import mainstageCss from "./mainstage.css?raw";
+import guidedTourCss from "../onboarding/guidedTour/guidedTour.css?raw";
 
 /**
  * Colour and token guards for the theme.
@@ -17,6 +19,13 @@ function readBlock(selector: string): string {
   expect(start, `missing ${selector} block`).toBeGreaterThanOrEqual(0);
   const open = themeCss.indexOf("{", start);
   return themeCss.slice(open + 1, themeCss.indexOf("}", open));
+}
+
+function readBlockIn(css: string, selector: string): string {
+  const start = css.indexOf(selector);
+  expect(start, `missing ${selector} block`).toBeGreaterThanOrEqual(0);
+  const open = css.indexOf("{", start);
+  return css.slice(open + 1, css.indexOf("}", open));
 }
 
 function colorTokens(body: string): Record<string, string> {
@@ -204,24 +213,73 @@ describe("touch reveal and target size", () => {
 });
 
 describe("functional type floor", () => {
+  const FLOOR_VALUES = ["var(--text-sm)", "var(--text-base)"];
+
   const FUNCTIONAL_TYPE = [
-    ".bar__health {",
-    ".composer__hint {",
-    ".composer__model-caret {",
-    ".composer__model-select {",
-    ".attach__meta {",
-    ".attach__remove {",
-    ".message__time {",
-    ".quiet-action {",
+    { css: themeCss, selector: ".bar__health {" },
+    { css: themeCss, selector: ".composer__hint {" },
+    { css: themeCss, selector: ".composer__model-caret {" },
+    { css: themeCss, selector: ".attach__meta {" },
+    { css: themeCss, selector: ".attach__remove {" },
+    { css: themeCss, selector: ".message__time {" },
+    { css: themeCss, selector: ".quiet-action {" },
+    { css: themeCss, selector: ".model-picker__label {" },
+    { css: themeCss, selector: ".model-picker__value {" },
+    { css: themeCss, selector: ".palette__description {" },
+    { css: themeCss, selector: ".message__tag {" },
+    { css: themeCss, selector: "button.message__tag {" },
+    { css: mainstageCss, selector: ".message__byline {" },
+    {
+      css: guidedTourCss,
+      selector: ".studio-tour-popover .driver-popover-prev-btn,",
+    },
+    { css: guidedTourCss, selector: ".studio-tour-popover .driver-popover-next-btn {" },
   ];
 
   it("keeps every functional label on the smallest readable step", () => {
-    for (const selector of FUNCTIONAL_TYPE) {
-      const declared = readBlock(selector).match(/font-size:\s*([^;]+);/)?.[1]?.trim();
+    for (const { css, selector } of FUNCTIONAL_TYPE) {
+      const declared = readBlockIn(css, selector)
+        .match(/font-size:\s*([^;]+);/)?.[1]?.trim();
       expect(declared, `${selector} has no font-size`).toBeTruthy();
-      expect(["var(--text-sm)", "var(--text-base)"], `${selector} is below the floor`).toContain(
-        declared,
+      expect(
+        FLOOR_VALUES,
+        `${selector} is below the floor`,
+      ).toContain(declared);
+    }
+  });
+
+  const CSS_ONLY_CLASSES = new Set([
+    "driver-popover-prev-btn",
+    "driver-popover-next-btn",
+    "composer__model-caret",
+    "attach__meta",
+    "attach__remove",
+  ]);
+
+  it("guards only selectors that exist in non-test source", () => {
+    const tsxSources = Object.fromEntries(
+      Object.entries(
+        import.meta.glob("../**/*.{ts,tsx}", {
+          query: "?raw",
+          import: "default",
+          eager: true,
+        }),
+      ).filter(([key]) => !key.includes(".test.") && !key.includes(".d.ts")),
+    );
+    const source = Object.values(tsxSources).join("\n");
+
+    for (const { selector } of FUNCTIONAL_TYPE) {
+      const classTokens = Array.from(
+        selector.matchAll(/\.([a-z0-9_-]+)/g),
+        (match) => match[1],
       );
+      const lastClass = classTokens[classTokens.length - 1];
+      const exempt =
+        CSS_ONLY_CLASSES.has(lastClass) || lastClass === "studio-tour-popover";
+      expect(
+        source.includes(lastClass) || exempt,
+        `${selector}: class "${lastClass}" has no non-test TS/TSX use`,
+      ).toBeTruthy();
     }
   });
 });

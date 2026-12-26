@@ -1486,7 +1486,7 @@ a {
 
 .palette__description {
   color: var(--faint);
-  font-size: 0.72rem;
+  font-size: var(--text-sm);
   line-height: 1.4;
 }
 
@@ -4040,7 +4040,7 @@ input[type="range"] {
   border: 1px solid rgba(245, 158, 11, 0.3);
   border-radius: 999px;
   color: #f0b45a;
-  font-size: 0.62rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -4053,7 +4053,7 @@ button.message__tag {
   background: none;
   cursor: pointer;
   font-weight: 550;
-  font-size: 0.66rem;
+  font-size: var(--text-sm);
   letter-spacing: 0.01em;
   text-transform: none;
 }
@@ -7629,13 +7629,14 @@ details[open] summary {
 
 .model-picker__label {
   color: var(--faint);
-  font-size: 0.58rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .model-picker__value {
+  font-size: var(--text-sm);
   max-width: 170px;
   overflow: hidden;
   text-overflow: ellipsis;
