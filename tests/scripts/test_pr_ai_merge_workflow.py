@@ -110,15 +110,16 @@ def test_the_development_guide_documents_the_label():
     assert "AI merge" in guide
 
 
-def test_the_checkout_pins_the_base_ref_not_the_pull_request_head():
-    """The labeler reads only repo scripts, so it must not check out the head.
+def test_the_checkout_pins_main_not_the_pull_request_head():
+    """The labeler reads only repo scripts, so it must check out ``main``.
 
     The default ref for a ``pull_request`` event is the merge commit. When a
     branch carries a stray gitlink (mode 160000, no ``.gitmodules`` url),
     ``actions/checkout`` runs ``git submodule foreach`` while it strips its auth
     header and git exits 128, so the step fails before any command runs. Pinning
-    the base ref both avoids that and keeps the write token off pull request
-    code.
+    ``main`` both avoids that and keeps the write token off pull request code;
+    it also guarantees ``scripts/pr_ai_merge.py`` is present, since stacked PRs
+    may target an older base branch that does not yet carry the script.
     """
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     checkouts = [
@@ -128,4 +129,4 @@ def test_the_checkout_pins_the_base_ref_not_the_pull_request_head():
     ]
     assert checkouts, "the labeler runs scripts/pr_ai_merge.py and needs a tree"
     for step in checkouts:
-        assert step["with"]["ref"] == "${{ github.event.pull_request.base.ref || github.ref }}"
+        assert step["with"]["ref"] == "main"

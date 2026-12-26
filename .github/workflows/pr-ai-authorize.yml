@@ -93,14 +93,15 @@ jobs:
       # The gate below runs scripts/pr_ai_authorize.py, so the job has to have
       # the repository on disk. Without this checkout that step died with exit
       # code 2 and every pull request in the repository showed a red label job.
-      # Pin the base ref for the same reason as the other labelers: the default
-      # pull_request ref is the merge commit, and actions/checkout runs
-      # `git submodule foreach` while stripping its auth header, which exits 128
-      # on a branch carrying a stray gitlink.
+      # Check out `main` (not the base ref): stacked pull requests may target an
+      # older feature branch that does not yet carry this script, while `main`
+      # always does. `main` is a regular branch, not the merge commit, so it
+      # avoids the `git submodule foreach` / auth-header failure (exit 128)
+      # that the default pull_request merge-commit ref triggers.
       - uses: actions/checkout@v7
         if: ${{ ! github.event.pull_request.head.repo.fork }}
         with:
-          ref: ${{ github.event.pull_request.base.ref || github.ref }}
+          ref: main
 
       - name: Process each pull request
         if: ${{ ! github.event.pull_request.head.repo.fork }}

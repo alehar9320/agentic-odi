@@ -57,11 +57,14 @@ jobs:
       # merge commit, and actions/checkout runs `git submodule foreach` while it
       # strips its auth header -- that exits 128 on a branch carrying a stray
       # gitlink, failing the step before any of this job's commands run.
+      # Check out `main` (not the base ref): stacked pull requests may target an
+      # older feature branch that does not yet carry this script, while `main`
+      # always does.
       - name: Checkout base branch
         if: ${{ ! github.event.pull_request.head.repo.fork }}
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.base.ref || github.ref }}
+          ref: main
           persist-credentials: false
 
       # The label did not exist, so --add-label failed with

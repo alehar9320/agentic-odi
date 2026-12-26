@@ -393,13 +393,16 @@ def test_managed_cli_prints_only_ai_merge_authorized():
     assert result.stdout.strip() == LABEL
 
 
-def test_the_checkout_pins_the_base_ref_not_the_pull_request_head():
-    """The gate reads only repo scripts, so it must not check out the head.
+def test_the_checkout_pins_main_not_the_pull_request_head():
+    """The gate reads only repo scripts, so it must check out ``main``.
 
     The default ref for a ``pull_request`` event is the merge commit. When a
     branch carries a stray gitlink (mode 160000, no ``.gitmodules`` url),
     ``actions/checkout`` runs ``git submodule foreach`` while it strips its auth
-    header and git exits 128, failing the step before any command runs.
+    header and git exits 128, failing the step before any command runs. The
+    script this job runs (``scripts/pr_ai_authorize.py``) lives on ``main`` but
+    may not yet be on a stacked PR's base branch, so pinning ``main`` both
+    avoids the merge-commit failure and guarantees the script is present.
     """
     workflow = yaml.safe_load((WORKFLOWS / "pr-ai-authorize.yml").read_text(encoding="utf-8"))
     checkouts = [
@@ -409,7 +412,7 @@ def test_the_checkout_pins_the_base_ref_not_the_pull_request_head():
     ]
     assert checkouts, "the labeler runs scripts/pr_ai_authorize.py and needs a tree"
     for step in checkouts:
-        assert step["with"]["ref"] == "${{ github.event.pull_request.base.ref || github.ref }}"
+        assert step["with"]["ref"] == "main"
 
 
 def test_red_main_circuit_breaker_blocks_green_pr() -> None:
