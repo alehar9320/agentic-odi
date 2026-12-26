@@ -175,3 +175,70 @@ def test_tauri_csp_allows_the_users_own_loopback_model_on_any_port() -> None:
     connect_src = next(d for d in csp.split(";") if d.strip().startswith("connect-src"))
     assert "http://localhost:*" in connect_src
     assert "http://127.0.0.1:*" in connect_src
+
+
+# GitHub retires GitHub-hosted runner images, and a workflow that names a retired
+# one is not failed — the job is cancelled about a second after it starts. A
+# cancelled matrix leg leaves its archive off the release, and because
+# `checksums` needs `build`, it silently skips `checksums.txt` too. `macos-14`
+# was retired, which is why v0.16.0 shipped without `odi_*_macos_arm64.tar.gz`,
+# without `checksums.txt`, and without the Universal `.dmg` (tauri-release.yml
+# pinned the same image for its arm64 build and its sidecar proof).
+RELEASE_WORKFLOWS = (RELEASE, TAURI)
+SUPPORTED_RUNNERS = {
+    "ubuntu-latest",
+    "ubuntu-22.04",
+    "ubuntu-24.04",
+    "ubuntu-24.04-arm",
+    "macos-15",
+    "macos-15-intel",
+    "windows-latest",
+}
+RETIRED_RUNNERS = {"macos-13", "macos-14"}
+
+RUNNER_PATTERNS = (
+    re.compile(r"^\s*runs-on:\s*(\S+)\s*$", re.MULTILINE),
+    re.compile(r"^\s*runner:\s*(\S+)\s*$", re.MULTILINE),
+    re.compile(r"^\s*-?\s*platform:\s*(\S+)\s*$", re.MULTILINE),
+)
+
+
+def _runner_labels(path: Path) -> set[str]:
+    """Literal runner labels a workflow names, ignoring `${{ }}` expressions."""
+    text = path.read_text(encoding="utf-8")
+    labels: set[str] = set()
+    for pattern in RUNNER_PATTERNS:
+        labels.update(label for label in pattern.findall(text) if "${{" not in label)
+    return labels
+
+
+@pytest.mark.parametrize("path", RELEASE_WORKFLOWS, ids=["release", "tauri-release"])
+def test_no_release_job_targets_a_retired_runner_image(path: Path) -> None:
+    retired = _runner_labels(path) & RETIRED_RUNNERS
+    assert not retired, (
+        f"{path.name} targets retired GitHub-hosted runner(s) {sorted(retired)}. "
+        "GitHub cancels those jobs immediately, so the asset they build never "
+        "reaches the release and `checksums` skips `checksums.txt`. Use the "
+        "current image (e.g. `macos-15` for arm64, `macos-15-intel` for x86_64)."
+    )
+
+
+@pytest.mark.parametrize("path", RELEASE_WORKFLOWS, ids=["release", "tauri-release"])
+def test_every_release_runner_label_is_supported(path: Path) -> None:
+    unknown = _runner_labels(path) - SUPPORTED_RUNNERS
+    assert not unknown, (
+        f"{path.name} names runner label(s) {sorted(unknown)} that are not in "
+        "SUPPORTED_RUNNERS. Confirm GitHub still hosts the image, then add it here."
+    )
+
+
+def test_the_cli_matrix_builds_macos_arm64_on_a_supported_runner() -> None:
+    """The arm64 leg is the one that silently disappeared from the release."""
+    matrix = RELEASE.read_text(encoding="utf-8").split("\n        include:\n", 1)[1]
+    legs = [
+        dict(re.findall(r"(os|runner|target):\s*(\S+)", block))
+        for block in matrix.split("\n          - ")[1:]
+    ]
+    arm64 = [leg for leg in legs if leg.get("target") == "macos_arm64"]
+    assert arm64, "release.yml must build a macos_arm64 CLI archive"
+    assert arm64[0]["runner"] in SUPPORTED_RUNNERS - RETIRED_RUNNERS

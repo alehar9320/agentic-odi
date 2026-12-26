@@ -48,6 +48,10 @@ const REASONS: Record<CapabilityId, BlockedReason> = {
     sentence: "Local-service models are an optional add-on. Connect the local service to use them.",
     action: { label: "Start the local service", kind: "start-sidecar" },
   },
+  "chat-resume": {
+    sentence: "Resuming a dropped reply is an optional local-service feature. Connect the local service to resume replies.",
+    action: { label: "Start the local service", kind: "start-sidecar" },
+  },
   "sidecar-connectors": {
     sentence: "Connectors are an optional local-service add-on. Connect the local service to add external data sources.",
     action: { label: "Start the local service", kind: "start-sidecar" },

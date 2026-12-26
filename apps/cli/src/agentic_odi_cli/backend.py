@@ -27,6 +27,7 @@ import typer
 
 if TYPE_CHECKING:
     from agentic_odi_core import ODIService
+    from fastmcp.client.transports import SSETransport, StreamableHttpTransport
 
 # Kept as literals so importing the CLI does not pull in the core package
 # (``agentic-odi --version`` must stay lightweight). ``tests/contract`` asserts
@@ -2224,9 +2225,25 @@ class MCPBackend(Backend):
         return _parse_remote(tool_name, text)
 
 
+def _mcp_transport(url: str) -> StreamableHttpTransport | SSETransport:
+    """The HTTP transport every CLI MCP client uses.
+
+    Preserves FastMCP's URL-based transport selection (``SSETransport`` for
+    ``/sse`` endpoints, ``StreamableHttpTransport`` otherwise) and attaches
+    the per-install bearer token only for loopback origins (#704), through
+    the same core helper the sidecar's MCP client uses.
+    """
+    from agentic_odi_core.sidecar_token import sidecar_auth_headers
+    from fastmcp.client.transports import SSETransport, StreamableHttpTransport, infer_transport
+
+    headers = sidecar_auth_headers(url)
+    if isinstance(infer_transport(url), SSETransport):
+        return SSETransport(url=url, headers=headers)
+    return StreamableHttpTransport(url=url, headers=headers)
+
+
 def _call_mcp(tool: str, args: dict[str, Any], mcp_url: str, timeout: float) -> str:
     from fastmcp import Client
-    from fastmcp.client.transports import StreamableHttpTransport
 
     from agentic_odi_cli import flags
 
@@ -2234,12 +2251,7 @@ def _call_mcp(tool: str, args: dict[str, Any], mcp_url: str, timeout: float) -> 
         typer.echo(f"[debug] MCP call: {tool} args={args}", err=True)
 
     async def _run() -> str:
-        # The MCP HTTP endpoint gates on the per-install sidecar token
-        # (#704); it is only sent to loopback origins, never off-machine.
-        from agentic_odi_core.sidecar_token import sidecar_auth_headers
-
-        transport = StreamableHttpTransport(mcp_url, headers=sidecar_auth_headers(mcp_url))
-        async with Client(transport, timeout=timeout, init_timeout=timeout) as client:
+        async with Client(_mcp_transport(mcp_url), timeout=timeout, init_timeout=timeout) as client:
             result = await client.call_tool(tool, args)
             return result.content[0].text  # type: ignore[index]
 

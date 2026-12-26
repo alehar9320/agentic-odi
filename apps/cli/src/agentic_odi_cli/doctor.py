@@ -32,6 +32,7 @@ import typer
 from agentic_odi_connectors.paths import config_path as connectors_config_path
 from agentic_odi_core.paths import default_odi_db_path
 from agentic_odi_core.settings import api_key, present_variable_names
+from agentic_odi_core.sidecar_token import sidecar_auth_headers
 
 from agentic_odi_cli import paths, version
 
@@ -252,28 +253,100 @@ def _tcp(host: str, port: int, timeout: float) -> tuple[bool, str]:
         return False, f"{type(exc).__name__}: {exc}"
 
 
-def _get(url: str, timeout: float) -> tuple[bool, Any]:
+def _studio_token(url: str) -> str | None:
+    """The bearer token doctor sends to ``url``, or ``None`` when unavailable.
+
+    Reuses the shared sidecar-token helper: load-only, loopback-only, and an
+    unreadable or non-UTF-8 token file is treated as absent so doctor can still
+    report its checks. Only ``/api`` routes require auth; ``/health`` stays
+    unauthenticated so probing an unknown listener on port 8100 never sends
+    the token before Studio's identity is checked.
+    """
     try:
-        response = httpx.get(url, timeout=timeout)
-    except httpx.HTTPError as exc:
-        return False, f"{type(exc).__name__}: {exc}"
+        path = urllib.parse.urlsplit(url).path
+    except ValueError:
+        return None
+    if not (path == "/api" or path.startswith("/api/")):
+        return None
+    auth = (sidecar_auth_headers(url, repair_permissions=False) or {}).get("Authorization", "")
+    return auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else None
+
+
+def _studio_headers(token: str | None) -> dict[str, str]:
+    """The bearer header for ``token``, or ``{}`` when there is none."""
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def _scrub(text: str, token: str | None) -> str:
+    """Replace the token wherever it reached text, so doctor never echoes it.
+
+    A gated sidecar quotes the request in some error bodies; the bearer value
+    must not travel from there into a check summary or a remedy.
+    """
+    return text.replace(token, "***") if token else text
+
+
+def _unwrap(response: httpx.Response, token: str | None = None) -> tuple[bool, Any]:
+    """Success payload, or a failure naming the HTTP status.
+
+    A gated sidecar answers 401 with a JSON error body; returning that payload
+    as the check result hid the HTTP status and made failures look like data,
+    so the status is surfaced before any parsing.
+    """
+    if response.status_code >= 300:
+        detail = ""
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = None
+        if isinstance(payload, dict):
+            error = payload.get("error")
+            if isinstance(error, dict) and error.get("message"):
+                detail = str(error["message"])
+            elif payload.get("message"):
+                detail = str(payload["message"])
+        if detail:
+            detail = _scrub(detail, token)
+        else:
+            # Scrub the whole body before the 200-character cap: truncating
+            # first can leave a token prefix that exact matching no longer sees.
+            detail = _scrub((response.text or "").strip(), token)[:200]
+        suffix = f": {detail}" if detail else ""
+        return False, f"HTTP {response.status_code}{suffix}"
     try:
-        payload: Any = response.json()
+        payload = response.json()
     except ValueError:
         payload = response.text
-    return response.status_code < 400, payload
+    return 200 <= response.status_code < 300, payload
+
+
+def _get(url: str, timeout: float) -> tuple[bool, Any]:
+    token = _studio_token(url)
+    try:
+        response = httpx.get(
+            url,
+            headers=_studio_headers(token),
+            timeout=timeout,
+            follow_redirects=False,
+        )
+    except httpx.HTTPError as exc:
+        return False, _scrub(f"{type(exc).__name__}: {exc}", token)
+    return _unwrap(response, token)
 
 
 def _post(url: str, body: dict[str, Any], timeout: float) -> tuple[bool, Any]:
+    token = _studio_token(url)
     try:
-        response = httpx.post(url, json=body, timeout=timeout)
+        response = httpx.post(
+            url,
+            json=body,
+            headers=_studio_headers(token),
+            timeout=timeout,
+            follow_redirects=False,
+        )
     except httpx.HTTPError as exc:
-        return False, f"{type(exc).__name__}: {exc}"
-    try:
-        payload: Any = response.json()
-    except ValueError:
-        payload = response.text
-    return response.status_code < 400, payload
+        return False, _scrub(f"{type(exc).__name__}: {exc}", token)
+    return _unwrap(response, token)
 
 
 def _url_port(url: str) -> int | None:
