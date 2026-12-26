@@ -10,13 +10,18 @@ make asset attachment independent of who created the tag.
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
 import sys
+import textwrap
 import zipfile
 from pathlib import Path
 
 import pytest
+
+import scripts.docs_index as docs_index
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
@@ -25,6 +30,10 @@ BUILD_BINARY = ROOT / "scripts" / "build_binary.sh"
 
 RELEASE_PLEASE_WORKFLOW = '"release-please"'
 RESOLVED_TAG = "${{ needs.resolve.outputs.tag }}"
+
+RELEASE_PLEASE = ROOT / ".github" / "workflows" / "release-please.yml"
+REGENERATE_STEP = "Regenerate the versioned docs on the release PR"
+REGENERATE_COMMIT = "chore: regenerate the versioned docs for this release"
 
 
 def _normalized(path: Path) -> str:
@@ -116,6 +125,272 @@ def test_release_build_step_explicitly_uses_bash() -> None:
     build_job = text.split("\n  build:\n", 1)[1].split("\n  checksums:\n", 1)[0]
     build_step = build_job.split("- name: Build\n", 1)[1].split("- name: Write checksums\n", 1)[0]
     assert "shell: bash" in build_step
+
+
+# --- release-please keeps the generated docs in step with the version ---
+
+
+def _step_script(name: str) -> str:
+    """The dedented ``run:`` body of the step called `name` in release-please.yml."""
+    text = RELEASE_PLEASE.read_text(encoding="utf-8")
+    marker = f"      - name: {name}\n"
+    assert marker in text, f"no step named {name!r}"
+    body = text.split(marker, 1)[1].split("        run: |\n", 1)[1]
+    kept: list[str] = []
+    for line in body.splitlines(keepends=True):
+        if line.strip() and not line.startswith("          "):
+            break
+        kept.append(line)
+    return textwrap.dedent("".join(kept))
+
+
+RESOLVE_STEP = "Resolve the open release PR"
+AUTO_MERGE_STEP = "Arm auto-merge on the release PR"
+
+
+def test_the_release_pr_regenerates_the_generated_docs() -> None:
+    """A release PR must repair its own stale README block, even on reruns.
+
+    Bumping ``.release-please-manifest.json`` restyles the README's
+    cli-downloads badges, so the ``docs`` job and the docs-index tests fail on
+    every release PR until the generator runs there. Reruns after transient
+    failures can return ``prs_created=false``, so checkout, regeneration, and
+    auto-merge must gate on the resolved open PR rather than ``prs_created``.
+    """
+    text = _normalized(RELEASE_PLEASE)
+    assert "scripts/docs_index.py --write" in text, "must run the generator"
+    assert "steps.resolve-pr.outputs.branch != ''" in text, (
+        "must gate checkout/regeneration on the resolved open release PR branch"
+    )
+    assert "steps.resolve-pr.outputs.number != ''" in text, (
+        "must gate auto-merge on the resolved open release PR number"
+    )
+    assert "ref: ${{ steps.resolve-pr.outputs.branch }}" in text, (
+        "must check out the resolved release PR branch"
+    )
+    assert "steps.release.outputs.prs_created == 'true'" not in text, (
+        "must not skip reruns when release-please reports prs_created=false"
+    )
+    assert "steps.app-token.outputs.token" in text, "must push with the token that re-triggers CI"
+    assert "git push" in text, "the regenerated block has to reach the PR"
+
+
+def _fake_gh(tmp_path: Path, response: str = "") -> tuple[Path, Path]:
+    """Install a fake `gh` binary that logs calls and prints `response` for `pr list`."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    log_path = tmp_path / "gh_calls.log"
+    response_path = tmp_path / "gh_response.txt"
+    response_path.write_text(response, encoding="utf-8")
+    gh_path = bin_dir / "gh"
+    gh_path.write_text(
+        textwrap.dedent(
+            f"""\
+            #!/usr/bin/env bash
+            set -euo pipefail
+            printf '%s\\n' "$*" >> {str(log_path)!r}
+            if [ "${{1:-}}" = "pr" ] && [ "${{2:-}}" = "list" ]; then
+              cat {str(response_path)!r}
+            elif [ "${{1:-}}" = "pr" ] && [ "${{2:-}}" = "view" ]; then
+              printf 'OPEN\\n'
+            fi
+            """
+        ),
+        encoding="utf-8",
+    )
+    gh_path.chmod(0o755)
+    return bin_dir, log_path
+
+
+def _run_resolve_pr(
+    tmp_path: Path,
+    *,
+    release_pr: str = "",
+    release_prs: str = "",
+    gh_response: str = "",
+) -> tuple[dict[str, str], str]:
+    bin_dir, log_path = _fake_gh(tmp_path, response=gh_response)
+    output_file = tmp_path / "github_output.txt"
+    output_file.write_text("", encoding="utf-8")
+    env = dict(
+        os.environ,
+        PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        GITHUB_OUTPUT=str(output_file),
+        GITHUB_REPOSITORY="alehar9320/agentic-odi",
+        RELEASE_PR=release_pr,
+        RELEASE_PRS=release_prs,
+    )
+    subprocess.run(
+        ["bash", "-c", _step_script(RESOLVE_STEP)],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+    outputs = dict(
+        line.split("=", 1)
+        for line in output_file.read_text(encoding="utf-8").splitlines()
+        if "=" in line
+    )
+    calls = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+    return outputs, calls
+
+
+def test_resolve_pr_uses_release_please_output_without_querying_github(tmp_path: Path) -> None:
+    outputs, calls = _run_resolve_pr(
+        tmp_path,
+        release_pr='{"number": 1622, "headBranchName": "release-please--branches--main"}',
+    )
+    assert outputs == {"number": "1622", "branch": "release-please--branches--main"}
+    assert calls == ""
+
+    outputs_prs, calls_prs = _run_resolve_pr(
+        tmp_path,
+        release_pr="",
+        release_prs='[{"number": 1622, "headBranchName": "release-please--branches--main"}]',
+    )
+    assert outputs_prs == {"number": "1622", "branch": "release-please--branches--main"}
+    assert calls_prs == ""
+
+
+def test_resolve_pr_falls_back_to_open_pr_query_when_prs_created_is_false(tmp_path: Path) -> None:
+    outputs, calls = _run_resolve_pr(
+        tmp_path,
+        release_pr="",
+        release_prs="[]",
+        gh_response='{"number":1622,"headRefName":"release-please--branches--main"}\n',
+    )
+    assert outputs == {"number": "1622", "branch": "release-please--branches--main"}
+    assert "pr list" in calls
+    assert "--state open" in calls
+    assert "--head release-please--branches--main" in calls
+
+
+def test_resolve_pr_outputs_empty_when_no_open_release_pr_exists(tmp_path: Path) -> None:
+    outputs, calls = _run_resolve_pr(tmp_path, release_pr="", release_prs="", gh_response="")
+    assert outputs == {"number": "", "branch": ""}
+    assert "pr list" in calls
+
+
+def test_auto_merge_step_arms_resolved_pr_on_rerun_without_prs_output(tmp_path: Path) -> None:
+    for prs_value in ("", "[]"):
+        bin_dir, log_path = _fake_gh(tmp_path)
+        log_path.unlink(missing_ok=True)
+        env = dict(
+            os.environ,
+            PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            GITHUB_REPOSITORY="alehar9320/agentic-odi",
+            PRS=prs_value,
+            PR_NUMBER="1622",
+        )
+        subprocess.run(
+            ["bash", "-c", _step_script(AUTO_MERGE_STEP)],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+        calls = log_path.read_text(encoding="utf-8")
+        assert "pr view 1622 --repo alehar9320/agentic-odi --json state --jq .state" in calls
+        assert "pr merge --auto --squash 1622 --repo alehar9320/agentic-odi" in calls
+
+
+def _release_repo(tmp_path: Path) -> tuple[Path, Path]:
+    """A throwaway git repo with a bare origin, already released at 1.0.0."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy2(ROOT / "scripts" / "docs_index.py", repo / "scripts" / "docs_index.py")
+    (repo / "README.md").write_text(
+        f"{docs_index.BEGIN.format(name='packages')}\n"
+        "| Path | Distribution | Description |\n|---|---|---|\n"
+        f"{docs_index.END.format(name='packages')}\n"
+        f"{docs_index.BEGIN.format(name='cli-downloads')}\nplaceholder\n"
+        f"{docs_index.END.format(name='cli-downloads')}\n",
+        encoding="utf-8",
+    )
+    (repo / ".release-please-manifest.json").write_text('{ ".": "1.0.0" }\n', encoding="utf-8")
+    docs_index.write(repo)
+
+    origin = tmp_path / "origin.git"
+    for args in (
+        ["init", "--bare", "-b", "main", str(origin)],
+        ["init", "-b", "release-please--branches--main"],
+        ["config", "user.name", "release-please"],
+        ["config", "user.email", "release-please@example.com"],
+        ["add", "-A"],
+        ["commit", "-m", "chore(main): release 1.0.0"],
+        ["remote", "add", "origin", str(origin)],
+        ["push", "-u", "origin", "HEAD"],
+    ):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    return repo, origin
+
+
+def _run_regenerating_step(repo: Path) -> None:
+    env = dict(os.environ, PATH=f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}")
+    subprocess.run(
+        ["bash", "-c", _step_script(REGENERATE_STEP)],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+
+
+def test_the_regenerating_step_commits_the_release_version_and_pushes_it(
+    tmp_path: Path,
+) -> None:
+    """Run the workflow's own script against a bumped release branch.
+
+    release-please edits the manifest and nothing else, so the branch it hands
+    over is stale by construction. The step must leave the branch clean (so
+    ``docs_index.py --check`` and the docs-index tests pass), on the release
+    version, and pushed, all without a human.
+    """
+    repo, origin = _release_repo(tmp_path)
+    (repo / ".release-please-manifest.json").write_text('{ ".": "1.1.0" }\n', encoding="utf-8")
+    subprocess.run(
+        ["git", "commit", "-am", "chore(main): release 1.1.0"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    assert docs_index.check(repo) != [], "the bumped branch must start stale"
+    assert "odi_1.0.0_linux_x86_64" in (repo / "README.md").read_text(encoding="utf-8")
+
+    _run_regenerating_step(repo)
+
+    assert docs_index.check(repo) == []
+    readme = (repo / "README.md").read_text(encoding="utf-8")
+    assert "odi_1.1.0_linux_x86_64.tar.gz" in readme
+    assert "odi_1.0.0_" not in readme
+    head = subprocess.run(
+        ["git", "log", "-1", "--pretty=%s"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    assert head == REGENERATE_COMMIT
+    pushed = subprocess.run(
+        ["git", "log", "-1", "--pretty=%s", "release-please--branches--main"],
+        cwd=origin,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert pushed == REGENERATE_COMMIT, "the fix has to reach the PR branch"
+
+
+def test_the_regenerating_step_is_a_no_op_when_the_branch_is_current(tmp_path: Path) -> None:
+    """A second run must not add an empty commit to the release PR."""
+    repo, _ = _release_repo(tmp_path)
+    before = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout
+
+    _run_regenerating_step(repo)
+
+    after = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout
+    assert after == before
 
 
 def test_build_binary_zips_windows_archive_with_python_stdlib(tmp_path: Path) -> None:
