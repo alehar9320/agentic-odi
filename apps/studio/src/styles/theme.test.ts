@@ -205,6 +205,14 @@ describe("functional type floor", () => {
     ".attach__remove {",
     ".message__time {",
     ".quiet-action {",
+    ".pill-works {",
+    ".capability-popover__subtitle {",
+    ".capability-popover__empty {",
+    ".capability-popover__label {",
+    ".capability-popover__description {",
+    ".capability-popover__state {",
+    ".capability-popover__reason {",
+    ".capability-popover__action {",
   ];
 
   it("keeps every functional label on the smallest readable step", () => {
