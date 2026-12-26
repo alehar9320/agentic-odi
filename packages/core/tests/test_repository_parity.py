@@ -878,3 +878,75 @@ def test_corrupt_sqlite_update_event_replays_with_a_warning(
     job_after = repo.get_job(job.id)
     assert job_after is not None
     assert job_after.name == "Pass on life lessons"
+
+
+def test_chat_and_operational_writes_advance_event_id_without_advancing_input_revision(
+    repo: Repository,
+) -> None:
+    from agentic_odi_core.models import Brief, Message, StudyUsage
+
+    job, _step, outcome = _seed(repo)
+    study = repo.add_study(Study(id="study-parity", job_id=job.id, name="Wave 1", wave=1))
+    before_event = repo.last_event_id()
+    before_input = repo.last_input_event_id()
+
+    conv = repo.add_conversation(Conversation(id="conv-parity", title="Chat"))
+    repo.add_message(Message(id="msg-parity", conversation_id=conv.id, role="user", content="hi"))
+    repo.update_conversation(conv.id, {"head_id": "msg-parity"})
+    repo.save_brief(Brief(product_name="Agentic ODI"))
+    obs = repo.add_observation(Observation(id="obs-parity", text="Prefers concise briefs"))
+    repo.update_observation(obs.id, {"status": "confirmed"})
+    repo.delete_observation(obs.id)
+    work = repo.add_scheduled_work(
+        ScheduledWork(id="work-parity", name="Sweep", schedule_expression="0 9 * * 1")
+    )
+    repo.delete_scheduled_work(work.id)
+    repo.add_study_usage(
+        StudyUsage(
+            id="usage-parity",
+            study_id=study.id,
+            model="gpt-5",
+            input_tokens=100,
+            output_tokens=50,
+            duration_ms=250,
+        )
+    )
+    cand = repo.add_candidate(
+        CandidateSolution(
+            id="cand-parity",
+            title="Vault helper",
+            hypothesis="Automate secret rotation",
+            outcome_ids=[outcome.id],
+            strategy_path=StrategyKind.DIFFERENTIATED,
+        )
+    )
+    repo.update_candidate(cand.id, {"status": CandidateStatus.ACCEPTED})
+    repo.delete_conversation(conv.id)
+
+    expected_event = before_event + 13
+    assert repo.last_event_id() == expected_event
+    assert repo.last_input_event_id() == before_input
+
+    reopened = _reopen(repo)
+    assert reopened.last_event_id() == expected_event
+    assert reopened.last_input_event_id() == before_input
+
+    reopened.add_evidence(
+        Evidence(
+            id="ev-parity",
+            source_name="Interview",
+            source_kind="interview",
+            name="quote",
+            content="Needs faster rotation.",
+            job_id=job.id,
+            outcome_id=outcome.id,
+        )
+    )
+    assert reopened.last_event_id() == expected_event + 1
+    assert reopened.last_input_event_id() == expected_event + 1
+    assert reopened.last_input_event_id() > before_input
+
+    reloaded = _reopen(reopened)
+    assert reloaded.last_event_id() == expected_event + 1
+    assert reloaded.last_input_event_id() == expected_event + 1
+    assert reloaded.last_input_event_id() > before_input
