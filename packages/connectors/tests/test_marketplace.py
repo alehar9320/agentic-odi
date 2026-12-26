@@ -10,6 +10,7 @@ import json
 import pytest
 from agentic_odi_connectors.catalog import PRESETS
 from agentic_odi_connectors.marketplace import (
+    DOCKER_HUB_NAMESPACE_URL,
     DockerTrustIndex,
     MarketplaceCache,
     MarketplaceService,
@@ -74,6 +75,20 @@ STDIO_RECORD = {
         ],
     }
 }
+
+
+def _named_http_record(name: str) -> dict[str, object]:
+    return {
+        "server": {
+            "name": name,
+            "title": "Acme Thing",
+            "description": "Does a thing.",
+            "version": "1.2.3",
+            "repository": {"url": "https://github.com/acme/thing", "source": "github"},
+            "websiteUrl": "https://acme.example/docs",
+            "remotes": [{"type": "streamable-http", "url": "https://mcp.acme.example/mcp"}],
+        }
+    }
 
 
 def _fetcher(payloads: dict[str, object]):
@@ -252,7 +267,9 @@ def test_cache_read_treats_a_corrupt_fetched_at_as_a_miss(tmp_path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_docker_trust_index_marks_verified_and_counts_pulls() -> None:
+async def test_a_slug_collision_does_not_mark_verified_or_transfer_pulls() -> None:
+    # com.acme/thing merely shares the slug "thing" with a Docker catalog
+    # entry: that collision must not forge the reviewed badge or the pulls.
     fetch = _fetcher(
         {
             "registry.modelcontextprotocol.io": {"servers": [HTTP_RECORD]},
@@ -267,22 +284,115 @@ async def test_docker_trust_index_marks_verified_and_counts_pulls() -> None:
     listings, from_cache = await service.search("acme", 10)
 
     assert from_cache is False
-    assert listings[0].verified is True
-    assert listings[0].pull_count == 153521
+    assert listings[0].verified is False
+    assert listings[0].pull_count == 0
 
 
 @pytest.mark.asyncio
-async def test_trust_index_failure_degrades_to_unverified() -> None:
-    fetch = _fetcher({"registry.modelcontextprotocol.io": {"servers": [HTTP_RECORD]}})
+async def test_a_docker_published_listing_matching_the_catalog_is_verified() -> None:
+    fetch = _fetcher(
+        {
+            "registry.modelcontextprotocol.io": {
+                "servers": [
+                    _named_http_record("com.docker/thing"),
+                    _named_http_record("io.github.docker/thing"),
+                ]
+            },
+            "hub.docker.com": {"results": [{"name": "thing", "pull_count": 153521}]},
+        }
+    )
     service = MarketplaceService(
         provider=OfficialRegistryProvider(fetcher=fetch),
         trust=DockerTrustIndex(fetcher=fetch),
     )
 
-    listings, _ = await service.search("acme", 10)
+    listings, _ = await service.search("thing", 10)
+
+    by_name = {listing.name: listing for listing in listings}
+    assert by_name["com.docker/thing"].verified is True
+    assert by_name["com.docker/thing"].pull_count == 153521
+    assert by_name["io.github.docker/thing"].verified is True
+    assert by_name["io.github.docker/thing"].pull_count == 153521
+
+
+@pytest.mark.asyncio
+async def test_a_docker_identity_normalizes_case_and_rejects_malformed_names() -> None:
+    names = [
+        "COM.DOCKER/Thing",
+        "io.github.docker/thing/",
+        "io.github.docker/evil/thing",
+        "io.github.attacker/thing",
+        "thing",
+    ]
+    fetch = _fetcher(
+        {
+            "registry.modelcontextprotocol.io": {"servers": [_named_http_record(n) for n in names]},
+            "hub.docker.com": {"results": [{"name": "thing", "pull_count": 42}]},
+        }
+    )
+    service = MarketplaceService(
+        provider=OfficialRegistryProvider(fetcher=fetch),
+        trust=DockerTrustIndex(fetcher=fetch),
+    )
+
+    listings, _ = await service.search("thing", 10)
+
+    by_name = {listing.name: listing for listing in listings}
+    assert by_name["COM.DOCKER/Thing"].verified is True
+    assert by_name["COM.DOCKER/Thing"].pull_count == 42
+    for name in names[1:]:
+        assert by_name[name].verified is False
+        assert by_name[name].pull_count == 0
+
+
+@pytest.mark.asyncio
+async def test_a_curated_upstream_listing_maps_to_its_docker_catalog_slug() -> None:
+    fetch = _fetcher(
+        {
+            "registry.modelcontextprotocol.io": {
+                "servers": [
+                    _named_http_record("io.github.modelcontextprotocol/server-fetch"),
+                    _named_http_record("io.github.attacker/server-fetch"),
+                    _named_http_record("io.github.modelcontextprotocol/server-fetch/"),
+                ]
+            },
+            "hub.docker.com": {"results": [{"name": "fetch", "pull_count": 2043245}]},
+        }
+    )
+    service = MarketplaceService(
+        provider=OfficialRegistryProvider(fetcher=fetch),
+        trust=DockerTrustIndex(fetcher=fetch),
+    )
+
+    listings, _ = await service.search("fetch", 10)
+
+    by_name = {listing.name: listing for listing in listings}
+    curated = by_name["io.github.modelcontextprotocol/server-fetch"]
+    assert curated.verified is True
+    assert curated.pull_count == 2043245
+    for name in (
+        "io.github.attacker/server-fetch",
+        "io.github.modelcontextprotocol/server-fetch/",
+    ):
+        assert by_name[name].verified is False
+        assert by_name[name].pull_count == 0
+
+
+@pytest.mark.asyncio
+async def test_trust_index_failure_degrades_to_unverified() -> None:
+    fetch = _fetcher(
+        {"registry.modelcontextprotocol.io": {"servers": [_named_http_record("com.docker/thing")]}}
+    )
+    service = MarketplaceService(
+        provider=OfficialRegistryProvider(fetcher=fetch),
+        trust=DockerTrustIndex(fetcher=fetch),
+    )
+
+    listings, _ = await service.search("thing", 10)
 
     assert listings[0].verified is False
     assert listings[0].installable is True
+    assert any(url.startswith(DOCKER_HUB_NAMESPACE_URL) for url in fetch.calls)  # type: ignore[attr-defined]
 
 
 @pytest.mark.asyncio
@@ -299,6 +409,46 @@ async def test_network_failure_falls_back_to_the_on_disk_cache(tmp_path) -> None
 
     assert from_cache is True
     assert [item.name for item in listings] == ["com.acme/thing"]
+
+
+@pytest.mark.asyncio
+async def test_upgrade_cache_strips_untrusted_verification_on_fallback_read(tmp_path) -> None:
+    cache = MarketplaceCache(tmp_path / "marketplace.json")
+    acme = listing_from_registry_record(HTTP_RECORD)
+    docker_owned = listing_from_registry_record(_named_http_record("com.docker/thing"))
+    curated = listing_from_registry_record(
+        _named_http_record("io.github.modelcontextprotocol/server-fetch")
+    )
+    preset = listing_from_preset(next(p for p in PRESETS if p.id == "github"))
+    assert acme is not None and docker_owned is not None and curated is not None
+
+    cache.write(
+        [
+            acme.model_copy(update={"verified": True, "pull_count": 999}),
+            docker_owned.model_copy(update={"verified": True, "pull_count": 153521}),
+            curated.model_copy(update={"verified": True, "pull_count": 2043245}),
+            preset.model_copy(update={"verified": True, "pull_count": 42}),
+        ]
+    )
+    service = MarketplaceService(
+        provider=OfficialRegistryProvider(fetcher=_offline_fetch),
+        trust=DockerTrustIndex(fetcher=_unavailable_fetch),
+        cache=cache,
+    )
+
+    listings, from_cache = await service.search("", 10)
+
+    assert from_cache is True
+    by_name = {item.name: item for item in listings}
+    assert by_name["com.acme/thing"].verified is False
+    assert by_name["com.acme/thing"].pull_count == 0
+    assert by_name["com.docker/thing"].verified is True
+    assert by_name["com.docker/thing"].pull_count == 153521
+    assert by_name["io.github.modelcontextprotocol/server-fetch"].verified is True
+    assert by_name["io.github.modelcontextprotocol/server-fetch"].pull_count == 2043245
+    assert by_name["github"].source == "preset"
+    assert by_name["github"].verified is False
+    assert by_name["github"].pull_count == 0
 
 
 def test_stale_cache_is_ignored(tmp_path) -> None:
