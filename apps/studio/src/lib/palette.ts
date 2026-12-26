@@ -63,15 +63,16 @@ export interface PaletteItem {
 /**
  * Build the deterministic palette index for a query.
  *
- * Pure in `query`, `recents`, and `disabled`: identical inputs always yield identical
+ * Pure in `query`, `recents`, and `disabledReasons`: identical inputs always yield identical
  * output, in a stable order. When the query is empty, returns the recents group.
  * Disabled items are preserved (not filtered) and carry a reason, so the overlay can
- * still show them without letting the user open them.
+ * still show them without letting the user open them. A disabled id with a missing
+ * or blank reason throws instead of rendering an unlabelled dead item.
  */
 export function buildPaletteItems(
   query: string,
   recents: ReadonlyArray<WorkspacePanelId> = [],
-  disabled: ReadonlySet<string> = new Set(),
+  disabledReasons: ReadonlyMap<string, string> = new Map(),
   conversations: ReadonlyArray<PaletteConversation> = [],
 ): PaletteItem[] {
   const trimmed = query.trim();
@@ -119,7 +120,11 @@ export function buildPaletteItems(
     }
 
     const isCommand = PALETTE_COMMAND_IDS.has(id);
-    const itemDisabled = disabled.has(id);
+    const reason = disabledReasons.get(id) ?? "";
+    const itemDisabled = disabledReasons.has(id);
+    if (itemDisabled && !reason.trim()) {
+      throw new Error(`Missing disabled reason for palette item "${id}"`);
+    }
     entries.push({
       item: {
         id,
@@ -127,7 +132,7 @@ export function buildPaletteItems(
         title: command.label,
         keywords: command.keywords ?? [],
         enabled: !itemDisabled,
-        ...(itemDisabled ? { disabledReason: "This destination is disabled." } : {}),
+        ...(itemDisabled ? { disabledReason: reason } : {}),
         destination: isCommand
           ? { kind: "command", name: command.name }
           : { kind: "panel", panel: id as WorkspacePanelId },

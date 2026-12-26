@@ -285,7 +285,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/status/StatusDot.visual.test.tsx` | `apps/studio/src/components/icons.tsx`<br>`apps/studio/src/components/status/StatusDot.tsx` |
 | `apps/studio/src/components/studies/StudyComparison.test.tsx` | `apps/studio/src/components/studies/StudyComparison.tsx`<br>`apps/studio/src/components/studies/waveComparison.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/studies/StudyInspector.test.tsx` | `apps/studio/src/components/studies/StudyInspector.tsx`<br>`apps/studio/src/types.ts` |
-| `apps/studio/src/components/workspace/GlobalCommandPalette.test.tsx` | `apps/studio/src/components/workspace/GlobalCommandPalette.tsx`<br>`apps/studio/src/state/StudioContext.tsx` |
+| `apps/studio/src/components/workspace/GlobalCommandPalette.test.tsx` | `apps/studio/src/components/workspace/GlobalCommandPalette.tsx`<br>`apps/studio/src/lib/composerFocus.ts`<br>`apps/studio/src/state/StudioContext.tsx` |
 | `apps/studio/src/components/workspace/WorkbenchRail.parity.test.tsx` | `apps/studio/src/components/workspace/WorkbenchRail.tsx`<br>`apps/studio/src/components/workspace/panels.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/workspace/WorkbenchRail.test.tsx` | `apps/studio/src/components/workspace/WorkbenchRail.tsx` |
 | `apps/studio/src/components/workspace/WorkspacePanel.test.tsx` | `apps/studio/src/components/workspace/WorkspacePanel.tsx` |
