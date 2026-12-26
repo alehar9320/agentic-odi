@@ -7,7 +7,8 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
-from agentic_odi_studio_api.studio import chat
+import pytest
+from agentic_odi_studio_api.studio import chat, mcp_data
 from agentic_odi_studio_api.studio.connectors import ConnectorService
 from agentic_odi_studio_api.studio.memory import StudioMemory
 from agentic_odi_studio_api.studio.schemas import ChatMessage, ChatRequest
@@ -54,8 +55,8 @@ class _Mcp:
     tool_result: str = "ok"
     calls: list[tuple[str, dict[str, Any]]] = []
 
-    def __init__(self, url: str) -> None:
-        self.url = url
+    def __init__(self, transport: object) -> None:
+        self.transport = transport
 
     async def __aenter__(self) -> _Mcp:
         return self
@@ -122,7 +123,7 @@ def _install(monkeypatch, streams: list[_FakeStream]) -> None:
     _Mcp.list_tools_error = None
     _Mcp.tool_result = "ok"
     monkeypatch.setattr(chat, "check_llm_health", _healthy)
-    monkeypatch.setattr(chat, "McpClient", _Mcp)
+    monkeypatch.setattr(mcp_data, "McpClient", _Mcp)
     monkeypatch.setattr(chat, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _FakeOpenAI(streams, **kwargs))
 
@@ -206,10 +207,13 @@ def test_add_connector_tool_is_advertised() -> None:
     assert "preset" in tool["function"]["parameters"]["properties"]
 
 
-def test_apply_add_connector_registers_and_emits_event(tmp_path) -> None:
+@pytest.mark.asyncio
+async def test_apply_add_connector_registers_and_emits_event(tmp_path) -> None:
     service = ConnectorService(tmp_path / "connectors.json")
 
-    result_str, events = chat._apply_add_connector({"name": "gong", "preset": "gong"}, service)
+    result_str, events = await chat._apply_add_connector(
+        {"name": "gong", "preset": "gong"}, service
+    )
 
     assert events[0]["event"] == "connector"
     assert events[0]["data"]["action"] == "registered"
@@ -218,10 +222,11 @@ def test_apply_add_connector_registers_and_emits_event(tmp_path) -> None:
     assert "gong" in result_str
 
 
-def test_apply_add_connector_unknown_preset_emits_error(tmp_path) -> None:
+@pytest.mark.asyncio
+async def test_apply_add_connector_unknown_preset_emits_error(tmp_path) -> None:
     service = ConnectorService(tmp_path / "connectors.json")
 
-    result_str, events = chat._apply_add_connector({"preset": "nope"}, service)
+    result_str, events = await chat._apply_add_connector({"preset": "nope"}, service)
 
     assert events[0]["event"] == "connector"
     assert events[0]["data"]["status"] == "error"
@@ -414,7 +419,7 @@ def test_a_dead_mcp_server_does_not_leak_internals_to_the_client(monkeypatch) ->
             raise RuntimeError("secret mcp detail")
 
     _install(monkeypatch, [])
-    monkeypatch.setattr(chat, "McpClient", _DeadMcp)
+    monkeypatch.setattr(mcp_data, "McpClient", _DeadMcp)
 
     frames = _collect(_request())
     events = _events(frames)

@@ -226,12 +226,13 @@ def classify_confidence(outcome: Outcome) -> ConfidenceClass:
     """
     if outcome.opportunity_score is None or outcome.score_method == "estimate":
         return "none"
-    counts = [c for c in (outcome.importance_n, outcome.satisfaction_n) if c is not None]
-    if not counts:
+    # An unknown dimension is weaker than any known count: a pair with one
+    # side unrecorded cannot borrow the other side's sample size.
+    if outcome.importance_n is None or outcome.satisfaction_n is None:
         return "none"
     # The weakest dimension bounds the class: a mean over 40 importance answers
     # and 2 satisfaction answers is not a measured pair.
-    smallest = min(counts)
+    smallest = min(outcome.importance_n, outcome.satisfaction_n)
     return "measured" if smallest >= MEASURED_SAMPLE_THRESHOLD else "thin"
 
 

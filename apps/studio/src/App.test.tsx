@@ -12,6 +12,21 @@ import {
 } from "./api/studioApi";
 import { PROBE_BASE_MS, PROBE_JITTER } from "./state/scheduleProbe";
 
+const customizeMock = vi.hoisted(() => ({ throwError: false }));
+
+vi.mock("./components/customize/CustomizePage", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./components/customize/CustomizePage")>();
+  return {
+    ...actual,
+    CustomizePage: () => {
+      if (customizeMock.throwError) {
+        throw new Error("customize exploded");
+      }
+      return <actual.CustomizePage />;
+    },
+  };
+});
+
 vi.mock("./api/studioApi", () => ({
   fetchOutcomeHistory: vi.fn(async () => []),
   fetchOutcomeInterval: vi.fn(async () => ({ outcome_id: "", band: null })),
@@ -860,7 +875,7 @@ describe("global command palette (#1181)", () => {
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
     expect(
-      await screen.findByRole("combobox", { name: /search commands and views/i }),
+      await screen.findByRole("combobox", { name: /search commands, views, and conversations/i }),
     ).toBeInTheDocument();
     expect(composer).not.toHaveFocus();
   });
@@ -875,7 +890,7 @@ describe("global command palette (#1181)", () => {
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
     expect(
-      screen.queryByRole("combobox", { name: /search commands and views/i }),
+      screen.queryByRole("combobox", { name: /search commands, views, and conversations/i }),
     ).toBeNull();
   });
 
@@ -888,7 +903,7 @@ describe("global command palette (#1181)", () => {
 
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     const input = await screen.findByRole("combobox", {
-      name: /search commands and views/i,
+      name: /search commands, views, and conversations/i,
     });
 
     fireEvent.change(input, { target: { value: "dashboard" } });
@@ -898,7 +913,7 @@ describe("global command palette (#1181)", () => {
 
     await waitFor(() =>
       expect(
-        screen.queryByRole("combobox", { name: /search commands and views/i }),
+        screen.queryByRole("combobox", { name: /search commands, views, and conversations/i }),
       ).toBeNull(),
     );
     expect(composer).toHaveValue("half-written thought");
@@ -912,7 +927,7 @@ describe("global command palette (#1181)", () => {
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
     const input = await screen.findByRole("combobox", {
-      name: /search commands and views/i,
+      name: /search commands, views, and conversations/i,
     });
     fireEvent.change(input, { target: { value: "new conversation" } });
 
@@ -1224,6 +1239,129 @@ describe("three-pane shell drawers", () => {
     ).toBeInTheDocument();
   });
 
+  it("toggles drawers and opens panels via keyboard shortcuts", async () => {
+    render(<App />);
+
+    // Ctrl+B toggles left drawer
+    const hideNav = screen.getByRole("button", { name: "Hide navigation" });
+    expect(hideNav).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Hide navigation" })).toBeNull();
+    });
+
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    expect(await screen.findByRole("button", { name: "Hide navigation" })).toBeInTheDocument();
+
+    // Ctrl+. toggles right drawer
+    fireEvent.keyDown(window, { key: ".", ctrlKey: true });
+    expect(await screen.findByRole("complementary", { name: "Details" })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: ".", ctrlKey: true });
+    await waitFor(() => {
+      expect(screen.queryByRole("complementary", { name: "Details" })).toBeNull();
+    });
+
+    // Ctrl+, opens Settings panel
+    fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    expect(await screen.findByRole("heading", { name: /settings/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /back to conversation/i }));
+
+    // Ctrl+/ opens KeyboardShortcutsModal
+    fireEvent.keyDown(window, { key: "/", ctrlKey: true });
+    expect(await screen.findByRole("dialog", { name: /keyboard shortcuts/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /done/i }));
+
+    // Ctrl+Shift+\ toggles Focus mode (collapses drawers and restores them)
+    // First ensure left drawer is open
+    expect(screen.getByRole("button", { name: "Hide navigation" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Hide navigation" })).toBeNull();
+    });
+
+    // Second press restores
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true, shiftKey: true });
+    expect(await screen.findByRole("button", { name: "Hide navigation" })).toBeInTheDocument();
+  });
+
+  it("returns focus to the rail when Ctrl+B closes a focused drawer, and preserves composer focus otherwise", async () => {
+    render(<App />);
+
+    const hideNav = await screen.findByRole("button", { name: "Hide navigation" });
+    hideNav.focus();
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+
+    const showNav = await screen.findByRole("button", { name: "Show navigation" });
+    await waitFor(() => expect(showNav).toHaveFocus());
+
+    const composer = screen.getByRole("textbox", { name: /message the studio/i });
+    composer.focus();
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    await screen.findByRole("button", { name: "Hide navigation" });
+    expect(composer).toHaveFocus();
+
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Hide navigation" })).toBeNull(),
+    );
+    expect(composer).toHaveFocus();
+  });
+
+  it("keeps the pre-focus snapshot when a drawer opens during focus mode", async () => {
+    render(<App />);
+
+    expect(await screen.findByRole("button", { name: "Hide navigation" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true, shiftKey: true });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Hide navigation" })).toBeNull(),
+    );
+
+    fireEvent.keyDown(window, { key: ".", ctrlKey: true });
+    expect(
+      await screen.findByRole("complementary", { name: "Details" }),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true, shiftKey: true });
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Details" })).toBeNull(),
+    );
+    expect(await screen.findByRole("button", { name: "Hide navigation" })).toBeInTheDocument();
+  });
+
+  it("restores an open right-region detail after focus mode", async () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show details panel" }));
+    const details = await screen.findByRole("complementary", { name: "Details" });
+    fireEvent.click(within(details).getByRole("button", { name: /where to focus/i }));
+    expect(
+      await screen.findByRole("heading", { name: /where to focus/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: /where to focus/i })).toBeNull();
+    });
+
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true, shiftKey: true });
+    expect(
+      await screen.findByRole("heading", { name: /where to focus/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("updates document.title with active lens label when a panel is open", async () => {
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^where to focus, \d/i }));
+    expect(
+      await screen.findByRole("heading", { name: /where to focus/i }),
+    ).toBeInTheDocument();
+
+    expect(document.title).toContain("Where to focus");
+  });
+
   it("opens primary workspace views in center stage and supports side-by-side docking", async () => {
     render(<App />);
 
@@ -1312,5 +1450,27 @@ describe("three-pane shell drawers", () => {
       });
     }
   });
+
+  it("resets PanelBoundary errors when switching from Customize to a stage view", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    customizeMock.throwError = true;
+    try {
+      render(<App />);
+
+      const { menu } = await openStudioMenu();
+      fireEvent.click(within(menu).getByRole("menuitem", { name: /customize connectors/i }));
+
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /^records,/i }));
+
+      expect(await screen.findByRole("heading", { name: "Records" })).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      customizeMock.throwError = false;
+      errorSpy.mockRestore();
+    }
+  });
 });
+
 

@@ -46,7 +46,6 @@ from agentic_odi_core.remote import (
     tool_result_text,
 )
 from agentic_odi_core.steve_jobs import generate_steve_jobs_response
-from fastmcp import Client as McpClient
 from openai import AsyncOpenAI
 
 from agentic_odi_studio_api.studio.approvals import (
@@ -60,6 +59,7 @@ from agentic_odi_studio_api.studio.claims import (
     split_claims,
 )
 from agentic_odi_studio_api.studio.connectors import ConnectorService
+from agentic_odi_studio_api.studio.mcp_data import _client as _mcp_client
 from agentic_odi_studio_api.studio.memory import MAX_TEXT as MAX_OBSERVATION_TEXT
 from agentic_odi_studio_api.studio.memory import OBSERVATION_KINDS, StudioMemory, Turn
 from agentic_odi_studio_api.studio.observability import log_turn
@@ -621,7 +621,7 @@ REMEMBER_TOOL: dict[str, Any] = {
 }
 
 
-def _apply_add_connector(
+async def _apply_add_connector(
     arguments: dict[str, Any], service: ConnectorService
 ) -> tuple[str, list[dict[str, Any]]]:
     """Register a connector locally and return SSE event dicts for the stream."""
@@ -629,7 +629,7 @@ def _apply_add_connector(
     preset_id = arguments.get("preset")
     url = arguments.get("url")
     try:
-        config = service.add(name=name, preset_id=preset_id, url=url)
+        config = await service.add(name=name, preset_id=preset_id, url=url)
     except Exception as exc:  # noqa: BLE001
         event = {"event": "connector", "data": {"status": "error", "error": str(exc)}}
         return f"Error: {exc}", [event]
@@ -1256,7 +1256,7 @@ async def _turn_frames(
         if _close_llm is not None:
             stack.push_async_callback(_close_llm)
         try:
-            mcp_client = await stack.enter_async_context(McpClient(request.mcp_url))
+            mcp_client = await stack.enter_async_context(_mcp_client(request.mcp_url))
             mcp_tools = await asyncio.wait_for(
                 mcp_client.list_tools(), timeout=MCP_LIST_TOOLS_TIMEOUT_S
             )
@@ -1420,7 +1420,7 @@ async def _turn_frames(
                     yield frame("tool", {"name": name, "status": "declined", "preview": declined})
                 elif name == "add_connector":
                     yield frame("tool", {"name": name, "status": "start"})
-                    result_str, events = _apply_add_connector(arguments, connector_service)
+                    result_str, events = await _apply_add_connector(arguments, connector_service)
                     for event in events:
                         yield frame(event["event"], event["data"])
                     if result_str.startswith("Error:"):

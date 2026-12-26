@@ -83,6 +83,7 @@ from agentic_odi_core.models import (
     CustomerValue,
     Decision,
     DecisionConfidence,
+    EntityType,
     Evidence,
     EvidenceItemType,
     Interview,
@@ -682,6 +683,35 @@ def _candidate_status(value: Any) -> CandidateStatus:
         raise ValidationError(
             f"Unknown solution status {value!r}; use one of: {accepted}."
         ) from None
+
+
+def validate_link_endpoints(repository: Repository, link: Link) -> None:
+    """Resolve both endpoints of ``link``, raising ``NotFoundError`` on a miss.
+
+    ``Link`` owns the rules it can check alone — closed entity types,
+    allowed relationship pairs, no self-links. Referential integrity needs
+    the repository, because a polymorphic ``(type, id)`` pair cannot be
+    checked by a model. A dangling edge would make every traversal report a
+    target that is not there, so both sides are resolved before the write.
+    """
+    getters: dict[EntityType, Callable[[str], object | None]] = {
+        EntityType.JOB: repository.get_job,
+        EntityType.STEP: repository.get_step,
+        EntityType.OUTCOME: repository.get_outcome,
+        EntityType.EVIDENCE: repository.get_evidence,
+        EntityType.SEGMENT: repository.get_segment,
+        EntityType.STRATEGY: repository.get_strategy,
+    }
+    for endpoint_type, endpoint_id in (
+        (link.source_type, link.source_id),
+        (link.target_type, link.target_id),
+    ):
+        if getters[endpoint_type](endpoint_id) is None:
+            raise NotFoundError(
+                endpoint_id,
+                f"{endpoint_type.value} endpoint",
+                hint="Create it before linking, or check the id from the list tool",
+            )
 
 
 class ODIService:
@@ -4216,8 +4246,9 @@ class ODIService:
 
         Duplicate links (same source, target, and relationship) raise
         ``ConflictError``. The model validates the relationship type and
-        entity types.
+        entity types; this resolves both endpoints so a link cannot dangle.
         """
+        validate_link_endpoints(self.repo, link)
         return self.repo.add_link(link)
 
     def list_links(

@@ -485,7 +485,10 @@ def save_config(body: SaveConfigRequest) -> dict:
     # Invalidate the probe cache so subsequent probes see the new settings
     invalidate_probe_cache()
 
-    return {"ok": True, "saved": merged}
+    # The merged profile may carry a pre-existing or just-supplied key; like
+    # GET /config, the response reports the saved settings with the key
+    # blanked — the value lives only in the profile file the CLI reads.
+    return {"ok": True, "saved": {**merged, "api_key": ""}}
 
 
 @router.get("/diagnostics")
@@ -703,15 +706,20 @@ def _with_stored_key(value: str, base_url: str) -> str:
     origin; otherwise only a key supplied in the request is used, so a caller
     cannot harvest the stored key by pointing ``base_url`` at a server it
     controls.
+
+    The literal ``"local"`` is the shipped placeholder a browser may still
+    send after a reload; it means "no key here", so it takes the fill path
+    like an empty value instead of short-circuiting it. On a foreign origin
+    it is returned exactly as supplied — nothing filled, nothing leaked.
     """
-    if value:
+    if value and value != "local":
         return value
     # Both credentials the sidecar holds -- the key the browser wrote to the
     # write-only store and the key an operator configured -- obey one rule, so
     # neither can be harvested by pointing ``base_url`` at a server the caller
     # controls. A custom or foreign origin gets only what the request supplies.
     if _origin(base_url) != _configured_provider_origin():
-        return ""
+        return value
     try:
         stored = load_model_key()
     except SecretStoreError:
@@ -762,13 +770,13 @@ def _marketplace(request: Request) -> StudioMarketplace:
 
 
 @router.get("/marketplace/servers", response_model=MarketplaceSearchResponse)
-def search_marketplace(
+async def search_marketplace(
     request: Request,
     q: str = Query("", description="Substring to match against name, title, or summary."),
     area: str | None = Query(None, description="Capability area filter."),
     limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
 ) -> MarketplaceSearchResponse:
-    listings, cached = _marketplace(request).search(q, area, limit)
+    listings, cached = await _marketplace(request).search(q, area, limit)
     return MarketplaceSearchResponse(
         listings=[MarketplaceListingOut.from_listing(item) for item in listings],
         areas=_marketplace(request).catalog_areas(),
@@ -778,11 +786,11 @@ def search_marketplace(
 
 
 @router.get("/marketplace/featured", response_model=MarketplaceSearchResponse)
-def featured_marketplace(
+async def featured_marketplace(
     request: Request,
     limit: int = Query(6, ge=1, le=MAX_LIMIT),
 ) -> MarketplaceSearchResponse:
-    listings = _marketplace(request).featured(limit)
+    listings = await _marketplace(request).featured(limit)
     return MarketplaceSearchResponse(
         listings=[MarketplaceListingOut.from_listing(item) for item in listings],
         areas=_marketplace(request).catalog_areas(),
@@ -822,9 +830,9 @@ def list_connectors(request: Request) -> list[ConnectorListItem]:
 
 
 @router.post("/connectors")
-def add_connector(body: AddConnectorRequest, request: Request) -> ConnectorOperationResponse:
+async def add_connector(body: AddConnectorRequest, request: Request) -> ConnectorOperationResponse:
     try:
-        config = _connectors(request).add(
+        config = await _connectors(request).add(
             name=body.name,
             preset_id=body.preset,
             url=body.url,
@@ -3569,6 +3577,12 @@ def get_capabilities(request: Request) -> CapabilitiesResponse:
                 id="sidecar-llm",
                 label="Sidecar model proxy",
                 description="Streams model responses through this sidecar.",
+                available=True,
+            ),
+            CapabilityItem(
+                id="chat-resume",
+                label="Resume a dropped reply",
+                description="Rejoins a dropped reply from the last event it received.",
                 available=True,
             ),
             CapabilityItem(

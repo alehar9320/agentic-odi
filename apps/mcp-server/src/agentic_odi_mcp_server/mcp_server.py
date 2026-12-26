@@ -40,6 +40,7 @@ from agentic_odi_core import (
     Link,
     MemoDecisionNotFoundError,
     MessageBudgetError,
+    NotFoundError,
     OdiError,
     ODIService,
     Outcome,
@@ -91,7 +92,8 @@ from agentic_odi_core import (
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.remote import StudioErrorCode
-from agentic_odi_core.sidecar_token import issue_sidecar_token, load_sidecar_token
+from agentic_odi_core.services import validate_link_endpoints
+from agentic_odi_core.sidecar_token import issue_sidecar_token
 from agentic_odi_core.similarity import token_overlap
 from fastapi.responses import JSONResponse
 from fastmcp import Context, FastMCP
@@ -101,16 +103,6 @@ from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 log = logging.getLogger(__name__)
-
-
-def _configured_token() -> str:
-    """The token a studio has already minted, or "" when none has been.
-
-    ``_studio_token`` issues one; this only reports, so starting the server is
-    not itself the act of turning the gate on. The loader lives in core
-    (#704) so server, sidecar, and CLI share one token file.
-    """
-    return load_sidecar_token() or ""
 
 
 def _studio_token() -> str:
@@ -2859,8 +2851,12 @@ async def links_add(
         )
     except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
+    repository = get_repository()
     try:
-        created = get_repository().add_link(link)
+        validate_link_endpoints(repository, link)
+        created = repository.add_link(link)
+    except NotFoundError as exc:
+        return _fail(exc)
     except ConflictError as exc:
         return _fail(exc, f"Error: {exc}")
     return created.model_dump_json()
@@ -3367,6 +3363,18 @@ def validate_at_startup() -> None:
     sys.exit(1)
 
 
+def _http_app() -> _AuthMiddleware:
+    """The HTTP app, gated on the per-install token from the first boot.
+
+    The token is issued-or-loaded here, by whichever local process starts
+    first (the trust-boundaries contract), so the endpoint answers 401 to
+    unauthenticated callers even when this server is the first process a
+    fresh install starts — the documented launcher starts MCP before the
+    sidecar mints its own copy of the same file.
+    """
+    return _AuthMiddleware(mcp.http_app(), _studio_token())
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run the Agentic ODI MCP server over HTTP.")
     parser.add_argument(
@@ -3380,13 +3388,7 @@ def main(argv: list[str] | None = None) -> None:
     configure_logging()
     validate_at_startup()
     setup_graceful_shutdown()
-    # Gate only a token a studio has already minted. Minting one here would 401
-    # every documented boot (smoke, `python -m agentic_odi_mcp_server`, the
-    # dev script) on a machine that has never paired a studio, which is the
-    # opposite of what those instructions promise.
-    token = _configured_token()
-    app = _AuthMiddleware(mcp.http_app(), token) if token else mcp.http_app()
-    uvicorn.run(app, host="127.0.0.1", port=resolve_port(args.port))
+    uvicorn.run(_http_app(), host="127.0.0.1", port=resolve_port(args.port))
 
 
 def setup_graceful_shutdown() -> None:

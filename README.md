@@ -344,12 +344,22 @@ odi summary demo-job-1 --top 3       # the landscape
 
 ## Connect your agent
 
-The server speaks the Model Context Protocol. Any MCP client can reach it:
+The server speaks the Model Context Protocol over HTTP and gates every request
+with the per-install bearer token issued on first boot to
+`~/.config/agentic-odi/studio-token` (or `$XDG_CONFIG_HOME/agentic-odi/studio-token`
+when `XDG_CONFIG_HOME` is set; override the file path with
+`AGENTIC_ODI_STUDIO_TOKEN`). Any MCP client can reach it with that token in the
+`Authorization` header:
 
 ```json
 {
   "mcpServers": {
-    "agentic-odi": { "url": "http://localhost:8000/mcp" }
+    "agentic-odi": {
+      "url": "http://localhost:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer <token-from-studio-token-file>"
+      }
+    }
   }
 }
 ```

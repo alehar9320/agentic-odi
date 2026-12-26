@@ -133,7 +133,7 @@ jobs:
             runner: ubuntu-24.04-arm
             target: linux_arm64
           - os: macos
-            runner: macos-14
+            runner: macos-15
             target: macos_arm64
           - os: macos
             runner: macos-15-intel
@@ -198,12 +198,34 @@ jobs:
             odi_*.tar.gz
             odi_*.zip
 
+  # One failed or cancelled leg must not cost every platform its manifest.
+  # `build` is a single matrix job, so its result is `failure` as soon as one
+  # runner dies — on 2026-12-25 the `macos-14` leg was cancelled before it ever
+  # got a runner — and a plain `needs.build` gate then skipped this job, leaving
+  # v0.16.0 with no `checksums.txt` at all even though four archives had
+  # attached. So run whenever the build job actually ran, and let the fragments
+  # decide: no fragment at all is the only case worth failing.
   checksums:
     needs: [resolve, build]
-    if: needs.resolve.outputs.should_build == 'true'
+    if: >-
+      always()
+      && !cancelled()
+      && needs.resolve.outputs.should_build == 'true'
+      && needs.build.result != 'skipped'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v8
+      # Check out the tagged tree so apps/studio/package-lock.json provides the
+      # locked Tauri CLI used to sign checksums.txt.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+          persist-credentials: false
+      # A cancelled leg uploads nothing, and a missing artifact makes this action
+      # fail; the combine step below turns that into a readable error instead.
+      - name: Download checksums fragments
+        id: fragments
+        continue-on-error: true
+        uses: actions/download-artifact@v8
         with:
           pattern: checksums-*
           path: fragments
@@ -211,15 +233,81 @@ jobs:
       - name: Combine per-target checksums
         run: |
           set -euo pipefail
-          cat fragments/checksums-*.txt | sort -k2 > checksums.txt
+          shopt -s nullglob
+          fragments=(fragments/checksums-*.txt)
+          if [ "${#fragments[@]}" -eq 0 ]; then
+            echo "::error title=No checksums were written::No build leg uploaded a checksum fragment, so there is nothing to publish. Check which matrix legs failed in the build job."
+            exit 1
+          fi
+          cat "${fragments[@]}" | sort -k2 > checksums.txt
           test -s checksums.txt
           echo "checksums.txt"
           cat checksums.txt
-      - name: Upload checksums.txt
+      - name: Summarize partial checksum manifest
+        if: success() && needs.build.result != 'success'
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          set -euo pipefail
+          covered="$(awk '{print $2}' checksums.txt)"
+          {
+            echo "## Partial checksum manifest"
+            echo ""
+            echo "The build job finished as \`$BUILD_RESULT\`, so this"
+            echo "\`checksums.txt\` covers only the archives that were produced:"
+            echo ""
+            echo '```'
+            echo "$covered"
+            echo '```'
+            echo ""
+            echo "The release gate keeps the tag open until every platform archive"
+            echo "in \`scripts/release_assets.py\` is attached, so the next run"
+            echo "rebuilds the missing ones."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Set up Node for the Tauri signer
+        uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+      - name: Sign checksums.txt with the updater key
+        working-directory: apps/studio
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is required to sign checksums.txt"
+            exit 1
+          fi
+          npm ci
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | tr -d '\r\n' > "$key"
+          chmod 600 "$key"
+          npx tauri signer sign \
+            --private-key-path "$key" \
+            -p "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" \
+            "../../checksums.txt"
+          # `tauri signer sign` writes a base64-wrapped minisign block into `.sig`;
+          # both `minisign` (scripts/install.sh) and `agentic_odi_cli.update`
+          # expect the raw 4-line minisign text in `checksums.txt.minisig`.
+          if grep -q "untrusted comment" "../../checksums.txt.sig"; then
+            mv "../../checksums.txt.sig" "../../checksums.txt.minisig"
+          else
+            base64 -d "../../checksums.txt.sig" > "../../checksums.txt.minisig"
+            rm -f "../../checksums.txt.sig"
+          fi
+          test -s "../../checksums.txt.minisig"
+          grep -q "untrusted comment" "../../checksums.txt.minisig"
+      - name: Upload checksums.txt and signature
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.resolve.outputs.tag }}
-          files: checksums.txt
+          files: |
+            checksums.txt
+            checksums.txt.minisig
 
   upload-installers:
     needs: resolve
