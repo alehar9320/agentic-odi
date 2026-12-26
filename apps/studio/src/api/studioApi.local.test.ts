@@ -126,6 +126,7 @@ function outboxRecord(overrides: Partial<OutboxRecord>): OutboxRecord {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   outbox.length = 0;
   vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({})));
   vi.mocked(bff.data.fetchCanvas).mockReset();
@@ -792,6 +793,107 @@ describe("local brief and direct model probes", () => {
     await clearMemory();
     expect(bff.memory.clearMemory).toHaveBeenCalledTimes(1);
     expect(await fetchBrief()).toBeNull();
+  });
+
+  it("keeps the pending marker and newer brief when saveBrief(B) runs during pending PUT replay", async () => {
+    const briefA = {
+      product_name: "Acme A",
+      target_user: "PMs",
+      job_statement: "Job A",
+      core_problem: "Problem A",
+    };
+    const briefB = {
+      product_name: "Acme B",
+      target_user: "PMs",
+      job_statement: "Job B",
+      core_problem: "Problem B",
+    };
+
+    // Seed pending brief A offline.
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    await saveBrief(briefA);
+    expect(localStorage.getItem("agentic_odi_studio_brief_pending_v1")).toBe("1");
+
+    let resolvePut!: (res: Response) => void;
+    let rejectNextSave = false;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/brief" && init?.method === "PUT") {
+        if (rejectNextSave) {
+          return Promise.reject(new TypeError("Failed to fetch"));
+        }
+        return new Promise<Response>((resolve) => {
+          resolvePut = resolve;
+        });
+      }
+      throw new Error(`Unexpected request: ${init?.method ?? "GET"} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const replayPromise = fetchBrief();
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    // While A's PUT is in flight, a newer offline saveBrief(B) lands.
+    rejectNextSave = true;
+    await saveBrief(briefB);
+
+    // A's PUT resolves; it must NOT clear B's pending marker or return A.
+    resolvePut(jsonResponse({ brief: briefA }));
+    const result = await replayPromise;
+
+    expect(result).toEqual(briefB);
+    expect(localStorage.getItem("agentic_odi_studio_brief_pending_v1")).toBe("1");
+    expect(JSON.parse(localStorage.getItem("agentic_odi_studio_brief_v1") ?? "null")).toEqual(
+      briefB,
+    );
+  });
+
+  it("does not overwrite a concurrent pending edit with a stale GET response", async () => {
+    const serverBriefA = {
+      product_name: "Server A",
+      target_user: "PMs",
+      job_statement: "Job A",
+      core_problem: "Problem A",
+    };
+    const localBriefB = {
+      product_name: "Local B",
+      target_user: "PMs",
+      job_statement: "Job B",
+      core_problem: "Problem B",
+    };
+
+    let resolveGet!: (res: Response) => void;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/brief" && (!init?.method || init.method === "GET")) {
+        return new Promise<Response>((resolve) => {
+          resolveGet = resolve;
+        });
+      }
+      if (url === "/api/brief" && init?.method === "PUT") {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      throw new Error(`Unexpected request: ${init?.method ?? "GET"} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const fetchPromise = fetchBrief();
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    await saveBrief(localBriefB);
+
+    resolveGet(jsonResponse({ brief: serverBriefA }));
+    const result = await fetchPromise;
+
+    expect(result).toEqual(localBriefB);
+    expect(localStorage.getItem("agentic_odi_studio_brief_pending_v1")).toBe("1");
+    expect(JSON.parse(localStorage.getItem("agentic_odi_studio_brief_v1") ?? "null")).toEqual(
+      localBriefB,
+    );
   });
 
   it("probes a public model endpoint directly when the sidecar is unreachable", async () => {
