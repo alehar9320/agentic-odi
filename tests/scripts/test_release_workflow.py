@@ -144,21 +144,155 @@ def _step_script(name: str) -> str:
     return textwrap.dedent("".join(kept))
 
 
+RESOLVE_STEP = "Resolve the open release PR"
+AUTO_MERGE_STEP = "Arm auto-merge on the release PR"
+
+
 def test_the_release_pr_regenerates_the_generated_docs() -> None:
-    """A release PR must repair its own stale README block, or it never merges.
+    """A release PR must repair its own stale README block, even on reruns.
 
     Bumping ``.release-please-manifest.json`` restyles the README's
     cli-downloads badges, so the ``docs`` job and the docs-index tests fail on
-    every release PR until the generator runs there. Pin the regeneration and
-    the two things that make it effective: it targets the release PR branch,
-    and it pushes with the App token so CI re-runs on the fixed commit.
+    every release PR until the generator runs there. Reruns after transient
+    failures can return ``prs_created=false``, so checkout, regeneration, and
+    auto-merge must gate on the resolved open PR rather than ``prs_created``.
     """
     text = _normalized(RELEASE_PLEASE)
     assert "scripts/docs_index.py --write" in text, "must run the generator"
-    assert "fromJSON(steps.release.outputs.prs)" in text, "must act on the release PR branch"
-    assert "steps.release.outputs.prs_created == 'true'" in text, "must only run for a release PR"
+    assert "steps.resolve-pr.outputs.branch != ''" in text, (
+        "must gate checkout/regeneration on the resolved open release PR branch"
+    )
+    assert "steps.resolve-pr.outputs.number != ''" in text, (
+        "must gate auto-merge on the resolved open release PR number"
+    )
+    assert "ref: ${{ steps.resolve-pr.outputs.branch }}" in text, (
+        "must check out the resolved release PR branch"
+    )
+    assert "steps.release.outputs.prs_created == 'true'" not in text, (
+        "must not skip reruns when release-please reports prs_created=false"
+    )
     assert "steps.app-token.outputs.token" in text, "must push with the token that re-triggers CI"
     assert "git push" in text, "the regenerated block has to reach the PR"
+
+
+def _fake_gh(tmp_path: Path, response: str = "") -> tuple[Path, Path]:
+    """Install a fake `gh` binary that logs calls and prints `response` for `pr list`."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    log_path = tmp_path / "gh_calls.log"
+    response_path = tmp_path / "gh_response.txt"
+    response_path.write_text(response, encoding="utf-8")
+    gh_path = bin_dir / "gh"
+    gh_path.write_text(
+        textwrap.dedent(
+            f"""\
+            #!/usr/bin/env bash
+            set -euo pipefail
+            printf '%s\\n' "$*" >> {str(log_path)!r}
+            if [ "${{1:-}}" = "pr" ] && [ "${{2:-}}" = "list" ]; then
+              cat {str(response_path)!r}
+            elif [ "${{1:-}}" = "pr" ] && [ "${{2:-}}" = "view" ]; then
+              printf 'OPEN\\n'
+            fi
+            """
+        ),
+        encoding="utf-8",
+    )
+    gh_path.chmod(0o755)
+    return bin_dir, log_path
+
+
+def _run_resolve_pr(
+    tmp_path: Path,
+    *,
+    release_pr: str = "",
+    release_prs: str = "",
+    gh_response: str = "",
+) -> tuple[dict[str, str], str]:
+    bin_dir, log_path = _fake_gh(tmp_path, response=gh_response)
+    output_file = tmp_path / "github_output.txt"
+    output_file.write_text("", encoding="utf-8")
+    env = dict(
+        os.environ,
+        PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        GITHUB_OUTPUT=str(output_file),
+        GITHUB_REPOSITORY="alehar9320/agentic-odi",
+        RELEASE_PR=release_pr,
+        RELEASE_PRS=release_prs,
+    )
+    subprocess.run(
+        ["bash", "-c", _step_script(RESOLVE_STEP)],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+    outputs = dict(
+        line.split("=", 1)
+        for line in output_file.read_text(encoding="utf-8").splitlines()
+        if "=" in line
+    )
+    calls = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+    return outputs, calls
+
+
+def test_resolve_pr_uses_release_please_output_without_querying_github(tmp_path: Path) -> None:
+    outputs, calls = _run_resolve_pr(
+        tmp_path,
+        release_pr='{"number": 1622, "headBranchName": "release-please--branches--main"}',
+    )
+    assert outputs == {"number": "1622", "branch": "release-please--branches--main"}
+    assert calls == ""
+
+    outputs_prs, calls_prs = _run_resolve_pr(
+        tmp_path,
+        release_pr="",
+        release_prs='[{"number": 1622, "headBranchName": "release-please--branches--main"}]',
+    )
+    assert outputs_prs == {"number": "1622", "branch": "release-please--branches--main"}
+    assert calls_prs == ""
+
+
+def test_resolve_pr_falls_back_to_open_pr_query_when_prs_created_is_false(tmp_path: Path) -> None:
+    outputs, calls = _run_resolve_pr(
+        tmp_path,
+        release_pr="",
+        release_prs="[]",
+        gh_response='{"number":1622,"headRefName":"release-please--branches--main"}\n',
+    )
+    assert outputs == {"number": "1622", "branch": "release-please--branches--main"}
+    assert "pr list" in calls
+    assert "--state open" in calls
+    assert "--head release-please--branches--main" in calls
+
+
+def test_resolve_pr_outputs_empty_when_no_open_release_pr_exists(tmp_path: Path) -> None:
+    outputs, calls = _run_resolve_pr(tmp_path, release_pr="", release_prs="", gh_response="")
+    assert outputs == {"number": "", "branch": ""}
+    assert "pr list" in calls
+
+
+def test_auto_merge_step_arms_resolved_pr_on_rerun_without_prs_output(tmp_path: Path) -> None:
+    for prs_value in ("", "[]"):
+        bin_dir, log_path = _fake_gh(tmp_path)
+        log_path.unlink(missing_ok=True)
+        env = dict(
+            os.environ,
+            PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            GITHUB_REPOSITORY="alehar9320/agentic-odi",
+            PRS=prs_value,
+            PR_NUMBER="1622",
+        )
+        subprocess.run(
+            ["bash", "-c", _step_script(AUTO_MERGE_STEP)],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+        calls = log_path.read_text(encoding="utf-8")
+        assert "pr view 1622 --repo alehar9320/agentic-odi --json state --jq .state" in calls
+        assert "pr merge --auto --squash 1622 --repo alehar9320/agentic-odi" in calls
 
 
 def _release_repo(tmp_path: Path) -> tuple[Path, Path]:

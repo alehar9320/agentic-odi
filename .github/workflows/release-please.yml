@@ -67,6 +67,43 @@ jobs:
           manifest-file: .release-please-manifest.json
           token: ${{ steps.app-token.outputs.token || github.token }}
 
+      # Resolve any open release PR independently of `prs_created`. When a
+      # prior run failed during checkout/regeneration/push, or when a
+      # maintainer dispatches the workflow to repair an existing PR, Release
+      # Please returns `prs_created=false` and empty `prs`/`pr` outputs even
+      # though the release PR is still open and needs its docs regenerated.
+      - name: Resolve the open release PR
+        id: resolve-pr
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          RELEASE_PR: ${{ steps.release.outputs.pr }}
+          RELEASE_PRS: ${{ steps.release.outputs.prs }}
+        run: |
+          set -euo pipefail
+          number=""
+          branch=""
+          if [ -n "$RELEASE_PR" ]; then
+            number="$(printf '%s\n' "$RELEASE_PR" | jq -r 'select(type == "object") | .number // empty')"
+            branch="$(printf '%s\n' "$RELEASE_PR" | jq -r 'select(type == "object") | (.headBranchName // .headRefName // empty)')"
+          fi
+          if [ -z "$number" ] || [ -z "$branch" ]; then
+            if [ -n "$RELEASE_PRS" ]; then
+              number="$(printf '%s\n' "$RELEASE_PRS" | jq -r 'select(type == "array") | .[0] // empty | select(type == "object") | .number // empty')"
+              branch="$(printf '%s\n' "$RELEASE_PRS" | jq -r 'select(type == "array") | .[0] // empty | select(type == "object") | (.headBranchName // .headRefName // empty)')"
+            fi
+          fi
+          if [ -z "$number" ] || [ -z "$branch" ]; then
+            pr_json="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --base main --head "release-please--branches--main" --json number,headRefName --jq '.[0] // empty')"
+            if [ -n "$pr_json" ]; then
+              number="$(printf '%s\n' "$pr_json" | jq -r 'select(type == "object") | .number // empty')"
+              branch="$(printf '%s\n' "$pr_json" | jq -r 'select(type == "object") | .headRefName // empty')"
+            fi
+          fi
+          {
+            echo "number=$number"
+            echo "branch=$branch"
+          } >> "$GITHUB_OUTPUT"
+
       # The release PR bumps `.release-please-manifest.json`, and the README's
       # cli-downloads badges are rendered from that manifest. release-please
       # edits only the files it is configured to bump, so it never runs the
@@ -75,17 +112,17 @@ jobs:
       # reported, and auto-merge could never fire. Regenerating on the PR
       # branch here is what makes the release PR mergeable on its own.
       - name: Check out the release PR branch
-        if: steps.release.outputs.prs_created == 'true'
+        if: steps.resolve-pr.outputs.branch != ''
         uses: actions/checkout@v7
         with:
-          ref: ${{ fromJSON(steps.release.outputs.prs)[0].headBranchName }}
+          ref: ${{ steps.resolve-pr.outputs.branch }}
           token: ${{ steps.app-token.outputs.token || github.token }}
 
       # Plain `python3` on purpose: scripts/docs_index.py is stdlib-only, and
       # this job installs no project dependencies. The push uses the token
       # above, so the App-authored commit re-triggers CI on the release PR.
       - name: Regenerate the versioned docs on the release PR
-        if: steps.release.outputs.prs_created == 'true'
+        if: steps.resolve-pr.outputs.branch != ''
         run: |
           set -euo pipefail
           python3 scripts/docs_index.py --write
@@ -100,20 +137,22 @@ jobs:
 
       - name: Arm auto-merge on the release PR
         id: auto-merge
-        # `prs_created` is true whenever release-please opened *or updated* a
-        # release PR: the action derives it from `createPullRequests()`, which
-        # returns a PR whose body changed as well as one it just created, and
-        # drops the unchanged ones. Gating on it alone therefore re-arms
-        # auto-merge on every later push to main. `prs != ''` can never make the
-        # step run when `prs_created` is false, because both are set from that
-        # one list, so the condition stays a single boolean.
-        if: steps.release.outputs.prs_created == 'true'
+        if: steps.resolve-pr.outputs.number != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           PRS: ${{ steps.release.outputs.prs }}
+          PR_NUMBER: ${{ steps.resolve-pr.outputs.number }}
         run: |
           set -euo pipefail
-          for pr in $(echo "$PRS" | jq -r '.[].number'); do
+          pr_numbers=""
+          if [ -n "$PRS" ]; then
+            pr_numbers="$(printf '%s\n' "$PRS" | jq -r 'select(type == "array") | .[] | select(type == "object") | .number // empty')"
+          fi
+          if [ -z "$pr_numbers" ]; then
+            pr_numbers="$PR_NUMBER"
+          fi
+          while IFS= read -r pr; do
+            [ -n "$pr" ] || continue
             state="$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json state --jq .state)"
             if [ "$state" != "OPEN" ]; then
               echo "Skipping #$pr (state: $state)"
@@ -121,4 +160,4 @@ jobs:
             fi
             echo "Arming auto-merge on #$pr"
             gh pr merge --auto --squash "$pr" --repo "$GITHUB_REPOSITORY"
-          done
+          done <<< "$pr_numbers"
