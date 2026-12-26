@@ -684,6 +684,14 @@ class InMemoryRepository:
         self._cascade_decisions()
         for key in [k for k, v in self.alternatives.items() if v.job_id == job_id]:
             del self.alternatives[key]
+        deleted_segments = {k for k, v in self.segments.items() if v.job_id == job_id}
+        for key in deleted_segments:
+            del self.segments[key]
+        deleted_strategies = {
+            k for k, v in self.strategies.items() if v.segment_id in deleted_segments
+        }
+        for key in deleted_strategies:
+            del self.strategies[key]
         self._drop_orphan_alternative_links()
         #: Do not destroy research evidence: unlink references to the removed
         #: job, its steps and its outcomes instead of deleting the rows.
@@ -724,6 +732,8 @@ class InMemoryRepository:
             {(EntityType.JOB, job_id)}
             | {(EntityType.STEP, key) for key in deleted_steps}
             | {(EntityType.OUTCOME, key) for key in deleted_outcomes}
+            | {(EntityType.SEGMENT, key) for key in deleted_segments}
+            | {(EntityType.STRATEGY, key) for key in deleted_strategies}
         )
         return True
 
