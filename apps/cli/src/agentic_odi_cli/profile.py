@@ -20,6 +20,9 @@ app = typer.Typer(name="profile", help="Profile management commands")
 BASELINE_FILE_NAME = "baseline.json"
 BASELINE_BACKUP_KEEP = 5
 
+#: Directory older CLI builds wrote into before config resolution was shared.
+LEGACY_CONFIG_DIR_NAME = "agentic-odi"
+
 
 def _split_known_keys(cls: type, d: object, label: str) -> dict:
     """Refuse a non-mapping root, then split ``d`` into known and dropped keys.
@@ -125,6 +128,45 @@ def config_dir() -> Path:
     return resolve_config_dir()
 
 
+def _legacy_config_dir() -> Path:
+    """The ``$HOME/agentic-odi`` directory older builds wrote into."""
+    return Path.home() / LEGACY_CONFIG_DIR_NAME
+
+
+def migrate_legacy_config_files() -> list[Path]:
+    """Move profile files from the legacy directory into the resolved one.
+
+    Older builds wrote ``$HOME/agentic-odi`` while every reader looks under
+    :func:`config_dir`. Moving each file once — and never overwriting a file
+    that is already there — keeps a person's answers from being abandoned.
+    Returns the paths that were moved; a no-op when there is nothing to move.
+
+    The move runs wherever :func:`config_dir` resolves to — including under an
+    explicit ``XDG_CONFIG_HOME`` — so an older profile is never left behind.
+    A move that fails (permissions, a full disk, a cross-device copy) is logged
+    and skipped: an unreadable legacy profile must not crash a read.
+    """
+    legacy = _legacy_config_dir()
+    current = config_dir()
+    if legacy == current:
+        return []
+    moved: list[Path] = []
+    for name in (BASELINE_FILE_NAME, LLM_PROFILE_FILE_NAME):
+        source = legacy / name
+        target = current / name
+        if not source.is_file() or target.exists() or target.is_symlink():
+            continue
+        try:
+            current.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(source), str(target))
+        except OSError as exc:
+            log.warning("could not move %s to %s: %s", source, target, exc)
+            continue
+        log.info("moved %s to %s", source, target)
+        moved.append(target)
+    return moved
+
+
 def baseline_file() -> Path:
     """Return the path to the baseline JSON file."""
     return config_dir() / BASELINE_FILE_NAME
@@ -132,6 +174,7 @@ def baseline_file() -> Path:
 
 def baseline_exists() -> bool:
     """Return True if the baseline file exists and is parseable."""
+    migrate_legacy_config_files()
     return baseline_file().exists()
 
 
@@ -283,6 +326,7 @@ def llm_profile_file() -> Path:
 
 def llm_profile_exists() -> bool:
     """Return True if the LLM profile file exists."""
+    migrate_legacy_config_files()
     return llm_profile_file().exists()
 
 

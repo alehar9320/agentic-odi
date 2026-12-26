@@ -405,3 +405,17 @@ def test_probe_llm_health_fingerprints_off_the_event_loop_thread(monkeypatch) ->
 
     assert fingerprint_threads
     assert all(t != main_thread for t in fingerprint_threads)
+
+
+def test_the_profile_fallback_reads_the_one_config_directory(monkeypatch, tmp_path) -> None:
+    from pathlib import Path
+
+    from agentic_odi_core import settings
+
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    profile_file = probes._profile_file()
+
+    assert profile_file == Path(tmp_path) / ".config" / "agentic-odi" / "llm_profile.json"
+    assert profile_file.parent == settings.config_dir()
