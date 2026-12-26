@@ -1667,7 +1667,7 @@ export async function fetchConversation(conversationId: string): Promise<Convers
       return {
         conversation: tree.conversation,
         messages: tree.messages.map((turn) => ({
-          id: turn.id,
+          id: turn.message_id ?? turn.id,
           parent_id: turn.parent_id ?? null,
           role: turn.role,
           content: turn.content,
@@ -1716,7 +1716,7 @@ export async function fetchConversationTree(conversationId: string): Promise<Con
       return {
         conversation: tree.conversation,
         messages: tree.messages.map((turn) => ({
-          id: turn.id,
+          id: turn.message_id ?? turn.id,
           parent_id: turn.parent_id ?? null,
           role: turn.role,
           content: turn.content,
