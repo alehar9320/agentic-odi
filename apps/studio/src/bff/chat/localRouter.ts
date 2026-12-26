@@ -407,7 +407,13 @@ export class BrowserLlmRouter {
         });
       });
       if (gen !== this.loadGeneration) {
-        await this.deps.webLlm.unload();
+        const warmupActive =
+          this.snapshot.warmup.phase === "downloading" ||
+          this.snapshot.activeTier === "webgpu-starter" ||
+          this.snapshot.activeTier === "webgpu-standard";
+        if (!warmupActive) {
+          await this.deps.webLlm.unload();
+        }
         return;
       }
       this.update({

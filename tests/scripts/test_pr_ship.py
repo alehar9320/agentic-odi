@@ -260,6 +260,21 @@ def test_pr_with_no_file_changes_is_skipped_and_not_merged():
     assert decision["reasons"] == ["PR has no file changes (already merged or empty diff)"]
 
 
+def test_empty_pr_with_hold_label_preserves_high_risk_while_skipping_and_disarming():
+    decision = evaluate_pr(
+        base_facts(files=[], labels=["do-not-merge", "ship:high-risk"], auto_merge_armed=True),
+        protected_files_text=PROTECTED_TEXT,
+    )
+    assert decision["action"] == "skip"
+    assert decision["risk"] == "high"
+    assert decision["should_disarm"] is True
+    assert decision["has_high_risk_label"] is True
+
+    plan = plan_train([decision], main_health=green_main())
+    assert [d["number"] for d in plan["disarm"]] == [decision["number"]]
+    assert plan["unlabel_high_risk"] == []
+
+
 def test_behind_green_standard_pr_requests_branch_update_priority_0():
     decision = evaluate_pr(
         base_facts(merge_state="BEHIND"),

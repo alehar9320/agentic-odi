@@ -309,16 +309,16 @@ def evaluate_pr(
             reasons=["draft PR"],
             should_disarm=True,
         )
+    # 2. High-risk classification (diff-first, immune to stripped advisory labels).
+    risk_info = classify_risk(facts, protected_files_text=protected_files_text)
     if not raw_files:
         return _result(
             action="skip",
-            risk="standard",
+            risk=str(risk_info["risk"]),
             reasons=["PR has no file changes (already merged or empty diff)"],
             should_disarm=True,
         )
 
-    # 2. High-risk classification (diff-first, immune to stripped advisory labels).
-    risk_info = classify_risk(facts, protected_files_text=protected_files_text)
     if risk_info["risk"] == "high":
         return _result(
             action="hold_high_risk",

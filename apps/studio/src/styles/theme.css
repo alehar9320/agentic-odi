@@ -1729,17 +1729,17 @@ html.theme-light .composer__shell[data-state="offline"] {
   }
 }
 
-.composer__shell:not([data-state="thinking"]):not([data-state="streaming"]):not([data-state="approval"]):not([data-state="dictating"]):not([data-state="offline"]):focus-within {
+.composer__shell:where(:not([data-state="thinking"]):not([data-state="streaming"]):not([data-state="approval"]):not([data-state="dictating"]):not([data-state="offline"])):focus-within {
   border-color: rgba(139, 140, 248, 0.42);
   box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.09), 0 14px 34px rgba(0, 0, 0, 0.3);
 }
 
-.composer__shell:not([data-state="thinking"]):not([data-state="streaming"]):not([data-state="approval"]):not([data-state="dictating"]):not([data-state="offline"]):focus-within::before {
+.composer__shell:where(:not([data-state="thinking"]):not([data-state="streaming"]):not([data-state="approval"]):not([data-state="dictating"]):not([data-state="offline"])):focus-within::before {
   opacity: var(--aura-border-focus);
   animation: aura-spin var(--motion-aura-focus) linear infinite;
 }
 
-.composer__shell:not([data-state="thinking"]):not([data-state="streaming"]):not([data-state="approval"]):not([data-state="dictating"]):not([data-state="offline"]):focus-within::after {
+.composer__shell:where(:not([data-state="thinking"]):not([data-state="streaming"]):not([data-state="approval"]):not([data-state="dictating"]):not([data-state="offline"])):focus-within::after {
   opacity: var(--aura-glow-focus);
   transform: scale(1);
 }
