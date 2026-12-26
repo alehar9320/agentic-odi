@@ -156,12 +156,40 @@ def test_checksums_partial_manifest_summary_avoids_run_interpolation() -> None:
     """Partial manifests must summarize covered archives without `${{ }}` inside `run:`."""
     job = _checksums_job()
     summary = job.split("- name: Summarize partial checksum manifest\n", 1)[1].split(
-        "- name: Upload checksums.txt\n", 1
+        "\n      - name: ", 1
     )[0]
     assert "if: success() && needs.build.result != 'success'" in summary
     assert "BUILD_RESULT: ${{ needs.build.result }}" in summary
     run_block = summary.split("run: |\n", 1)[1]
     assert "${{" not in run_block
+
+
+def test_checksums_job_signs_manifest_and_uploads_minisig() -> None:
+    """The CLI release must sign checksums.txt and attach checksums.txt.minisig."""
+    job = _checksums_job()
+    assert f"ref: {RESOLVED_TAG}" in job
+    assert "persist-credentials: false" in job
+    assert "cache-dependency-path: apps/studio/package-lock.json" in job
+
+    sign_step = job.split("- name: Sign checksums.txt with the updater key\n", 1)[1].split(
+        "\n      - name: ", 1
+    )[0]
+    assert "TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}" in sign_step
+    assert (
+        "TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}"
+        in sign_step
+    )
+    run_block = sign_step.split("run: |\n", 1)[1]
+    assert "${{" not in run_block
+    assert "npx tauri signer sign" in run_block
+    assert "--private-key-path" in run_block
+    assert "checksums.txt.minisig" in run_block
+    assert 'grep -q "untrusted comment"' in run_block
+
+    upload_step = job.split("- name: Upload checksums.txt and signature\n", 1)[1]
+    assert "softprops/action-gh-release" in upload_step
+    assert "checksums.txt" in upload_step
+    assert "checksums.txt.minisig" in upload_step
 
 
 def test_release_build_step_explicitly_uses_bash() -> None:
