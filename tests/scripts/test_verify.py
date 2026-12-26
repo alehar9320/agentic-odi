@@ -57,19 +57,33 @@ def test_map_files_to_targets_agent_docs_are_mapped():
 def test_get_changed_files_includes_untracked_files(monkeypatch):
     # A brand-new file its author has not `git add`ed yet is still a touched
     # file: the gate must select checks for it, not report a clean diff.
-    calls = []
+    calls: list[tuple[list[str], bool | None]] = []
 
     def fake_run(cmd, capture_output=None, text=None, check=False, **_kwargs):
-        calls.append(cmd)
+        calls.append((cmd, text))
         if "ls-files" in cmd:
-            return SimpleNamespace(returncode=0, stdout="new.py\0a.py\0café.py\0")
-        return SimpleNamespace(returncode=0, stdout="a.py\n")
+            return SimpleNamespace(
+                returncode=0,
+                stdout=b"new.py\0a.py\0apps/cli/caf\xc3\xa9.py\0apps/cli/odd\rname.py\0",
+            )
+        if "diff" in cmd:
+            return SimpleNamespace(returncode=0, stdout=b"a.py\0")
+        return SimpleNamespace(returncode=0, stdout="")
 
     monkeypatch.setattr(verify.subprocess, "run", fake_run)
 
-    assert verify.get_changed_files() == ["a.py", "café.py", "new.py"]
-    ls_cmd = next(cmd for cmd in calls if "ls-files" in cmd)
-    assert ls_cmd == ["git", "ls-files", "-z", "--others", "--exclude-standard"]
+    assert verify.get_changed_files() == [
+        "a.py",
+        "apps/cli/café.py",
+        "apps/cli/odd\rname.py",
+        "new.py",
+    ]
+    ls_cmd, ls_text = next(entry for entry in calls if "ls-files" in entry[0])
+    assert ls_cmd == ["git", "ls-files", "--others", "--exclude-standard", "-z"]
+    assert ls_text is False
+    diff_cmd, diff_text = next(entry for entry in calls if "diff" in entry[0])
+    assert diff_cmd == ["git", "diff", "--name-only", "-z", "origin/main...HEAD"]
+    assert diff_text is False
 
 
 @pytest.mark.parametrize("failure", ["nonzero", "exception"])
@@ -77,9 +91,13 @@ def test_get_changed_files_reports_untracked_enumeration_failure(monkeypatch, fa
     def fake_run(cmd, capture_output=None, text=None, check=False, **_kwargs):
         if "ls-files" in cmd:
             if failure == "nonzero":
-                return SimpleNamespace(returncode=1, stdout="", stderr="fatal: index file corrupt")
+                return SimpleNamespace(
+                    returncode=1, stdout=b"", stderr=b"fatal: index file corrupt"
+                )
             raise OSError("git unavailable")
-        return SimpleNamespace(returncode=0, stdout="a.py\n")
+        if "diff" in cmd:
+            return SimpleNamespace(returncode=0, stdout=b"a.py\0")
+        return SimpleNamespace(returncode=0, stdout="")
 
     monkeypatch.setattr(verify.subprocess, "run", fake_run)
 
@@ -87,9 +105,28 @@ def test_get_changed_files_reports_untracked_enumeration_failure(monkeypatch, fa
         verify.get_changed_files()
 
 
+def test_verify_tiers_stop_when_untracked_listing_fails(monkeypatch, capsys):
+    def fake_run(cmd, capture_output=None, text=None, check=False, **_kwargs):
+        if "ls-files" in cmd:
+            return SimpleNamespace(returncode=1, stdout=b"", stderr=b"fatal: index file corrupt")
+        if "diff" in cmd:
+            return SimpleNamespace(returncode=0, stdout=b"docs/testing.md\0")
+        return SimpleNamespace(returncode=0, stdout="")
+
+    run_cmd_calls: list[tuple] = []
+    monkeypatch.setattr(verify.subprocess, "run", fake_run)
+    monkeypatch.setattr(verify, "run_cmd", lambda *a, **kw: run_cmd_calls.append(a) or (0, 0.0))
+
+    assert verify.verify_changed() == 1
+    assert verify.verify_default() == 1
+    out = capsys.readouterr().out
+    assert "cannot list untracked files: fatal: index file corrupt" in out
+    assert run_cmd_calls == []
+
+
 def test_get_changed_files_returns_empty_for_clean_diff(monkeypatch):
     def fake_run(cmd, capture_output=None, text=None, check=False, **_kwargs):
-        return SimpleNamespace(returncode=0, stdout="")
+        return SimpleNamespace(returncode=0, stdout="" if text else b"")
 
     monkeypatch.setattr(verify.subprocess, "run", fake_run)
 
@@ -101,10 +138,10 @@ def test_get_changed_files_rejects_pending_tracked_changes_on_empty_diff(monkeyp
     # a tracked edit is pending outside the comparison.
     def fake_run(cmd, capture_output=None, text=None, check=False, **_kwargs):
         if "ls-files" in cmd:
-            return SimpleNamespace(returncode=0, stdout="new.py\0")
-        if cmd == ["git", "diff", "--name-only", "HEAD"]:
-            return SimpleNamespace(returncode=0, stdout="apps/studio/src/App.tsx\n")
-        return SimpleNamespace(returncode=0, stdout="")
+            return SimpleNamespace(returncode=0, stdout=b"new.py\0")
+        if cmd == ["git", "diff", "--name-only", "-z", "HEAD"]:
+            return SimpleNamespace(returncode=0, stdout=b"apps/studio/src/App.tsx\0")
+        return SimpleNamespace(returncode=0, stdout="" if text else b"")
 
     monkeypatch.setattr(verify.subprocess, "run", fake_run)
 
@@ -119,6 +156,7 @@ def test_get_changed_files_ignores_ignored_junk_and_keeps_non_ascii_names(tmp_pa
         ["init", "-q"],
         ["config", "user.email", "t@t"],
         ["config", "user.name", "t"],
+        ["config", "commit.gpgsign", "false"],
     ):
         subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
     (repo / "tracked.py").write_text("x = 1\n")
@@ -140,6 +178,26 @@ def test_get_changed_files_ignores_ignored_junk_and_keeps_non_ascii_names(tmp_pa
         "apps/cli/new.py",
         "café.py",
         "tracked.py",
+    ]
+
+
+def test_get_changed_files_preserves_untracked_and_committed_non_ascii_and_cr_names(
+    tmp_path, monkeypatch
+):
+    repo = _git_repo(tmp_path)
+    (repo / "apps" / "cli").mkdir(parents=True)
+    (repo / "apps" / "cli" / "committed\rfile.py").write_text("committed = 1\n")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "cr file"], cwd=repo, check=True, capture_output=True)
+
+    (repo / "apps" / "cli" / "café.py").write_text("unicode = 1\n")
+    (repo / "apps" / "cli" / "odd\rname.py").write_text("cr = 1\n")
+    monkeypatch.chdir(repo)
+
+    assert verify.get_changed_files("HEAD~1", "HEAD") == [
+        "apps/cli/café.py",
+        "apps/cli/committed\rfile.py",
+        "apps/cli/odd\rname.py",
     ]
 
 

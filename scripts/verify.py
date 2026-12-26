@@ -234,6 +234,34 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
     return returncode, elapsed
 
 
+def _git_nul_paths(argv: list[str], error_prefix: str) -> list[str]:
+    """Run a NUL-delimited git file listing and decode paths without mangling bytes.
+
+    Using ``text=False`` avoids universal-newline translation of ``\\r`` into
+    ``\\n``, and ``os.fsdecode`` after splitting on ``b"\\0"`` preserves non-ASCII
+    and whitespace-bearing filenames verbatim.
+    """
+    try:
+        result = subprocess.run(  # nosec B603 - fixed argv, no shell
+            argv,
+            capture_output=True,
+            text=False,
+            check=False,
+            timeout=BUDGET_CEILING_SECONDS,
+        )
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise ValueError(f"{error_prefix}: {exc}") from exc
+    if result.returncode != 0:
+        raw_err = result.stderr or result.stdout
+        detail = raw_err.decode("utf-8", errors="replace").strip().splitlines()
+        suffix = f": {detail[0]}" if detail else ""
+        raise ValueError(f"{error_prefix}{suffix}")
+    parts = result.stdout.split(b"\0")
+    if parts and not parts[-1]:
+        parts.pop()
+    return [os.fsdecode(part) for part in parts if part]
+
+
 def _untracked_files() -> list[str]:
     """Files git has never been told about.
 
@@ -241,24 +269,13 @@ def _untracked_files() -> list[str]:
     `git add`ed yet would select no checks at all. Listing them keeps the
     selection honest for exactly the state an agent is most likely in.
 
-    NUL-delimited output keeps non-ASCII names intact. A failed listing raises
-    rather than looking like a clean untracked set.
+    NUL-delimited raw bytes keep non-ASCII names and carriage returns intact.
+    A failed listing raises rather than looking like a clean untracked set.
     """
-    try:
-        result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
-            ["git", "ls-files", "-z", "--others", "--exclude-standard"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=BUDGET_CEILING_SECONDS,
-        )
-    except (subprocess.SubprocessError, OSError) as exc:
-        raise ValueError(f"cannot list untracked files: {exc}") from exc
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip().splitlines()
-        suffix = f": {detail[0]}" if detail else ""
-        raise ValueError(f"cannot list untracked files{suffix}")
-    return [f for f in result.stdout.split("\0") if f]
+    return _git_nul_paths(
+        ["git", "ls-files", "--others", "--exclude-standard", "-z"],
+        "cannot list untracked files",
+    )
 
 
 def _tracked_worktree_changes() -> list[str]:
@@ -268,21 +285,10 @@ def _tracked_worktree_changes() -> list[str]:
     file is also modified, an untracked file must not turn the run into a pass
     that never saw the pending tracked edit; refuse instead.
     """
-    try:
-        result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
-            ["git", "diff", "--name-only", "HEAD"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=BUDGET_CEILING_SECONDS,
-        )
-    except (subprocess.SubprocessError, OSError) as exc:
-        raise ValueError(f"cannot list pending tracked changes: {exc}") from exc
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip().splitlines()
-        suffix = f": {detail[0]}" if detail else ""
-        raise ValueError(f"cannot list pending tracked changes{suffix}")
-    return [f.strip() for f in result.stdout.splitlines() if f.strip()]
+    return _git_nul_paths(
+        ["git", "diff", "--name-only", "-z", "HEAD"],
+        "cannot list pending tracked changes",
+    )
 
 
 def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str]:
@@ -311,21 +317,10 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
             detail = (resolved.stderr or resolved.stdout).strip().splitlines()
             suffix = f": {detail[0]}" if detail else ""
             raise ValueError(f"cannot resolve ref {ref!r}{suffix}")
-    try:
-        result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
-            ["git", "diff", "--name-only", f"{base}...{head}"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=BUDGET_CEILING_SECONDS,
-        )
-    except (subprocess.SubprocessError, OSError) as exc:
-        raise ValueError(f"cannot diff {base!r}...{head!r}: {exc}") from exc
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip().splitlines()
-        suffix = f": {detail[0]}" if detail else ""
-        raise ValueError(f"cannot diff {base!r}...{head!r}{suffix}")
-    files = [f.strip() for f in result.stdout.splitlines() if f.strip()]
+    files = _git_nul_paths(
+        ["git", "diff", "--name-only", "-z", f"{base}...{head}"],
+        f"cannot diff {base!r}...{head!r}",
+    )
     if not files:
         pending = _tracked_worktree_changes()
         if pending:
