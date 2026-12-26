@@ -16,7 +16,7 @@ from agentic_odi_core.remote import (
     tool_result_text,
 )
 from fastmcp import Client as McpClient
-from fastmcp.client.transports import StreamableHttpTransport
+from fastmcp.client.transports import SSETransport, StreamableHttpTransport, infer_transport
 from fastmcp.exceptions import ToolError
 
 from agentic_odi_studio_api.studio.errors import StudioHTTPError
@@ -35,13 +35,20 @@ CanvasKind = Literal["live", "seed", "empty"]
 def _client(url: str) -> McpClient:
     """The MCP client the server will accept: it gates every tool call.
 
-    The sidecar token is scoped to loopback origins only: it is the
-    credential for this machine's API, so a foreign or LAN MCP URL must
-    never receive it (mirrors the LLM stored-key origin rule).
+    Preserves FastMCP's URL-based transport selection (``SSETransport`` for
+    ``/sse`` endpoints, ``StreamableHttpTransport`` otherwise) and scopes the
+    sidecar token to loopback origins only: it is the credential for this
+    machine's API, so a foreign or LAN MCP URL must never receive it
+    (mirrors the LLM stored-key origin rule).
     """
     token = load_token()
     headers = {"Authorization": f"Bearer {token}"} if token and is_loopback_base(url) else None
-    return McpClient(StreamableHttpTransport(url=url, headers=headers))
+    transport: SSETransport | StreamableHttpTransport
+    if isinstance(infer_transport(url), SSETransport):
+        transport = SSETransport(url=url, headers=headers)
+    else:
+        transport = StreamableHttpTransport(url=url, headers=headers)
+    return McpClient(transport)
 
 
 def _provenance(

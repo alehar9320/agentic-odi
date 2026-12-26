@@ -407,9 +407,9 @@ jobs:
             if probe; then ok=1; break; fi
             sleep 0.5
           done
-          unauth_status="$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8000/mcp \
+          unauth_status="$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' -X POST http://localhost:8000/mcp \
             -H 'Content-Type: application/json' \
-            -d '{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}')"
+            -d '{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' || true)"
           kill "$SERVER_PID" 2>/dev/null || true
           wait "$SERVER_PID" 2>/dev/null || true
           if [ "$ok" -ne 1 ]; then
