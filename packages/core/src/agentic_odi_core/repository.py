@@ -1559,7 +1559,7 @@ class InMemoryRepository:
         return new_study
 
     def add_study_usage(self, usage: StudyUsage) -> StudyUsage:
-        self._append_event()
+        self._append_non_input_event()
         self.study_usage[usage.id] = usage
         return usage
 
@@ -1757,7 +1757,7 @@ class InMemoryRepository:
         return sorted(items, key=lambda q: q.ordinal)
 
     def add_candidate(self, candidate: CandidateSolution) -> CandidateSolution:
-        self._append_event()
+        self._append_non_input_event()
         self.candidates[candidate.id] = candidate
         return candidate
 
@@ -1775,7 +1775,7 @@ class InMemoryRepository:
         current.update(updates)
         current["id"] = candidate_id
         new_candidate = self._validate_update(type(candidate), current)
-        self._append_event()
+        self._append_non_input_event()
         self.candidates[candidate_id] = new_candidate
         return new_candidate
 

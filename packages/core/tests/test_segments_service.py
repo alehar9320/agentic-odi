@@ -664,3 +664,61 @@ def test_attaching_evidence_invalidates_segment_freshness(repo_kind: str, tmp_pa
     assert service.get_segment(segment.id).stale is True
     with pytest.raises(NoStrategyEvidenceError, match="stale"):
         service.propose_strategy(segment_ids=[segment.id])
+
+
+def test_refresh_segment_downgrades_basis_when_supporting_evidence_is_removed(
+    service: ODIService,
+) -> None:
+    from agentic_odi_core.models import SegmentBasis
+
+    job_id = _seed_for_basis(service, evidenced=2)
+    verify = service.add_step(job_id, "Verify value", order=2, allow_empty_job_map=True)
+    service.add_outcome(
+        job_id,
+        statement="Minimize the time it takes to verify the new value when deploying",
+        importance=5,
+        satisfaction=5,
+        step_id=verify.id,
+    )
+    segment = service.segment_market(job_id=job_id, people="Platform engineers")[0]
+    assert segment.basis is SegmentBasis.RESEARCH_EVIDENCE
+
+    evidence_id = service.repo.list_evidence()[0].id
+    assert service.repo.delete_evidence(evidence_id) is True
+    assert service.get_segment(segment.id).stale is True
+
+    refreshed = service.refresh_segment(segment.id)
+
+    assert refreshed.id == segment.id
+    assert refreshed.stale is False
+    assert refreshed.basis is SegmentBasis.JOB_STEP_INFERENCE
+    strategy = service.propose_strategy(segment_ids=[segment.id])
+    assert strategy.basis is SegmentBasis.JOB_STEP_INFERENCE
+
+
+def test_segment_market_refreshes_stale_custom_segment_preserving_identity(
+    seeded: tuple[ODIService, str],
+) -> None:
+    service, job_id = seeded
+    underserved = [o.id for o in service.get_outcomes(job_id) if (o.opportunity_score or 0) > 10]
+    custom = service.add_segment(
+        job_id=job_id,
+        name="Security leads",
+        criterion="Rotating leaked secrets manually",
+        outcome_ids=underserved,
+    )
+    for outcome_id in underserved:
+        service.update_outcome(outcome_id, {"satisfaction": 9})
+
+    assert service.get_segment(custom.id).stale is True
+    with pytest.raises(NoStrategyEvidenceError, match="stale"):
+        service.propose_strategy(segment_ids=[custom.id])
+
+    service.segment_market(job_id=job_id)
+
+    refreshed = service.get_segment(custom.id)
+    assert refreshed.id == custom.id
+    assert refreshed.name == "Security leads"
+    assert refreshed.verdict is SegmentVerdict.OVERSERVED
+    assert refreshed.stale is False
+    assert service.propose_strategy(segment_ids=[custom.id]).kind is StrategyKind.DISRUPTIVE

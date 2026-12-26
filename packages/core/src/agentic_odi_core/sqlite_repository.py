@@ -82,6 +82,7 @@ _DERIVED_EVENT_TYPES = frozenset(
         "SEGMENT_UPDATED",
         "STRATEGY_CREATED",
         "STRATEGY_UPDATED",
+        "STRATEGY_RECORDED",
         "SIGNAL_CREATED",
         "SIGNAL_READ",
         "SIGNAL_DISMISSED",
@@ -98,7 +99,8 @@ _IGNORED_EVENT_TYPES = frozenset({FUNNEL_EVENT, FUNNEL_RESET})
 
 #: All writes that advance ``last_event_id`` without changing derivation inputs
 #: (derived artifacts/signals plus chat, conversation, brief, observation,
-#: scheduled-work, and funnel writes). Kept in parity with InMemoryRepository.
+#: scheduled-work, study usage, candidate solutions, and funnel writes).
+#: Kept in parity with InMemoryRepository.
 _NON_INPUT_EVENT_TYPES = (
     _DERIVED_EVENT_TYPES
     | _IGNORED_EVENT_TYPES
@@ -115,6 +117,10 @@ _NON_INPUT_EVENT_TYPES = (
             "SCHEDULED_WORK_CREATED",
             "SCHEDULED_WORK_UPDATED",
             "SCHEDULED_WORK_DELETED",
+            "STUDY_USAGE_RECORDED",
+            "CANDIDATE_CREATED",
+            "CANDIDATE_UPDATED",
+            "CANDIDATE_DELETED",
         }
     )
 )

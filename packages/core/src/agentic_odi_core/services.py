@@ -3655,37 +3655,73 @@ class ODIService:
 
     # -- Stage 5: outcome-based segments -------------------------------------
 
+    def _evidenced_outcome_ids(self) -> frozenset[str]:
+        #: Fixture rows are stored but record nothing a person said (#78),
+        #: so they never promote a group to `research_evidence`.
+        return frozenset(
+            record.outcome_id
+            for record in self.repo.list_evidence()
+            if record.outcome_id is not None and record.source_kind != DEMO_EVIDENCE_SOURCE_KIND
+        )
+
+    def _segment_basis(
+        self,
+        group: Sequence[Outcome],
+        *,
+        people_inferred: bool,
+        evidenced_outcome_ids: frozenset[str] | None = None,
+    ) -> SegmentBasis:
+        if people_inferred or not group:
+            return SegmentBasis.JOB_STEP_INFERENCE
+        evidenced = (
+            self._evidenced_outcome_ids()
+            if evidenced_outcome_ids is None
+            else evidenced_outcome_ids
+        )
+        return (
+            SegmentBasis.RESEARCH_EVIDENCE
+            if all(outcome.id in evidenced for outcome in group)
+            else SegmentBasis.JOB_STEP_INFERENCE
+        )
+
     def segment_market(self, job_id: str | None = None, people: str | None = None) -> list[Segment]:
         """Cluster the outcomes into segments and persist what the clustering found.
 
         ``people`` is the group described in the customer's own words when the
         caller has them; a group derived from the outcomes is labelled inferred.
         Re-running is safe: a cluster keeps the same id, so the stored segment is
-        updated with the new evidence instead of a second copy appearing.
+        updated with the new evidence instead of a second copy appearing. Stale
+        custom segments in scope are also refreshed with their existing identity.
         """
         jobs = [job for job in self.repo.list_jobs() if job_id is None or job.id == job_id]
         if job_id is not None and not jobs:
             raise JobNotFoundError(job_id)
         outcomes = list(self.repo.outcomes.values())
+        evidenced = self._evidenced_outcome_ids()
         strategy = self.segmentation or OutcomeClusterStrategy(
             steps=list(self.repo.steps.values()),
             people=people,
-            #: Fixture rows are stored but record nothing a person said (#78),
-            #: so they never promote a group to `research_evidence`.
-            evidenced_outcome_ids=frozenset(
-                record.outcome_id
-                for record in self.repo.list_evidence()
-                if record.outcome_id is not None and record.source_kind != DEMO_EVIDENCE_SOURCE_KIND
-            ),
+            evidenced_outcome_ids=evidenced,
         )
         #: One read for the whole derivation: the revision the clusters were
         #: computed from, stamped on every segment so a later outcome rescore
         #: is what makes them stale — not the write of the segment itself.
         stamp = self.repo.last_input_event_id()
-        return [
+        clustered = [
             self.save_segment(item.model_copy(update={"computed_at_event_id": stamp}))
             for item in strategy.segment(jobs, outcomes)
         ]
+        clustered_ids = {item.id for item in clustered}
+        refreshed: list[Segment] = []
+        for existing in self.repo.list_segments(job_id=job_id):
+            if existing.id in clustered_ids or not is_stale(existing, stamp):
+                continue
+            if len(existing.outcome_ids) < MIN_OUTCOMES_PER_SEGMENT or any(
+                self.repo.get_outcome(oid) is None for oid in existing.outcome_ids
+            ):
+                continue
+            refreshed.append(self.refresh_segment(existing.id))
+        return clustered + refreshed
 
     def list_segments(
         self,
@@ -4141,14 +4177,17 @@ class ODIService:
         group = [o for o in (self.repo.get_outcome(oid) for oid in cited) if o is not None]
         fields = Segment.model_fields
         label = job_statement or criterion or name
+        people_inferred = str(origin) != "manual"
         kwargs: dict[str, Any] = {"job_id": job_id, "name": name, "outcome_ids": cited}
         if "people" in fields:
             kwargs["people"] = name
-            kwargs["people_inferred"] = str(origin) != "manual"
+            kwargs["people_inferred"] = people_inferred
         if "job_statement" in fields:
             kwargs["job_statement"] = label
         if "verdict" in fields:
             kwargs["verdict"] = segment_verdict(group) if group else None
+        if "basis" in fields:
+            kwargs["basis"] = self._segment_basis(group, people_inferred=people_inferred)
         if "rationale" in fields:
             kwargs["rationale"] = label
         if "confidence" in fields:
@@ -4159,7 +4198,7 @@ class ODIService:
         return self.save_segment(Segment(**kwargs))
 
     def refresh_segment(self, segment_id: str) -> Segment:
-        """Recompute a segment's verdict from current outcomes while keeping its id."""
+        """Recompute a segment's verdict and basis from current inputs, keeping its id."""
         segment = self.repo.get_segment(segment_id)
         if segment is None:
             raise SegmentNotFoundError(segment_id)
@@ -4170,8 +4209,11 @@ class ODIService:
             if (outcome := self.repo.get_outcome(oid)) is not None
         ]
         verdict = segment_verdict(group) if group else None
+        basis = self._segment_basis(group, people_inferred=segment.people_inferred)
         return self.save_segment(
-            segment.model_copy(update={"verdict": verdict, "computed_at_event_id": stamp})
+            segment.model_copy(
+                update={"verdict": verdict, "basis": basis, "computed_at_event_id": stamp}
+            )
         )
 
     def choose_strategy(
