@@ -22,6 +22,12 @@ import { useStudio } from "../../state/StudioContext";
 import { CommandPalette } from "../chat/composerParts";
 
 /**
+ * Shown on every command destination when no stage can run commands.
+ */
+const COMMAND_UNAVAILABLE_REASON =
+  "Open a conversation first — Esc closes Settings to return to the thread.";
+
+/**
  * One palette for the whole room.
  *
  * It opens from any view, filters the same index the composers use, and sends
@@ -81,18 +87,19 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   }, []);
 
   const commandsAvailable = hasCommandRunner();
-  const disabled = useMemo(() => {
-    const set = new Set<string>();
+  const disabledReasons = useMemo(() => {
     if (!commandsAvailable) {
+      const reasons = new Map<string, string>();
       for (const id of PALETTE_COMMAND_IDS) {
-        set.add(id);
+        reasons.set(id, COMMAND_UNAVAILABLE_REASON);
       }
+      return reasons;
     }
-    return set;
+    return new Map<string, string>();
   }, [commandsAvailable]);
   const items = useMemo(
-    () => buildPaletteItems(query, recents, disabled, conversations),
-    [query, recents, disabled, conversations],
+    () => buildPaletteItems(query, recents, disabledReasons, conversations),
+    [query, recents, disabledReasons, conversations],
   );
   // Filtering can shrink the list under the highlight; clamp at read instead of
   // writing state from an effect.

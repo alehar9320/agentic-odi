@@ -1,12 +1,32 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
   GROUP_ORDER,
+  PALETTE_COMMAND_IDS,
   buildPaletteItems,
   groupPaletteItems,
   paletteOptionId,
 } from "./palette";
 import { STUDIO_COMMANDS } from "./commands";
+
+function sourceFiles(): string[] {
+  const root = resolve(process.cwd(), "src"); // apps/studio/src
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = resolve(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(path);
+      } else if (/\.tsx?$/.test(entry.name)) {
+        files.push(path);
+      }
+    }
+  };
+  walk(root);
+  return files;
+}
 
 describe("buildPaletteItems", () => {
   it("returns all commands for an empty query without recents", () => {
@@ -106,12 +126,62 @@ describe("buildPaletteItems", () => {
   });
 
   it("preserves disabled items with a human-readable reason", () => {
-    const items = buildPaletteItems("help", [], new Set(["help"]));
+    const items = buildPaletteItems(
+      "help",
+      [],
+      new Map([["help", "Need a conversation first."]]),
+    );
     const help = items.find((item) => item.id === "help");
     expect(help).toBeDefined();
     expect(help?.enabled).toBe(false);
-    expect(typeof help?.disabledReason).toBe("string");
-    expect(help?.disabledReason!.length).toBeGreaterThan(0);
+    expect(help?.disabledReason).toBe("Need a conversation first.");
+  });
+
+  it("gives every palette command the same conversation-first reason", () => {
+    const reason =
+      "Open a conversation first — Esc closes Settings to return to the thread.";
+    const disabledReasons = new Map(
+      [...PALETTE_COMMAND_IDS].map((id) => [id, reason]),
+    );
+    const items = buildPaletteItems("", [], disabledReasons);
+    for (const id of PALETTE_COMMAND_IDS) {
+      const item = items.find((candidate) => candidate.id === id);
+      expect(item).toBeDefined();
+      expect(item?.enabled).toBe(false);
+      expect(item?.disabledReason).toBe(reason);
+    }
+  });
+
+  it("throws when a disabled command has a missing or blank reason", () => {
+    expect(() =>
+      buildPaletteItems("help", [], new Map([["help", ""]])),
+    ).toThrow('Missing disabled reason for palette item "help"');
+    expect(() =>
+      buildPaletteItems("help", [], new Map([["help", "   "]])),
+    ).toThrow('Missing disabled reason for palette item "help"');
+  });
+
+  it("leaves enabled commands enabled when they are not in the reason map", () => {
+    const items = buildPaletteItems(
+      "",
+      [],
+      new Map([["new", "Need a conversation first."]]),
+    );
+    const help = items.find((item) => item.id === "help");
+    const newItem = items.find((item) => item.id === "new");
+    expect(help?.enabled).toBe(true);
+    expect(help?.disabledReason).toBeUndefined();
+    expect(newItem?.enabled).toBe(false);
+    expect(newItem?.disabledReason).toBe("Need a conversation first.");
+  });
+
+  it("does not contain the generic disabled sentence anywhere in source", () => {
+    const files = sourceFiles();
+    expect(files.length).toBeGreaterThan(0);
+    const genericReason = "This destination is " + "disabled.";
+    for (const file of files) {
+      expect(readFileSync(file, "utf8")).not.toContain(genericReason);
+    }
   });
 
   it("does not duplicate item ids", () => {
@@ -172,19 +242,19 @@ describe("conversations search", () => {
       { id: "c3", title: "Some Substring Match" },
     ];
 
-    const exactItems = buildPaletteItems("exact match", [], new Set(), conversations);
+    const exactItems = buildPaletteItems("exact match", [], new Map(), conversations);
     expect(exactItems.some(i => i.id === "conversation:c1")).toBe(true);
 
-    const prefixItems = buildPaletteItems("prefix", [], new Set(), conversations);
+    const prefixItems = buildPaletteItems("prefix", [], new Map(), conversations);
     expect(prefixItems.some(i => i.id === "conversation:c2")).toBe(true);
 
-    const subItems = buildPaletteItems("substring", [], new Set(), conversations);
+    const subItems = buildPaletteItems("substring", [], new Map(), conversations);
     expect(subItems.some(i => i.id === "conversation:c3")).toBe(true);
   });
 
   it("places Conversations group before Start/Explore/Act/Studio", () => {
     const conversations = [{ id: "c1", title: "Help" }];
-    const items = buildPaletteItems("help", [], new Set(), conversations);
+    const items = buildPaletteItems("help", [], new Map(), conversations);
     const groups = items.map(i => i.group);
     const convIndex = groups.indexOf("Conversations");
     const startIndex = groups.indexOf("Start");
@@ -195,7 +265,7 @@ describe("conversations search", () => {
 
   it("keeps the flat keyboard order consistent with the displayed group order", () => {
     const conversations = [{ id: "c1", title: "Helpful notes" }];
-    const items = buildPaletteItems("help", [], new Set(), conversations);
+    const items = buildPaletteItems("help", [], new Map(), conversations);
     expect(items.map(i => i.id)).toEqual(["help", "conversation:c1"]);
     const displayed = groupPaletteItems(items).flatMap(([, groupItems]) =>
       groupItems.map(i => i.id),
@@ -208,7 +278,7 @@ describe("conversations search", () => {
       { id: "c1", title: "" },
       { id: "c2", title: "   " },
     ];
-    const items = buildPaletteItems("untitled", [], new Set(), conversations);
+    const items = buildPaletteItems("untitled", [], new Map(), conversations);
     expect(items.length).toBe(2);
     expect(items[0].title).toBe("Untitled conversation");
     expect(items[1].title).toBe("Untitled conversation");
@@ -219,14 +289,14 @@ describe("conversations search", () => {
       id: `c${i}`,
       title: `Meeting ${i}`,
     }));
-    const items = buildPaletteItems("meeting", [], new Set(), conversations);
+    const items = buildPaletteItems("meeting", [], new Map(), conversations);
     const convItems = items.filter(i => i.group === "Conversations");
     expect(convItems.length).toBe(8);
   });
 
   it("does not dump conversations on empty query when recents is empty", () => {
     const conversations = [{ id: "c1", title: "Important Chat" }];
-    const items = buildPaletteItems("", [], new Set(), conversations);
+    const items = buildPaletteItems("", [], new Map(), conversations);
     expect(items.some(i => i.group === "Conversations")).toBe(false);
   });
 });
