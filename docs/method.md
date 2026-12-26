@@ -1,3 +1,11 @@
+---
+title: The Method, Stage by Stage
+blurb: The eight job-map stages as a practitioner works them.
+nav_group: Build
+nav_order: 0
+slug: method
+---
+
 # The Method, Stage by Stage
 
 A practitioner's guide to the eight stages of the Universal Job Map, inside this
@@ -81,7 +89,7 @@ agentic-odi desired-outcomes update $OUTCOME_ID --step-id $STEP_ID
 agentic-odi desired-outcomes add --job-id $JOB_ID --step-id $STEP_ID --statement "Minimize the number of accounts left out when scoping the month-end close" --importance 6 --satisfaction 5 --json
 ```
 
-In the Studio, `/jobmap` opens the same map as a lens beside the conversation, and
+In the Studio, `/jobmap` opens the same map in the center stage, and
 `/capture` produces the card this command writes
 ([The Living Studio](living-studio.md)).
 

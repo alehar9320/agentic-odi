@@ -1,0 +1,8 @@
+{
+  "capability": "`threads.item().rename()` / `.updateCustom()`",
+  "group": "thread-list",
+  "status": "Planned",
+  "file": null,
+  "delivered": "#409",
+  "notes": "Inline rename and per-row metadata (`updatedAt` cannot live on `ExternalStoreThreadData`, so it rides in `custom`)."
+}

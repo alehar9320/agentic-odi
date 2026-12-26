@@ -1,0 +1,8 @@
+{
+  "capability": "`StreamdownTextPrimitive`",
+  "group": "markdown-rendering",
+  "status": "Decision",
+  "file": null,
+  "delivered": null,
+  "notes": "The streaming variant of `MarkdownTextPrimitive`. Deferred until prose rendering moves to block-aware streaming."
+}

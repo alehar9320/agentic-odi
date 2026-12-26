@@ -92,3 +92,21 @@ def test_main_runs_uvicorn_with_the_sidecar_factory(monkeypatch) -> None:
             {"factory": True, "host": "127.0.0.1", "port": 8100},
         )
     ]
+
+
+def test_served_shell_carries_a_content_security_policy(monkeypatch, tmp_path) -> None:
+    """The SPA fallback responds with the sidecar's strict policy."""
+    (tmp_path / "index.html").write_text("<html>studio</html>")
+    monkeypatch.setattr(app_module, "SPA_DIST", tmp_path)
+
+    response = _client().get("/some/deep/route")
+
+    assert response.status_code == 200
+    policy = response.headers["content-security-policy"]
+    assert policy == app_module.CSP_POLICY
+    assert "default-src 'self'" in policy
+    assert "script-src 'self'" in policy
+    assert "img-src 'self' data: blob:" in policy
+    assert "unsafe-eval" not in policy
+    assert "unsafe-inline" not in policy
+    assert "script-src *" not in policy
