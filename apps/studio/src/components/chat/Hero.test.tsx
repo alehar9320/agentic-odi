@@ -1,12 +1,19 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-const studio = vi.hoisted(() => ({
-  displayName: "",
-  canvas: null as { jobs: unknown[]; outcomes: unknown[] } | null,
-  llmHealth: { healthy: true as boolean | null, message: "ok" },
-  brief: null as Record<string, unknown> | null,
-  openSetup: vi.fn(),
+import { Hero } from "./Hero";
+
+const harness = vi.hoisted(() => ({
+  state: {
+    displayName: "Test User",
+    canvas: { jobs: [], outcomes: [], steps: [], evidence: [], source: "local" as const },
+    brief: null as { product_name?: string; job_statement?: string; target_user?: string } | null,
+    llmHealth: { healthy: true, message: "ok" },
+    openSetup: vi.fn(),
+    settings: { base_url: "http://llm", api_key: "k", model_name: "m", mcp_url: "http://mcp" },
+    mcpReachable: true,
+    hostPolicyReason: null as null | { sentence: string; action: { label: string; kind: "add-model" } },
+  },
 }));
 
 // The canvas slice hooks (#1089) read the same mocked studio, so a component
@@ -30,56 +37,91 @@ vi.mock("../../state/canvas/CanvasContext", async () => {
 });
 
 vi.mock("../../state/StudioContext", () => ({
-  useStudio: () => studio,
+  useStudio: () => harness.state,
 }));
 
-import { featuredStarterReferences } from "../../lib/starterReferences";
-import { Hero } from "./Hero";
+vi.mock("../../onboarding/context", () => ({
+  useOnboarding: () => ({ enabled: false, openTour: vi.fn() }),
+}));
 
-describe("Hero starter references (#1392)", () => {
-  beforeEach(() => {
-    studio.displayName = "";
-    studio.canvas = null;
-    studio.brief = null;
-    studio.openSetup.mockClear();
+describe("Hero", () => {
+  afterEach(() => {
+    harness.state.canvas = { jobs: [], outcomes: [], steps: [], evidence: [], source: "local" as const };
+    harness.state.brief = null;
+    vi.clearAllMocks();
   });
 
-  it("shows the three featured references on a first run", () => {
+  it("shows starter references when empty (no brief, no jobs)", () => {
     render(<Hero />);
 
-    for (const reference of featuredStarterReferences()) {
-      expect(screen.getByText(reference.title)).toBeTruthy();
-    }
-    expect(screen.getByRole("button", { name: /start with my own context/i })).toBeTruthy();
+    // Should show the hero headline
+    expect(screen.getByText("What do you want to win?")).toBeInTheDocument();
+
+    // Should show starter references picker
+    expect(screen.getByRole("region", { name: /starter references/i })).toBeInTheDocument();
+
+    // Should show 3 featured starter references
+    expect(screen.getByText("AI agents for enterprise workflows")).toBeInTheDocument();
+    expect(screen.getByText("Developer tools that explain themselves")).toBeInTheDocument();
+    expect(screen.getByText("Climate finance for small projects")).toBeInTheDocument();
+
+    // Should show "more" toggle for additional references
+    expect(screen.getByText("2 more…")).toBeInTheDocument();
+
+    // Should show "Start with my own context" button
+    expect(screen.getByRole("button", { name: /start with my own context/i })).toBeInTheDocument();
   });
 
-  it("routes a chosen reference into setup", () => {
+  it("hides starter references when brief exists", () => {
+    harness.state.brief = { product_name: "Test Product", job_statement: "Test job", target_user: "Test users" };
     render(<Hero />);
 
-    fireEvent.click(screen.getByText(featuredStarterReferences()[0].title));
-
-    expect(studio.openSetup).toHaveBeenCalledWith(featuredStarterReferences()[0].id);
+    expect(screen.getByText("Test Product")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /starter references/i })).not.toBeInTheDocument();
   });
 
-  it("routes the own-context action into setup with no reference", () => {
+  it("hides starter references when jobs exist", () => {
+    harness.state.canvas = { jobs: [{ id: "JOB-1" }], outcomes: [], steps: [], evidence: [], source: "local" as const } as unknown as typeof harness.state.canvas;
     render(<Hero />);
 
-    fireEvent.click(screen.getByRole("button", { name: /start with my own context/i }));
-
-    expect(studio.openSetup).toHaveBeenCalledWith();
+    expect(screen.getByText("What do you want to win?")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /starter references/i })).not.toBeInTheDocument();
   });
 
-  it("hides the strip once a brief exists", () => {
-    studio.brief = { product_name: "Deploy tool" };
+  it("shows starter references when outcomes exist but no jobs and no brief", () => {
+    harness.state.canvas = { jobs: [], outcomes: [{ id: "O-1", opportunity_score: 0.5 }], steps: [], evidence: [], source: "local" as const } as unknown as typeof harness.state.canvas;
     render(<Hero />);
 
-    expect(screen.queryByText(featuredStarterReferences()[0].title)).toBeNull();
+    // Outcomes without jobs still counts as empty for starter references
+    expect(screen.getByRole("region", { name: /starter references/i })).toBeInTheDocument();
   });
 
-  it("hides the strip once the canvas holds a job", () => {
-    studio.canvas = { jobs: [{ id: "JOB-1" }], outcomes: [] };
+  it("shows source links for starter references", () => {
     render(<Hero />);
 
-    expect(screen.queryByText(featuredStarterReferences()[0].title)).toBeNull();
+    const links = screen.getAllByRole("link", { name: /source:/i });
+    expect(links.length).toBeGreaterThanOrEqual(3);
+    expect(links[0]).toHaveAttribute("href", "https://www.ycombinator.com/rfs/ai-agents-enterprise-workflows");
+    expect(links[0]).toHaveAttribute("target", "_blank");
+    expect(links[0]).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("calls openSetup with starter reference ID when a reference is selected", () => {
+    render(<Hero />);
+
+    // Click on the first starter reference
+    const firstRef = screen.getByText("AI agents for enterprise workflows");
+    fireEvent.click(firstRef);
+
+    expect(harness.state.openSetup).toHaveBeenCalledWith("yc-rfs-winter-2027-ai-agents");
+  });
+
+  it("calls openSetup without reference ID when 'Start with my own context' is clicked", () => {
+    render(<Hero />);
+
+    const ownContextBtn = screen.getByRole("button", { name: /start with my own context/i });
+    fireEvent.click(ownContextBtn);
+
+    expect(harness.state.openSetup).toHaveBeenCalledWith();
   });
 });

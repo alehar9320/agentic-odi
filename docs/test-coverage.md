@@ -232,7 +232,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | `apps/studio/src/components/chat/ConversationSearchBar.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/chat/ThreadComposer.tsx`<br>`apps/studio/src/state/StudioContext.tsx` |
 | `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/assistant/draftPersistence.ts`<br>`apps/studio/src/components/chat/DraftRestoreBanner.tsx`<br>`apps/studio/src/components/chat/ThreadComposer.tsx`<br>`apps/studio/src/state/StudioContext.tsx` |
-| `apps/studio/src/components/chat/Hero.test.tsx` | `apps/studio/src/components/chat/Hero.tsx`<br>`apps/studio/src/lib/starterReferences.ts` |
+| `apps/studio/src/components/chat/Hero.test.tsx` | `apps/studio/src/components/chat/Hero.tsx` |
 | `apps/studio/src/components/chat/LocalIntelligenceStatus.test.tsx` | `apps/studio/src/bff/chat/localRouter.ts`<br>`apps/studio/src/components/chat/LocalIntelligenceStatus.tsx` |
 | `apps/studio/src/components/chat/Markdown.test.tsx` | `apps/studio/src/components/chat/Markdown.tsx` |
 | `apps/studio/src/components/chat/ModelPicker.test.tsx` | `apps/studio/src/components/chat/ModelPicker.tsx` |
@@ -243,6 +243,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/chat/Speech.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/chat/Conversation.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/chat/StallNotice.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/chat/Conversation.tsx`<br>`apps/studio/src/components/chat/StallNotice.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/chat/StarterCards.visual.test.tsx` | — no direct source pair |
+| `apps/studio/src/components/chat/StarterReferencePicker.test.tsx` | `apps/studio/src/components/chat/StarterReferencePicker.tsx` |
 | `apps/studio/src/components/chat/SuggestionPills.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/chat/composerParts.tsx`<br>`apps/studio/src/state/StudioContext.tsx` |
 | `apps/studio/src/components/chat/ThreadComposer.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/assistant/attachments.ts`<br>`apps/studio/src/components/chat/ThreadComposer.tsx`<br>`apps/studio/src/lib/commands.ts`<br>`apps/studio/src/lib/useFocusTrap.ts`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/chat/WorkBlock.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/chat/Conversation.tsx`<br>`apps/studio/src/components/chat/WorkBlock.tsx`<br>`apps/studio/src/types.ts`<br>`apps/studio/src/ui/catalog.ts`<br>`apps/studio/src/ui/protocol.ts` |

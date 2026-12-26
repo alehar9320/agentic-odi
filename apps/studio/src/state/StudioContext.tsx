@@ -420,6 +420,8 @@ export interface StudioContextValue {
   saveBrief: (brief: StudioBrief) => void;
   /** True while the first-run context conversation is open. Never a modal. */
   setupOpen: boolean;
+  /** Optional starter reference ID to pre-load when opening setup. */
+  pendingStarterReferenceId: string | null;
   /** Open the context conversation, optionally from a chosen starter reference. */
   openSetup: (starterReferenceId?: string) => void;
   closeSetup: () => void;
@@ -904,9 +906,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   // The context conversation is never a gate. It opens from the stage, from a
   // hint once the studio has answered something, from /start, or from Settings.
   const [setupOpen, setSetupOpen] = useState(false);
-  const [pendingStarterReferenceId, setPendingStarterReferenceId] = useState<string | null>(
-    null,
-  );
+  /** Starter reference ID to pre-load when setup opens (from Hero or FirstRunWizard). */
+  const [pendingStarterReferenceId, setPendingStarterReferenceId] = useState<string | null>(null);
   const [offlineReplyFor, setOfflineReplyFor] = useState<string | null>(null);
   const [canvasState, setCanvasState] = useState<CanvasState>(() => {
     const cached = loadCanvasCache();
@@ -1750,11 +1751,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
 
   const openSetup = useCallback((starterReferenceId?: string) => {
+    setPendingStarterReferenceId(starterReferenceId ?? null);
     // Setup is a full conversation, so it cannot open under a stage view; the
     // reverse direction is already handled by `openStageView`.
     regions.closeDetail();
     regions.closeStageView();
-    setPendingStarterReferenceId(starterReferenceId ?? null);
     setSetupOpen(true);
   }, [regions.closeDetail, regions.closeStageView]);
 
@@ -1764,6 +1765,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const closeSetup = useCallback(() => {
     setSetupOpen(false);
+    setPendingStarterReferenceId(null);
   }, []);
 
   const pushNotice = useCallback((text: string) => {

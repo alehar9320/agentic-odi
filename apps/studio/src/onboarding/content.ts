@@ -130,9 +130,10 @@ export const GOALS: OnboardingGoal[] = [
   {
     id: "try-reference",
     title: "Explore a starter problem",
-    blurb:
-      "Start from a problem you already know and see how ODI scores it, before you spend a call on your own.",
-    destination: { kind: "setup" },
+    blurb: "Pick a familiar problem from YC's Requests for Startups to see how ODI works.",
+    destination: {
+      kind: "setup",
+    },
     icon: "compass",
   },
 ];

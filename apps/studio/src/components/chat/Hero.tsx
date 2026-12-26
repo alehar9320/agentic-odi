@@ -4,15 +4,14 @@ import { greetingCandidates } from "../../lib/greeting";
 import { isUnderserved } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
 import { useCanvasState } from "../../state/canvas/CanvasContext";
-import { StarterReferencePicker } from "../setup/StarterReferencePicker";
+import { StarterReferencePicker } from "./StarterReferencePicker";
 
 /**
  * The empty state.
  *
- * One still sentence, a quiet aside, and nothing else: secondary navigation
- * lives in LeftDrawer, and starter prompts live below the composer. A brand-new
- * user also gets three familiar problems to borrow, and loses them the moment
- * they have a brief or any work of their own.
+ * When there's no brief and no jobs, show starter references so a brand-new
+ * user can pick a familiar problem in the first five seconds. Once a brief
+ * exists or jobs are present, show the quiet single-sentence state.
  */
 export function Hero() {
   const { displayName, llmHealth, brief, openSetup } = useStudio();
@@ -61,16 +60,18 @@ export function Hero() {
           ? `For ${brief.target_user}. Tell me where they get stuck.`
           : "One sentence is enough. I'll help you test whether it's worth chasing."}
       </p>
-      {showStarters ? (
-        <div className="hero__starters">
-          <p className="hero__starters-lead">Or borrow a problem space to start from.</p>
-          <StarterReferencePicker
-            compact
-            onSelect={(reference) => openSetup(reference.id)}
-            onUseOwn={() => openSetup()}
-          />
-        </div>
-      ) : null}
+      {showStarters && (
+        <StarterReferencePicker
+          compact
+          onSelect={(ref) => {
+            // Pass the selected starter reference ID to setup so IntroConversation can load it
+            openSetup(ref.id);
+          }}
+          onStartOwn={() => {
+            openSetup();
+          }}
+        />
+      )}
     </div>
   );
 }
