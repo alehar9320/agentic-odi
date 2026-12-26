@@ -10,6 +10,9 @@ import {
   type ReactNode,
 } from "react";
 
+import { appendNotice } from "../../banners/activityStore";
+import { getStudioBff } from "../../bff";
+
 export type ToastKind = "success" | "error" | "info";
 
 export interface Toast {
@@ -96,6 +99,11 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
           setToasts((prev) => prev.filter((toast) => toast.id !== id));
         }, options?.durationMs ?? 6000),
       );
+      // Every toast also lands in the persistent activity history (#406).
+      const severity = kind === "error" ? "critical" : kind === "success" ? "success" : "info";
+      void getStudioBff()
+        .then((bff) => appendNotice(bff, { severity, title: message, detail: "", context: null }))
+        .catch(() => undefined);
       return id;
     },
     [],

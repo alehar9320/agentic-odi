@@ -406,6 +406,11 @@ export interface LocalStore {
   writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T>;
   clearAll(): Promise<void>;
   close(): void;
+
+  // Notices
+  listNotices(): Promise<StoredNotice[]>;
+  putNotice(notice: StoredNotice): Promise<void>;
+  deleteNotice(id: string): Promise<void>;
 }
 
 /**
@@ -430,3 +435,18 @@ export interface StoreWriteTx {
 export function bySeq<T extends { seq: number }>(left: T, right: T): number {
   return left.seq - right.seq;
 }
+
+export type NoticeSeverity = "info" | "success" | "warning" | "critical";
+
+export interface StoredNotice {
+  id: string;
+  severity: NoticeSeverity;
+  title: string;
+  detail: string;
+  context: string | null;
+  at: string;
+  dismissed: boolean;
+}
+
+export const MAX_NOTICES = 200;
+export const DEDUPE_WINDOW_MS = 60_000;

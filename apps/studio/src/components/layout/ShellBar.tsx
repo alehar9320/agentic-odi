@@ -1,8 +1,9 @@
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 
 import { shortcutHint } from "../../lib/shortcuts";
 import { useStudio } from "../../state/StudioContext";
-import { PanelLeftIcon, PanelRightIcon, SearchIcon } from "../icons";
+import { HistoryIcon, PanelLeftIcon, PanelRightIcon, SearchIcon } from "../icons";
+import { ActivityCentre } from "../activity/ActivityCentre";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { ViewsMenu } from "./ViewsMenu";
 
@@ -35,6 +36,7 @@ export function ShellBar({
   // On desktop the toggle lives in the drawer rail so Home and the toggle keep
   // one place; the bar only carries it where there is no rail.
   const showLeftToggle = isMobile;
+  const [activityOpen, setActivityOpen] = useState(false);
 
   return (
     <header className="bar bar--minimal">
@@ -86,6 +88,16 @@ export function ShellBar({
         >
           <SearchIcon size={17} />
         </button>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Activity centre"
+          aria-expanded={activityOpen}
+          title="Activity centre"
+          onClick={() => setActivityOpen((open) => !open)}
+        >
+          <HistoryIcon size={17} />
+        </button>
         <UpdateIndicator />
         <div data-tour="views-menu">
           <ViewsMenu />
@@ -111,6 +123,11 @@ export function ShellBar({
           ? `${unreadSignalCount} new ${unreadSignalCount === 1 ? "notification" : "notifications"}`
           : ""}
       </p>
+
+      <ActivityCentre
+        isOpen={activityOpen}
+        onClose={() => setActivityOpen(false)}
+      />
     </header>
   );
 }

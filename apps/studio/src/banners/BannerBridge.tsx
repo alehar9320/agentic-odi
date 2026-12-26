@@ -1,5 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
+import { getStudioBff } from "../bff";
 import { versionLabel } from "../lib/brand";
 import { useOnlineStatus } from "../lib/onlineStatus";
 import { dismissAppUpdate, reloadForUpdate, useAppUpdate } from "../lib/swUpdate";
@@ -7,6 +8,7 @@ import { useStudio } from "../state/StudioContext";
 import { useUpdateServiceOptional, useUpdateSnapshotOptional } from "../updater";
 import { bannerView } from "../updater/machine";
 import { useBanner } from "./BannerProvider";
+import { appendNotice } from "./activityStore";
 import type { BannerActionId } from "./types";
 
 /**
@@ -20,11 +22,39 @@ import type { BannerActionId } from "./types";
  * Adding a state-driven banner is a line here, not a new component.
  */
 export function BannerBridge() {
-  const { raise, resolve } = useBanner();
+  const { raise, resolve, view } = useBanner();
   const { streaming, storageFull } = useStudio();
   const online = useOnlineStatus();
   const appUpdate = useAppUpdate();
   const desktopSnapshot = useUpdateSnapshotOptional();
+  // Banners that are already in the activity history; a resolved banner leaves
+  // the set so a later recurrence is recorded again.
+  const recordedBanners = useRef(new Set<string>());
+
+  useEffect(() => {
+    const visibleIds = new Set(view.visible.map((banner) => banner.id));
+    for (const id of [...recordedBanners.current]) {
+      if (!visibleIds.has(id)) {
+        recordedBanners.current.delete(id);
+      }
+    }
+    for (const banner of view.visible) {
+      if (recordedBanners.current.has(banner.id)) {
+        continue;
+      }
+      recordedBanners.current.add(banner.id);
+      void getStudioBff()
+        .then((bff) =>
+          appendNotice(bff, {
+            severity: banner.severity,
+            title: banner.title,
+            detail: banner.body,
+            context: null,
+          }),
+        )
+        .catch(() => undefined);
+    }
+  }, [view.visible]);
 
   useEffect(() => {
     // One sentence when the connection goes, resolved when it comes back. The
