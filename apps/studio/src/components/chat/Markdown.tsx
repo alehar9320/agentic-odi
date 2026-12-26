@@ -10,7 +10,9 @@ import remarkGfm from "remark-gfm";
 
 import { hideMarkers } from "../../assistant/claims";
 import { isSafeHref } from "../../lib/safeHref";
+import { useCopyConfirmation } from "../../lib/useCopyConfirmation";
 import { CodeHeader } from "../../vendor/components/assistant/code-header";
+import { CheckIcon, CopyIcon } from "../icons";
 
 /**
  * Markdown rendering, owned by `react-markdown` + `remark-gfm`.
@@ -105,6 +107,33 @@ export const mdPrimitiveComponents: NonNullable<MarkdownTextPrimitiveProps["comp
   });
 
 export const mdRemarkPlugins = [remarkGfm];
+
+/**
+ * A code block with a copy control that appears on hover and on focus-within.
+ *
+ * The control stays in the tab order — revealed by keyboard focus, not hidden
+ * from it — and writes the exact code, so a snippet can be taken without
+ * selecting it by hand. The tick holds for the shared confirmation window.
+ */
+export function CopyableCode({ code, className = "md-pre" }: { code: string; className?: string }) {
+  const { copied, failed, copy } = useCopyConfirmation();
+  return (
+    <div className="code-block">
+      <pre className={className}>
+        <code>{code}</code>
+      </pre>
+      <button
+        type="button"
+        className="code-block__copy quiet-action"
+        aria-label={copied ? "Code copied" : failed ? "Copy failed" : "Copy code"}
+        onClick={() => void copy(code)}
+      >
+        {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+        {copied ? "Copied" : failed ? "Copy failed" : "Copy"}
+      </button>
+    </div>
+  );
+}
 
 /**
  * A standalone string of markdown. `hideMarkers` is applied here so no caller

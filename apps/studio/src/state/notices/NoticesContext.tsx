@@ -89,13 +89,19 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
           ...(options?.durationMs ? { durationMs: options.durationMs } : {}),
         },
       ]);
-      dismissTimers.current.set(
-        id,
-        window.setTimeout(() => {
-          dismissTimers.current.delete(id);
-          setToasts((prev) => prev.filter((toast) => toast.id !== id));
-        }, options?.durationMs ?? 6000),
-      );
+      // A failure stays until the person dismisses it: an error that vanishes
+      // while it is being read is the same as no error at all. Success and info
+      // still expire on their own, and their timers stay tracked so an unmount
+      // or an early dismissal cannot leave one behind.
+      if (kind !== "error") {
+        dismissTimers.current.set(
+          id,
+          window.setTimeout(() => {
+            dismissTimers.current.delete(id);
+            setToasts((prev) => prev.filter((toast) => toast.id !== id));
+          }, options?.durationMs ?? 6000),
+        );
+      }
       return id;
     },
     [],

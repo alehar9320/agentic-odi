@@ -350,8 +350,11 @@ export function LeftDrawer({
 
   const exportConversation = useCallback(() => {
     const exportedAt = new Date();
-    downloadMarkdown(conversationToMarkdown(messages, exportedAt), exportFilename(exportedAt));
-    pushToast("success", "Conversation exported as Markdown.");
+    const filename = exportFilename(exportedAt);
+    downloadMarkdown(conversationToMarkdown(messages, exportedAt), filename);
+    // The confirmation names the file that was written, so the toast and the
+    // download folder agree without the person opening the folder to check.
+    pushToast("success", `Exported ${filename}`);
     if (isMobile) {
       onClose();
     }

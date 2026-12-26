@@ -414,8 +414,10 @@ describe("LeftDrawer", () => {
       }
     };
 
+    const pushToast = vi.fn();
     vi.mocked(useStudio).mockReturnValue(
       stubContext({
+        pushToast,
         messages: [
           { role: "user", content: "Show me the top outcomes." },
           { role: "assistant", content: "Here they are." },
@@ -432,6 +434,11 @@ describe("LeftDrawer", () => {
     expect(click).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(0);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:conversation");
+    // The confirmation names the file that was written, dated to the export day.
+    expect(pushToast).toHaveBeenCalledWith(
+      "success",
+      `Exported agentic-odi-conversation-${new Date().toISOString().slice(0, 10)}.md`,
+    );
   });
 
   it("puts the unread count in the bell's accessible name and opens the inbox", () => {
