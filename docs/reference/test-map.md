@@ -610,6 +610,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_hosted_first_run_workflow.py` | The hosted probe has a schedule, a commit to compare against, and no vote. |
 | `tests/scripts/test_installer_signature_pins.py` | The installer's signature knobs have one name and one pinned key. |
 | `tests/scripts/test_label_merge_conflicts.py` | The merge-conflict labeler, pinned against the failures that silenced it. |
+| `tests/scripts/test_land_pr_queue_skill.py` | Contract tests for the synchronous land-pr-queue Antigravity skill. |
 | `tests/scripts/test_migrations_registry.py` | The migration registries are contracts, and these are their guards. |
 | `tests/scripts/test_openapi_contract_ci.py` | The Studio OpenAPI drift check runs in CI and can fail the merge. |
 | `tests/scripts/test_packaging_spec.py` | The PyInstaller spec must never exclude a module bundled code imports. |
