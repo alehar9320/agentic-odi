@@ -214,6 +214,12 @@ jobs:
       && needs.build.result != 'skipped'
     runs-on: ubuntu-latest
     steps:
+      # Check out the tagged tree so apps/studio/package-lock.json provides the
+      # locked Tauri CLI used to sign checksums.txt.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+          persist-credentials: false
       # A cancelled leg uploads nothing, and a missing artifact makes this action
       # fail; the combine step below turns that into a readable error instead.
       - name: Download checksums fragments
@@ -258,11 +264,50 @@ jobs:
             echo "in \`scripts/release_assets.py\` is attached, so the next run"
             echo "rebuilds the missing ones."
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload checksums.txt
+      - name: Set up Node for the Tauri signer
+        uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+      - name: Sign checksums.txt with the updater key
+        working-directory: apps/studio
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is required to sign checksums.txt"
+            exit 1
+          fi
+          npm ci
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | tr -d '\r\n' > "$key"
+          chmod 600 "$key"
+          npx tauri signer sign \
+            --private-key-path "$key" \
+            -p "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" \
+            "../../checksums.txt"
+          # `tauri signer sign` writes a base64-wrapped minisign block into `.sig`;
+          # both `minisign` (scripts/install.sh) and `agentic_odi_cli.update`
+          # expect the raw 4-line minisign text in `checksums.txt.minisig`.
+          if grep -q "untrusted comment" "../../checksums.txt.sig"; then
+            mv "../../checksums.txt.sig" "../../checksums.txt.minisig"
+          else
+            base64 -d "../../checksums.txt.sig" > "../../checksums.txt.minisig"
+            rm -f "../../checksums.txt.sig"
+          fi
+          test -s "../../checksums.txt.minisig"
+          grep -q "untrusted comment" "../../checksums.txt.minisig"
+      - name: Upload checksums.txt and signature
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.resolve.outputs.tag }}
-          files: checksums.txt
+          files: |
+            checksums.txt
+            checksums.txt.minisig
 
   upload-installers:
     needs: resolve

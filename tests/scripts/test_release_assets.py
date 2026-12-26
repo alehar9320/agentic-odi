@@ -34,6 +34,7 @@ def test_expected_cli_assets_cover_every_target_plus_support_files():
         ext = ".zip" if target.startswith("windows") else ".tar.gz"
         assert f"odi_0.12.0_{target}{ext}" in names
     assert "checksums.txt" in names
+    assert "checksums.txt.minisig" in names
     assert "install.sh" in names
     assert "install.ps1" in names
 
