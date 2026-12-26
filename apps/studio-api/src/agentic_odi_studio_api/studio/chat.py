@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 
 import openai
 from agentic_odi_core import (
+    MAX_TOOL_ROUNDS,
     Brief,
     ModelRouter,
     ModelTier,
@@ -34,6 +35,7 @@ from agentic_odi_core import (
     Outcome,
     RoutingMode,
     StudyNotFoundError,
+    tool_rounds_exhausted_note,
 )
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect, ToolSpec
 from agentic_odi_core.funnel import FIRST_MESSAGE, count_milestone
@@ -74,9 +76,10 @@ from agentic_odi_studio_api.studio.ui_spec import RENDER_UI_TOOL, UiCatalog
 
 log = logging.getLogger(__name__)
 
-#: A rejected surface is corrected in the same reply, but a model that keeps
-#: missing must not be able to loop forever.
-MAX_TOOL_ROUNDS = 3
+#: Bounds on MCP calls inside a turn (#1421): a hung server must surface a
+#: clean error frame instead of pinning the SSE stream forever.
+MCP_LIST_TOOLS_TIMEOUT_S = 10.0
+MCP_TOOL_CALL_TIMEOUT_S = 30.0
 
 #: Local tools deliberately handled without a write approval: rendering a UI
 #: and suggesting a memory observation retain their existing conversation flow.
@@ -183,7 +186,7 @@ How to work:
 1. Start with the person and the stakes. Ask what opportunity they are chasing, who it is for, and what winning would change. One good question at a time.
 2. Mirror their words back, then offer a sharp hypothesis they can correct.
 3. When they give you context worth keeping — a career goal, a constraint, a stakeholder, a belief — call `remember` with the smallest useful observation. Do not ask permission first; the UI lets them confirm, edit, or dismiss it.
-4. Use ODI when it earns its keep: a job statement clarifies, a desired outcome sharpens, an opportunity score compares. Never lead with the framework or lecture about stages.
+4. Use ODI when it earns its keep: a job statement clarifies, a desired outcome sharpens, an opportunity score compares. Never lead with the framework or lecture about stages. When the PM describes a job conversationally, rewrite it into the form [Verb] + [Object] + [Contextual Clarifier] — e.g. 'Pass on life lessons to children' — instead of copying a conversational sentence verbatim, and keep an already-formatted statement as-is; keep their own words in the description when they add context.
 5. Opportunity Score = Importance + max(Importance - Satisfaction, 0). Above 10 means underserved. Before either number, put three questions to the PM about the claim — four when it is broad — and record their replies as the answers; never answer your own question and count it. A skip with a reason is honest, a guess is not.
 6. When a surface carries the evidence better than a paragraph, call `render_ui` once, then write one short sentence. Never describe in prose what a card can already show. A card's action is one of two things: an `intent` comes back to you as the user's next message, while a `detail` opens the record it names in the right-hand panel and sends nothing. Use a detail action when the next useful move is to inspect the record the card is about; use an intent when the next move is more conversation.
 7. The conversation is the product: every surface you render lands in the thread the PM is already reading. Never tell them to open a panel, a tab, or a view to see something you can show inline.
@@ -266,6 +269,203 @@ def _error_frame(problem: StudioError, request_id: str) -> str:
     """Render the terminal ``error`` event for a fatal turn failure."""
     body = problem.model_copy(update={"request_id": request_id or problem.request_id})
     return _sse("error", {"error": body.model_dump(mode="json"), "request_id": request_id})
+
+
+#: Stream resumption (#344): a turn runs into a per-assistant ring buffer so a
+#: client whose socket drops can replay the frames it missed instead of
+#: losing the turn. In-process only — a sidecar restart loses the buffer, and
+#: the resume endpoint then says so honestly rather than inventing frames.
+RESUME_RETRY_MS = 1500
+RESUME_BUFFER_MAX_BYTES = 512 * 1024
+RESUME_BUFFER_TTL_SECONDS = 120.0
+
+
+class TurnStreamBuffer:
+    """Frames of one turn, addressable by sequence number for replay."""
+
+    def __init__(self, assistant_id: str) -> None:
+        self.assistant_id = assistant_id
+        self.frames: list[tuple[int, str]] = []
+        self._last_seq = 0
+        self.nbytes = 0
+        self.done = False
+        self.expired = False
+        self.finished_at: float | None = None
+        self.task: asyncio.Task[None] | None = None
+        self._changed = asyncio.Condition()
+        self._subscribers: set[asyncio.Queue[tuple[int, str] | None]] = set()
+
+    @property
+    def last_seq(self) -> int:
+        return self._last_seq
+
+    async def append(self, seq: int, rendered: str) -> None:
+        async with self._changed:
+            self._last_seq = seq
+            if not self.expired:
+                self.frames.append((seq, rendered))
+                self.nbytes += len(rendered.encode())
+                if self.nbytes > RESUME_BUFFER_MAX_BYTES:
+                    # Retention bound: past it the turn is no longer resumable,
+                    # and the resume endpoint must say so instead of replaying
+                    # a partial history as if it were whole — while live
+                    # readers keep receiving every remaining frame.
+                    self.expired = True
+                    self.frames = []
+                    self.nbytes = 0
+            for subscriber in self._subscribers:
+                subscriber.put_nowait((seq, rendered))
+
+    async def finish(self) -> None:
+        async with self._changed:
+            if not self.done:
+                self.done = True
+                self.finished_at = time.monotonic()
+                for subscriber in self._subscribers:
+                    subscriber.put_nowait(None)
+
+    def is_expired(self, now: float | None = None) -> bool:
+        if self.expired:
+            return True
+        if self.done and self.finished_at is not None:
+            return (now or time.monotonic()) - self.finished_at > RESUME_BUFFER_TTL_SECONDS
+        return False
+
+
+async def pump_turn(buffer: TurnStreamBuffer, frames: AsyncIterator[str]) -> None:
+    """Drain one turn's frames into its buffer, stamping ``id``/``retry`` lines.
+
+    ``stream_chat`` already renders failures as ``error`` frames, so anything
+    escaping here is machinery failure: log it and finish the buffer so
+    drainers end instead of hanging.
+    """
+    seq = 0
+    try:
+        async for frame in frames:
+            seq += 1
+            rendered = frame
+            if seq == 1:
+                rendered = f"retry: {RESUME_RETRY_MS}\n" + rendered
+            rendered = f"id: {buffer.assistant_id}:{seq}\n" + rendered
+            await buffer.append(seq, rendered)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        log.warning(
+            "turn pump failed (assistant_id=%s, error=%s)",
+            buffer.assistant_id,
+            type(exc).__name__,
+        )
+    finally:
+        await buffer.finish()
+
+
+async def drain_turn(buffer: TurnStreamBuffer, after_seq: int = 0) -> AsyncIterator[str]:
+    """Yield buffered frames with ``seq > after_seq``, then tail until done."""
+    queue: asyncio.Queue[tuple[int, str] | None] = asyncio.Queue()
+    async with buffer._changed:
+        initial = [(seq, text) for seq, text in buffer.frames if seq > after_seq]
+        cursor = initial[-1][0] if initial else after_seq
+        already_done = buffer.done
+        if not already_done:
+            buffer._subscribers.add(queue)
+    try:
+        for _seq, text in initial:
+            yield text
+        if already_done:
+            return
+        while True:
+            item = await queue.get()
+            if item is None:
+                return
+            seq, text = item
+            if seq > cursor:
+                cursor = seq
+                yield text
+    finally:
+        buffer._subscribers.discard(queue)
+
+
+_TURN_STREAMS: dict[str, TurnStreamBuffer] = {}
+
+
+def get_turn_stream(assistant_id: str) -> TurnStreamBuffer | None:
+    """The live or retained buffer for a turn, purging it once expired."""
+    buffer = _TURN_STREAMS.get(assistant_id)
+    if buffer is None:
+        return None
+    if buffer.is_expired():
+        del _TURN_STREAMS[assistant_id]
+        return None
+    return buffer
+
+
+def purge_expired_turn_streams(now: float | None = None) -> None:
+    """Drop finished buffers past their TTL so retention stays bounded.
+
+    ``get_turn_stream`` only drops the id it is asked for, so without a sweep a
+    long-lived sidecar would keep every finished turn's frames (up to
+    ``RESUME_BUFFER_MAX_BYTES`` each) until the process exits.
+    """
+    for assistant_id, buffer in list(_TURN_STREAMS.items()):
+        if buffer.is_expired(now):
+            del _TURN_STREAMS[assistant_id]
+
+
+def start_turn_stream(assistant_id: str, frames: AsyncIterator[str]) -> TurnStreamBuffer:
+    """Start pumping a turn into a fresh buffer registered under its id."""
+    purge_expired_turn_streams()
+    buffer = TurnStreamBuffer(assistant_id)
+    _TURN_STREAMS[assistant_id] = buffer
+    buffer.task = asyncio.create_task(pump_turn(buffer, frames))
+    return buffer
+
+
+async def cancel_turn_stream(assistant_id: str) -> bool:
+    """Cancel a running resumable turn task and mark its buffer non-resumable."""
+    buffer = _TURN_STREAMS.get(assistant_id)
+    if buffer is None:
+        return False
+    async with buffer._changed:
+        buffer.expired = True
+        buffer.frames = []
+        buffer.nbytes = 0
+    task = buffer.task
+    if task is None or task.done():
+        _TURN_STREAMS.pop(assistant_id, None)
+        return False
+    task.cancel()
+    try:
+        await asyncio.wait_for(asyncio.shield(task), timeout=2.0)
+    except (asyncio.TimeoutError, TimeoutError, asyncio.CancelledError):
+        pass
+    _TURN_STREAMS.pop(assistant_id, None)
+    return True
+
+
+def parse_last_event_seq(header: str | None, assistant_id: str) -> int:
+    """Sequence in a ``Last-Event-ID: {assistant_id}:{seq}`` header, else 0."""
+    if not header:
+        return 0
+    prefix = f"{assistant_id}:"
+    if header.startswith(prefix):
+        tail = header[len(prefix) :]
+        if tail.isascii() and tail.isdigit() and len(tail) <= 18:
+            return int(tail)
+    return 0
+
+
+def not_resumable_frame(request_id: str = "") -> str:
+    """The one error frame an unknown or expired stream id answers with."""
+    return _error_frame(
+        StudioError(
+            code=StudioErrorCode.INTERNAL,
+            message="That reply is no longer resumable — it may have finished or expired.",
+            suggestion="Ask again — your question is still here.",
+            retryable=True,
+        ),
+        request_id,
+    )
 
 
 def _attachment_block(attachments: list[AttachmentRef]) -> str:
@@ -421,7 +621,7 @@ REMEMBER_TOOL: dict[str, Any] = {
 }
 
 
-def _apply_add_connector(
+async def _apply_add_connector(
     arguments: dict[str, Any], service: ConnectorService
 ) -> tuple[str, list[dict[str, Any]]]:
     """Register a connector locally and return SSE event dicts for the stream."""
@@ -429,7 +629,7 @@ def _apply_add_connector(
     preset_id = arguments.get("preset")
     url = arguments.get("url")
     try:
-        config = service.add(name=name, preset_id=preset_id, url=url)
+        config = await service.add(name=name, preset_id=preset_id, url=url)
     except Exception as exc:  # noqa: BLE001
         event = {"event": "connector", "data": {"status": "error", "error": str(exc)}}
         return f"Error: {exc}", [event]
@@ -542,7 +742,12 @@ def _persist_turn(
     stacking new ones. A failure to remember never breaks the reply, but it is
     logged: a turn the store lost is otherwise invisible.
     """
-    if memory is None or conversation_id is None or not content.strip():
+    if memory is None or conversation_id is None:
+        return None
+    # An empty assistant turn is still persisted when it carries the client's
+    # message id (#344): a resumed stream updates that row rather than
+    # inserting a second one. Other blank rows keep being skipped.
+    if not content.strip() and not (role == "assistant" and message_id):
         return None
     try:
         turns = memory.list_turns(conversation_id)
@@ -552,7 +757,7 @@ def _persist_turn(
                 if claims:
                     memory.add_citations(existing, claims)
                 return existing
-        if turns and turns[-1].role == role and turns[-1].content == content:
+        if turns and content.strip() and turns[-1].role == role and turns[-1].content == content:
             if claims:
                 memory.add_citations(turns[-1], claims)
             return turns[-1]
@@ -1047,9 +1252,14 @@ async def _turn_frames(
     evidence = EvidenceIndex(resolver=_local_evidence_resolver(local_service))
 
     async with AsyncExitStack() as stack:
+        _close_llm = getattr(llm_client, "close", None)
+        if _close_llm is not None:
+            stack.push_async_callback(_close_llm)
         try:
             mcp_client = await stack.enter_async_context(McpClient(request.mcp_url))
-            mcp_tools = await mcp_client.list_tools()
+            mcp_tools = await asyncio.wait_for(
+                mcp_client.list_tools(), timeout=MCP_LIST_TOOLS_TIMEOUT_S
+            )
         except Exception as exc:  # noqa: BLE001
             # The reason stays in the log: the client gets the request id.
             log.exception("MCP server unavailable (request_id=%s)", request_id)
@@ -1210,7 +1420,7 @@ async def _turn_frames(
                     yield frame("tool", {"name": name, "status": "declined", "preview": declined})
                 elif name == "add_connector":
                     yield frame("tool", {"name": name, "status": "start"})
-                    result_str, events = _apply_add_connector(arguments, connector_service)
+                    result_str, events = await _apply_add_connector(arguments, connector_service)
                     for event in events:
                         yield frame(event["event"], event["data"])
                     if result_str.startswith("Error:"):
@@ -1267,8 +1477,21 @@ async def _turn_frames(
                                 yield frame("ui", {"id": f"ui-{ui_count}", "spec": arguments})
                     else:
                         try:
-                            result = await mcp_client.call_tool(name, arguments)
+                            result = await asyncio.wait_for(
+                                mcp_client.call_tool(name, arguments),
+                                timeout=MCP_TOOL_CALL_TIMEOUT_S,
+                            )
                             result_str = tool_result_text(result)
+                        except (asyncio.TimeoutError, TimeoutError):
+                            result_str = (
+                                f"Error calling {name}: timed out after "
+                                f"{MCP_TOOL_CALL_TIMEOUT_S:g}s"
+                            )
+                            counters["tool_errors"] += 1
+                            canvas_dirty = canvas_dirty or is_mutating_tool(name)
+                            yield frame(
+                                "tool", {"name": name, "status": "error", "preview": result_str}
+                            )
                         except Exception as exc:  # noqa: BLE001
                             result_str = f"Error calling {name}: {exc}"
                             counters["tool_errors"] += 1
@@ -1326,10 +1549,7 @@ async def _turn_frames(
 
         counters["rounds_exhausted"] = 1
         final = "".join(spoken)
-        note = (
-            f"I reached the limit of {MAX_TOOL_ROUNDS} tool rounds for this turn. "
-            "Ask me to continue and I will pick up where I left off."
-        )
+        note = tool_rounds_exhausted_note()
         content = f"{final}\n\n{note}".strip() if final else note
         claims = split_claims(content, evidence)
         _persist_turn(
@@ -1387,6 +1607,9 @@ async def stream_chat(
             outcome = "partial"
         if counters["rounds_exhausted"]:
             outcome = "rounds_exhausted"
+    except asyncio.CancelledError:
+        outcome = "cancelled"
+        raise
     except _TurnFailure as failure:
         yield _error_frame(failure.error, rid)
         outcome = "failed"
@@ -1416,11 +1639,12 @@ async def stream_chat(
             completion_tokens=usage["completion_tokens"],
             total_tokens=usage["total_tokens"],
         )
-        if outcome != "failed" and local_service is not None:
+        if outcome not in {"failed", "cancelled"} and local_service is not None:
             # The ledger is written once, after a terminal frame, and never
-            # for a failed turn: the answer is what happened, the tokens are
-            # what it cost. A retried stream carries the same assistant id,
-            # so the service returns the first record instead of doubling it.
+            # for a failed or cancelled turn: the answer is what happened, the
+            # tokens are what it cost. A retried stream carries the same
+            # assistant id, so the service returns the first record instead of
+            # doubling it.
             _record_study_usage(
                 service=local_service,
                 request=request,
@@ -1429,17 +1653,29 @@ async def stream_chat(
                 duration_ms=int((time.monotonic() - started) * 1000),
                 turn_id=request.assistant_id or rid,
             )
-        if outcome != "failed":
+        if outcome not in {"failed", "cancelled"}:
             # A turn that reached an ending is the first message of this
             # workspace's funnel. A partial or rounds-exhausted turn still
             # counts: the person did get an answer, which is what the counter
-            # is for. Failed turns do not, and neither path writes twice.
+            # is for. Failed and cancelled turns do not, and neither path
+            # writes twice.
             count_milestone(local_service, FIRST_MESSAGE)
 
 
 __all__ = [
     "REMEMBER_TOOL",
+    "RESUME_BUFFER_MAX_BYTES",
+    "RESUME_BUFFER_TTL_SECONDS",
+    "RESUME_RETRY_MS",
     "SYSTEM_PROMPT",
+    "TurnStreamBuffer",
+    "cancel_turn_stream",
+    "drain_turn",
+    "get_turn_stream",
+    "not_resumable_frame",
     "offline_fallback",
+    "parse_last_event_seq",
+    "pump_turn",
+    "start_turn_stream",
     "stream_chat",
 ]

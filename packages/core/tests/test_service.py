@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from agentic_odi_core.errors import ValidationError
+from agentic_odi_core.errors import NotFoundError, ValidationError
 from agentic_odi_core.evaluation import classify_opportunity
 from agentic_odi_core.models import (
     BusinessImpactCategory,
@@ -12,8 +12,11 @@ from agentic_odi_core.models import (
     CandidateStatus,
     CustomerValue,
     Direction,
+    EntityType,
     Job,
+    Link,
     Outcome,
+    RelationshipType,
 )
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.services import (
@@ -25,6 +28,7 @@ from agentic_odi_core.services import (
     OutcomeNotFoundError,
     StepNotFoundError,
     ValueOutOfRangeError,
+    validate_link_endpoints,
 )
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 
@@ -475,7 +479,9 @@ def test_evidence_delete_and_promote(service: ODIService) -> None:
 
     job = service.promote_evidence(evidence.id, "job")
     assert isinstance(job, Job)
-    assert job.name == "quote"
+    # Promotion goes through the same job write path, so the label is massaged
+    # into the job statement format.
+    assert job.name == "Quote"
 
     outcome = service.promote_evidence(
         evidence.id,
@@ -753,3 +759,123 @@ def test_update_solution_persists_the_transition_and_refuses_bad_input(service: 
         service.update_solution(solution.id, {})
     with pytest.raises(CandidateNotFoundError):
         service.update_solution("missing-solution", {"status": "accepted"})
+
+
+def test_failed_promotion_leaves_no_partial_state_and_retry_makes_one(
+    service: ODIService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#473 step 3: promotion is all-or-nothing, and a retry is singular."""
+    evidence = service.add_evidence(
+        source_name="gong",
+        source_kind="rest",
+        item_type="tool_result",
+        name="quote",
+        content="Lost 2 hours on deploy",
+        confidence="verified",
+    )
+    job = service.promote_evidence(evidence.id, "job")
+
+    def _boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("evidence link write failed")
+
+    monkeypatch.setattr(service.repo, "update_evidence", _boom)
+    with pytest.raises(RuntimeError, match="evidence link write failed"):
+        service.promote_evidence(
+            evidence.id,
+            "outcome",
+            job_id=job.id,
+            statement="Minimize the time to review a quote when feedback arrives",
+            importance=8,
+            satisfaction=4,
+        )
+
+    assert service.get_outcomes(job.id) == []
+    stored = service.get_evidence(evidence.id)
+    assert stored is not None
+    assert stored.outcome_id is None
+
+    monkeypatch.undo()
+    outcome = service.promote_evidence(
+        evidence.id,
+        "outcome",
+        job_id=job.id,
+        statement="Minimize the time to review a quote when feedback arrives",
+        importance=8,
+        satisfaction=4,
+    )
+    assert [o.id for o in service.get_outcomes(job.id)] == [outcome.id]
+    linked = service.get_evidence(evidence.id)
+    assert linked is not None
+    assert linked.outcome_id == outcome.id
+
+
+def _link(
+    *,
+    source_type: EntityType,
+    source_id: str,
+    target_type: EntityType,
+    target_id: str,
+    relationship_type: RelationshipType = RelationshipType.RELATES_TO,
+) -> Link:
+    return Link(
+        source_type=source_type,
+        source_id=source_id,
+        target_type=target_type,
+        target_id=target_id,
+        relationship_type=relationship_type,
+    )
+
+
+def test_validate_link_endpoints_accepts_existing_endpoints(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time it takes to onboard a customer when they sign up",
+    )
+
+    link = _link(
+        source_type=EntityType.JOB,
+        source_id=job.id,
+        target_type=EntityType.OUTCOME,
+        target_id=outcome.id,
+    )
+
+    validate_link_endpoints(service.repo, link)
+
+
+def test_validate_link_endpoints_rejects_missing_target(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+
+    link = _link(
+        source_type=EntityType.JOB,
+        source_id=job.id,
+        target_type=EntityType.OUTCOME,
+        target_id="missing-outcome",
+    )
+
+    with pytest.raises(NotFoundError) as exc:
+        validate_link_endpoints(service.repo, link)
+    assert exc.value.resource_id == "missing-outcome"
+    assert exc.value.kind == "outcome endpoint"
+    assert exc.value.hint == "Create it before linking, or check the id from the list tool"
+
+
+def test_validate_link_endpoints_rejects_missing_source(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time it takes to onboard a customer when they sign up",
+    )
+
+    link = _link(
+        source_type=EntityType.JOB,
+        source_id="missing-job",
+        target_type=EntityType.OUTCOME,
+        target_id=outcome.id,
+    )
+
+    with pytest.raises(NotFoundError) as exc:
+        validate_link_endpoints(service.repo, link)
+    assert exc.value.resource_id == "missing-job"
+    assert exc.value.kind == "job endpoint"
+    assert exc.value.hint == "Create it before linking, or check the id from the list tool"

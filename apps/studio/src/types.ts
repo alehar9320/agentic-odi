@@ -7,6 +7,8 @@ export interface Job {
   description?: string;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** True when the sidecar rejected a queued write with 409 Conflict. */
+  conflict?: boolean;
 }
 
 export interface Step {
@@ -14,8 +16,11 @@ export interface Step {
   job_id?: string;
   name?: string;
   order?: number;
+  stage?: string | null;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** True when the sidecar rejected a queued write with 409 Conflict. */
+  conflict?: boolean;
 }
 
 /** A question put to the person that they did not answer, and why not. */
@@ -48,6 +53,8 @@ export interface OutcomeAlignment {
 export interface Outcome {
   id?: string;
   job_id?: string;
+  /** The step the outcome was measured under, when the server links one. */
+  step_id?: string | null;
   statement?: string;
   /** The study wave this outcome was measured in, or null for a row predating studies. */
   study_id?: string | null;
@@ -71,6 +78,8 @@ export interface Outcome {
   trace?: OutcomeAlignment[];
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** True when the sidecar rejected a queued write with 409 Conflict. */
+  conflict?: boolean;
 }
 
 /**
@@ -170,6 +179,8 @@ export interface Evidence {
   outcome_id?: string | null;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** True when the sidecar rejected a queued write with 409 Conflict. */
+  conflict?: boolean;
   /** Whether the person confirmed the record (`verified`) or merely asserted it
    * (`claimed`). Promotion discounts claimed inputs; core defaults to `claimed`. */
   confidence?: "verified" | "claimed";
@@ -317,6 +328,13 @@ export interface CanvasProvenance {
    * because the sidecar was unreachable, so the board says who holds the record.
    */
   kept_by_browser?: boolean;
+  /** Number of queued writes that conflicted with the sidecar (409). */
+  sync_conflicts?: number;
+  /**
+   * Curated starter reference ID when this seed canvas came from a starter
+   * reference, so edits or deletions stay tied to that reference across refreshes.
+   */
+  reference_id?: string;
 }
 
 export interface CanvasData {
@@ -540,6 +558,11 @@ export interface ChatMessage {
   error?: StudioError;
   /** The question this turn answered, kept so a failed turn can be retried. */
   retryText?: string;
+  /**
+   * Assistant turns only: the last stream event applied before a drop, when the
+   * sidecar can rejoin the turn. Its presence is what makes Resume honest.
+   */
+  resumeFrom?: string;
   /**
    * When the turn was written, ISO 8601. Optional because a thread saved before
    * this field existed replays without it: the transcript then shows no clock
@@ -792,11 +815,6 @@ export interface Conversation {
   head_id?: string | null;
   /** An archived thread is still readable; only a delete loses it. */
   archived?: boolean;
-}
-
-/** A conversation as the history list shows it: enough to name it and size it. */
-export interface ConversationSummary extends Conversation {
-  turn_count: number;
 }
 
 /** A conversation as the history list shows it: enough to name it and size it. */

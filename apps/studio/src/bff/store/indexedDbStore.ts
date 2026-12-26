@@ -1,6 +1,7 @@
 import { openDB, type IDBPDatabase } from "idb";
 
 import type { Observation, ScoreSnapshot } from "../../types";
+import type { StoredAlternative, StoredAlternativeLink } from "./types";
 import { nowIso } from "../id";
 import { StorageWriteGuard } from "./storageFull";
 import {
@@ -13,6 +14,7 @@ import {
 } from "./migrations";
 import {
   MAX_CONVERSATION_TITLE,
+  assertWorkspaceSnapshotShape,
   byCreated,
   bySeq,
   type DrainLease,
@@ -245,6 +247,84 @@ export class IndexedDbLocalStore implements LocalStore {
       const tx = this.db.transaction("score_snapshots", "readwrite");
       const keys = await tx.store.index("by-outcome").getAllKeys(outcomeId);
       await Promise.all(keys.map((key) => tx.store.delete(key)));
+      await tx.done;
+    });
+  }
+
+  async listAlternatives(jobId?: string): Promise<StoredAlternative[]> {
+    const rows = jobId
+      ? await this.db.getAllFromIndex("alternatives", "by-job", jobId)
+      : await this.db.getAll("alternatives");
+    return rows.sort(bySeq);
+  }
+
+  async getAlternative(id: string): Promise<StoredAlternative | undefined> {
+    return this.db.get("alternatives", id);
+  }
+
+  async putAlternative(alternative: StoredAlternative): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("alternatives", alternative);
+    });
+  }
+
+  async deleteAlternative(id: string): Promise<void> {
+    return this.write(async () => {
+      const tx = this.db.transaction(["alternatives", "alternative_links"], "readwrite");
+      const links = tx.objectStore("alternative_links");
+      const keys = await links.index("by-alternative").getAllKeys(id);
+      await Promise.all(keys.map((key) => links.delete(key)));
+      await tx.objectStore("alternatives").delete(id);
+      await tx.done;
+    });
+  }
+
+  async listAlternativeLinks(outcomeId?: string): Promise<StoredAlternativeLink[]> {
+    const rows = outcomeId
+      ? await this.db.getAllFromIndex("alternative_links", "by-outcome", outcomeId)
+      : await this.db.getAll("alternative_links");
+    return rows.sort(bySeq);
+  }
+
+  async putAlternativeLink(link: StoredAlternativeLink): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("alternative_links", link);
+    });
+  }
+
+  async deleteAlternativeLink(outcomeId: string, alternativeId: string): Promise<boolean> {
+    return this.write(async () => {
+      const key: [string, string] = [outcomeId, alternativeId];
+      const existing = await this.db.get("alternative_links", key);
+      if (!existing) {
+        return false;
+      }
+      await this.db.delete("alternative_links", key);
+      return true;
+    });
+  }
+
+  async deleteAlternativeLinksForOutcome(outcomeId: string): Promise<void> {
+    return this.write(async () => {
+      const tx = this.db.transaction("alternative_links", "readwrite");
+      const store = tx.store;
+      const keys = await store.index("by-outcome").getAllKeys(outcomeId);
+      await Promise.all(keys.map((key) => store.delete(key)));
+      await tx.done;
+    });
+  }
+
+  async deleteAlternativesForJob(jobId: string): Promise<void> {
+    return this.write(async () => {
+      const tx = this.db.transaction(["alternatives", "alternative_links"], "readwrite");
+      const alternatives = tx.objectStore("alternatives");
+      const links = tx.objectStore("alternative_links");
+      const alternativeIds = await alternatives.index("by-job").getAllKeys(jobId);
+      for (const alternativeId of alternativeIds) {
+        const linkKeys = await links.index("by-alternative").getAllKeys(alternativeId);
+        await Promise.all(linkKeys.map((key) => links.delete(key)));
+        await alternatives.delete(alternativeId);
+      }
       await tx.done;
     });
   }
@@ -539,16 +619,27 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async snapshot(): Promise<WorkspaceSnapshot> {
-    const [jobs, steps, outcomes, evidence, observations, conversations, scoreSnapshots] =
-      await Promise.all([
-        this.listJobs(),
-        this.listSteps(),
-        this.listOutcomes(),
-        this.listEvidence(),
-        this.listObservations(),
-        this.listConversations(),
-        this.db.getAll("score_snapshots"),
-      ]);
+    const [
+      jobs,
+      steps,
+      outcomes,
+      evidence,
+      observations,
+      conversations,
+      scoreSnapshots,
+      alternatives,
+      alternativeLinks,
+    ] = await Promise.all([
+      this.listJobs(),
+      this.listSteps(),
+      this.listOutcomes(),
+      this.listEvidence(),
+      this.listObservations(),
+      this.listConversations(),
+      this.db.getAll("score_snapshots"),
+      this.db.getAll("alternatives"),
+      this.db.getAll("alternative_links"),
+    ]);
     const turnLists = await Promise.all(
       conversations.map((conversation) => this.listTurns(conversation.id)),
     );
@@ -563,10 +654,39 @@ export class IndexedDbLocalStore implements LocalStore {
       conversations,
       turns,
       score_snapshots: scoreSnapshots.sort((left, right) => left.seq - right.seq),
+      alternatives: alternatives.sort(bySeq),
+      alternative_links: alternativeLinks.sort(bySeq),
     };
   }
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
+    // Validate before touching anything, then clear+put in ONE transaction:
+    // a malformed snapshot (or a failing put) aborts the transaction and
+    // the previous workspace survives, instead of a committed clearAll
+    // followed by a throw.
+    assertWorkspaceSnapshotShape(snapshot);
+    // `put` throws synchronously for a value IndexedDB cannot clone, and that
+    // throw on its own does not abort the transaction the queued clears are
+    // part of. Check cloneability before the transaction opens, so the clears
+    // never run for a snapshot that cannot be stored. `structuredClone` is in
+    // the Vite baseline (Safari 16.4+) and Node's test runtime; an older
+    // WebView skips the pre-flight and relies on the explicit abort below.
+    if (typeof structuredClone === "function") {
+      for (const records of [
+        snapshot.jobs,
+        snapshot.steps,
+        snapshot.outcomes,
+        snapshot.evidence ?? [],
+        snapshot.observations,
+        snapshot.conversations,
+        snapshot.turns,
+        snapshot.score_snapshots ?? [],
+        snapshot.alternatives ?? [],
+        snapshot.alternative_links ?? [],
+      ]) {
+        for (const record of records) structuredClone(record);
+      }
+    }
     return this.write(async () => {
       const activeConversationId = await this.getPreference("active_conversation_id");
       // Clear and refill in one transaction: clearing first in its own
@@ -584,6 +704,8 @@ export class IndexedDbLocalStore implements LocalStore {
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "alternatives",
+          "alternative_links",
         ],
         "readwrite",
       );
@@ -609,6 +731,8 @@ export class IndexedDbLocalStore implements LocalStore {
           tx.objectStore("turns").clear(),
           tx.objectStore("interview_drafts").clear(),
           tx.objectStore("score_snapshots").clear(),
+          tx.objectStore("alternatives").clear(),
+          tx.objectStore("alternative_links").clear(),
         ]);
         if (activeConversationId !== null) {
           await tx.objectStore("meta").put({
@@ -633,10 +757,26 @@ export class IndexedDbLocalStore implements LocalStore {
           ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
             tx.objectStore("score_snapshots").put(scoreSnapshot),
           ),
+          ...(snapshot.alternatives ?? []).map((alternative) =>
+            tx.objectStore("alternatives").put(alternative),
+          ),
+          ...(snapshot.alternative_links ?? []).map((link) =>
+            tx.objectStore("alternative_links").put(link),
+          ),
         ]);
       } catch (error) {
         failed = true;
         failure = error;
+        // A synchronous throw from put itself (a value IndexedDB cannot clone)
+        // does not abort the transaction, so the clears already queued would
+        // commit and still wipe the workspace. Abort explicitly and let the old
+        // rows stand. A failed request has already aborted it, so abort() can
+        // throw InvalidStateError; the old rows stand either way.
+        try {
+          tx.abort();
+        } catch {
+          // Already aborted by a failed request.
+        }
       }
       await done.catch(() => undefined);
       if (failed) {
@@ -725,6 +865,8 @@ export class IndexedDbLocalStore implements LocalStore {
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "alternatives",
+          "alternative_links",
         ],
         "readwrite",
       );
@@ -740,6 +882,8 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("turns").clear(),
         tx.objectStore("interview_drafts").clear(),
         tx.objectStore("score_snapshots").clear(),
+        tx.objectStore("alternatives").clear(),
+        tx.objectStore("alternative_links").clear(),
       ]);
       await tx.done;
     });

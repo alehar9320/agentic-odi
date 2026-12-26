@@ -983,3 +983,93 @@ def test_a_turn_for_an_unknown_study_still_answers_and_records_nothing(monkeypat
 
     assert any(name == "message" for name, _ in events)
     assert service.list_study_usage("STUDY-MISSING") == []
+
+
+class _HangCallMcp(_Mcp):
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> str:
+        await asyncio.sleep(10)
+        return "ok"
+
+
+class _HangListMcp(_Mcp):
+    async def list_tools(self) -> list[Any]:
+        await asyncio.sleep(10)
+        return []
+
+
+def test_hung_tool_call_times_out_into_a_tool_error_frame(monkeypatch) -> None:
+    monkeypatch.setattr(chat, "MCP_TOOL_CALL_TIMEOUT_S", 0.05)
+    _install(
+        monkeypatch,
+        [
+            _FakeStream([_chunk(tool_calls=[_tool_call('{"ignored": true}')])]),
+            _FakeStream([_chunk(content="done")]),
+        ],
+    )
+    monkeypatch.setattr(chat, "McpClient", _HangCallMcp)
+    _HangCallMcp.calls = []
+
+    events = _parse(_collect(_request()))
+
+    tool_events = [data for name, data in events if name == "tool"]
+    assert any(
+        d.get("status") == "error"
+        and "Error calling get_jobs" in str(d.get("preview", ""))
+        and "timed out" in str(d.get("preview", ""))
+        for d in tool_events
+    )
+    assert not any(name == "canvas_dirty" for name, _ in events)
+    assert any(name == "message" for name, _data in events)
+
+
+def test_hung_mutating_tool_call_marks_canvas_dirty(monkeypatch) -> None:
+    monkeypatch.setattr(chat, "MCP_TOOL_CALL_TIMEOUT_S", 0.05)
+    _install(
+        monkeypatch,
+        [
+            _FakeStream([_chunk(tool_calls=[_tool_call('{"name": "J"}', name="add_job")])]),
+            _FakeStream([_chunk(content="done")]),
+        ],
+    )
+    monkeypatch.setattr(chat, "McpClient", _HangCallMcp)
+    _HangCallMcp.calls = []
+
+    events = _parse(_collect(_request(approvals=False)))
+
+    tool_events = [data for name, data in events if name == "tool"]
+    assert any(
+        d.get("status") == "error"
+        and "Error calling add_job" in str(d.get("preview", ""))
+        and "timed out" in str(d.get("preview", ""))
+        for d in tool_events
+    )
+    canvas_dirty_events = [data for name, data in events if name == "canvas_dirty"]
+    assert any(d.get("value") is True for d in canvas_dirty_events)
+
+
+def test_hung_list_tools_times_out_into_a_clean_error_frame(monkeypatch) -> None:
+    monkeypatch.setattr(chat, "MCP_LIST_TOOLS_TIMEOUT_S", 0.05)
+    _install(monkeypatch, [_FakeStream([_chunk(content="hi")])])
+    monkeypatch.setattr(chat, "McpClient", _HangListMcp)
+
+    events = _parse(_collect(_request()))
+
+    errors = [data for name, data in events if name == "error"]
+    assert errors
+    assert errors[-1]["error"]["code"] == "mcp_unreachable"
+
+
+def test_chat_turn_closes_the_llm_client(monkeypatch) -> None:
+    closed: list[bool] = []
+
+    class _ClosingOpenAI(_FakeOpenAI):
+        async def close(self) -> None:
+            closed.append(True)
+
+    streams = [_FakeStream([_chunk(content="hi")])]
+    _install(monkeypatch, streams)
+    monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _ClosingOpenAI(streams, **kwargs))
+
+    _collect(_request())
+
+    assert closed == [True]

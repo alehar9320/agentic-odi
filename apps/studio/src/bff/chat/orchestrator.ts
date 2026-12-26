@@ -7,6 +7,11 @@ import type {
   Outcome,
 } from "../../types";
 import { asStudioError } from "../../api/studioApi";
+import {
+  JOB_STATEMENT_EXAMPLE,
+  JOB_STATEMENT_FORMAT,
+  toJobStatement,
+} from "../../lib/jobStatement";
 import { isEndpointConfigured } from "../../lib/modelEndpoint";
 import { opportunityScore } from "../../lib/odi";
 import { BffError, notFound } from "../errors";
@@ -47,11 +52,17 @@ const TOOLS = [
   },
   {
     name: "create_job",
-    description: "Create a new job on the canvas.",
+    description:
+      "Create a new Job-to-be-Done on the canvas. Write the name in the form " +
+      `${JOB_STATEMENT_FORMAT}, e.g. "${JOB_STATEMENT_EXAMPLE}"; massage what the user said ` +
+      "into that form instead of copying their sentence.",
     parameters: {
       type: "object",
       properties: {
-        name: { type: "string", description: "Job name." },
+        name: {
+          type: "string",
+          description: `Job-to-be-Done statement: ${JOB_STATEMENT_FORMAT}.`,
+        },
         description: { type: "string", description: "Optional job description." },
       },
       required: ["name"],
@@ -415,10 +426,7 @@ export class ChatOrchestrator {
     onEvent: (event: RawSseEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const historyLines = request.messages
-      .filter((m) => m.role !== "notice" && m.content.trim())
-      .map((m) => `${m.role === "assistant" ? "Assistant" : "User"}: ${m.content}`);
-    const prompt = historyLines.length > 0 ? historyLines.join("\n\n") : (userMessage?.content ?? "");
+    const prompt = userMessage?.content ?? "";
     const canvas = await this.data.fetchCanvas();
     const workspaceSummary = [
       `Jobs (${canvas.jobs.length}): ${canvas.jobs.map((j) => j.name).join(", ") || "none"}.`,
@@ -435,7 +443,7 @@ export class ChatOrchestrator {
     const systemPrompt = [
       "You are the Agentic ODI assistant running locally in the user's browser.",
       "Follow Outcome-Driven Innovation (ODI): anchor on Jobs-to-be-Done, measurable Desired Outcomes, and Opportunity Scores (Importance + max(Importance - Satisfaction, 0)).",
-      "You cannot mutate the canvas directly; if the user wants to add a job or outcome, tell them to use “add job <name>” or “add outcome <statement> importance N satisfaction N”.",
+      `You cannot mutate the canvas directly; if the user wants to add a job or outcome, tell them to use “add job <Job-to-be-Done>” or “add outcome <statement> importance N satisfaction N”. A Job-to-be-Done is written ${JOB_STATEMENT_FORMAT} — e.g. “${JOB_STATEMENT_EXAMPLE}” — so massage what the user said into that form instead of copying it.`,
       "Never fabricate customer quotes, scores, or outcomes. Only cite records present in the workspace:",
       workspaceSummary,
     ].join("\n");
@@ -509,7 +517,8 @@ export class ChatOrchestrator {
     const lower = trimmed.toLowerCase();
 
     if (lower.startsWith("add job")) {
-      const name = trimmed.replace(/^add job\s+/i, "").trim().replace(/^["“]|["”]$/g, "");
+      const stated = trimmed.replace(/^add job\s+/i, "").trim().replace(/^["“]|["”]$/g, "");
+      const name = toJobStatement(stated);
       if (!name) {
         emit({ event: "delta", data: { text: "Please tell me the job name." } }, onEvent);
         emit({ event: "message", data: { content: "Please tell me the job name." } }, onEvent);
@@ -898,6 +907,45 @@ export class ChatOrchestrator {
     let finished = false;
     const parser = createSseParser();
 
+    const processProviderEvent = (event: RawSseEvent): void => {
+      const chunk = event.data as Record<string, unknown>;
+      const choices = chunk.choices as Array<Record<string, unknown>> | undefined;
+      const choice = choices?.[0];
+      const delta = choice?.delta as Record<string, unknown> | undefined;
+      if (delta && typeof delta.content === "string" && stream) {
+        content.push(delta.content);
+        emit({ event: "delta", data: { text: delta.content } }, onEvent);
+      }
+      const calls = delta?.tool_calls as
+        | Array<Record<string, unknown>>
+        | undefined;
+      if (calls) {
+        for (const call of calls) {
+          const index = Number(call.index);
+          let existing = toolCalls.get(index);
+          if (!existing) {
+            existing = {
+              id: String(call.id ?? ""),
+              type: String(call.type ?? "function"),
+              name: String(
+                (call.function as Record<string, unknown> | undefined)?.name ?? "",
+              ),
+              arguments: "",
+              argumentsObj: {},
+            };
+            toolCalls.set(index, existing);
+          }
+          const args = String(
+            (call.function as Record<string, unknown> | undefined)?.arguments ?? "",
+          );
+          existing.arguments += args;
+        }
+      }
+      if (choice?.finish_reason) {
+        finished = true;
+      }
+    };
+
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     for (;;) {
@@ -909,41 +957,18 @@ export class ChatOrchestrator {
         break;
       }
       for (const event of parser.push(decoder.decode(value, { stream: true }))) {
-        const chunk = event.data as Record<string, unknown>;
-        const choices = chunk.choices as Array<Record<string, unknown>> | undefined;
-        const choice = choices?.[0];
-        const delta = choice?.delta as Record<string, unknown> | undefined;
-        if (delta && typeof delta.content === "string" && stream) {
-          content.push(delta.content);
-          emit({ event: "delta", data: { text: delta.content } }, onEvent);
+        processProviderEvent(event);
+        if (finished) {
+          break;
         }
-        const calls = delta?.tool_calls as
-          | Array<Record<string, unknown>>
-          | undefined;
-        if (calls) {
-          for (const call of calls) {
-            const index = Number(call.index);
-            let existing = toolCalls.get(index);
-            if (!existing) {
-              existing = {
-                id: String(call.id ?? ""),
-                type: String(call.type ?? "function"),
-                name: String(
-                  (call.function as Record<string, unknown> | undefined)?.name ?? "",
-                ),
-                arguments: "",
-                argumentsObj: {},
-              };
-              toolCalls.set(index, existing);
-            }
-            const args = String(
-              (call.function as Record<string, unknown> | undefined)?.arguments ?? "",
-            );
-            existing.arguments += args;
-          }
-        }
-        if (choice?.finish_reason) {
-          finished = true;
+      }
+    }
+    if (!finished && !(signal && signal.aborted)) {
+      // The provider closed without a final blank line: flush the decoder
+      // and the parser so the last chunk is not lost.
+      for (const event of [...parser.push(decoder.decode()), ...parser.end()]) {
+        processProviderEvent(event);
+        if (finished) {
           break;
         }
       }
@@ -1037,7 +1062,7 @@ export class ChatOrchestrator {
           }
           case "create_job": {
             const job = await this.data.createJob({
-              name: String(call.argumentsObj.name ?? ""),
+              name: toJobStatement(String(call.argumentsObj.name ?? "")),
               description: String(call.argumentsObj.description ?? ""),
             });
             output = job;

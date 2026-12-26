@@ -46,6 +46,7 @@ from agentic_odi_core.evaluation import (
 )
 from agentic_odi_core.freshness import is_stale
 from agentic_odi_core.funnel import FIRST_OUTCOME, FIRST_SCORE, count_milestone
+from agentic_odi_core.job_statements import massage_job_statement
 from agentic_odi_core.mapping import (
     HeuristicProposalStrategy,
     OutcomeProposal,
@@ -82,6 +83,7 @@ from agentic_odi_core.models import (
     CustomerValue,
     Decision,
     DecisionConfidence,
+    EntityType,
     Evidence,
     EvidenceItemType,
     Interview,
@@ -683,6 +685,35 @@ def _candidate_status(value: Any) -> CandidateStatus:
         ) from None
 
 
+def validate_link_endpoints(repository: Repository, link: Link) -> None:
+    """Resolve both endpoints of ``link``, raising ``NotFoundError`` on a miss.
+
+    ``Link`` owns the rules it can check alone — closed entity types,
+    allowed relationship pairs, no self-links. Referential integrity needs
+    the repository, because a polymorphic ``(type, id)`` pair cannot be
+    checked by a model. A dangling edge would make every traversal report a
+    target that is not there, so both sides are resolved before the write.
+    """
+    getters: dict[EntityType, Callable[[str], object | None]] = {
+        EntityType.JOB: repository.get_job,
+        EntityType.STEP: repository.get_step,
+        EntityType.OUTCOME: repository.get_outcome,
+        EntityType.EVIDENCE: repository.get_evidence,
+        EntityType.SEGMENT: repository.get_segment,
+        EntityType.STRATEGY: repository.get_strategy,
+    }
+    for endpoint_type, endpoint_id in (
+        (link.source_type, link.source_id),
+        (link.target_type, link.target_id),
+    ):
+        if getters[endpoint_type](endpoint_id) is None:
+            raise NotFoundError(
+                endpoint_id,
+                f"{endpoint_type.value} endpoint",
+                hint="Create it before linking, or check the id from the list tool",
+            )
+
+
 class ODIService:
     def __init__(
         self,
@@ -766,16 +797,23 @@ class ODIService:
         return self.repo.count_unread_signals()
 
     def add_job(self, name: str, description: str | None = None) -> Job:
-        job = Job(name=name, description=description)
-        job = self.repo.add_job(job)
-        self.record_signal(
-            SignalKind.JOB_ADDED,
-            f'Job added: "{job.name}"',
-            subject_kind="job",
-            subject_id=job.id,
-            discriminator=job.id,
-        )
-        return job
+        # Build (and so validate) the record before the transaction opens: a
+        # rejected name is a user-answerable error, not a rollback incident, and
+        # a rollback warning here showed up in the CLI as a logging traceback.
+        # Conversational input is massaged into the Job-to-be-Done format here,
+        # whichever adapter (MCP, CLI, API) the sentence arrived through; an
+        # already-clean statement passes through unchanged.
+        job = Job(name=massage_job_statement(name), description=description)
+        with self.repo.transaction():
+            job = self.repo.add_job(job)
+            self.record_signal(
+                SignalKind.JOB_ADDED,
+                f'Job added: "{job.name}"',
+                subject_kind="job",
+                subject_id=job.id,
+                discriminator=job.id,
+            )
+            return job
 
     def get_jobs(self, limit: int | None = None, offset: int = 0) -> list[Job]:
         return self.repo.list_jobs(limit=limit, offset=offset)
@@ -893,6 +931,8 @@ class ODIService:
         }
 
     def update_job(self, job_id: str, updates: dict[str, Any]) -> Job:
+        if isinstance(updates.get("name"), str):
+            updates = {**updates, "name": massage_job_statement(updates["name"])}
         res = self.repo.update_job(job_id, updates)
         if not res:
             raise JobNotFoundError(job_id)
@@ -903,6 +943,7 @@ class ODIService:
         if not ok:
             raise JobNotFoundError(job_id)
 
+    @_transactional
     def update_step(self, step_id: str, updates: dict[str, Any]) -> Step:
         res = self.repo.update_step(step_id, updates)
         if not res:
@@ -2723,12 +2764,28 @@ class ODIService:
         if existing is not None:
             raise AlreadyPromotedError(existing.id)
 
+    def _proposed_for_evidence(self, evidence_id: str) -> OutcomeProposal | None:
+        """The pending proposal for an evidence record, if one awaits decision.
+
+        Re-ingesting the same source record dedupes to the same evidence row
+        (fingerprint), so proposing must be idempotent per evidence too:
+        returning the existing PROPOSED proposal mirrors ``add_evidence``'s
+        dedupe-and-return-existing pattern instead of minting a duplicate
+        proposal (and, on double approval, a duplicate outcome) per sync.
+        Only PROPOSED dedupes — after a rejection a fresh proposal is allowed.
+        """
+        for proposal in self.repo.list_proposals(status=ProposalStatus.PROPOSED):
+            if proposal.evidence_id == evidence_id:
+                return proposal
+        return None
+
     def propose_outcome_from_evidence(self, evidence_id: str) -> OutcomeProposal:
         """Propose a desired outcome from one evidence record.
 
         Uses the default heuristic strategy (deterministic, offline, no LLM).
         Returns the proposal; nothing is written to the ODI store until the
-        proposal is approved.
+        proposal is approved. Re-proposing evidence that already has a
+        pending proposal returns that proposal unchanged.
         """
         strategy: ProposalStrategy = HeuristicProposalStrategy()
         evidence = self.repo.get_evidence(evidence_id)
@@ -2737,6 +2794,9 @@ class ODIService:
                 evidence_id,
                 "List the stored records with list_evidence() to find a valid id.",
             )
+        existing = self._proposed_for_evidence(evidence_id)
+        if existing is not None:
+            return existing
         jobs = self.repo.list_jobs()
         steps = self.repo.list_steps()
         proposal = strategy.propose(evidence, jobs, steps)
@@ -2761,6 +2821,10 @@ class ODIService:
         for evidence_id in evidence_ids:
             evidence = self.repo.get_evidence(evidence_id)
             if evidence is None:
+                continue
+            existing = self._proposed_for_evidence(evidence_id)
+            if existing is not None:
+                proposals.append(existing)
                 continue
             proposal = strategy.propose(evidence, jobs, steps)
             if proposal is not None:
@@ -3671,18 +3735,22 @@ class ODIService:
                 "It is a hypothesis, and belongs in the unclustered group."
             )
         existing = self.repo.get_segment(segment.id)
-        saved = (
-            self.repo.update_segment(
-                segment.id,
-                segment.model_dump(mode="json", exclude={"id", "created_at", "stale"}),
+        # Every rejection above happened before this boundary opened, so only a
+        # store or signal fault reaches the rollback. The signal and the segment
+        # still land together or not at all (#473).
+        with self.repo.transaction():
+            saved = (
+                self.repo.update_segment(
+                    segment.id,
+                    segment.model_dump(mode="json", exclude={"id", "created_at", "stale"}),
+                )
+                if existing is not None
+                else self.repo.add_segment(segment)
             )
-            if existing is not None
-            else self.repo.add_segment(segment)
-        )
-        if saved is None:
-            raise SegmentNotFoundError(segment.id)
-        self._emit_segment_signal(saved, is_new=existing is None)
-        return self._label_freshness(saved)
+            if saved is None:
+                raise SegmentNotFoundError(segment.id)
+            self._emit_segment_signal(saved, is_new=existing is None)
+            return self._label_freshness(saved)
 
     # -- Themes: a shallow named tree over the outcome library ----------------
 
@@ -4172,8 +4240,9 @@ class ODIService:
 
         Duplicate links (same source, target, and relationship) raise
         ``ConflictError``. The model validates the relationship type and
-        entity types.
+        entity types; this resolves both endpoints so a link cannot dangle.
         """
+        validate_link_endpoints(self.repo, link)
         return self.repo.add_link(link)
 
     def list_links(

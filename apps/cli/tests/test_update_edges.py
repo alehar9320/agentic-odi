@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import tarfile
+import urllib.request
+from http.client import HTTPMessage
 from pathlib import Path
 
 import pytest
@@ -188,8 +191,21 @@ def test_activate_version_replaces_a_stale_symlink(tmp_path: Path) -> None:
 
 
 class _Response:
-    def __init__(self, payload: bytes) -> None:
+    def __init__(
+        self,
+        payload: bytes,
+        *,
+        headers: dict[str, str] | None = None,
+        url: str | None = None,
+    ) -> None:
         self._payload = payload
+        self._offset = 0
+        self.headers = headers or {}
+        self.url = url
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
 
     def __enter__(self) -> _Response:
         return self
@@ -197,8 +213,11 @@ class _Response:
     def __exit__(self, *exc) -> None:
         return None
 
-    def read(self) -> bytes:
-        return self._payload
+    def read(self, size: int = -1) -> bytes:
+        end = len(self._payload) if size < 0 else self._offset + size
+        chunk = self._payload[self._offset : end]
+        self._offset += len(chunk)
+        return chunk
 
 
 def test_default_fetchers_read_https_responses(monkeypatch) -> None:
@@ -206,6 +225,39 @@ def test_default_fetchers_read_https_responses(monkeypatch) -> None:
 
     assert update._default_fetch("https://example.test") == "body"
     assert update._default_fetch_bytes("https://example.test") == b"body"
+
+
+def test_download_uses_the_default_fetchers_without_network(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    payload = b"archive bytes"
+    digest = hashlib.sha256(payload).hexdigest()
+    checksums = f"{digest}  {asset}\n".encode()
+    pubkey_text, sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
+    signature = sign(checksums)
+    calls: list[tuple[str, float]] = []
+
+    def _urlopen(url: str, timeout: float) -> _Response:
+        calls.append((url, timeout))
+        if url.endswith("checksums.txt.minisig"):
+            return _Response(signature)
+        if url.endswith("checksums.txt"):
+            return _Response(checksums)
+        return _Response(payload)
+
+    monkeypatch.setattr(update.urllib.request, "urlopen", _urlopen)
+
+    archive, expected = update.download("0.2.0", tmp_path)
+
+    assert archive.read_bytes() == payload
+    assert expected == digest
+    assert list(tmp_path.iterdir()) == [archive]
+    assert [url.rsplit("/", 1)[-1] for url, _ in calls] == [
+        "checksums.txt",
+        "checksums.txt.minisig",
+        asset,
+    ]
+    assert all(timeout == 10 for _, timeout in calls)
 
 
 def test_parse_checksums_returns_none_without_a_match() -> None:
@@ -232,16 +284,419 @@ def test_download_requires_a_checksum_entry(tmp_path: Path) -> None:
         update.download("0.2.0", tmp_path, fetch_bytes=_fetch)
 
 
-def test_download_wraps_an_archive_fetch_failure(tmp_path: Path) -> None:
-    asset = _asset("0.2.0")
+def _signing_material():
+    """A throwaway minisign-format keypair: (pubkey blob, ED signer)."""
+    import base64
 
-    def _fetch(url: str) -> bytes:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    key = Ed25519PrivateKey.generate()
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    key_id = b"testkey!"
+    blob = base64.b64encode(b"Ed" + key_id + pub).decode()
+    pubkey_text = f"untrusted comment: test updater key\n{blob}\n"
+
+    def sign(data: bytes) -> bytes:
+        sig = key.sign(hashlib.blake2b(data, digest_size=64).digest())
+        payload = base64.b64encode(b"ED" + key_id + sig).decode()
+        return f"untrusted comment: signature from test key\n{payload}\n".encode()
+
+    return pubkey_text, sign
+
+
+def _manifest_fetch(checksums: bytes, signature: bytes | None):
+    def fetch(url: str) -> bytes:
+        if url.endswith("checksums.txt.minisig"):
+            if signature is None:
+                raise OSError("404")
+            return signature
         if url.endswith("checksums.txt"):
-            return f"{'0' * 64}  {asset}\n".encode()
+            return checksums
+        raise AssertionError(f"unexpected fetch_bytes for {url}")
+
+    return fetch
+
+
+def _signed_manifest(monkeypatch, checksums: bytes):
+    """Pin a throwaway key and return a ``fetch_bytes`` serving a signed manifest."""
+    pubkey_text, sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
+    return _manifest_fetch(checksums, sign(checksums))
+
+
+def test_download_wraps_an_archive_fetch_failure(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    checksums = f"{'0' * 64}  {asset}\n".encode()
+    fetch_bytes = _signed_manifest(monkeypatch, checksums)
+
+    def _fetch_stream(url: str) -> io.BytesIO:
         raise OSError("offline")
 
     with pytest.raises(update.UpdateError, match=f"failed to fetch {asset}"):
-        update.download("0.2.0", tmp_path, fetch_bytes=_fetch)
+        update.download("0.2.0", tmp_path, fetch_bytes=fetch_bytes, fetch_stream=_fetch_stream)
+
+
+def test_default_fetch_refuses_an_oversized_text_body(monkeypatch) -> None:
+    oversized = b"x" * (update.MAX_TEXT_BYTES + 1)
+    monkeypatch.setattr(update.urllib.request, "urlopen", lambda url, timeout: _Response(oversized))
+
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update._default_fetch("https://example.test/data")
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update._default_fetch_bytes("https://example.test/data")
+
+
+def test_default_fetch_refuses_oversized_content_length_before_reading(monkeypatch) -> None:
+    class _UnreadResponse(_Response):
+        def read(self, size: int = -1) -> bytes:
+            raise AssertionError("body should not be read when Content-Length exceeds limit")
+
+    monkeypatch.setattr(
+        update.urllib.request,
+        "urlopen",
+        lambda url, timeout: _UnreadResponse(
+            b"small",
+            headers={"Content-Length": str(update.MAX_TEXT_BYTES + 1)},
+        ),
+    )
+
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update._default_fetch("https://example.test/data")
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update._default_fetch_bytes("https://example.test/data")
+
+
+def test_https_redirect_handler_refuses_non_https_redirect() -> None:
+    handler = update._HttpsRedirectHandler()
+    req = urllib.request.Request("https://github.com/release.tar.gz")
+    with pytest.raises(update.UpdateError, match="refusing non-HTTPS URL"):
+        handler.redirect_request(
+            req,
+            io.BytesIO(),
+            302,
+            "Found",
+            HTTPMessage(),
+            "http://insecure.example.test/release.tar.gz",
+        )
+
+
+def test_https_redirect_handler_allows_https_redirect() -> None:
+    handler = update._HttpsRedirectHandler()
+    req = urllib.request.Request("https://github.com/release.tar.gz")
+    redirected = handler.redirect_request(
+        req,
+        io.BytesIO(),
+        302,
+        "Found",
+        HTTPMessage(),
+        "https://objects.githubusercontent.com/release.tar.gz",
+    )
+    assert redirected is not None
+    assert redirected.full_url == "https://objects.githubusercontent.com/release.tar.gz"
+
+
+def test_open_https_refuses_downgraded_final_response_url(monkeypatch) -> None:
+    response = _Response(b"body", url="http://insecure.example.test/data")
+    monkeypatch.setattr(update.urllib.request, "urlopen", lambda url, timeout: response)
+
+    with pytest.raises(update.UpdateError, match="refusing non-HTTPS URL"):
+        update._default_fetch("https://example.test/data")
+    assert response.closed is True
+
+
+def test_download_refuses_an_oversized_archive_stream(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    payload = b"x" * 2048
+    digest = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setattr(update, "MAX_ARCHIVE_BYTES", 1024)
+    fetch_bytes = _signed_manifest(monkeypatch, f"{digest}  {asset}\n".encode())
+
+    class _ChunkedStream(io.BytesIO):
+        def read(self, size: int | None = -1) -> bytes:
+            return super().read(min(size, 512) if size is not None and size >= 0 else size)
+
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=fetch_bytes,
+            fetch_stream=lambda url: _ChunkedStream(payload),
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_download_accepts_an_archive_at_the_exact_bound(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    payload = b"x" * 1024
+    digest = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setattr(update, "MAX_ARCHIVE_BYTES", len(payload))
+    fetch_bytes = _signed_manifest(monkeypatch, f"{digest}  {asset}\n".encode())
+
+    archive, expected = update.download(
+        "0.2.0",
+        tmp_path,
+        fetch_bytes=fetch_bytes,
+        fetch_stream=lambda url: io.BytesIO(payload),
+    )
+    assert archive.read_bytes() == payload
+    assert expected == digest
+    assert list(tmp_path.iterdir()) == [archive]
+
+
+def test_download_removes_the_partial_archive_on_stream_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    asset = _asset("0.2.0")
+    fetch_bytes = _signed_manifest(monkeypatch, f"{'0' * 64}  {asset}\n".encode())
+
+    class _FailingStream(io.BytesIO):
+        def __init__(self) -> None:
+            super().__init__(b"part")
+            self._sent = False
+
+        def read(self, size: int | None = -1) -> bytes:
+            if self._sent:
+                raise OSError("connection reset")
+            self._sent = True
+            return super().read(size)
+
+    with pytest.raises(update.UpdateError, match=f"failed to fetch {asset}"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=fetch_bytes,
+            fetch_stream=lambda url: _FailingStream(),
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_download_preserves_an_existing_archive_when_the_stream_fails_early(
+    tmp_path: Path, monkeypatch
+) -> None:
+    asset = _asset("0.2.0")
+    existing = b"previous verified archive"
+    dest = tmp_path / asset
+    dest.write_bytes(existing)
+    fetch_bytes = _signed_manifest(monkeypatch, f"{'0' * 64}  {asset}\n".encode())
+
+    def _fetch_stream(url: str):
+        raise OSError("offline")
+
+    with pytest.raises(update.UpdateError, match=f"failed to fetch {asset}"):
+        update.download("0.2.0", tmp_path, fetch_bytes=fetch_bytes, fetch_stream=_fetch_stream)
+    assert dest.read_bytes() == existing
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_download_preserves_an_existing_archive_on_checksum_mismatch(
+    tmp_path: Path, monkeypatch
+) -> None:
+    asset = _asset("0.2.0")
+    existing = b"previous verified archive"
+    dest = tmp_path / asset
+    dest.write_bytes(existing)
+    fetch_bytes = _signed_manifest(monkeypatch, f"{'0' * 64}  {asset}\n".encode())
+
+    with pytest.raises(update.UpdateError, match="checksum mismatch"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=fetch_bytes,
+            fetch_stream=lambda url: io.BytesIO(b"corrupt archive"),
+        )
+    assert dest.read_bytes() == existing
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_download_removes_the_temporary_archive_on_interrupt(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    existing = b"previous verified archive"
+    dest = tmp_path / asset
+    dest.write_bytes(existing)
+    fetch_bytes = _signed_manifest(monkeypatch, f"{'0' * 64}  {asset}\n".encode())
+
+    class _InterruptingStream(io.BytesIO):
+        def __init__(self) -> None:
+            super().__init__(b"part")
+            self._sent = False
+
+        def read(self, size: int | None = -1) -> bytes:
+            if self._sent:
+                raise KeyboardInterrupt
+            self._sent = True
+            return super().read(size)
+
+    with pytest.raises(KeyboardInterrupt):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=fetch_bytes,
+            fetch_stream=lambda url: _InterruptingStream(),
+        )
+    assert dest.read_bytes() == existing
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_download_refuses_oversized_content_length_before_reading(
+    tmp_path: Path, monkeypatch
+) -> None:
+    asset = _asset("0.2.0")
+    existing = b"previous verified archive"
+    dest = tmp_path / asset
+    dest.write_bytes(existing)
+    monkeypatch.setattr(update, "MAX_ARCHIVE_BYTES", 1024)
+    fetch_bytes = _signed_manifest(monkeypatch, f"{'0' * 64}  {asset}\n".encode())
+
+    class _UnreadStream(io.BytesIO):
+        def __init__(self) -> None:
+            super().__init__(b"x" * 2048)
+            self.headers = {"Content-Length": "1025"}
+
+        def read(self, size: int | None = -1) -> bytes:
+            raise AssertionError("stream should not be read when Content-Length exceeds limit")
+
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=fetch_bytes,
+            fetch_stream=lambda url: _UnreadStream(),
+        )
+    assert dest.read_bytes() == existing
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_download_refuses_spoofed_small_content_length_on_stream_overflow(
+    tmp_path: Path, monkeypatch
+) -> None:
+    asset = _asset("0.2.0")
+    payload = b"x" * 2048
+    monkeypatch.setattr(update, "MAX_ARCHIVE_BYTES", 1024)
+    fetch_bytes = _signed_manifest(monkeypatch, f"{'0' * 64}  {asset}\n".encode())
+
+    class _LyingStream(io.BytesIO):
+        def __init__(self) -> None:
+            super().__init__(payload)
+            self.headers = {"Content-Length": "512"}
+
+        def read(self, size: int | None = -1) -> bytes:
+            return super().read(min(size, 512) if size is not None and size >= 0 else size)
+
+    with pytest.raises(update.UpdateError, match="exceeds"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=fetch_bytes,
+            fetch_stream=lambda url: _LyingStream(),
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_download_removes_the_temporary_archive_on_timeout(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    existing = b"previous verified archive"
+    dest = tmp_path / asset
+    dest.write_bytes(existing)
+    fetch_bytes = _signed_manifest(monkeypatch, f"{'0' * 64}  {asset}\n".encode())
+
+    class _TimeoutStream(io.BytesIO):
+        def __init__(self) -> None:
+            super().__init__(b"part")
+            self._sent = False
+
+        def read(self, size: int | None = -1) -> bytes:
+            if self._sent:
+                raise TimeoutError("read timed out")
+            self._sent = True
+            return super().read(size)
+
+    with pytest.raises(update.UpdateError, match=f"failed to fetch {asset}"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=fetch_bytes,
+            fetch_stream=lambda url: _TimeoutStream(),
+        )
+    assert dest.read_bytes() == existing
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_the_pinned_pubkey_matches_tauri_conf_and_parses() -> None:
+    import json
+
+    conf = Path(__file__).resolve().parents[3] / "apps/studio/src-tauri/tauri.conf.json"
+    tauri_pubkey = json.loads(conf.read_text(encoding="utf-8"))["plugins"]["updater"]["pubkey"]
+
+    assert update.UPDATE_SIGNING_PUBKEY == tauri_pubkey
+    key_id, public_key_bytes = update._pinned_public_key()
+    assert len(key_id) == 8
+    assert len(public_key_bytes) == 32
+
+
+def test_download_refuses_an_unsigned_checksums_file(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    pubkey_text, _sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
+    archive = b"payload"
+    digest = hashlib.sha256(archive).hexdigest()
+    checksums = f"{digest}  {asset}\n".encode()
+
+    with pytest.raises(update.UpdateError, match="signature"):
+        update.download("0.2.0", tmp_path, fetch_bytes=_manifest_fetch(checksums, None))
+
+
+def test_download_refuses_a_forged_signature(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    pubkey_text, _sign = _signing_material()
+    _other_pubkey, forged_sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
+    archive = b"payload"
+    digest = hashlib.sha256(archive).hexdigest()
+    checksums = f"{digest}  {asset}\n".encode()
+
+    with pytest.raises(update.UpdateError, match="signature"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=_manifest_fetch(checksums, forged_sign(checksums)),
+        )
+
+
+def test_download_refuses_a_tampered_checksums_file(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    pubkey_text, sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
+    archive = b"payload"
+    digest = hashlib.sha256(archive).hexdigest()
+    signed = f"{digest}  {asset}\n".encode()
+    tampered = f"{'0' * 64}  {asset}\n".encode()
+
+    with pytest.raises(update.UpdateError, match="signature"):
+        update.download(
+            "0.2.0",
+            tmp_path,
+            fetch_bytes=_manifest_fetch(tampered, sign(signed)),
+        )
+
+
+def test_download_returns_the_manifest_digest(tmp_path: Path, monkeypatch) -> None:
+    asset = _asset("0.2.0")
+    pubkey_text, sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
+    archive = b"payload"
+    digest = hashlib.sha256(archive).hexdigest()
+    checksums = f"{digest}  {asset}\n".encode()
+
+    dest, expected = update.download(
+        "0.2.0",
+        tmp_path,
+        fetch_bytes=_manifest_fetch(checksums, sign(checksums)),
+        fetch_stream=lambda url: io.BytesIO(archive),
+    )
+
+    assert expected == digest
+    assert dest.read_bytes() == archive
 
 
 def _auto_update_paths(monkeypatch, root: Path) -> None:
@@ -259,11 +714,13 @@ def test_maybe_auto_update_installs_a_newer_release(tmp_path: Path, monkeypatch)
     _auto_update_paths(monkeypatch, root)
     installed: list[tuple] = []
     monkeypatch.setattr(update, "latest_release", lambda current: "0.3.0")
-    monkeypatch.setattr(update, "download", lambda version, dest: archive)
+    monkeypatch.setattr(update, "download", lambda version, dest: (archive, "manifest-digest"))
     monkeypatch.setattr(update, "perform_update", lambda *args: installed.append(args))
 
     assert update.maybe_auto_update(no_update=False, now=1000.0) == "0.3.0"
     assert len(installed) == 1
+    # The verified manifest digest is threaded through, never a self-hash.
+    assert installed[0][2] == "manifest-digest"
 
 
 @pytest.mark.parametrize(

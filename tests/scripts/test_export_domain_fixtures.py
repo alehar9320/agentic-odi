@@ -13,6 +13,8 @@ import json
 
 import export_domain_fixtures
 import pytest
+from agentic_odi_core.models import Job, Outcome, Step
+from agentic_odi_core.segmentation import OutcomeClusterStrategy
 
 
 def test_committed_fixture_is_not_stale() -> None:
@@ -64,3 +66,80 @@ def test_the_fixture_on_disk_is_the_one_core_renders() -> None:
         json.loads(path.read_text(encoding="utf-8"))
         == export_domain_fixtures.build_promote_fixture()
     )
+
+
+def test_the_alternatives_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["alternatives", "--check"]) == 0
+
+
+def test_the_alternatives_fixture_names_every_solution_state() -> None:
+    steps = export_domain_fixtures.build_alternatives_fixture()["steps"]
+    states = [step["expected"]["existing_solution"] for step in steps]
+
+    assert set(states) == {"yes", "no_link_at_all", "no_linked_nothing"}
+
+
+def test_the_segments_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["segments", "--check"]) == 0
+
+
+def test_the_strategy_fixture_is_not_stale() -> None:
+    assert export_domain_fixtures.main(["strategy", "--check"]) == 0
+
+
+def test_the_segments_fixture_covers_every_canvas_the_port_must_reproduce() -> None:
+    canvases = [entry["canvas"] for entry in export_domain_fixtures.build_segments_fixture()]
+
+    assert canvases == [
+        "empty",
+        "all_unscored",
+        "one_underserved_outcome",
+        "mixed_served_and_underserved",
+        "all_overserved",
+        "multi_step_job",
+    ]
+
+
+def test_every_segment_fixture_canvas_is_reproducible_from_its_own_inputs() -> None:
+    for entry in export_domain_fixtures.build_segments_fixture():
+        jobs = [Job(**job) for job in entry["jobs"]]
+        steps = [Step(**step) for step in entry["steps"]]
+        outcomes = [Outcome(**outcome) for outcome in entry["outcomes"]]
+        segments = OutcomeClusterStrategy(steps=steps).segment(jobs, outcomes)
+        assert [export_domain_fixtures._segment_result(s) for s in segments] == entry["expected"]
+
+
+def test_the_unscored_canvas_reports_no_verdict() -> None:
+    segments = {
+        entry["canvas"]: entry["expected"]
+        for entry in export_domain_fixtures.build_segments_fixture()
+    }["all_unscored"]
+
+    assert segments[0]["verdict"] is None
+
+
+def test_the_strategy_fixture_recommends_every_path_its_canvases_support() -> None:
+    kinds = [
+        None if entry["expected"] is None else entry["expected"]["kind"]
+        for entry in export_domain_fixtures.build_strategy_fixture()
+    ]
+
+    assert kinds == [
+        None,
+        None,
+        "differentiated",
+        "differentiated",
+        "disruptive",
+        "differentiated",
+    ]
+
+
+def test_every_strategy_names_a_rejection_for_the_paths_it_did_not_choose() -> None:
+    for entry in export_domain_fixtures.build_strategy_fixture():
+        expected = entry["expected"]
+        if expected is None:
+            continue
+        rejected = [path["kind"] for path in expected["rejected"]]
+        assert expected["kind"] not in rejected
+        assert len(rejected) == 2
+        assert all(path["why"] for path in expected["rejected"])

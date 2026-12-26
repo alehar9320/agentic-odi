@@ -660,6 +660,43 @@ export function updateOutcome(
   );
 }
 
+export interface OutcomeSearchParams {
+  text?: string;
+  stage?: string;
+  confidence?: string;
+  minScore?: number;
+  jobId?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface OutcomeSearchResult {
+  items: Outcome[];
+  total: number;
+  facets: {
+    stage: Record<string, number>;
+    stage_total?: number;
+    theme: Record<string, number>;
+    confidence: Record<string, number>;
+  };
+}
+
+/** Narrow the outcome library at the store (#680), not the loaded page. */
+export function searchOutcomes(
+  params: OutcomeSearchParams,
+  mcpUrl: string,
+): Promise<OutcomeSearchResult> {
+  const query = new URLSearchParams({ mcp_url: mcpUrl });
+  if (params.text) query.set("text", params.text);
+  if (params.stage) query.set("stage", params.stage);
+  if (params.confidence) query.set("confidence", params.confidence);
+  if (params.minScore !== undefined) query.set("min_score", String(params.minScore));
+  if (params.jobId) query.set("job_id", params.jobId);
+  if (params.limit !== undefined) query.set("limit", String(params.limit));
+  if (params.offset) query.set("offset", String(params.offset));
+  return getJson<OutcomeSearchResult>(`/api/outcomes/search?${query.toString()}`);
+}
+
 export function fetchOutcomeHistory(
   outcomeId: string,
   mcpUrl: string,
@@ -712,9 +749,13 @@ export function fetchOutcomeInputs(
 
 /** Fetch the alternatives recorded for a job (M2-07). */
 export function fetchAlternatives(jobId: string, mcpUrl: string): Promise<Alternative[]> {
-  return getJson<{ result: Alternative[] }>(
-    `/api/alternatives?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: Alternative[] }>(
+        `/api/alternatives?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.list(jobId),
+  );
 }
 
 /** Record what a customer uses today for one job (M2-07). */
@@ -722,18 +763,29 @@ export function addAlternative(
   input: { job_id: string; name: string; kind: string; notes?: string; source_kind?: string },
   mcpUrl: string,
 ): Promise<Alternative> {
-  return postJson<{ result: Alternative }>("/api/alternatives", {
-    ...input,
-    mcp_url: mcpUrl,
-  }).then((body) => body.result);
+  return queuedWrite(
+    () =>
+      postJson<{ result: Alternative }>("/api/alternatives", {
+        ...input,
+        mcp_url: mcpUrl,
+      }).then((body) => body.result),
+    (bff) => bff.alternatives.add(input),
+  );
 }
 
 export function deleteAlternative(
   alternativeId: string,
   mcpUrl: string,
 ): Promise<{ ok: boolean }> {
-  return deleteJson<{ ok: boolean }>(
-    `/api/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return queuedWrite(
+    () =>
+      deleteJson<{ ok: boolean }>(
+        `/api/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ),
+    async (bff) => {
+      await bff.alternatives.remove(alternativeId);
+      return { ok: true };
+    },
   );
 }
 
@@ -743,10 +795,14 @@ export function linkAlternative(
   input: { alternative_id: string; adequacy: number; usage_n?: number; note?: string },
   mcpUrl: string,
 ): Promise<AlternativeLink> {
-  return postJson<{ result: AlternativeLink }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives`,
-    { ...input, mcp_url: mcpUrl },
-  ).then((body) => body.result);
+  return queuedWrite(
+    () =>
+      postJson<{ result: AlternativeLink }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives`,
+        { ...input, mcp_url: mcpUrl },
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.link(outcomeId, input),
+  );
 }
 
 export function unlinkAlternative(
@@ -754,8 +810,15 @@ export function unlinkAlternative(
   alternativeId: string,
   mcpUrl: string,
 ): Promise<{ ok: boolean }> {
-  return deleteJson<{ ok: boolean }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return queuedWrite(
+    () =>
+      deleteJson<{ ok: boolean }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ),
+    async (bff) => {
+      await bff.alternatives.unlink(outcomeId, alternativeId);
+      return { ok: true };
+    },
   );
 }
 
@@ -764,9 +827,13 @@ export function fetchOutcomeAlternatives(
   outcomeId: string,
   mcpUrl: string,
 ): Promise<OutcomeAlternative[]> {
-  return getJson<{ result: OutcomeAlternative[] }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: OutcomeAlternative[] }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.outcomeAlternatives(outcomeId),
+  );
 }
 
 /** Whether an existing solution is recorded for an outcome (M2-07). */
@@ -774,9 +841,13 @@ export function fetchExistingSolution(
   outcomeId: string,
   mcpUrl: string,
 ): Promise<ExistingSolution> {
-  return getJson<{ result: { outcome_id: string; existing_solution: ExistingSolution } }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/existing-solution?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result.existing_solution);
+  return withLocal(
+    () =>
+      getJson<{ result: { outcome_id: string; existing_solution: ExistingSolution } }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/existing-solution?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result.existing_solution),
+    (bff) => bff.alternatives.existingSolution(outcomeId),
+  );
 }
 
 /** Every recorded alternative for one job, with its outcome and link (M2-07.2). */
@@ -784,9 +855,13 @@ export function fetchAlternativeLinks(
   jobId: string,
   mcpUrl: string,
 ): Promise<OutcomeAlternativeLink[]> {
-  return getJson<{ result: OutcomeAlternativeLink[] }>(
-    `/api/alternative-links?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: OutcomeAlternativeLink[] }>(
+        `/api/alternative-links?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.links(jobId),
+  );
 }
 
 export function deleteOutcome(outcomeId: string, mcpUrl: string): Promise<{ deleted: string }> {
@@ -938,6 +1013,124 @@ export async function streamChat(
     await bff.chat.stream(request, onEvent, signal);
     return;
   }
+
+  // One parser per HTTP attempt: `resumeLoop` creates a fresh parser before
+  // every GET so a partial frame from a dropped connection is never merged into
+  // the next replay, and `drain` uses a fresh TextDecoder per HTTP response so
+  // partial UTF-8 bytes from a dropped socket never corrupt the next stream (#344).
+  let parser = createSseParser();
+  let sawTerminal = false;
+  const emit = (event: RawSseEvent) => {
+    if (event.event === "message" || event.event === "error") {
+      sawTerminal = true;
+    }
+    onEvent(event);
+  };
+  const resumable = () =>
+    Boolean(request.assistant_id) && (parser.lastEventId !== null || parser.retryMs !== null);
+  const flushEnd = () => {
+    for (const event of parser.end()) {
+      emit(event);
+    }
+  };
+  const drain = async (body: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder();
+    const reader = body.getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      for (const event of parser.push(decoder.decode(value, { stream: true }))) {
+        emit(event);
+      }
+    }
+    // Flush a split multi-byte character still held by the decoder; the
+    // parser itself stays open in case this stream must be resumed.
+    for (const event of parser.push(decoder.decode())) {
+      emit(event);
+    }
+  };
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      signal?.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+    });
+  const abortedError = () => {
+    const error = new Error("Aborted");
+    error.name = "AbortError";
+    return error;
+  };
+  const resumeLoop = async (): Promise<void> => {
+    const resumeId = request.assistant_id ?? "";
+    let resumeFrom = parser.lastEventId;
+    const retryDelay = parser.retryMs ?? 1500;
+    let failures = 0;
+    for (;;) {
+      if (signal?.aborted) {
+        throw abortedError();
+      }
+      await sleep(retryDelay);
+      if (signal?.aborted) {
+        throw abortedError();
+      }
+      parser = createSseParser();
+      try {
+        const response = await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(resumeId)}`), {
+          headers: {
+            Accept: "text/event-stream",
+            ...(resumeFrom ? { "Last-Event-ID": resumeFrom } : {}),
+            ...authHeaders(),
+          },
+          signal,
+        });
+        if (!response.ok || !response.body) {
+          throw await studioError(response);
+        }
+        ensureApiPayload(response);
+        await drain(response.body);
+        if (sawTerminal) {
+          flushEnd();
+          return;
+        }
+        // A resume GET that closes before a terminal frame was still cut short;
+        // advance the cursor to the last complete frame and keep retrying.
+        resumeFrom = parser.lastEventId ?? resumeFrom;
+        failures += 1;
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") {
+          throw error;
+        }
+        resumeFrom = parser.lastEventId ?? resumeFrom;
+        failures += 1;
+      }
+      if (failures >= 3) {
+        emit({
+          event: "error",
+          data: {
+            transport_exhausted: true,
+            error: {
+              code: "internal",
+              message: "That reply could not be resumed.",
+              suggestion: "Ask again — your question is still here.",
+              retryable: true,
+              request_id: null,
+            },
+            request_id: "",
+          },
+        });
+        return;
+      }
+    }
+  };
+
   try {
     const response = await fetch(apiUrl("/api/chat"), {
       method: "POST",
@@ -983,19 +1176,14 @@ export async function streamChat(
 
     ensureApiPayload(response);
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    const parser = createSseParser();
-
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) {
-        break;
-      }
-      for (const event of parser.push(decoder.decode(value, { stream: true }))) {
-        onEvent(event);
-      }
+    await drain(response.body);
+    if (!sawTerminal && resumable()) {
+      // The socket closed cleanly but no terminal frame arrived: resume
+      // rather than report a turn that may still be running (#344).
+      await resumeLoop();
+      return;
     }
+    flushEnd();
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
       throw error;
@@ -1003,8 +1191,100 @@ export async function streamChat(
     if (!isTransportFailure(error)) {
       throw error;
     }
+    if (sawTerminal) {
+      flushEnd();
+      return;
+    }
+    if (resumable()) {
+      // The sidecar turn is resumable; starting a second answer in the
+      // browser BFF would give the person two replies to one question.
+      await resumeLoop();
+      return;
+    }
     const bff = await getStudioBff();
     await bff.chat.stream(request, onEvent, signal);
+  }
+}
+
+/**
+ * Rejoin a turn from the last event the client received (#424). It is a GET,
+ * never a second POST: the sidecar replays only the frames after `lastEventId`,
+ * so the accumulated answer continues instead of starting over.
+ */
+export async function resumeChatStream(
+  assistantId: string,
+  lastEventId: string,
+  onEvent: ChatEventHandler,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(assistantId)}`), {
+    headers: {
+      Accept: "text/event-stream",
+      "Last-Event-ID": lastEventId,
+      ...authHeaders(),
+    },
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    throw await studioError(response);
+  }
+  ensureApiPayload(response);
+  const parser = createSseParser();
+  const decoder = new TextDecoder();
+  const reader = response.body.getReader();
+  let sawTerminal = false;
+  const emit = (event: RawSseEvent) => {
+    if (event.event === "message" || event.event === "error") {
+      sawTerminal = true;
+    }
+    onEvent(event);
+  };
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      for (const event of parser.push(decoder.decode(value, { stream: true }))) {
+        emit(event);
+      }
+    }
+    for (const event of parser.push(decoder.decode())) {
+      emit(event);
+    }
+    for (const event of parser.end()) {
+      emit(event);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
+    if (!isTransportFailure(error) || !sawTerminal) {
+      throw error;
+    }
+    for (const event of parser.end()) {
+      emit(event);
+    }
+  }
+}
+
+/**
+ * Tell the sidecar to cancel a running resumable turn after an explicit user Stop.
+ * Never called on passive socket drops so stream resumption stays intact (#344).
+ */
+export async function cancelChatStream(assistantId: string): Promise<void> {
+  if (!assistantId || workerHasNoSidecar) {
+    return;
+  }
+  try {
+    await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(assistantId)}/cancel`), {
+      method: "POST",
+      headers: { ...authHeaders() },
+      keepalive: true,
+    });
+  } catch {
+    // Client reader was already aborted; best-effort stop avoids surfacing a
+    // secondary error when the sidecar itself is unreachable.
   }
 }
 /**
@@ -1045,11 +1325,16 @@ export async function dismissSignal(signalId: string, mcpUrl: string): Promise<S
 }
 
 export async function fetchSegments(mcpUrl: string, jobId?: string): Promise<Segment[]> {
-  const params = new URLSearchParams({ mcp_url: mcpUrl });
-  if (jobId) {
-    params.set("job_id", jobId);
-  }
-  return getJson<Segment[]>(`/api/segments?${params.toString()}`);
+  return withLocal(
+    () => {
+      const params = new URLSearchParams({ mcp_url: mcpUrl });
+      if (jobId) {
+        params.set("job_id", jobId);
+      }
+      return getJson<Segment[]>(`/api/segments?${params.toString()}`);
+    },
+    (bff) => bff.data.listSegments(jobId),
+  );
 }
 
 /** The opened studies, or an empty list before any study has been opened. */
@@ -1082,15 +1367,24 @@ export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme
 
 /** The recorded Stage 6 path, or null when no strategy has been proposed yet. */
 export async function fetchStrategy(mcpUrl: string): Promise<Strategy | null> {
-  const params = new URLSearchParams({ mcp_url: mcpUrl });
-  return getJson<Strategy | null>(`/api/strategy?${params.toString()}`);
+  return withLocal(
+    () => {
+      const params = new URLSearchParams({ mcp_url: mcpUrl });
+      return getJson<Strategy | null>(`/api/strategy?${params.toString()}`);
+    },
+    (bff) => bff.data.getStrategy(),
+  );
 }
 
 export async function proposeStrategy(mcpUrl: string, jobId?: string): Promise<Strategy> {
-  return sendJson<Strategy>("POST", "/api/strategy/propose", {
-    mcp_url: mcpUrl,
-    job_id: jobId ?? null,
-  });
+  return withLocal(
+    () =>
+      sendJson<Strategy>("POST", "/api/strategy/propose", {
+        mcp_url: mcpUrl,
+        job_id: jobId ?? null,
+      }),
+    (bff) => bff.data.proposeStrategy(jobId),
+  );
 }
 
 
@@ -1175,11 +1469,19 @@ export function deleteObservation(observationId: string): Promise<{ ok: boolean 
   );
 }
 
-export function clearMemory(): Promise<{ ok: boolean }> {
-  return withLocal(
+export async function clearMemory(): Promise<{ ok: boolean }> {
+  const result = await withLocal(
     () => deleteJson<{ ok: boolean }>("/api/memory"),
     async (bff) => bff.memory.clearMemory(),
   );
+  localBriefRevision += 1;
+  try {
+    globalThis.localStorage?.removeItem(LOCAL_BRIEF_KEY);
+    globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+  } catch {
+    /* best-effort cleanup */
+  }
+  return result;
 }
 
 /** Every thread the PM can reopen, most recently touched first. */
@@ -1215,39 +1517,101 @@ export function saveSettings(payload: {
 }
 
 const LOCAL_BRIEF_KEY = "agentic_odi_studio_brief_v1";
+const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
+let localBriefRevision = 0;
+
+function readLocalBrief(): StudioBrief | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY);
+    return raw ? (JSON.parse(raw) as StudioBrief) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The brief the CLI and MCP server also read; `localStorage` holds it in standalone web mode. */
 export async function fetchBrief(): Promise<StudioBrief | null> {
   return withLocal(
     async () => {
-      const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
-      return body.brief ? toBrief(body.brief) : null;
-    },
-    async () => {
+      let pending: boolean;
       try {
-        const raw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY);
-        return raw ? (JSON.parse(raw) as StudioBrief) : null;
+        pending = globalThis.localStorage?.getItem(LOCAL_BRIEF_PENDING_KEY) === "1";
       } catch {
-        return null;
+        pending = false;
       }
+      if (pending) {
+        let capturedRaw: string | null;
+        try {
+          capturedRaw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY) ?? null;
+        } catch {
+          capturedRaw = null;
+        }
+        const capturedRevision = localBriefRevision;
+        const localBrief = readLocalBrief();
+        if (localBrief) {
+          try {
+            const synced = await putJson<{ brief: StoredBrief | null }>("/api/brief", localBrief);
+            let currentRaw: string | null;
+            try {
+              currentRaw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY) ?? null;
+            } catch {
+              currentRaw = null;
+            }
+            if (localBriefRevision === capturedRevision && currentRaw === capturedRaw) {
+              try {
+                globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+              } catch {
+                /* best-effort cleanup */
+              }
+              return synced.brief ? toBrief(synced.brief) : localBrief;
+            }
+            return readLocalBrief();
+          } catch {
+            return readLocalBrief() ?? localBrief;
+          }
+        }
+      }
+      const capturedRevision = localBriefRevision;
+      const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
+      const remote = body.brief ? toBrief(body.brief) : null;
+      let pendingAfterGet: boolean;
+      try {
+        pendingAfterGet = globalThis.localStorage?.getItem(LOCAL_BRIEF_PENDING_KEY) === "1";
+      } catch {
+        pendingAfterGet = false;
+      }
+      if (localBriefRevision !== capturedRevision || pendingAfterGet) {
+        return pendingAfterGet ? (readLocalBrief() ?? remote) : remote;
+      }
+      if (remote) {
+        try {
+          globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(remote));
+        } catch {
+          /* best-effort local cache */
+        }
+      }
+      return remote;
     },
+    async () => readLocalBrief(),
   );
 }
 
-const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
-
 export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
+  const capturedRevision = localBriefRevision;
   return withLocal(
     () =>
       putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) => {
-        try {
-          globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
-        } catch {
-          /* best-effort cleanup */
+        if (localBriefRevision === capturedRevision) {
+          try {
+            globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+          } catch {
+            /* best-effort cleanup */
+          }
         }
         return body.brief ? toBrief(body.brief) : null;
       }),
     async () => {
+      localBriefRevision += 1;
       try {
         globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(brief));
         globalThis.localStorage?.setItem(LOCAL_BRIEF_PENDING_KEY, "1");

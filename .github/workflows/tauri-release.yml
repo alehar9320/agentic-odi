@@ -204,7 +204,7 @@ jobs:
     # `manifest` wait for this.
     needs: resolve
     if: needs.resolve.outputs.should_build == 'true'
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
@@ -229,10 +229,47 @@ jobs:
         with:
           workspaces: apps/studio/src-tauri -> target
 
+      - name: Configure macOS signing environment
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "No APPLE_CERTIFICATE secret — building ad-hoc signed macOS proof bundle."
+            exit 0
+          fi
+          if [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+            delim="GHENV_APPLE_SIGNING_IDENTITY_$(openssl rand -hex 8)"
+            {
+              echo "APPLE_SIGNING_IDENTITY<<${delim}"
+              printf '%s\n' "$APPLE_SIGNING_IDENTITY"
+              echo "${delim}"
+            } >> "$GITHUB_ENV"
+          fi
+          keychain_path="$RUNNER_TEMP/sidecar-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 16)"
+          cert_path="$RUNNER_TEMP/apple-certificate.p12"
+          python3 -c 'import base64, os, sys; open(sys.argv[1], "wb").write(base64.b64decode(os.environ["APPLE_CERTIFICATE"]))' "$cert_path"
+          security create-keychain -p "$keychain_password" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_password" "$keychain_path"
+          security import "$cert_path" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain_path"
+          rm -f "$cert_path"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain_path"
+          existing_keychains=()
+          while IFS= read -r line; do
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line#\"}"
+            line="${line%\"}"
+            [ -n "$line" ] && existing_keychains+=("$line")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$keychain_path" "${existing_keychains[@]}"
+
       - name: Freeze and stage the sidecars
         env:
           TARGET: aarch64-apple-darwin
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: bash scripts/build_sidecars.sh
 
       - name: Install frontend dependencies
@@ -282,6 +319,14 @@ jobs:
           path: |
             apps/studio/src-tauri/target/**/release/bundle/macos/*.app/Contents/MacOS/*.log
 
+      - name: Clean up temporary macOS sidecar signing keychain
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/apple-certificate.p12"
+          if [ -f "$RUNNER_TEMP/sidecar-signing.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/sidecar-signing.keychain-db" || true
+          fi
+
   build:
     needs: [resolve, preflight, updater-proof, sidecar-proof]
     # The proofs above have to have said yes: this job is the one that attaches
@@ -297,7 +342,7 @@ jobs:
           - platform: ubuntu-22.04
             args: ""
             triple: x86_64-unknown-linux-gnu
-          - platform: macos-14
+          - platform: macos-15
             args: "--target aarch64-apple-darwin"
             triple: aarch64-apple-darwin
           - platform: macos-15-intel
@@ -375,6 +420,7 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          set -euo pipefail
           if [ -z "$APPLE_CERTIFICATE" ]; then
             echo "No APPLE_CERTIFICATE secret — building unsigned macOS bundle."
             exit 0
@@ -390,6 +436,24 @@ jobs:
               } >> "$GITHUB_ENV"
             fi
           done
+          keychain_path="$RUNNER_TEMP/sidecar-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 16)"
+          cert_path="$RUNNER_TEMP/apple-certificate.p12"
+          python3 -c 'import base64, os, sys; open(sys.argv[1], "wb").write(base64.b64decode(os.environ["APPLE_CERTIFICATE"]))' "$cert_path"
+          security create-keychain -p "$keychain_password" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_password" "$keychain_path"
+          security import "$cert_path" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain_path"
+          rm -f "$cert_path"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain_path"
+          existing_keychains=()
+          while IFS= read -r line; do
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line#\"}"
+            line="${line%\"}"
+            [ -n "$line" ] && existing_keychains+=("$line")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$keychain_path" "${existing_keychains[@]}"
 
       # Freeze both Python sidecars before Tauri bundles the app, so
       # `bundle.resources` copies real binaries into the installed app.
@@ -398,6 +462,17 @@ jobs:
         env:
           TARGET: ${{ matrix.triple }}
         run: bash scripts/build_sidecars.sh
+
+      # Delete our temporary sidecar keychain before tauri-action imports its
+      # own copy of APPLE_CERTIFICATE, avoiding duplicate-identity ambiguity.
+      - name: Clean up temporary macOS sidecar signing keychain
+        if: always() && startsWith(matrix.platform, 'macos')
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/apple-certificate.p12"
+          if [ -f "$RUNNER_TEMP/sidecar-signing.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/sidecar-signing.keychain-db" || true
+          fi
 
       # The release already exists (release-please cuts it for the tag), so this
       # attaches the desktop bundles to it and publishes it — no draft is left
@@ -414,6 +489,7 @@ jobs:
           releaseName: ${{ needs.resolve.outputs.tag }}
           releaseDraft: false
           prerelease: false
+          uploadUpdaterJson: false
           args: ${{ matrix.args }}
 
   # Nothing in the repo wrote the updater manifest. Tauri's action attaches the

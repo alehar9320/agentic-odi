@@ -139,7 +139,7 @@ describe("ChatStage", () => {
     // what the note says.
     harness.state.hostPolicyReason = {
       sentence:
-        "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+        "This page's security policy can only call approved model providers. https://example-llm.invalid isn't one of them.",
       action: { label: "Use a supported provider", kind: "add-model" },
     };
 
@@ -735,15 +735,35 @@ describe("ChatStage", () => {
       expect(document.querySelector(".mainstage__starter-reference")).toBeNull();
     });
 
-    it("'Start with my own context' clears starter_reference and opens setup", async () => {
-      renderWithStarterReference();
+    it("'Start with my own context' clears starter_reference and starter job_id, then opens setup", async () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        job_statement: "Get invoices out the door",
+        job_id: "REF-yc-rfs-winter-2027-JOB",
+        starter_reference: {
+          id: "REF-yc-rfs-winter-2027",
+          title: "YC RFS · Winter 2027",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      };
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
 
       const button = screen.getByRole("button", { name: "Start with my own context" });
       fireEvent.click(button);
 
       await waitFor(() =>
         expect(vi.mocked(harness.state.saveBrief)).toHaveBeenCalledWith(
-          expect.objectContaining({ starter_reference: undefined }),
+          expect.objectContaining({ starter_reference: undefined, job_id: undefined }),
         ),
       );
       expect(vi.mocked(harness.state.openSetup)).toHaveBeenCalledTimes(1);
@@ -791,6 +811,97 @@ describe("ChatStage", () => {
       expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(1);
       expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
       expect(container.querySelector(".chat__dock")).not.toBeNull();
+    });
+  });
+
+  describe("find shortcut and button", () => {
+    it("includes the shortcut hint in the Find button title", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+      const findButton = screen.getByRole("button", { name: /find/i });
+      expect(findButton).toHaveAttribute("title", expect.stringContaining("F"));
+    });
+
+    it("opens ConversationSearchBar on Ctrl+F / Meta+F when messages exist", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      expect(screen.queryByPlaceholderText(/find in conversation/i)).toBeNull();
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+      expect(screen.getByPlaceholderText(/find in conversation/i)).toBeInTheDocument();
+    });
+
+    it("refocuses the search input on Ctrl+F when search is already open and keeps the query", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+      const input = screen.getByPlaceholderText(/find in conversation/i);
+      fireEvent.change(input, { target: { value: "answer" } });
+      input.blur();
+      expect(input).not.toHaveFocus();
+
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+
+      expect(input).toHaveFocus();
+      expect(input).toHaveValue("answer");
+    });
+
+    it("does NOT open ConversationSearchBar on Ctrl+F when empty", () => {
+      harness.state.messages = [];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+      expect(screen.queryByPlaceholderText(/find in conversation/i)).toBeNull();
+    });
+
+    it("does NOT open ConversationSearchBar on Ctrl+F when a dialog is open", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-modal", "true");
+      document.body.appendChild(dialog);
+
+      try {
+        fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+        expect(screen.queryByPlaceholderText(/find in conversation/i)).toBeNull();
+      } finally {
+        dialog.remove();
+      }
     });
   });
 });

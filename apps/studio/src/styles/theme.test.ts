@@ -102,6 +102,14 @@ describe("theme contrast", () => {
   }
 });
 
+describe("assistant reply text", () => {
+  it("follows the active text token instead of a fixed dark-theme colour", () => {
+    const block = readBlock(".message__body {");
+    expect(block).not.toMatch(/#[0-9a-fA-F]{6}/);
+    expect(block).toMatch(/color:\s*var\(--text\)/);
+  });
+});
+
 describe("more contrast", () => {
   it("promotes muted and faint past AAA and thickens hairlines", () => {
     const start = themeCss.indexOf("@media (prefers-contrast: more)");
@@ -296,13 +304,11 @@ describe("mobile first-impression layout", () => {
     expect(start390).toBeGreaterThanOrEqual(0);
   });
 
-  it("keeps ShellBar touch-friendly and prevents brand wrapping on narrow phones", () => {
+  it("keeps ShellBar touch-friendly on narrow phones", () => {
     expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
     const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 5200);
     expect(block).toContain(".bar--minimal");
     expect(block).toContain("env(safe-area-inset-top, 0px)");
-    expect(block).toContain(".bar__brand");
-    expect(block).toContain("white-space: nowrap");
   });
 });
 
@@ -328,4 +334,11 @@ describe("the mobile breakpoint contract (#578)", () => {
     expect(themeCss).toContain(".mobile-bottom-nav__item {");
     expect(themeCss).toContain("min-height: 44px");
   });
+
+  it("resets right: auto on the rail stop-and-start confirmation so it sizes to its content", () => {
+    const railAskBlock = readBlock(".drawer__rail-item .bar__new-ask");
+    expect(railAskBlock).toContain("left: 100%;");
+    expect(railAskBlock).toContain("right: auto;");
+  });
 });
+

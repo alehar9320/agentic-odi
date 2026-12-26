@@ -9,7 +9,9 @@ conversation history in memory for the duration of the session.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import logging
 import os
 import sys
 import traceback
@@ -19,15 +21,19 @@ from typing import Any, Literal, Protocol
 
 import typer
 from agentic_odi_core import (
+    MAX_TOOL_ROUNDS,
     ODI_ASSISTANT_PROMPT,
     LocalOpenAIEngine,
     ModelRouter,
     RoutingMode,
+    tool_rounds_exhausted_note,
 )
 from fastmcp import Client
 from openai import AsyncOpenAI
 
 from agentic_odi_cli.mascot import render_banner, should_show_banner, wants_color
+
+log = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL = "http://localhost:8001/v1"
 DEFAULT_API_KEY = "local"
@@ -40,8 +46,12 @@ SYSTEM_PROMPT = (
 
 You are running in a terminal chat. Use the available MCP tools to create and
 query Jobs, Steps, Desired Outcomes, and Customer Outcomes instead of inventing
-records or IDs. Follow the ODI outcome statement format and flag opportunity
-scores above 10 as underserved. Keep answers concise and readable as plain text.
+records or IDs. Write each Job-to-be-Done in the format Verb + Object +
+Contextual Clarifier (e.g. "Pass on life lessons to children"): when the user
+describes a job conversationally, massage their sentence into that form instead
+of copying it, and keep their words in the description when they add context.
+Follow the ODI outcome statement format and flag opportunity scores above 10 as
+underserved. Keep answers concise and readable as plain text.
 """
 )
 
@@ -184,6 +194,7 @@ def handle_command(
     *,
     on_connect: Callable[[], ChatConfig | None] | None = None,
     on_mcp_reconnect: Callable[[str], bool] | None = None,
+    defer_mcp_reconnect: bool = False,
 ) -> Literal["exit", "handled"] | tuple[str, str] | None:
     """Handle a slash command, or return None when the line is a chat message.
 
@@ -250,6 +261,8 @@ def handle_command(
             typer.echo(f"Current MCP URL: {session.config.mcp_url}")
         else:
             new_url = parts[1].strip()
+            if defer_mcp_reconnect:
+                return ("reconnect_mcp", new_url)
             if on_mcp_reconnect is not None:
                 ok = on_mcp_reconnect(new_url)
                 if ok:
@@ -282,13 +295,35 @@ async def _try_connect_mcp(mcp_url: str) -> tuple[Any, list[Any], str | None]:
         (mcp_client, tools, None) on success.
         (None, [], error_message) on failure.
     """
+    from agentic_odi_cli.backend import _mcp_transport
+
     try:
-        async with Client(mcp_url) as c:
+        async with Client(_mcp_transport(mcp_url)) as c:
             tools = await c.list_tools()
         # Re-create a fresh context manager for the caller to manage lifetime.
-        return Client(mcp_url), tools, None
+        return Client(_mcp_transport(mcp_url)), tools, None
     except Exception as exc:  # noqa: BLE001
         return None, [], str(exc)
+
+
+async def _open_mcp_client(
+    mcp_url: str,
+) -> tuple[contextlib.AsyncExitStack | None, Any | None, list[Any], str | None]:
+    """Probe ``mcp_url`` and enter the returned client on the caller's event loop."""
+    client, tools, err = await _try_connect_mcp(mcp_url)
+    if err is not None or client is None:
+        return None, None, tools, err
+    stack = contextlib.AsyncExitStack()
+    try:
+        entered = await stack.enter_async_context(client)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Failed to enter MCP client for %s: %s", mcp_url, exc)
+        try:
+            await stack.aclose()
+        except Exception as close_exc:  # noqa: BLE001
+            log.warning("Failed to close MCP exit stack after enter error: %s", close_exc)
+        return None, None, [], str(exc)
+    return stack, entered, tools, None
 
 
 class ChatSession:
@@ -411,8 +446,11 @@ class ChatSession:
         checkpoint = len(self.messages)
         self.messages.append({"role": "user", "content": text})
         try:
-            while True:
+            streamed: list[str] = []
+            for _round in range(MAX_TOOL_ROUNDS):
                 content, tool_calls = await self._stream_completion(on_delta, on_reasoning)
+                if content:
+                    streamed.append(content)
                 if not tool_calls:
                     self.messages.append({"role": "assistant", "content": content})
                     return content
@@ -431,6 +469,17 @@ class ChatSession:
                             "content": result,
                         }
                     )
+            # The model was still calling tools when the budget ran out:
+            # end the turn honestly (valid history, no further model call)
+            # instead of re-executing its calls forever.
+            final = "".join(streamed)
+            note = tool_rounds_exhausted_note()
+            if on_delta is not None:
+                # The REPL prints only streamed deltas once any content arrived.
+                on_delta(f"\n\n{note}" if final else note)
+            exhausted = f"{final}\n\n{note}".strip() if final else note
+            self.messages.append({"role": "assistant", "content": note})
+            return exhausted
         except Exception:
             del self.messages[checkpoint:]
             raise
@@ -487,10 +536,11 @@ async def _run_chat(config: ChatConfig) -> int:
 
     llm: Any | None = None
     conn = ConnectionState()
+    mcp_stack: contextlib.AsyncExitStack | None = None
 
     try:
         # --- MCP connection (optional) ---
-        mcp_client_ctx, tools, mcp_error = await _try_connect_mcp(config.mcp_url)
+        mcp_stack, mcp_client_ctx, tools, mcp_error = await _open_mcp_client(config.mcp_url)
         if mcp_error is None:
             conn.mcp_ok = True
             conn.mcp_tool_count = len(tools)
@@ -575,37 +625,50 @@ async def _run_chat(config: ChatConfig) -> int:
                     session.update_config(new_config)
                 return new_config
 
-            def _on_mcp_reconnect(new_url: str) -> bool:
-                """Run MCP reconnect in a separate thread (avoids nested event loops)."""
-                import concurrent.futures  # noqa: PLC0415
+            async def _reconnect_mcp(new_url: str) -> bool:
+                nonlocal mcp_stack
+                new_stack, new_client, new_tools, err = await _open_mcp_client(new_url)
+                if err is not None or new_stack is None:
+                    session.connection_state.error_mcp = err
+                    return False
 
-                async def _reconnect() -> bool:
-                    _, new_tools, err = await _try_connect_mcp(new_url)
-                    if err is not None:
-                        return False
-                    new_config = ChatConfig(
-                        base_url=session.config.base_url,
-                        api_key=session.config.api_key,
-                        model=session.config.model,
-                        mcp_url=new_url,
-                    )
-                    session.update_config(new_config)
-                    session.mcp_client = Client(new_url)
-                    session.tools = _to_openai_tools(new_tools)
-                    session.tool_names = [t["function"]["name"] for t in session.tools]
-                    session.connection_state.mcp_ok = True
-                    session.connection_state.mcp_tool_count = len(new_tools)
-                    return True
+                old_stack = mcp_stack
+                mcp_stack = new_stack
+                if old_stack is not None:
+                    try:
+                        await old_stack.aclose()
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("Failed to close previous MCP client: %s", exc)
 
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                    future = executor.submit(asyncio.run, _reconnect())
-                    return future.result()
+                new_config = ChatConfig(
+                    base_url=session.config.base_url,
+                    api_key=session.config.api_key,
+                    model=session.config.model,
+                    mcp_url=new_url,
+                    routing_mode=session.config.routing_mode,
+                )
+                session.update_config(new_config)
+                session.mcp_client = new_client
+                session.tools = _to_openai_tools(new_tools)
+                session.tool_names = [t["function"]["name"] for t in session.tools]
+                session.connection_state.mcp_ok = True
+                session.connection_state.mcp_tool_count = len(new_tools)
+                session.connection_state.error_mcp = None
+                return True
 
-            action = handle_command(
-                line, session, on_connect=_on_connect, on_mcp_reconnect=_on_mcp_reconnect
-            )
+            action = handle_command(line, session, on_connect=_on_connect, defer_mcp_reconnect=True)
             if action == "exit":
                 break
+            if isinstance(action, tuple) and action[0] == "reconnect_mcp":
+                new_url = action[1]
+                ok = await _reconnect_mcp(new_url)
+                if ok:
+                    typer.echo(
+                        f"MCP reconnected: {new_url} ({session.connection_state.mcp_tool_count} tools)"
+                    )
+                else:
+                    typer.echo(f"Failed to connect to MCP at {new_url}")
+                continue
             if action == "handled":
                 continue
 
@@ -665,8 +728,12 @@ async def _run_chat(config: ChatConfig) -> int:
             journey_state = await load_journey_state(backend)
 
     finally:
-        if llm is not None:
-            await llm.close()
+        try:
+            if mcp_stack is not None:
+                await mcp_stack.aclose()
+        finally:
+            if llm is not None:
+                await llm.close()
 
     typer.echo("Goodbye.")
     return 0

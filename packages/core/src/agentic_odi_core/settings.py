@@ -13,8 +13,13 @@ elsewhere is drift this module exists to prevent.
 
 from __future__ import annotations
 
+import json
 import os
+import tempfile
+from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -29,6 +34,12 @@ API_KEY_ENV = "AGENTIC_ODI_API_KEY"
 NO_UPDATE_ENV = "AGENTIC_ODI_NO_UPDATE"
 DISABLE_SPA_ENV = "AGENTIC_ODI_DISABLE_SPA"
 XDG_CONFIG_HOME_ENV = "XDG_CONFIG_HOME"
+
+#: Installer-only knobs (read by ``scripts/install.sh``, which no Python
+#: process imports): strict signature mode and the minisign binary path.
+#: Declared here so the names have one documented home.
+REQUIRE_SIGNATURE_ENV = "AGENTIC_ODI_REQUIRE_SIGNATURE"  # nosec B105 - env var name
+MINISIGN_ENV = "AGENTIC_ODI_MINISIGN"  # nosec B105 - env var name, not a secret
 
 _TRUE_SPELLINGS = frozenset({"1", "true", "yes", "on"})
 _FALSE_SPELLINGS = frozenset({"0", "false", "no", "off"})
@@ -122,6 +133,37 @@ def config_dir() -> Path:
     if xdg:
         return Path(xdg) / "agentic-odi"
     return Path.home() / ".config" / "agentic-odi"
+
+
+def write_private_json(path: Path, payload: Mapping[str, Any]) -> None:
+    """Write ``payload`` as JSON to ``path`` owner-only and atomically.
+
+    The shared writer for credential-bearing config files (the LLM
+    profile): a unique temp file in the destination directory, flushed
+    and fsynced, chmodded ``0o600`` before being ``os.replace``d into
+    place, with the temp removed on any failure — the secret store's
+    pattern, centralized so every writer gets the same guarantees. The
+    parent directory is tightened to ``0o700`` best-effort (including
+    pre-existing looser directories, on POSIX).
+    """
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with suppress(OSError):
+        os.chmod(path.parent, 0o700)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    installed = False
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        with suppress(OSError):
+            os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, path)
+        installed = True
+    finally:
+        if not installed:
+            with suppress(OSError):
+                os.unlink(tmp_name)
 
 
 def api_key() -> str | None:

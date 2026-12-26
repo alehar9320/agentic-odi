@@ -19,6 +19,7 @@ import {
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
 import {
+  isStarterRecordId,
   planSampleRemoval,
   removeSampleRecords,
   starterRecordsIn,
@@ -36,7 +37,8 @@ import { Hero } from "./Hero";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
 import { addPaletteRecent } from "../../lib/paletteRecents";
-import { registerCommandRunner } from "../../lib/composerFocus";
+import { dialogOpen, registerCommandRunner } from "../../lib/composerFocus";
+import { shortcutHint } from "../../lib/shortcuts";
 
 const VIEW_COMMANDS = new Set<string>([
   "records",
@@ -172,6 +174,7 @@ export function ChatStage({
   // own bar says whether the board it describes is real or a sample (#737).
   const provenance = canvasStatus(canvas);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchFocusRequest, setSearchFocusRequest] = useState(0);
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   async function importFromComposer() {
@@ -218,6 +221,29 @@ export function ChatStage({
       importing.current = false;
     }
   }
+
+  useEffect(() => {
+    if (empty || setupOpen) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "f"
+      ) {
+        if (dialogOpen()) {
+          return;
+        }
+        event.preventDefault();
+        setSearchOpen(true);
+        setSearchFocusRequest((request) => request + 1);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [empty, setupOpen]);
 
   function runCommand(command: StudioCommand) {
     if (VIEW_COMMANDS.has(command.id)) {
@@ -359,7 +385,13 @@ export function ChatStage({
       }
     }
     // Clear the starter-reference marker so the strip no longer shows.
-    saveBrief({ ...brief, starter_reference: undefined });
+    // Drop any starter REF-*-JOB id so the next intro creates a real job
+    // instead of trying to update a removed starter record.
+    saveBrief({
+      ...brief,
+      starter_reference: undefined,
+      ...(brief.job_id && isStarterRecordId(brief.job_id) ? { job_id: undefined } : {}),
+    });
     openSetup();
   };
 
@@ -431,6 +463,7 @@ export function ChatStage({
                 type="button"
                 className="quiet-action mainstage__find"
                 aria-label="Find in conversation"
+                title={`Find in conversation (${shortcutHint("find")})`}
                 aria-expanded={searchOpen}
                 onClick={() => setSearchOpen((open) => !open)}
               >
@@ -448,6 +481,7 @@ export function ChatStage({
           )}
           {searchOpen ? (
             <ConversationSearchBar
+              focusRequest={searchFocusRequest}
               onClose={() => {
                 setSearchOpen(false);
                 searchTriggerRef.current?.focus();

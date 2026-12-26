@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sqlite3
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -26,6 +27,7 @@ import typer
 
 if TYPE_CHECKING:
     from agentic_odi_core import ODIService
+    from fastmcp.client.transports import SSETransport, StreamableHttpTransport
 
 # Kept as literals so importing the CLI does not pull in the core package
 # (``agentic-odi --version`` must stay lightweight). ``tests/contract`` asserts
@@ -86,6 +88,17 @@ class BackendError(Exception):
         return self.args[0] if self.args else ""
 
 
+class StoreUnavailableError(BackendError):
+    """The local store could not be reached (locked or unopenable).
+
+    Distinct from a plain ``BackendError`` so ``AutoBackend`` can tell "the
+    local store answered with a domain refusal" (surface it; never silently
+    use another store) from "the local store is unavailable" (the one case
+    falling back to MCP is correct). Subclasses ``BackendError`` so every
+    existing handler keeps working.
+    """
+
+
 def mcp_timeout() -> float:
     """Resolve the MCP call timeout in seconds (``AGENTIC_ODI_MCP_TIMEOUT``)."""
     from agentic_odi_core import MCPConnectionConfig
@@ -140,7 +153,8 @@ class LocalBackend(Backend):
         return self._service
 
     def call(self, tool_name: str, args: dict[str, Any]) -> Any:
-        from agentic_odi_core import OdiError
+        from agentic_odi_core import OdiError, StoreCorrupt, StoreError
+        from agentic_odi_core.errors import MigrationError, SchemaVersionError
         from pydantic import ValidationError
 
         handler = _LOCAL_HANDLERS.get(tool_name)
@@ -148,8 +162,24 @@ class LocalBackend(Backend):
             raise NotImplementedError(f"Unknown tool: {tool_name}")
         try:
             return handler(self, args)
+        except StoreCorrupt as exc:
+            # A damaged file is a verdict about this store, not an availability
+            # problem: surface it with the restore guidance, never answer from
+            # another store.
+            from agentic_odi_core.recovery import corrupt_store_message
+
+            raise BackendError(corrupt_store_message(exc)) from exc
+        except (SchemaVersionError, MigrationError) as exc:
+            # A store from a newer build or a failed migration is also a verdict
+            # about this store: surface it plainly, never answer from another store.
+            raise BackendError(str(exc)) from exc
+        except (sqlite3.OperationalError, OSError) as exc:
+            raise StoreUnavailableError(str(exc) or "local store unavailable") from exc
         except ValidationError as exc:
             raise BackendError(_validation_summary(exc)) from exc
+        except StoreError as exc:
+            # IntentStore's unopenable/locked-store refusal.
+            raise StoreUnavailableError(str(exc)) from exc
         except OdiError as exc:
             raise BackendError(str(exc)) from exc
 
@@ -2195,6 +2225,23 @@ class MCPBackend(Backend):
         return _parse_remote(tool_name, text)
 
 
+def _mcp_transport(url: str) -> StreamableHttpTransport | SSETransport:
+    """The HTTP transport every CLI MCP client uses.
+
+    Preserves FastMCP's URL-based transport selection (``SSETransport`` for
+    ``/sse`` endpoints, ``StreamableHttpTransport`` otherwise) and attaches
+    the per-install bearer token only for loopback origins (#704), through
+    the same core helper the sidecar's MCP client uses.
+    """
+    from agentic_odi_core.sidecar_token import sidecar_auth_headers
+    from fastmcp.client.transports import SSETransport, StreamableHttpTransport, infer_transport
+
+    headers = sidecar_auth_headers(url)
+    if isinstance(infer_transport(url), SSETransport):
+        return SSETransport(url=url, headers=headers)
+    return StreamableHttpTransport(url=url, headers=headers)
+
+
 def _call_mcp(tool: str, args: dict[str, Any], mcp_url: str, timeout: float) -> str:
     from fastmcp import Client
 
@@ -2204,7 +2251,7 @@ def _call_mcp(tool: str, args: dict[str, Any], mcp_url: str, timeout: float) -> 
         typer.echo(f"[debug] MCP call: {tool} args={args}", err=True)
 
     async def _run() -> str:
-        async with Client(mcp_url, timeout=timeout, init_timeout=timeout) as client:
+        async with Client(_mcp_transport(mcp_url), timeout=timeout, init_timeout=timeout) as client:
             result = await client.call_tool(tool, args)
             return result.content[0].text  # type: ignore[index]
 
@@ -2324,11 +2371,12 @@ def _extract_float(text: str) -> float:
 
 @dataclass
 class AutoBackend(Backend):
-    """Prefer the local store, and reach for the MCP server if it fails.
+    """Prefer the local store, and reach for the MCP server only if it is unavailable.
 
-    A locked or unreachable local store used to make every command fail even
-    when an MCP server was running. Auto keeps the local-first path but does
-    not let a local failure end the command.
+    A locked or unopenable local store used to make every command fail even
+    when an MCP server was running. Auto keeps the local-first path and falls
+    back only for an unavailable store (or an unknown local tool), never for a
+    domain refusal or a corrupt/upgrade/migration verdict.
     """
 
     def __init__(self, db_path: str | None = None, mcp_url: str | None = None) -> None:
@@ -2339,7 +2387,7 @@ class AutoBackend(Backend):
     def call(self, tool_name: str, args: dict[str, Any]) -> Any:
         try:
             return self._local.call(tool_name, args)
-        except (BackendError, NotImplementedError) as local_error:
+        except (StoreUnavailableError, NotImplementedError) as local_error:
             try:
                 result = self._mcp.call(tool_name, args)
             except BackendError as mcp_error:

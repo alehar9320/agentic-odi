@@ -1,17 +1,71 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { StudioApiError, addEvidence, addOutcome, addStep, createJob, deleteConversation, deleteEvidence, fetchActiveConversationId, fetchBrief, fetchCanvas, fetchMemory, fetchModels, fetchOutcomeEvidence, fetchOutcomeHistory, fetchOutcomeInterval, healthLlm, isTransportFailure, listConversations, promoteEvidence, renameConversation, saveBrief, setActiveConversationId, streamChat } from "./studioApi";
+import {
+  StudioApiError,
+  addAlternative,
+  addEvidence,
+  addOutcome,
+  addStep,
+  clearMemory,
+  createJob,
+  deleteAlternative,
+  deleteConversation,
+  deleteEvidence,
+  fetchActiveConversationId,
+  fetchAlternativeLinks,
+  fetchAlternatives,
+  fetchBrief,
+  fetchCanvas,
+  fetchExistingSolution,
+  fetchMemory,
+  fetchModels,
+  fetchOutcomeAlternatives,
+  fetchOutcomeEvidence,
+  fetchOutcomeHistory,
+  fetchOutcomeInterval,
+  fetchSegments,
+  fetchStrategy,
+  healthLlm,
+  isTransportFailure,
+  linkAlternative,
+  listConversations,
+  promoteEvidence,
+  proposeStrategy,
+  renameConversation,
+  saveBrief,
+  setActiveConversationId,
+  streamChat,
+  unlinkAlternative,
+} from "./studioApi";
 import type { OutboxRecord } from "../bff/store/types";
 
 const outbox: OutboxRecord[] = [];
 
 const bff = {
-  data: { fetchCanvas: vi.fn(), listScoreHistory: vi.fn(), listOutcomeEvidence: vi.fn() },
+  data: {
+    fetchCanvas: vi.fn(),
+    listScoreHistory: vi.fn(),
+    listOutcomeEvidence: vi.fn(),
+    listSegments: vi.fn(),
+    getStrategy: vi.fn(),
+    proposeStrategy: vi.fn(),
+  },
+  alternatives: {
+    list: vi.fn(),
+    add: vi.fn(),
+    remove: vi.fn(),
+    link: vi.fn(),
+    unlink: vi.fn(),
+    outcomeAlternatives: vi.fn(),
+    existingSolution: vi.fn(),
+    links: vi.fn(),
+  },
   memory: {
     listObservations: vi.fn(),
     listConversations: vi.fn(),
     renameConversation: vi.fn(),
     deleteConversation: vi.fn(),
+    clearMemory: vi.fn(async () => ({ ok: true })),
   },
   store: { getPreference: vi.fn(), setPreference: vi.fn() },
   chat: { stream: vi.fn() },
@@ -72,11 +126,23 @@ function outboxRecord(overrides: Partial<OutboxRecord>): OutboxRecord {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   outbox.length = 0;
   vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({})));
   vi.mocked(bff.data.fetchCanvas).mockReset();
   vi.mocked(bff.data.listScoreHistory).mockReset();
   vi.mocked(bff.data.listOutcomeEvidence).mockReset();
+  vi.mocked(bff.data.listSegments).mockReset();
+  vi.mocked(bff.data.getStrategy).mockReset();
+  vi.mocked(bff.data.proposeStrategy).mockReset();
+  vi.mocked(bff.alternatives.list).mockReset();
+  vi.mocked(bff.alternatives.add).mockReset();
+  vi.mocked(bff.alternatives.remove).mockReset();
+  vi.mocked(bff.alternatives.link).mockReset();
+  vi.mocked(bff.alternatives.unlink).mockReset();
+  vi.mocked(bff.alternatives.outcomeAlternatives).mockReset();
+  vi.mocked(bff.alternatives.existingSolution).mockReset();
+  vi.mocked(bff.alternatives.links).mockReset();
   vi.mocked(bff.memory.listObservations).mockReset();
   vi.mocked(bff.memory.listConversations).mockReset();
   vi.mocked(bff.memory.renameConversation).mockReset();
@@ -723,6 +789,111 @@ describe("local brief and direct model probes", () => {
     expect(saved).toEqual(brief);
     const loaded = await fetchBrief();
     expect(loaded).toEqual(brief);
+
+    await clearMemory();
+    expect(bff.memory.clearMemory).toHaveBeenCalledTimes(1);
+    expect(await fetchBrief()).toBeNull();
+  });
+
+  it("keeps the pending marker and newer brief when saveBrief(B) runs during pending PUT replay", async () => {
+    const briefA = {
+      product_name: "Acme A",
+      target_user: "PMs",
+      job_statement: "Job A",
+      core_problem: "Problem A",
+    };
+    const briefB = {
+      product_name: "Acme B",
+      target_user: "PMs",
+      job_statement: "Job B",
+      core_problem: "Problem B",
+    };
+
+    // Seed pending brief A offline.
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    await saveBrief(briefA);
+    expect(localStorage.getItem("agentic_odi_studio_brief_pending_v1")).toBe("1");
+
+    let resolvePut!: (res: Response) => void;
+    let rejectNextSave = false;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/brief" && init?.method === "PUT") {
+        if (rejectNextSave) {
+          return Promise.reject(new TypeError("Failed to fetch"));
+        }
+        return new Promise<Response>((resolve) => {
+          resolvePut = resolve;
+        });
+      }
+      throw new Error(`Unexpected request: ${init?.method ?? "GET"} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const replayPromise = fetchBrief();
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    // While A's PUT is in flight, a newer offline saveBrief(B) lands.
+    rejectNextSave = true;
+    await saveBrief(briefB);
+
+    // A's PUT resolves; it must NOT clear B's pending marker or return A.
+    resolvePut(jsonResponse({ brief: briefA }));
+    const result = await replayPromise;
+
+    expect(result).toEqual(briefB);
+    expect(localStorage.getItem("agentic_odi_studio_brief_pending_v1")).toBe("1");
+    expect(JSON.parse(localStorage.getItem("agentic_odi_studio_brief_v1") ?? "null")).toEqual(
+      briefB,
+    );
+  });
+
+  it("does not overwrite a concurrent pending edit with a stale GET response", async () => {
+    const serverBriefA = {
+      product_name: "Server A",
+      target_user: "PMs",
+      job_statement: "Job A",
+      core_problem: "Problem A",
+    };
+    const localBriefB = {
+      product_name: "Local B",
+      target_user: "PMs",
+      job_statement: "Job B",
+      core_problem: "Problem B",
+    };
+
+    let resolveGet!: (res: Response) => void;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/brief" && (!init?.method || init.method === "GET")) {
+        return new Promise<Response>((resolve) => {
+          resolveGet = resolve;
+        });
+      }
+      if (url === "/api/brief" && init?.method === "PUT") {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      throw new Error(`Unexpected request: ${init?.method ?? "GET"} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const fetchPromise = fetchBrief();
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    await saveBrief(localBriefB);
+
+    resolveGet(jsonResponse({ brief: serverBriefA }));
+    const result = await fetchPromise;
+
+    expect(result).toEqual(localBriefB);
+    expect(localStorage.getItem("agentic_odi_studio_brief_pending_v1")).toBe("1");
+    expect(JSON.parse(localStorage.getItem("agentic_odi_studio_brief_v1") ?? "null")).toEqual(
+      localBriefB,
+    );
   });
 
   it("probes a public model endpoint directly when the sidecar is unreachable", async () => {
@@ -900,3 +1071,158 @@ describe("promoteEvidence and fetchOutcomeEvidence fallback", () => {
     expect(bff.data.listOutcomeEvidence).not.toHaveBeenCalled();
   });
 });
+
+describe("alternatives local fallback", () => {
+  it("reads alternatives, outcome pairs, existing solution, and job links locally when offline", async () => {
+    vi.mocked(fetch).mockResolvedValue(offlineResponse());
+    const alt = {
+      id: "a-1",
+      job_id: "j-1",
+      name: "Renewal spreadsheet",
+      kind: "manual" as const,
+      notes: null,
+      source_kind: "manual",
+    };
+    const link = {
+      outcome_id: "o-1",
+      alternative_id: "a-1",
+      adequacy: 3,
+      usage_n: 5,
+      note: "Manual",
+    };
+    vi.mocked(bff.alternatives.list).mockResolvedValueOnce([alt]);
+    vi.mocked(bff.alternatives.outcomeAlternatives).mockResolvedValueOnce([
+      { alternative: alt, link },
+    ]);
+    vi.mocked(bff.alternatives.existingSolution).mockResolvedValueOnce("yes");
+    vi.mocked(bff.alternatives.links).mockResolvedValueOnce([
+      { outcome_id: "o-1", alternative: alt, link },
+    ]);
+
+    expect(await fetchAlternatives("j-1", "http://mcp")).toEqual([alt]);
+    expect(await fetchOutcomeAlternatives("o-1", "http://mcp")).toEqual([
+      { alternative: alt, link },
+    ]);
+    expect(await fetchExistingSolution("o-1", "http://mcp")).toBe("yes");
+    expect(await fetchAlternativeLinks("j-1", "http://mcp")).toEqual([
+      { outcome_id: "o-1", alternative: alt, link },
+    ]);
+  });
+
+  it("writes alternatives and links locally marked pending when offline", async () => {
+    vi.mocked(fetch).mockResolvedValue(offlineResponse());
+    vi.mocked(bff.alternatives.add).mockResolvedValueOnce({
+      id: "a-1",
+      job_id: "j-1",
+      name: "Renewal spreadsheet",
+      kind: "manual",
+      notes: null,
+      source_kind: "manual",
+    });
+    vi.mocked(bff.alternatives.link).mockResolvedValueOnce({
+      outcome_id: "o-1",
+      alternative_id: "a-1",
+      adequacy: 4,
+      usage_n: null,
+      note: null,
+    });
+    vi.mocked(bff.alternatives.unlink).mockResolvedValueOnce(undefined);
+    vi.mocked(bff.alternatives.remove).mockResolvedValueOnce(undefined);
+
+    expect(
+      await addAlternative({ job_id: "j-1", name: "Renewal spreadsheet", kind: "manual" }, "http://mcp"),
+    ).toMatchObject({ id: "a-1", pending: true });
+    expect(
+      await linkAlternative("o-1", { alternative_id: "a-1", adequacy: 4 }, "http://mcp"),
+    ).toMatchObject({ alternative_id: "a-1", pending: true });
+    expect(await unlinkAlternative("o-1", "a-1", "http://mcp")).toEqual({
+      ok: true,
+      pending: true,
+    });
+    expect(await deleteAlternative("a-1", "http://mcp")).toEqual({
+      ok: true,
+      pending: true,
+    });
+  });
+
+  it("does not fall back for sidecar application errors on alternatives", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({ error: { code: "validation", message: "bad", retryable: false } }, 422),
+    );
+
+    await expect(
+      addAlternative({ job_id: "j-1", name: "", kind: "manual" }, "http://mcp"),
+    ).rejects.toThrow();
+    expect(bff.alternatives.add).not.toHaveBeenCalled();
+  });
+});
+
+describe("segments and strategy local fallback", () => {
+  const segment = {
+    id: "seg-1",
+    job_id: "j-1",
+    name: "the people working on the renewal, Complete the renewal",
+    people: "the people working on the renewal",
+    people_inferred: true,
+    basis: "job_step_inference" as const,
+    job_statement: "Renew contracts without manual rework",
+    outcome_ids: ["o-1", "o-2"],
+    verdict: "underserved" as const,
+    rationale: "2 outcomes on Complete the renewal",
+    confidence: 0.75,
+    created_at: "2026-01-01T00:00:00Z",
+  };
+  const strategy = {
+    id: "strat-1",
+    kind: "differentiated" as const,
+    segment_id: "seg-1",
+    basis: "job_step_inference" as const,
+    thesis: "Improve the existing product against the gap.",
+    bets: ['Build against "Minimize the time" (o-1, score 16)'],
+    rejected: [
+      { kind: "disruptive" as const, why: "none of the 1 segment(s) is overserved" },
+      { kind: "new_market" as const, why: "every outcome maps to a job already in the store" },
+    ],
+    created_at: "2026-01-01T00:00:00Z",
+  };
+
+  it("reads segments, reads strategy, and proposes strategy locally when the sidecar is offline", async () => {
+    vi.mocked(fetch).mockResolvedValue(offlineResponse());
+    vi.mocked(bff.data.listSegments).mockResolvedValueOnce([segment]);
+    vi.mocked(bff.data.getStrategy).mockResolvedValueOnce(null);
+    vi.mocked(bff.data.proposeStrategy).mockResolvedValueOnce(strategy);
+
+    expect(await fetchSegments("http://mcp", "j-1")).toEqual([segment]);
+    expect(bff.data.listSegments).toHaveBeenCalledWith("j-1");
+
+    expect(await fetchStrategy("http://mcp")).toBeNull();
+    expect(bff.data.getStrategy).toHaveBeenCalledTimes(1);
+
+    expect(await proposeStrategy("http://mcp", "j-1")).toEqual(strategy);
+    expect(bff.data.proposeStrategy).toHaveBeenCalledWith("j-1");
+  });
+
+  it("serves sidecar segments and strategy while the sidecar answers", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse([segment]))
+      .mockResolvedValueOnce(jsonResponse(strategy))
+      .mockResolvedValueOnce(jsonResponse(strategy));
+
+    expect(await fetchSegments("http://mcp")).toEqual([segment]);
+    expect(await fetchStrategy("http://mcp")).toEqual(strategy);
+    expect(await proposeStrategy("http://mcp")).toEqual(strategy);
+    expect(bff.data.listSegments).not.toHaveBeenCalled();
+    expect(bff.data.getStrategy).not.toHaveBeenCalled();
+    expect(bff.data.proposeStrategy).not.toHaveBeenCalled();
+  });
+
+  it("does not fall back for sidecar application errors when proposing a strategy", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({ error: { code: "validation", message: "No evidence", retryable: false } }, 422),
+    );
+
+    await expect(proposeStrategy("http://mcp", "j-1")).rejects.toThrow();
+    expect(bff.data.proposeStrategy).not.toHaveBeenCalled();
+  });
+});
+

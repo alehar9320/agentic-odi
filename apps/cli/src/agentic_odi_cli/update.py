@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -12,7 +13,9 @@ import tempfile
 import urllib.request
 import zipfile
 from collections.abc import Callable
+from http.client import HTTPMessage
 from pathlib import Path
+from typing import IO, BinaryIO, cast
 from urllib.parse import urlparse
 
 from agentic_odi_cli import paths
@@ -21,6 +24,22 @@ from agentic_odi_cli.version import __version__
 RELEASES_API = "https://api.github.com/repos/alehar9320/agentic-odi/releases/latest"
 CHECK_INTERVAL_SECONDS = 86400
 _RELEASES_DOWNLOAD = "https://github.com/alehar9320/agentic-odi/releases/download"
+
+#: Text payloads (release JSON, checksums.txt) are kilobytes; anything near
+#: this bound is not a release document.
+MAX_TEXT_BYTES = 1_000_000
+#: CLI archives were ~37 MB at 0.14.0; the archive streams to disk under
+#: this bound (~7x headroom) instead of being read whole into memory.
+MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
+_CHUNK_SIZE = 64 * 1024
+#: Minisign public key pinning the release-signing key. This is the same
+#: blob as ``updater.pubkey`` in ``apps/studio/src-tauri/tauri.conf.json`` —
+#: the desktop updater and this CLI trust one keypair, so rotating it means
+#: updating both places together.
+UPDATE_SIGNING_PUBKEY = (
+    "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI4RDFFN0YwQ0ZDMENBNjQK"
+    "UldSa3lzRFA4T2ZSdUhwMXM0K2gyM1ZGc2EvaHJqNDhkTkNYM1BkdU9XMXhWVk5RZXdqalZaTDcK"
+)
 
 _SYSTEM_MAP = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}
 _ARCH_MAP = {
@@ -78,13 +97,17 @@ def current_platform() -> tuple[str, str]:
     return os_name, arch
 
 
-def verify_checksum(path: Path, expected_hex: str) -> bool:
-    """Return True if the SHA-256 of ``path`` matches ``expected_hex``."""
+def _file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
+        for chunk in iter(lambda: handle.read(_CHUNK_SIZE), b""):
             digest.update(chunk)
-    return digest.hexdigest().lower() == expected_hex.strip().lower()
+    return digest.hexdigest()
+
+
+def verify_checksum(path: Path, expected_hex: str) -> bool:
+    """Return True if the SHA-256 of ``path`` matches ``expected_hex``."""
+    return _file_sha256(path).lower() == expected_hex.strip().lower()
 
 
 def extract_archive(archive: Path, dest: Path) -> None:
@@ -188,22 +211,90 @@ def record_check(state_file: Path, now: float) -> None:
     path.write_text(json.dumps({"last_check": now}))
 
 
+_STDLIB_URLOPEN = urllib.request.urlopen
+
+
 def _require_https(url: str) -> None:
     """Reject anything that is not plain HTTPS before it can be opened."""
-    if urlparse(url).scheme != "https":
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.netloc:
         raise UpdateError(f"refusing non-HTTPS URL: {url}")
 
 
-def _default_fetch(url: str) -> str:
+class _HttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects away from HTTPS before opening the target URL."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        _require_https(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_https(url: str) -> BinaryIO:
     _require_https(url)
-    with urllib.request.urlopen(url, timeout=10) as response:  # nosec B310 - _require_https
-        return response.read().decode("utf-8")
+    if urllib.request.urlopen is not _STDLIB_URLOPEN:
+        response = urllib.request.urlopen(url, timeout=10)  # nosec B310 - _require_https
+    else:
+        opener = urllib.request.build_opener(_HttpsRedirectHandler)
+        response = opener.open(url, timeout=10)
+    final_url = getattr(response, "url", None)
+    if final_url is None and hasattr(response, "geturl"):
+        final_url = response.geturl()
+    if isinstance(final_url, str) and final_url:
+        try:
+            _require_https(final_url)
+        except UpdateError:
+            close = getattr(response, "close", None)
+            if callable(close):
+                close()
+            raise
+    return cast(BinaryIO, response)
+
+
+def _check_content_length(response: object, limit: int, label: str) -> None:
+    headers = getattr(response, "headers", None)
+    if headers is None or not hasattr(headers, "get"):
+        return
+    raw = headers.get("Content-Length")
+    if raw is None:
+        raw = headers.get("content-length")
+    if raw is None:
+        return
+    try:
+        length = int(str(raw).strip())
+    except ValueError:
+        return
+    if length > limit:
+        raise UpdateError(f"{label} exceeds {limit} bytes; refusing it")
+
+
+def _read_bounded(response: BinaryIO, limit: int, url: str) -> bytes:
+    _check_content_length(response, limit, f"response from {url}")
+    payload = response.read(limit + 1)
+    if len(payload) > limit:
+        raise UpdateError(f"response from {url} exceeds {limit} bytes; refusing it")
+    return payload
+
+
+def _default_fetch(url: str) -> str:
+    with _open_https(url) as response:
+        return _read_bounded(response, MAX_TEXT_BYTES, url).decode("utf-8")
 
 
 def _default_fetch_bytes(url: str) -> bytes:
-    _require_https(url)
-    with urllib.request.urlopen(url, timeout=10) as response:  # nosec B310 - _require_https
-        return response.read()
+    with _open_https(url) as response:
+        return _read_bounded(response, MAX_TEXT_BYTES, url)
+
+
+def _default_fetch_stream(url: str) -> BinaryIO:
+    return _open_https(url)
 
 
 def latest_release(current: str, *, fetch: Callable[[str], str] | None = None) -> str | None:
@@ -229,19 +320,91 @@ def _parse_checksums(text: str, filename: str) -> str | None:
     return None
 
 
+def _minisign_payload(text: str) -> bytes:
+    """The base64 payload line of a minisign pubkey/signature file (line 2)."""
+    lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
+    if len(lines) < 2:
+        raise UpdateError("malformed minisign data: missing payload line")
+    try:
+        return base64.b64decode(lines[1], validate=True)
+    except ValueError as exc:
+        raise UpdateError("malformed minisign data: payload is not base64") from exc
+
+
+def _pinned_public_key() -> tuple[bytes, bytes]:
+    """``(key_id, public_key_bytes)`` from the pinned minisign pubkey blob.
+
+    The pinned blob is the base64-of-text form ``tauri.conf.json`` carries;
+    a plain two-line pubkey text is accepted too (tests pin their own).
+    """
+    blob = UPDATE_SIGNING_PUBKEY.strip()
+    try:
+        text = blob if "\n" in blob else base64.b64decode(blob, validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise UpdateError("pinned updater public key is malformed") from exc
+    raw = _minisign_payload(text)
+    if len(raw) != 42 or raw[:2] != b"Ed":
+        raise UpdateError("pinned updater public key is malformed")
+    return raw[2:10], raw[10:]
+
+
+def _verify_checksums_signature(checksums: bytes, signature_file: bytes) -> None:
+    """Refuse unless ``signature_file`` is a valid signature over ``checksums``.
+
+    Minisign format: the payload is ``algo(2) + key_id(8) + signature(64)``;
+    ``Ed`` signs the raw bytes, ``ED`` signs BLAKE2b-512 of them (prehashed).
+    The key id must match the pinned public key's.
+    """
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    expected_key_id, public_key_bytes = _pinned_public_key()
+
+    try:
+        signature_text = signature_file.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise UpdateError("invalid checksums.txt signature: not text") from exc
+    raw = _minisign_payload(signature_text)
+    if len(raw) != 74 or raw[:2] not in (b"Ed", b"ED"):
+        raise UpdateError("invalid checksums.txt signature: malformed payload")
+    if raw[2:10] != expected_key_id:
+        raise UpdateError("checksums.txt signature key does not match the pinned key")
+    message = hashlib.blake2b(checksums, digest_size=64).digest() if raw[:2] == b"ED" else checksums
+    try:
+        Ed25519PublicKey.from_public_bytes(public_key_bytes).verify(raw[10:], message)
+    except InvalidSignature as exc:
+        raise UpdateError("checksums.txt signature verification failed") from exc
+
+
 def download(
     version: str,
     dest_dir: Path,
     *,
     fetch_bytes: Callable[[str], bytes] | None = None,
-) -> Path:
-    """Download and verify the release archive for ``version``."""
+    fetch_stream: Callable[[str], BinaryIO] | None = None,
+) -> tuple[Path, str]:
+    """Download and verify the release archive for ``version``.
+
+    The archive streams into a temporary file beside ``dest`` in chunks
+    under ``MAX_ARCHIVE_BYTES`` — it is never held whole in memory. The
+    destination is replaced atomically only after the checksum verifies;
+    a pre-existing destination is untouched on any failure, and the
+    temporary file is removed even on interruption. The checksum manifest
+    and its signature still come through the bounded ``fetch_bytes`` seam.
+
+    Returns ``(archive_path, manifest_digest)``: the digest comes from the
+    signature-verified ``checksums.txt``, never from hashing the archive
+    itself, so callers thread exactly that value into ``perform_update``.
+    An unsigned or badly signed manifest is refused outright.
+    """
     fetcher = fetch_bytes if fetch_bytes is not None else _default_fetch_bytes
+    streamer = fetch_stream if fetch_stream is not None else _default_fetch_stream
     base = f"{_RELEASES_DOWNLOAD}/v{version}"
     asset = asset_name(version, *current_platform())
 
     try:
-        checksums = fetcher(f"{base}/checksums.txt").decode("utf-8")
+        checksums_bytes = fetcher(f"{base}/checksums.txt")
+        checksums = checksums_bytes.decode("utf-8")
     except Exception as exc:  # noqa: BLE001
         raise UpdateError(f"failed to fetch checksums.txt: {exc}") from exc
 
@@ -250,17 +413,47 @@ def download(
         raise UpdateError(f"no checksum entry for {asset}")
 
     try:
-        payload = fetcher(f"{base}/{asset}")
-    except Exception as exc:  # noqa: BLE001
-        raise UpdateError(f"failed to fetch {asset}: {exc}") from exc
+        signature = fetcher(f"{base}/checksums.txt.minisig")
+    except (OSError, ValueError) as exc:
+        raise UpdateError(f"failed to fetch checksums.txt.minisig signature: {exc}") from exc
+    _verify_checksums_signature(checksums_bytes, signature)
 
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / asset
-    dest.write_bytes(payload)
-    if not verify_checksum(dest, expected):
-        raise UpdateError(f"checksum mismatch for {asset}")
-    return dest
+    tmp_path: Path | None = None
+    published = False
+    total = 0
+    try:
+        with streamer(f"{base}/{asset}") as source:
+            _check_content_length(source, MAX_ARCHIVE_BYTES, f"download of {asset}")
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=dest_dir,
+                prefix=f".{asset}.",
+                suffix=".part",
+                delete=False,
+            ) as out:
+                tmp_path = Path(out.name)
+                while chunk := source.read(_CHUNK_SIZE):
+                    total += len(chunk)
+                    if total > MAX_ARCHIVE_BYTES:
+                        raise UpdateError(
+                            f"download of {asset} exceeds {MAX_ARCHIVE_BYTES} bytes; refusing it"
+                        )
+                    out.write(chunk)
+        if not verify_checksum(tmp_path, expected):
+            raise UpdateError(f"checksum mismatch for {asset}")
+        os.replace(tmp_path, dest)
+        published = True
+    except UpdateError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise UpdateError(f"failed to fetch {asset}: {exc}") from exc
+    finally:
+        if tmp_path is not None and not published:
+            tmp_path.unlink(missing_ok=True)
+    return dest, expected
 
 
 def auto_update_enabled(no_update: bool) -> bool:
@@ -301,8 +494,7 @@ def maybe_auto_update(*, no_update: bool, now: float) -> str | None:
         if version is None:
             return None
         with tempfile.TemporaryDirectory(prefix="odi-update-") as tmp:
-            archive = download(version, Path(tmp))
-            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            archive, digest = download(version, Path(tmp))
             perform_update(version, archive, digest, root)
         return version
     except Exception:  # noqa: BLE001

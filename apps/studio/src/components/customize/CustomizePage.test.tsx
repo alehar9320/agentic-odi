@@ -7,6 +7,7 @@ vi.mock("../../state/StudioContext", () => ({
   useStudio: vi.fn(),
 }));
 
+import { blockedReason } from "../../lib/blockedReason";
 import { useStudio, type StudioContextValue } from "../../state/StudioContext";
 import type { MarketplaceListing } from "../../types";
 
@@ -127,6 +128,52 @@ describe("CustomizePage", () => {
     fireEvent.click(buttons[0]);
 
     await waitFor(() => expect(install).toHaveBeenCalledWith(pick));
+  });
+
+  it("renders an unsafe listing docs URL as text, never a link", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        marketplace: {
+          listings: [
+            listing({
+              id: "io.github.acme/jira",
+              name: "jira",
+              title: "Jira",
+              connector_name: "jira",
+              docs: "javascript:alert(1)",
+            }),
+          ],
+          areas: {},
+          cached: false,
+          types: [],
+        },
+      }),
+    );
+
+    const { container } = render(<CustomizePage />);
+
+    expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(container.querySelector("span.connector-card__link")).toHaveTextContent("Docs");
+  });
+
+  it("shows no Docker badge on an unverified editor's pick", async () => {
+    // The default fixture's marketplace listing is verified, so exactly one
+    // badge (that card's) may render; the unverified preset adds none.
+    const pick = listing({
+      id: "preset-acme",
+      name: "acme",
+      title: "Acme",
+      connector_name: "acme",
+      source: "preset",
+      verified: false,
+    });
+    vi.mocked(useStudio).mockReturnValue(stubContext({ featured: [pick] }));
+
+    render(<CustomizePage />);
+
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Add" }).length).toBeGreaterThan(0));
+    expect(screen.getAllByTitle("Reviewed by Docker")).toHaveLength(1);
+    expect(screen.getByText("editor's pick")).toBeTruthy();
   });
 
   it("shows an installed connector as added instead of installable", () => {
@@ -299,5 +346,79 @@ describe("CustomizePage blocked install", () => {
 
     expect(screen.getAllByRole("button", { name: "Add" })[0]).toBeEnabled();
     expect(screen.queryByText(/optional local-service add-on/)).toBeNull();
+  });
+});
+
+describe("CustomizePage capability-derived tabs (#517)", () => {
+  it("disables the fallback MCP tab with the shared blocked sentence when marketplace is null and sidecar-mcp is unavailable", async () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        marketplace: null,
+        capabilities: [
+          {
+            id: "sidecar-mcp",
+            label: "Sidecar MCP",
+            description: "Runs MCP servers through the sidecar.",
+            status: "unavailable",
+          },
+        ],
+      }),
+    );
+    render(<CustomizePage />);
+
+    const tab = await screen.findByRole("tab", { name: /MCP servers/i });
+    expect(tab).toBeDisabled();
+    expect(tab).toHaveTextContent(blockedReason("sidecar-mcp").sentence);
+    expect(tab).toHaveAttribute("title", blockedReason("sidecar-mcp").sentence);
+  });
+
+  it("disables the MCP tab even when server marketplace.types reports available if sidecar-mcp is unavailable", async () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        marketplace: {
+          listings: [],
+          areas: {},
+          cached: false,
+          types: [
+            { id: "mcp", label: "MCP servers", available: true },
+            { id: "a2a", label: "A2A agents", available: false, note: "Coming soon" },
+          ],
+        },
+        capabilities: [
+          {
+            id: "sidecar-mcp",
+            label: "Sidecar MCP",
+            description: "Runs MCP servers through the sidecar.",
+            status: "unavailable",
+          },
+        ],
+      }),
+    );
+    render(<CustomizePage />);
+
+    const tab = await screen.findByRole("tab", { name: /MCP servers/i });
+    expect(tab).toBeDisabled();
+    expect(tab).toHaveTextContent(blockedReason("sidecar-mcp").sentence);
+  });
+
+  it("enables the MCP tab only when the sidecar capability is available", async () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        marketplace: { listings: [], areas: {}, cached: false, types: undefined },
+        capabilities: [
+          {
+            id: "sidecar-mcp",
+            label: "Sidecar MCP",
+            description: "Runs MCP servers through the sidecar.",
+            status: "available",
+          },
+        ],
+      }),
+    );
+    render(<CustomizePage />);
+
+    const tab = await screen.findByRole("tab", { name: /MCP servers/i });
+    expect(tab).not.toBeDisabled();
+    expect(tab).not.toHaveTextContent(blockedReason("sidecar-mcp").sentence);
   });
 });

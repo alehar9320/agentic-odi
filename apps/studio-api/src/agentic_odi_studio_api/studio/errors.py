@@ -16,9 +16,11 @@ import re
 from typing import Any
 from uuid import uuid4
 
+from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_core.remote import (
     StudioError,
     StudioErrorCode,
+    error_envelope,
     retryable_for_code,
     suggestion_for_code,
 )
@@ -53,6 +55,7 @@ STATUS_FOR_CODE: dict[StudioErrorCode, int] = {
     StudioErrorCode.UNSUPPORTED_MEDIA_TYPE: 415,
     StudioErrorCode.RATE_LIMITED: 429,
     StudioErrorCode.UNAVAILABLE: 503,
+    StudioErrorCode.STORE_CORRUPT: 500,
     StudioErrorCode.INTERNAL: 500,
 }
 
@@ -76,9 +79,15 @@ CODE_FOR_STATUS: dict[int, StudioErrorCode] = {
 class StudioHTTPError(Exception):
     """A failure that already knows its HTTP status and its error model."""
 
-    def __init__(self, error: StudioError, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        error: StudioError,
+        status_code: int | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         self.error = error
         self.status_code = status_code if status_code is not None else status_for_code(error.code)
+        self.headers = headers
         super().__init__(error.message)
 
 
@@ -104,15 +113,24 @@ def _error_body(request: Request, error: StudioError) -> dict[str, Any]:
     return {"error": error.model_dump(mode="json")}
 
 
-def _error_response(request: Request, error: StudioError, status_code: int) -> JSONResponse:
+def _error_response(
+    request: Request,
+    error: StudioError,
+    status_code: int,
+    extra_headers: dict[str, str] | None = None,
+) -> JSONResponse:
     request_id = request_id_for(request)
-    headers = {REQUEST_ID_HEADER: request_id} if request_id else None
-    return JSONResponse(_error_body(request, error), status_code=status_code, headers=headers)
+    headers: dict[str, str] = dict(extra_headers or {})
+    if request_id:
+        headers[REQUEST_ID_HEADER] = request_id
+    return JSONResponse(
+        _error_body(request, error), status_code=status_code, headers=headers or None
+    )
 
 
 def studio_error_handler(request: Request, exc: StudioHTTPError) -> JSONResponse:
     """Render a :class:`StudioHTTPError` as the one error body."""
-    return _error_response(request, exc.error, exc.status_code)
+    return _error_response(request, exc.error, exc.status_code, extra_headers=exc.headers)
 
 
 def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -151,6 +169,14 @@ def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """Log an unexpected failure and return it without internals."""
     request_id = request_id_for(request)
     logger.exception("unhandled studio-api error (request_id=%s)", request_id, exc_info=exc)
+    if isinstance(exc, StoreCorrupt):
+        envelope = error_envelope(exc)
+        error = StudioError(
+            code=StudioErrorCode.STORE_CORRUPT,
+            message=envelope["message"],
+            suggestion=envelope["suggestion"],
+        )
+        return _error_response(request, error, 500)
     error = StudioError(
         code=StudioErrorCode.INTERNAL,
         message=f"Something went wrong (request {request_id}). No report was sent.",

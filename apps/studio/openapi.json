@@ -985,6 +985,29 @@
         "title": "ChatRequest",
         "type": "object"
       },
+      "ChatStreamCancelResponse": {
+        "properties": {
+          "assistant_id": {
+            "title": "Assistant Id",
+            "type": "string"
+          },
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "boolean"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "assistant_id",
+          "cancelled"
+        ],
+        "title": "ChatStreamCancelResponse",
+        "type": "object"
+      },
       "ChooseStrategyRequest": {
         "description": "Record a strategy for a segment.",
         "properties": {
@@ -1571,6 +1594,161 @@
         ],
         "title": "Direction",
         "type": "string"
+      },
+      "Evidence": {
+        "description": "A captured research record linked (optionally) to ODI artifacts.",
+        "properties": {
+          "confidence": {
+            "default": "claimed",
+            "description": "Whether the record was confirmed by the person (verified) or asserted without confirmation (claimed)",
+            "enum": [
+              "verified",
+              "claimed"
+            ],
+            "title": "Confidence",
+            "type": "string"
+          },
+          "content": {
+            "description": "Normalized text content of the record",
+            "title": "Content",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "impact": {
+            "default": "medium",
+            "description": "How much this evidence moves the outcome score; mirrors JPD's insights impact rating",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Impact",
+            "type": "string"
+          },
+          "item_type": {
+            "default": "manual",
+            "description": "Normalized record kind produced by the connector",
+            "enum": [
+              "catalog",
+              "resource",
+              "tool_result",
+              "manual",
+              "note"
+            ],
+            "title": "Item Type",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Job this evidence supports",
+            "title": "Job Id"
+          },
+          "name": {
+            "description": "Short human-readable label for the record",
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "default": "user",
+            "description": "Where this row came from",
+            "enum": [
+              "user",
+              "demo",
+              "sample",
+              "imported"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "outcome_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Desired Outcome this evidence supports",
+            "title": "Outcome Id"
+          },
+          "raw": {
+            "additionalProperties": true,
+            "description": "Original record payload",
+            "title": "Raw",
+            "type": "object"
+          },
+          "source_kind": {
+            "description": "Connector kind, e.g. mcp, rest, webhook, manual — or demo for a fixture",
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "source_name": {
+            "description": "Connector or person that produced the record",
+            "title": "Source Name",
+            "type": "string"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Job-map Step this evidence supports",
+            "title": "Step Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "External URL/link to the signal/evidence in the source system",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "source_name",
+          "source_kind",
+          "name",
+          "content"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
+      "EvidenceUpdateResponse": {
+        "description": "Typed response for ``PATCH /api/evidence/{evidence_id}``.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "$ref": "#/components/schemas/Evidence"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "EvidenceUpdateResponse",
+        "type": "object"
       },
       "FocusRef": {
         "additionalProperties": false,
@@ -4301,6 +4479,51 @@
         "title": "UpdateCustomerOutcomeRequest",
         "type": "object"
       },
+      "UpdateEvidenceRequest": {
+        "description": "Update an evidence record's links (e.g. outcome_id after offline promotion).",
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "mcp_url": {
+            "default": "",
+            "title": "Mcp Url",
+            "type": "string"
+          },
+          "outcome_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Id"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          }
+        },
+        "title": "UpdateEvidenceRequest",
+        "type": "object"
+      },
       "UpdateJobRequest": {
         "properties": {
           "description": {
@@ -5666,6 +5889,84 @@
         "summary": "Post Chat"
       }
     },
+    "/api/chat/streams/{assistant_id}": {
+      "get": {
+        "description": "Replay a turn's missed frames, then tail it to its terminal frame.",
+        "operationId": "get_chat_stream_api_chat_streams__assistant_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Chat Stream"
+      }
+    },
+    "/api/chat/streams/{assistant_id}/cancel": {
+      "post": {
+        "description": "Cancel a running turn when the user deliberately chooses Stop.",
+        "operationId": "cancel_chat_stream_api_chat_streams__assistant_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assistant_id",
+            "required": true,
+            "schema": {
+              "title": "Assistant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatStreamCancelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Chat Stream"
+      }
+    },
     "/api/compare": {
       "get": {
         "description": "Align two or three outcomes on shared axes, one row per metric.\n\nThe ids are taken explicitly and in order, so the surface cannot compare a\ndifferent set than the one the user saw. A missing metric renders the\nliteral ``not measured``; a real recorded ``0`` stays ``0``.",
@@ -6980,6 +7281,54 @@
           }
         },
         "summary": "Get Evidence"
+      },
+      "patch": {
+        "description": "Update an evidence record's links (e.g. ``outcome_id`` after offline promotion).",
+        "operationId": "patch_evidence_api_evidence__evidence_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "title": "Evidence Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEvidenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceUpdateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Evidence"
       }
     },
     "/api/evidence/{evidence_id}/promote": {

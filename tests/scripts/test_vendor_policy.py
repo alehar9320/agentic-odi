@@ -147,6 +147,21 @@ def test_a_dependency_under_an_unshippable_licence_names_the_package() -> None:
     assert _named(errors, "GPL-3.0", "react"), errors
 
 
+def test_a_duplicate_ledger_row_cannot_hide_a_gpl_licence() -> None:
+    rows = (("react", "GPL-3.0", "dependencies"), ("react", "MIT", "dependencies")) + _ROWS[1:]
+    errors = _errors(doc=_doc(rows))
+
+    assert _named(errors, "react", "more than once"), errors
+    assert _named(errors, "GPL-3.0", "react"), errors
+
+
+def test_duplicate_ledger_rows_are_an_error_even_when_identical() -> None:
+    rows = (("react", "MIT", "dependencies"), ("react", "MIT", "dependencies")) + _ROWS[1:]
+    errors = _errors(doc=_doc(rows))
+
+    assert _named(errors, "react", "more than once"), errors
+
+
 # --- the ledger against the tree ---------------------------------------------
 
 
@@ -247,6 +262,26 @@ def test_a_vendored_stylesheet_imports_packages_too() -> None:
     sources = {"index.css": '@import "tailwindcss/utilities.css" layer(utilities) source(none);\n'}
 
     assert imported_packages(sources) == {"tailwindcss"}
+
+
+def test_imported_packages_finds_require_and_template_literal_imports() -> None:
+    sources = {
+        "a.ts": (
+            'import pad from "left-pad";\n'
+            'const x = require("gpl-evil");\n'
+            "const s = require('single-req');\n"
+            "const y = await import(`backtick-pkg`);\n"
+            "const z = require(`backtick-req`);\n"
+            "// comment: import `prose-pkg` should not match without parens\n"
+        )
+    }
+    assert imported_packages(sources) == {
+        "left-pad",
+        "gpl-evil",
+        "single-req",
+        "backtick-pkg",
+        "backtick-req",
+    }
 
 
 def test_a_documented_import_in_a_readme_is_not_a_dependency() -> None:
