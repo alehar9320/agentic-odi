@@ -10,13 +10,14 @@ import platform
 import shutil
 import tarfile
 import tempfile
-import urllib.request
 import zipfile
-from collections.abc import Callable
-from http.client import HTTPMessage
+import zlib
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
-from typing import IO, BinaryIO, cast
-from urllib.parse import urlparse
+from typing import BinaryIO, cast
+from urllib.parse import urljoin, urlparse
+
+import httpx
 
 from agentic_odi_cli import paths
 from agentic_odi_cli.version import __version__
@@ -32,6 +33,8 @@ MAX_TEXT_BYTES = 1_000_000
 #: this bound (~7x headroom) instead of being read whole into memory.
 MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 _CHUNK_SIZE = 64 * 1024
+_MAX_REDIRECTS = 20
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 #: Minisign public key pinning the release-signing key. This is the same
 #: blob as ``updater.pubkey`` in ``apps/studio/src-tauri/tauri.conf.json`` —
 #: the desktop updater and this CLI trust one keypair, so rotating it means
@@ -211,9 +214,6 @@ def record_check(state_file: Path, now: float) -> None:
     path.write_text(json.dumps({"last_check": now}))
 
 
-_STDLIB_URLOPEN = urllib.request.urlopen
-
-
 def _require_https(url: str) -> None:
     """Reject anything that is not plain HTTPS before it can be opened."""
     parsed = urlparse(url)
@@ -221,41 +221,210 @@ def _require_https(url: str) -> None:
         raise UpdateError(f"refusing non-HTTPS URL: {url}")
 
 
-class _HttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Refuse redirects away from HTTPS before opening the target URL."""
+def _redirect_target(response: object, base_url: str) -> str | None:
+    """Return the resolved redirect target URL if ``response`` is a redirect."""
+    next_request = getattr(response, "next_request", None)
+    if next_request is not None:
+        return str(next_request.url)
+    status_code = getattr(response, "status_code", None)
+    if status_code not in _REDIRECT_STATUSES:
+        return None
+    headers = getattr(response, "headers", None)
+    if headers is None or not hasattr(headers, "get"):
+        return None
+    location = headers.get("location") or headers.get("Location")
+    if not location:
+        return None
+    return urljoin(base_url, str(location))
 
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: HTTPMessage,
-        newurl: str,
-    ) -> urllib.request.Request | None:
-        _require_https(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+def _iter_bounded_zlib(
+    raw_chunks: Iterator[bytes],
+    *,
+    encoding: str,
+    url: str,
+    chunk_size: int = _CHUNK_SIZE,
+) -> Iterator[bytes]:
+    """Yield decompressed chunks of at most ``chunk_size`` bytes."""
+    if encoding == "gzip":
+        decompressor = zlib.decompressobj(zlib.MAX_WBITS | 16)
+        raw_deflate_fallback = False
+    else:
+        decompressor = zlib.decompressobj()
+        raw_deflate_fallback = True
+
+    first_chunk = True
+    for raw_chunk in raw_chunks:
+        if not raw_chunk:
+            continue
+        buf = raw_chunk
+        while buf:
+            try:
+                decoded = decompressor.decompress(buf, max_length=chunk_size)
+            except zlib.error as exc:
+                if first_chunk and raw_deflate_fallback:
+                    decompressor = zlib.decompressobj(-zlib.MAX_WBITS)
+                    try:
+                        decoded = decompressor.decompress(buf, max_length=chunk_size)
+                    except zlib.error as inner_exc:
+                        raise UpdateError(
+                            f"failed to decode {encoding} response from {url}: {inner_exc}"
+                        ) from inner_exc
+                else:
+                    raise UpdateError(
+                        f"failed to decode {encoding} response from {url}: {exc}"
+                    ) from exc
+            first_chunk = False
+            if decoded:
+                yield decoded
+            buf = decompressor.unconsumed_tail
+            if not buf and not decoded:
+                break
+
+    while True:
+        try:
+            flushed = decompressor.flush(chunk_size)
+        except zlib.error as exc:
+            raise UpdateError(f"failed to decode {encoding} response from {url}: {exc}") from exc
+        if not flushed:
+            break
+        yield flushed
+
+
+def _response_chunks(response: object, url: str) -> Iterator[bytes]:
+    """Return a bounded chunk iterator without unbounded HTTP decompression."""
+    headers = getattr(response, "headers", None)
+    encoding_header = ""
+    if headers is not None and hasattr(headers, "get"):
+        encoding_header = str(
+            headers.get("content-encoding") or headers.get("Content-Encoding") or ""
+        )
+    encodings = [part.strip().lower() for part in encoding_header.split(",") if part.strip()]
+
+    if hasattr(response, "_content"):
+        # Eager test responses (e.g. httpx.Response(200, content=...)) already
+        # hold decoded bytes in ``_content`` and mark the raw stream consumed.
+        content = bytes(response._content)
+        return (content[i : i + _CHUNK_SIZE] for i in range(0, len(content), _CHUNK_SIZE))
+
+    if not encodings or encodings == ["identity"]:
+        iter_raw = getattr(response, "iter_raw", None)
+        if callable(iter_raw):
+            return cast(Iterator[bytes], iter_raw(chunk_size=_CHUNK_SIZE))
+        return cast(Iterator[bytes], response.iter_bytes())  # type: ignore[attr-defined]
+
+    if encodings in (["gzip"], ["deflate"]):
+        iter_raw = getattr(response, "iter_raw", None)
+        if callable(iter_raw):
+            raw_iter = cast(Iterator[bytes], iter_raw(chunk_size=_CHUNK_SIZE))
+            return _iter_bounded_zlib(
+                raw_iter, encoding=encodings[0], url=url, chunk_size=_CHUNK_SIZE
+            )
+        raise UpdateError(f"cannot bound compressed response from {url} without raw streaming")
+
+    raise UpdateError(f"unsupported Content-Encoding {encoding_header!r} from {url}")
+
+
+class _HttpxStream:
+    """File-like, single-pass view over an httpx streaming response.
+
+    ``_open_https`` returns one so the bounded text reader and the archive
+    downloader keep their ``read(size)`` contract while the transport is
+    httpx. Redirects are followed hop-by-hop with ``_require_https`` enforced
+    before every redirect target is dispatched, and ``Accept-Encoding:
+    identity`` plus bounded raw/zlib chunking prevents compressed responses
+    from allocating unbounded buffers before size checks run.
+    """
+
+    def __init__(self, url: str) -> None:
+        _require_https(url)
+        self._url = url
+        self._context: object | None = None
+        self._response: httpx.Response | None = None
+        self._chunks: Iterator[bytes] | None = None
+        self._pending = bytearray()
+        self._eof = False
+
+    def __enter__(self) -> _HttpxStream:
+        current_url = self._url
+        redirects = 0
+        while True:
+            _require_https(current_url)
+            context = httpx.stream(
+                "GET",
+                current_url,
+                timeout=10,
+                follow_redirects=False,
+                headers={"Accept-Encoding": "identity"},
+            )
+            response = context.__enter__()
+            close_now = True
+            try:
+                next_url = _redirect_target(response, current_url)
+                if next_url is not None:
+                    if redirects >= _MAX_REDIRECTS:
+                        raise UpdateError(f"too many redirects fetching {self._url}")
+                    _require_https(next_url)
+                    redirects += 1
+                    current_url = next_url
+                    continue
+                response.raise_for_status()
+                _require_https(str(response.url))
+                chunks = _response_chunks(response, current_url)
+                close_now = False
+            finally:
+                if close_now:
+                    response.close()
+                    context.__exit__(None, None, None)
+            self._context = context
+            self._response = response
+            self._chunks = chunks
+            return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        if self._response is not None:
+            self._response.close()
+            self._response = None
+        if self._context is not None:
+            self._context.__exit__(None, None, None)  # type: ignore[attr-defined]
+            self._context = None
+
+    @property
+    def headers(self) -> Mapping[str, str]:
+        return self._response.headers if self._response is not None else {}
+
+    @property
+    def url(self) -> str:
+        return str(self._response.url) if self._response is not None else ""
+
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            while not self._eof:
+                self._fill()
+            data = bytes(self._pending)
+            self._pending.clear()
+            return data
+        while len(self._pending) < size and not self._eof:
+            self._fill()
+        data = bytes(self._pending[:size])
+        del self._pending[:size]
+        return data
+
+    def _fill(self) -> None:
+        if self._chunks is None:
+            self._eof = True
+            return
+        try:
+            self._pending.extend(next(self._chunks))
+        except StopIteration:
+            self._eof = True
+
+    def close(self) -> None:
+        self.__exit__(None, None, None)
 
 
 def _open_https(url: str) -> BinaryIO:
-    _require_https(url)
-    if urllib.request.urlopen is not _STDLIB_URLOPEN:
-        response = urllib.request.urlopen(url, timeout=10)  # nosec B310 - _require_https
-    else:
-        opener = urllib.request.build_opener(_HttpsRedirectHandler)
-        response = opener.open(url, timeout=10)
-    final_url = getattr(response, "url", None)
-    if final_url is None and hasattr(response, "geturl"):
-        final_url = response.geturl()
-    if isinstance(final_url, str) and final_url:
-        try:
-            _require_https(final_url)
-        except UpdateError:
-            close = getattr(response, "close", None)
-            if callable(close):
-                close()
-            raise
-    return cast(BinaryIO, response)
+    return cast(BinaryIO, _HttpxStream(url))
 
 
 def _check_content_length(response: object, limit: int, label: str) -> None:
