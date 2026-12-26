@@ -1,4 +1,4 @@
-// vendored: https://ui.shadcn.com/r/styles/new-york-v4/sheet.json — MIT — retrieved 2026-11-15 by `npx shadcn@latest add sheet` (issue #407) — local edits: the class-merger import moves from the "cn" package to "@/lib/utils" (src/vendor/lib/utils.ts); this header is ours.
+// vendored: https://ui.shadcn.com/r/styles/new-york-v4/sheet.json — MIT — retrieved 2026-11-15 by `npx shadcn@latest add sheet` (issue #407) — local edits: the class-merger import moves from the "cn" package to "@/lib/utils" (src/vendor/lib/utils.ts), and non-modal sheets (`modal={false}`) omit SheetOverlay, use `z-40` so persistent mobile nav stays above them, and stop Tab bubbling to Radix FocusScope so focus can leave the sheet; this header is ours.
 // Ledger entry: apps/studio/vendor.lock.json. Refresh with the CLI, then restore
 // that import line; src/vendor/ledger.test.ts fails if the two drift apart.
 
@@ -9,8 +9,17 @@ import { cn } from "@/lib/utils"
 import { XIcon } from "lucide-react"
 import { Dialog as SheetPrimitive } from "radix-ui"
 
-function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
-  return <SheetPrimitive.Root data-slot="sheet" {...props} />
+const SheetModalContext = React.createContext(true)
+
+function Sheet({
+  modal = true,
+  ...props
+}: React.ComponentProps<typeof SheetPrimitive.Root>) {
+  return (
+    <SheetModalContext.Provider value={modal}>
+      <SheetPrimitive.Root data-slot="sheet" modal={modal} {...props} />
+    </SheetModalContext.Provider>
+  )
 }
 
 function SheetTrigger({
@@ -57,13 +66,15 @@ function SheetContent({
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
 }) {
+  const modal = React.useContext(SheetModalContext)
   return (
     <SheetPortal>
-      <SheetOverlay />
+      {modal && <SheetOverlay />}
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          "fixed z-50 flex flex-col gap-4 bg-background shadow-lg transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500",
+          "fixed flex flex-col gap-4 bg-background shadow-lg transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500",
+          modal ? "z-50" : "z-40",
           side === "right" &&
             "inset-y-0 right-0 h-full w-3/4 border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm",
           side === "left" &&
@@ -76,12 +87,33 @@ function SheetContent({
         )}
         {...props}
       >
-        {children}
-        {showCloseButton && (
-          <SheetPrimitive.Close className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
-            <XIcon className="size-4" />
-            <span className="sr-only">Close</span>
-          </SheetPrimitive.Close>
+        {modal ? (
+          <>
+            {children}
+            {showCloseButton && (
+              <SheetPrimitive.Close className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
+                <XIcon className="size-4" />
+                <span className="sr-only">Close</span>
+              </SheetPrimitive.Close>
+            )}
+          </>
+        ) : (
+          <div
+            style={{ display: "contents" }}
+            onKeyDown={(event) => {
+              if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+                event.stopPropagation()
+              }
+            }}
+          >
+            {children}
+            {showCloseButton && (
+              <SheetPrimitive.Close className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
+                <XIcon className="size-4" />
+                <span className="sr-only">Close</span>
+              </SheetPrimitive.Close>
+            )}
+          </div>
         )}
       </SheetPrimitive.Content>
     </SheetPortal>

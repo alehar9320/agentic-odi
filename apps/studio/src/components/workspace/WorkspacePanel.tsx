@@ -64,6 +64,7 @@ interface LensChromeProps {
   onExpand: () => void;
   onPromote: () => void;
   expanded: boolean;
+  isMobile?: boolean;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   bodyRef: React.RefObject<HTMLDivElement | null>;
   onScroll: () => void;
@@ -84,10 +85,20 @@ function LensChrome({
   onExpand,
   onPromote,
   expanded,
+  isMobile = false,
   headingRef,
   bodyRef,
   onScroll,
 }: LensChromeProps) {
+  const activeViewRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const el = activeViewRef.current;
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ inline: "center", block: "nearest", behavior: "auto" });
+    }
+  }, [panel.id]);
+
   return (
     <>
       <header className="lens__head">
@@ -112,17 +123,33 @@ function LensChrome({
           </div>
         </div>
         <nav className="lens__siblings" aria-label="Other views">
-          {WORKSPACE_PANELS.filter((item) => item.id !== panel.id).map((item) => {
+          {WORKSPACE_PANELS.map((item) => {
             const count = siblingCounts[item.id];
             const label = typeof count === "number" ? `${item.label} (${count})` : item.label;
+            const current = item.id === panel.id;
             return (
               <button
                 key={item.id}
+                ref={current ? activeViewRef : undefined}
                 type="button"
-                className="lens__sibling"
-                onClick={() => onOpenPanel(item.id)}
+                className={current ? "lens__sibling is-current" : "lens__sibling"}
+                aria-current={current ? "page" : undefined}
+                aria-label={label}
+                onClick={() => {
+                  if (!current) {
+                    onOpenPanel(item.id);
+                  }
+                }}
               >
-                {label}
+                <span className="lens__view-icon" aria-hidden="true">
+                  {item.icon}
+                </span>
+                <span>{item.label}</span>
+                {typeof count === "number" ? (
+                  <span className="lens__view-count">
+                    {count}
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -137,16 +164,18 @@ function LensChrome({
           >
             <ArrowLeftIcon size={16} />
           </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={expanded ? "Restore workspace view" : "Expand workspace view"}
-            aria-pressed={expanded}
-            title={expanded ? "Restore" : "Expand"}
-            onClick={onExpand}
-          >
-            <ExpandIcon size={16} />
-          </button>
+          {!isMobile && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={expanded ? "Restore workspace view" : "Expand workspace view"}
+              aria-pressed={expanded}
+              title={expanded ? "Restore" : "Expand"}
+              onClick={onExpand}
+            >
+              <ExpandIcon size={16} />
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"
@@ -260,9 +289,15 @@ function EmptyDetailsChrome({
  * On a wide screen it docks to the right as the second panel of the split, so
  * the separator resizes the lens and the thread together. On a narrow screen
  * there is no room for both, so it becomes a sheet over the thread. Both shells
- * come from the copied `resizable`/`sheet` primitives: focus trapping, Escape
- * handling, and sibling hiding are the primitive's job, not a bespoke DOM walk
- * (#407).
+ * come from the copied `resizable`/`sheet` primitives (#407).
+ *
+ * The mobile sheet is deliberately non-modal: the persistent `MobileBottomNav`
+ * sits outside the sheet, and a modal sheet would disable its pointer events,
+ * hide it from assistive technology, and trap focus inside the lens, leaving
+ * a visible bar that cannot switch destinations. Non-modal keeps the bar
+ * operable while a lens is open; this component still moves focus to the
+ * heading on lens changes, handles Escape itself below, and returns focus to
+ * the opener on close.
  */
 export function WorkspacePanel({
   open = false,
@@ -410,9 +445,10 @@ export function WorkspacePanel({
   // heading and comes back to the control that opened it. The composer is
   // autofocused, so recording "whatever held focus" would pull the caret out
   // of the lens and into the thread on Escape; only a lens with no distinct
-  // opener falls back to the previously focused element. The mobile sheet
-  // keeps its own trap and return path; when transitioning between lenses inside
-  // the already-open mobile sheet, move focus to the new heading (#696).
+  // opener falls back to the previously focused element. The mobile sheet is
+  // non-modal (see the component doc), so this effect is also its return
+  // path; when transitioning between lenses inside the already-open mobile
+  // sheet, move focus to the new heading (#696).
   useEffect(() => {
     if (!activeKey) {
       const target = returnFocusRef.current;
@@ -548,6 +584,7 @@ export function WorkspacePanel({
       onExpand={toggleExpand}
       onPromote={promoteDetailToStage}
       expanded={expanded}
+      isMobile={isMobile}
       headingRef={headingRef}
       bodyRef={bodyRef}
       onScroll={rememberScroll}
@@ -560,13 +597,15 @@ export function WorkspacePanel({
     />
   ) : null;
 
-  // The sheet stays mounted while the lens is closed so the copied primitive
-  // owns its own open/close transition and returns focus to the trigger. Keeping
-  // SheetContent mounted across panel transitions (keying only the inner
-  // content shell) preserves the live focus trap and aria-hidden boundaries.
+  // The Sheet root stays mounted while the lens is closed so the copied
+  // primitive owns its own open/close transition. Keeping SheetContent
+  // mounted across panel transitions (keying only the inner content shell)
+  // keeps the one sheet live while its lens changes underneath it.
+  // `modal={false}` is load-bearing, not a styling choice: see the component
+  // doc above — the mobile tab bar outside this sheet must stay operable.
   if (isMobile) {
     return (
-      <Sheet open={isOpen} onOpenChange={(next) => !next && handleClose()}>
+      <Sheet modal={false} open={isOpen} onOpenChange={(next) => !next && handleClose()}>
         {isOpen ? (
           <SheetContent
             id="studio-right-drawer"
@@ -574,6 +613,11 @@ export function WorkspacePanel({
             side="right"
             showCloseButton={false}
             aria-label={panel ? panel.title : "Details"}
+            onFocusOutside={(event) => {
+              // Allow keyboard focus to move between the non-modal sheet and
+              // persistent shell chrome (like MobileBottomNav) without auto-closing.
+              event.preventDefault();
+            }}
             onCloseAutoFocus={(event) => {
               const opener = mobileOpenerRef.current;
               mobileOpenerRef.current = null;

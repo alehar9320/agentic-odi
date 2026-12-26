@@ -9,7 +9,10 @@ copy: this module is the other writer of the same per-install token file
 from __future__ import annotations
 
 import os
+import secrets
 import stat
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -61,6 +64,50 @@ def test_issuing_twice_keeps_the_same_token(
     monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "studio-token"))
 
     assert _studio_token() == _studio_token()
+
+
+def test_studio_token_converges_on_a_concurrent_issuers_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "studio-token"
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(path))
+    real = secrets.token_urlsafe
+
+    def slow(n: int) -> str:
+        time.sleep(0.1)
+        return real(n)
+
+    monkeypatch.setattr(secrets, "token_urlsafe", slow)
+    barrier = threading.Barrier(2)
+    results: list[str] = []
+
+    def run() -> None:
+        barrier.wait(timeout=5)
+        results.append(_studio_token())
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5)
+
+    assert len(results) == 2
+    assert results[0] == results[1]
+    assert path.read_text(encoding="utf-8") == results[0]
+
+
+def test_studio_token_recovers_an_abandoned_empty_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "studio-token"
+    path.touch()
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(path))
+
+    token = _studio_token()
+
+    assert token
+    assert path.read_text(encoding="utf-8") == token
+    assert _mode(path) == 0o600
 
 
 def test_a_refused_chmod_does_not_raise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

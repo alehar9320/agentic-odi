@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   clearLegacyApiKey,
   EMPTY_CONFIG,
+  loadSettings,
   readLegacyApiKey,
   SETTINGS_KEY,
 } from "./SettingsContext";
@@ -25,6 +26,25 @@ describe("settings never keep the model key in the browser", () => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(EMPTY_CONFIG));
 
     expect(readLegacyApiKey()).toBeNull();
+  });
+
+  it("does not migrate a legacy stored shipped default", () => {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...STORED, api_key: "local" }));
+
+    expect(readLegacyApiKey()).toBeNull();
+  });
+
+  it("supplies no placeholder key after a reload", () => {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({
+        base_url: "http://localhost:8001/v1",
+        model_name: "local-tools-model",
+        mcp_url: "http://localhost:8000/mcp",
+      }),
+    );
+
+    expect(loadSettings().api_key).toBe("");
   });
 
   it("removes the key from the stored settings and leaves the rest", () => {
