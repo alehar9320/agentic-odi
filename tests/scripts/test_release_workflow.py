@@ -10,13 +10,18 @@ make asset attachment independent of who created the tag.
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
 import sys
+import textwrap
 import zipfile
 from pathlib import Path
 
 import pytest
+
+import scripts.docs_index as docs_index
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
@@ -25,6 +30,10 @@ BUILD_BINARY = ROOT / "scripts" / "build_binary.sh"
 
 RELEASE_PLEASE_WORKFLOW = '"release-please"'
 RESOLVED_TAG = "${{ needs.resolve.outputs.tag }}"
+
+RELEASE_PLEASE = ROOT / ".github" / "workflows" / "release-please.yml"
+REGENERATE_STEP = "Regenerate the versioned docs on the release PR"
+REGENERATE_COMMIT = "chore: regenerate the versioned docs for this release"
 
 
 def _normalized(path: Path) -> str:
@@ -116,6 +125,138 @@ def test_release_build_step_explicitly_uses_bash() -> None:
     build_job = text.split("\n  build:\n", 1)[1].split("\n  checksums:\n", 1)[0]
     build_step = build_job.split("- name: Build\n", 1)[1].split("- name: Write checksums\n", 1)[0]
     assert "shell: bash" in build_step
+
+
+# --- release-please keeps the generated docs in step with the version ---
+
+
+def _step_script(name: str) -> str:
+    """The dedented ``run:`` body of the step called `name` in release-please.yml."""
+    text = RELEASE_PLEASE.read_text(encoding="utf-8")
+    marker = f"      - name: {name}\n"
+    assert marker in text, f"no step named {name!r}"
+    body = text.split(marker, 1)[1].split("        run: |\n", 1)[1]
+    kept: list[str] = []
+    for line in body.splitlines(keepends=True):
+        if line.strip() and not line.startswith("          "):
+            break
+        kept.append(line)
+    return textwrap.dedent("".join(kept))
+
+
+def test_the_release_pr_regenerates_the_generated_docs() -> None:
+    """A release PR must repair its own stale README block, or it never merges.
+
+    Bumping ``.release-please-manifest.json`` restyles the README's
+    cli-downloads badges, so the ``docs`` job and the docs-index tests fail on
+    every release PR until the generator runs there. Pin the regeneration and
+    the two things that make it effective: it targets the release PR branch,
+    and it pushes with the App token so CI re-runs on the fixed commit.
+    """
+    text = _normalized(RELEASE_PLEASE)
+    assert "scripts/docs_index.py --write" in text, "must run the generator"
+    assert "fromJSON(steps.release.outputs.prs)" in text, "must act on the release PR branch"
+    assert "steps.release.outputs.prs_created == 'true'" in text, "must only run for a release PR"
+    assert "steps.app-token.outputs.token" in text, "must push with the token that re-triggers CI"
+    assert "git push" in text, "the regenerated block has to reach the PR"
+
+
+def _release_repo(tmp_path: Path) -> tuple[Path, Path]:
+    """A throwaway git repo with a bare origin, already released at 1.0.0."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy2(ROOT / "scripts" / "docs_index.py", repo / "scripts" / "docs_index.py")
+    (repo / "README.md").write_text(
+        f"{docs_index.BEGIN.format(name='packages')}\n"
+        "| Path | Distribution | Description |\n|---|---|---|\n"
+        f"{docs_index.END.format(name='packages')}\n"
+        f"{docs_index.BEGIN.format(name='cli-downloads')}\nplaceholder\n"
+        f"{docs_index.END.format(name='cli-downloads')}\n",
+        encoding="utf-8",
+    )
+    (repo / ".release-please-manifest.json").write_text('{ ".": "1.0.0" }\n', encoding="utf-8")
+    docs_index.write(repo)
+
+    origin = tmp_path / "origin.git"
+    for args in (
+        ["init", "--bare", "-b", "main", str(origin)],
+        ["init", "-b", "release-please--branches--main"],
+        ["config", "user.name", "release-please"],
+        ["config", "user.email", "release-please@example.com"],
+        ["add", "-A"],
+        ["commit", "-m", "chore(main): release 1.0.0"],
+        ["remote", "add", "origin", str(origin)],
+        ["push", "-u", "origin", "HEAD"],
+    ):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    return repo, origin
+
+
+def _run_regenerating_step(repo: Path) -> None:
+    env = dict(os.environ, PATH=f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}")
+    subprocess.run(
+        ["bash", "-c", _step_script(REGENERATE_STEP)],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+
+
+def test_the_regenerating_step_commits_the_release_version_and_pushes_it(
+    tmp_path: Path,
+) -> None:
+    """Run the workflow's own script against a bumped release branch.
+
+    release-please edits the manifest and nothing else, so the branch it hands
+    over is stale by construction. The step must leave the branch clean (so
+    ``docs_index.py --check`` and the docs-index tests pass), on the release
+    version, and pushed, all without a human.
+    """
+    repo, origin = _release_repo(tmp_path)
+    (repo / ".release-please-manifest.json").write_text('{ ".": "1.1.0" }\n', encoding="utf-8")
+    subprocess.run(
+        ["git", "commit", "-am", "chore(main): release 1.1.0"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    assert docs_index.check(repo) != [], "the bumped branch must start stale"
+    assert "odi_1.0.0_linux_x86_64" in (repo / "README.md").read_text(encoding="utf-8")
+
+    _run_regenerating_step(repo)
+
+    assert docs_index.check(repo) == []
+    readme = (repo / "README.md").read_text(encoding="utf-8")
+    assert "odi_1.1.0_linux_x86_64.tar.gz" in readme
+    assert "odi_1.0.0_" not in readme
+    head = subprocess.run(
+        ["git", "log", "-1", "--pretty=%s"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    assert head == REGENERATE_COMMIT
+    pushed = subprocess.run(
+        ["git", "log", "-1", "--pretty=%s", "release-please--branches--main"],
+        cwd=origin,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert pushed == REGENERATE_COMMIT, "the fix has to reach the PR branch"
+
+
+def test_the_regenerating_step_is_a_no_op_when_the_branch_is_current(tmp_path: Path) -> None:
+    """A second run must not add an empty commit to the release PR."""
+    repo, _ = _release_repo(tmp_path)
+    before = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout
+
+    _run_regenerating_step(repo)
+
+    after = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout
+    assert after == before
 
 
 def test_build_binary_zips_windows_archive_with_python_stdlib(tmp_path: Path) -> None:
