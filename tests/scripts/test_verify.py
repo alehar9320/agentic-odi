@@ -233,6 +233,32 @@ def test_map_files_to_targets_release_surface_files_are_mapped():
     assert targets["tests_root"] is True
 
 
+def test_map_files_to_targets_precommit_config_is_mapped():
+    # The hook config pins the ruff rev the version-parity test checks against
+    # pyproject; an edit there must select the root suite, not fail unmapped.
+    targets = verify.map_files_to_targets([".pre-commit-config.yaml"])
+    assert targets["unmapped"] == set()
+    assert targets["tests_root"] is True
+
+
+@pytest.mark.parametrize(
+    "tier,ceiling_attr",
+    [("changed", "BUDGET_CEILING_SECONDS"), ("full", "FULL_BUDGET_CEILING_SECONDS")],
+)
+def test_run_steps_applies_the_tier_ceiling(monkeypatch, tier, ceiling_attr):
+    seen: dict = {}
+
+    def fake_run_cmd(cmd, env=None, timeout=None):
+        seen["timeout"] = timeout
+        return 0, 0.0
+
+    monkeypatch.setattr(verify, "run_cmd", fake_run_cmd)
+    monkeypatch.setattr(verify, "print_coverage", lambda: None)
+
+    assert verify._run_steps(tier, [verify.Step("x", ("true",))], None) == 0
+    assert seen["timeout"] == getattr(verify, ceiling_attr)
+
+
 def _git_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
