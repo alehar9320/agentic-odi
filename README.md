@@ -458,12 +458,12 @@ Before proposing features or architectural changes, read [`VISION.md`](VISION.md
 (long-term product direction) and [`CONSTITUTION.md`](CONSTITUTION.md)
 (non-negotiable principles and boundaries).
 
-Open a pull request against the **default** tier in
-[`.agents/workflows/test.md`](.agents/workflows/test.md) — that is the bar.
-The fast tier (pytest on the changed packages, `uv run ruff check .`) is a
-quick answer on the changed slice; the full tier (the studio build and the
-browser e2e suite) is CI's job and is not asked of anyone before they open a
-pull request.
+Open a pull request against the `--changed` (fast) tier in
+[`.agents/workflows/test.md`](.agents/workflows/test.md) — that is the bar;
+run `--default` before asking for merge review (adds repo-wide `mypy`, Studio
+units/build/bundle budget, and the site build). The `--full` tier (and
+CI-only e2e/Tauri/audit jobs) is CI's job and is not asked of anyone before
+they open a pull request.
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
