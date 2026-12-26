@@ -9,6 +9,7 @@ copy: this module is the other writer of the same per-install token file
 from __future__ import annotations
 
 import os
+import secrets
 import stat
 import threading
 import time
@@ -69,24 +70,30 @@ def test_studio_token_converges_on_a_concurrent_issuers_token(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "studio-token"
-    path.touch()  # the winner has created the file but not yet written it
     monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(path))
-    real = os.urandom
+    real = secrets.token_urlsafe
 
-    def slow(n: int) -> bytes:
-        time.sleep(0.3)
+    def slow(n: int) -> str:
+        time.sleep(0.1)
         return real(n)
 
-    monkeypatch.setattr(os, "urandom", slow)
-    result: dict[str, str] = {}
-    thread = threading.Thread(target=lambda: result.update(token=_studio_token()))
-    thread.start()
-    time.sleep(0.05)
-    path.write_text("winner-token", encoding="utf-8")
-    thread.join(timeout=5)
+    monkeypatch.setattr(secrets, "token_urlsafe", slow)
+    barrier = threading.Barrier(2)
+    results: list[str] = []
 
-    assert result["token"] == "winner-token"
-    assert path.read_text(encoding="utf-8") == "winner-token"
+    def run() -> None:
+        barrier.wait(timeout=5)
+        results.append(_studio_token())
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5)
+
+    assert len(results) == 2
+    assert results[0] == results[1]
+    assert path.read_text(encoding="utf-8") == results[0]
 
 
 def test_studio_token_recovers_an_abandoned_empty_file(
