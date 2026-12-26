@@ -120,6 +120,50 @@ def test_release_workflow_serializes_concurrent_runs() -> None:
     assert "cancel-in-progress: false" in concurrency_block
 
 
+def _checksums_job() -> str:
+    text = RELEASE.read_text(encoding="utf-8")
+    return text.split("\n  checksums:\n", 1)[1].split("\n  upload-installers:\n", 1)[0]
+
+
+def test_checksums_are_published_even_when_one_build_leg_dies() -> None:
+    """A cancelled matrix leg must not cost every platform its checksums.txt.
+
+    `build` is one matrix job, so one dead runner makes its whole result
+    `failure`; gating on that alone skipped this job and shipped v0.16.0 with
+    no `checksums.txt` although four archives had attached.
+    """
+    job = _checksums_job()
+    gate = job.split("\n    if: >-\n", 1)[1].split("\n    runs-on:\n", 1)[0]
+    assert "always()" in gate
+    assert "!cancelled()" in gate
+    assert "needs.build.result != 'skipped'" in gate
+
+
+def test_checksums_job_fails_only_when_no_fragment_exists() -> None:
+    job = _checksums_job()
+    assert "fragments=(fragments/checksums-*.txt)" in job
+    assert "shopt -s nullglob" in job
+    assert 'cat "${fragments[@]}"' in job
+    # A missing artifact makes download-artifact fail; the combine step owns the
+    # decision, so the download step must not abort the job first.
+    download = job.split("- name: Download checksums fragments\n", 1)[1].split(
+        "- name: Combine per-target checksums\n", 1
+    )[0]
+    assert "continue-on-error: true" in download
+
+
+def test_checksums_partial_manifest_summary_avoids_run_interpolation() -> None:
+    """Partial manifests must summarize covered archives without `${{ }}` inside `run:`."""
+    job = _checksums_job()
+    summary = job.split("- name: Summarize partial checksum manifest\n", 1)[1].split(
+        "- name: Upload checksums.txt\n", 1
+    )[0]
+    assert "if: success() && needs.build.result != 'success'" in summary
+    assert "BUILD_RESULT: ${{ needs.build.result }}" in summary
+    run_block = summary.split("run: |\n", 1)[1]
+    assert "${{" not in run_block
+
+
 def test_release_build_step_explicitly_uses_bash() -> None:
     text = RELEASE.read_text(encoding="utf-8")
     build_job = text.split("\n  build:\n", 1)[1].split("\n  checksums:\n", 1)[0]

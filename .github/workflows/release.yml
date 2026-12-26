@@ -198,12 +198,28 @@ jobs:
             odi_*.tar.gz
             odi_*.zip
 
+  # One failed or cancelled leg must not cost every platform its manifest.
+  # `build` is a single matrix job, so its result is `failure` as soon as one
+  # runner dies — on 2026-12-25 the `macos-14` leg was cancelled before it ever
+  # got a runner — and a plain `needs.build` gate then skipped this job, leaving
+  # v0.16.0 with no `checksums.txt` at all even though four archives had
+  # attached. So run whenever the build job actually ran, and let the fragments
+  # decide: no fragment at all is the only case worth failing.
   checksums:
     needs: [resolve, build]
-    if: needs.resolve.outputs.should_build == 'true'
+    if: >-
+      always()
+      && !cancelled()
+      && needs.resolve.outputs.should_build == 'true'
+      && needs.build.result != 'skipped'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v8
+      # A cancelled leg uploads nothing, and a missing artifact makes this action
+      # fail; the combine step below turns that into a readable error instead.
+      - name: Download checksums fragments
+        id: fragments
+        continue-on-error: true
+        uses: actions/download-artifact@v8
         with:
           pattern: checksums-*
           path: fragments
@@ -211,10 +227,37 @@ jobs:
       - name: Combine per-target checksums
         run: |
           set -euo pipefail
-          cat fragments/checksums-*.txt | sort -k2 > checksums.txt
+          shopt -s nullglob
+          fragments=(fragments/checksums-*.txt)
+          if [ "${#fragments[@]}" -eq 0 ]; then
+            echo "::error title=No checksums were written::No build leg uploaded a checksum fragment, so there is nothing to publish. Check which matrix legs failed in the build job."
+            exit 1
+          fi
+          cat "${fragments[@]}" | sort -k2 > checksums.txt
           test -s checksums.txt
           echo "checksums.txt"
           cat checksums.txt
+      - name: Summarize partial checksum manifest
+        if: success() && needs.build.result != 'success'
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          set -euo pipefail
+          covered="$(awk '{print $2}' checksums.txt)"
+          {
+            echo "## Partial checksum manifest"
+            echo ""
+            echo "The build job finished as \`$BUILD_RESULT\`, so this"
+            echo "\`checksums.txt\` covers only the archives that were produced:"
+            echo ""
+            echo '```'
+            echo "$covered"
+            echo '```'
+            echo ""
+            echo "The release gate keeps the tag open until every platform archive"
+            echo "in \`scripts/release_assets.py\` is attached, so the next run"
+            echo "rebuilds the missing ones."
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload checksums.txt
         uses: softprops/action-gh-release@v3
         with:

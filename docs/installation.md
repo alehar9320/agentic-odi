@@ -182,7 +182,10 @@ reports the tag to build and whether that release is actually missing assets.
 A run that finds the release complete does nothing instead of rebuilding every
 platform. Because the check is "what is missing", re-running also repairs a
 release that lost assets — the next push to `main`, or a manual run, fills the
-gap.
+gap. A platform whose runner never arrives cannot take the whole manifest with
+it: the `checksums` job runs whenever the build job ran, so it publishes
+`checksums.txt` for the archives that did attach and records in the run
+summary which archives are covered.
 
 **Manual self-heal.** To repair a specific release:
 
