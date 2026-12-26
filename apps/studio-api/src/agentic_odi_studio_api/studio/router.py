@@ -485,7 +485,10 @@ def save_config(body: SaveConfigRequest) -> dict:
     # Invalidate the probe cache so subsequent probes see the new settings
     invalidate_probe_cache()
 
-    return {"ok": True, "saved": merged}
+    # The merged profile may carry a pre-existing or just-supplied key; like
+    # GET /config, the response reports the saved settings with the key
+    # blanked — the value lives only in the profile file the CLI reads.
+    return {"ok": True, "saved": {**merged, "api_key": ""}}
 
 
 @router.get("/diagnostics")
@@ -703,15 +706,20 @@ def _with_stored_key(value: str, base_url: str) -> str:
     origin; otherwise only a key supplied in the request is used, so a caller
     cannot harvest the stored key by pointing ``base_url`` at a server it
     controls.
+
+    The literal ``"local"`` is the shipped placeholder a browser may still
+    send after a reload; it means "no key here", so it takes the fill path
+    like an empty value instead of short-circuiting it. On a foreign origin
+    it is returned exactly as supplied — nothing filled, nothing leaked.
     """
-    if value:
+    if value and value != "local":
         return value
     # Both credentials the sidecar holds -- the key the browser wrote to the
     # write-only store and the key an operator configured -- obey one rule, so
     # neither can be harvested by pointing ``base_url`` at a server the caller
     # controls. A custom or foreign origin gets only what the request supplies.
     if _origin(base_url) != _configured_provider_origin():
-        return ""
+        return value
     try:
         stored = load_model_key()
     except SecretStoreError:

@@ -72,12 +72,14 @@ export function blockedReason(capability: CapabilityId): BlockedReason {
 }
 
 /**
- * The same sentence shape for a model endpoint the hosted page's own
- * content-security policy refuses to call. The origin is named because that is
- * the only fact that tells a person which provider was rejected; the action
- * opens model settings, where a supported provider is one click away.
+ * The same sentence shape for a model endpoint this page's own
+ * content-security policy refuses to call — the host's policy in a hosted
+ * tab, the app's bundled policy in the desktop shell. The origin is named
+ * because that is the only fact that tells a person which provider was
+ * rejected; the action opens model settings, where a supported provider is
+ * one click away.
  */
-export const HOST_POLICY_PREFIX = "This hosted page can only call approved model providers.";
+export const HOST_POLICY_PREFIX = "This page's security policy can only call approved model providers.";
 
 export function hostPolicyBlockedReason(origin: string): BlockedReason {
   return {

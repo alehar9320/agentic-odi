@@ -102,6 +102,14 @@ describe("theme contrast", () => {
   }
 });
 
+describe("assistant reply text", () => {
+  it("follows the active text token instead of a fixed dark-theme colour", () => {
+    const block = readBlock(".message__body {");
+    expect(block).not.toMatch(/#[0-9a-fA-F]{6}/);
+    expect(block).toMatch(/color:\s*var\(--text\)/);
+  });
+});
+
 describe("more contrast", () => {
   it("promotes muted and faint past AAA and thickens hairlines", () => {
     const start = themeCss.indexOf("@media (prefers-contrast: more)");

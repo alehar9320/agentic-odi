@@ -166,6 +166,7 @@ function ComposerBody({
   const attachmentHelpId = useId();
   const inputId = useId();
   const paletteId = useId();
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const text = useAuiState((state) => state.composer.text);
   const running = useAuiState((state) => state.thread.isRunning);
   // A file whose bytes never became content has to be dealt with before the
@@ -194,6 +195,16 @@ function ComposerBody({
     const query = text.trim().replace(/^\//, "").toLowerCase();
     return buildPaletteItems(query, recents);
   }, [text, recents]);
+  // Clearing the draft clears the dismissal, so retyping the same command
+  // reopens the palette instead of staying closed for that exact text.
+  const [prevText, setPrevText] = useState(text);
+  if (text !== prevText) {
+    setPrevText(text);
+    if (text === "") {
+      setDismissedFor(null);
+      setGhostDismissedFor(null);
+    }
+  }
   const open = paletteOpenFor(text) && dismissedFor !== text;
   const activeIndex = Math.min(highlight, Math.max(paletteItems.length - 1, 0));
   const activeItem = paletteItems[activeIndex];
@@ -363,6 +374,10 @@ function ComposerBody({
         activeIndex={activeIndex}
         onHover={setHighlight}
         onChoose={choose}
+        onClose={() => {
+          setDismissedFor(text);
+          (inputRef.current ?? document.getElementById(inputId))?.focus();
+        }}
       />
       <ConnectorChips />
       <ContextChip />
@@ -412,6 +427,7 @@ function ComposerBody({
           ) : null}
           <ComposerPrimitive.Input
             id={inputId}
+            ref={inputRef}
             className="composer__input"
             rows={1}
             autoFocus={autoFocus}

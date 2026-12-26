@@ -1474,6 +1474,7 @@ export async function clearMemory(): Promise<{ ok: boolean }> {
     () => deleteJson<{ ok: boolean }>("/api/memory"),
     async (bff) => bff.memory.clearMemory(),
   );
+  localBriefRevision += 1;
   try {
     globalThis.localStorage?.removeItem(LOCAL_BRIEF_KEY);
     globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
@@ -1516,39 +1517,101 @@ export function saveSettings(payload: {
 }
 
 const LOCAL_BRIEF_KEY = "agentic_odi_studio_brief_v1";
+const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
+let localBriefRevision = 0;
+
+function readLocalBrief(): StudioBrief | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY);
+    return raw ? (JSON.parse(raw) as StudioBrief) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The brief the CLI and MCP server also read; `localStorage` holds it in standalone web mode. */
 export async function fetchBrief(): Promise<StudioBrief | null> {
   return withLocal(
     async () => {
-      const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
-      return body.brief ? toBrief(body.brief) : null;
-    },
-    async () => {
+      let pending: boolean;
       try {
-        const raw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY);
-        return raw ? (JSON.parse(raw) as StudioBrief) : null;
+        pending = globalThis.localStorage?.getItem(LOCAL_BRIEF_PENDING_KEY) === "1";
       } catch {
-        return null;
+        pending = false;
       }
+      if (pending) {
+        let capturedRaw: string | null;
+        try {
+          capturedRaw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY) ?? null;
+        } catch {
+          capturedRaw = null;
+        }
+        const capturedRevision = localBriefRevision;
+        const localBrief = readLocalBrief();
+        if (localBrief) {
+          try {
+            const synced = await putJson<{ brief: StoredBrief | null }>("/api/brief", localBrief);
+            let currentRaw: string | null;
+            try {
+              currentRaw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY) ?? null;
+            } catch {
+              currentRaw = null;
+            }
+            if (localBriefRevision === capturedRevision && currentRaw === capturedRaw) {
+              try {
+                globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+              } catch {
+                /* best-effort cleanup */
+              }
+              return synced.brief ? toBrief(synced.brief) : localBrief;
+            }
+            return readLocalBrief();
+          } catch {
+            return readLocalBrief() ?? localBrief;
+          }
+        }
+      }
+      const capturedRevision = localBriefRevision;
+      const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
+      const remote = body.brief ? toBrief(body.brief) : null;
+      let pendingAfterGet: boolean;
+      try {
+        pendingAfterGet = globalThis.localStorage?.getItem(LOCAL_BRIEF_PENDING_KEY) === "1";
+      } catch {
+        pendingAfterGet = false;
+      }
+      if (localBriefRevision !== capturedRevision || pendingAfterGet) {
+        return pendingAfterGet ? (readLocalBrief() ?? remote) : remote;
+      }
+      if (remote) {
+        try {
+          globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(remote));
+        } catch {
+          /* best-effort local cache */
+        }
+      }
+      return remote;
     },
+    async () => readLocalBrief(),
   );
 }
 
-const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
-
 export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
+  const capturedRevision = localBriefRevision;
   return withLocal(
     () =>
       putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) => {
-        try {
-          globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
-        } catch {
-          /* best-effort cleanup */
+        if (localBriefRevision === capturedRevision) {
+          try {
+            globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+          } catch {
+            /* best-effort cleanup */
+          }
         }
         return body.brief ? toBrief(body.brief) : null;
       }),
     async () => {
+      localBriefRevision += 1;
       try {
         globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(brief));
         globalThis.localStorage?.setItem(LOCAL_BRIEF_PENDING_KEY, "1");

@@ -12,6 +12,21 @@ import {
 } from "./api/studioApi";
 import { PROBE_BASE_MS, PROBE_JITTER } from "./state/scheduleProbe";
 
+const customizeMock = vi.hoisted(() => ({ throwError: false }));
+
+vi.mock("./components/customize/CustomizePage", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./components/customize/CustomizePage")>();
+  return {
+    ...actual,
+    CustomizePage: () => {
+      if (customizeMock.throwError) {
+        throw new Error("customize exploded");
+      }
+      return <actual.CustomizePage />;
+    },
+  };
+});
+
 vi.mock("./api/studioApi", () => ({
   fetchOutcomeHistory: vi.fn(async () => []),
   fetchOutcomeInterval: vi.fn(async () => ({ outcome_id: "", band: null })),
@@ -1435,5 +1450,27 @@ describe("three-pane shell drawers", () => {
       });
     }
   });
+
+  it("resets PanelBoundary errors when switching from Customize to a stage view", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    customizeMock.throwError = true;
+    try {
+      render(<App />);
+
+      const { menu } = await openStudioMenu();
+      fireEvent.click(within(menu).getByRole("menuitem", { name: /customize connectors/i }));
+
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /^records,/i }));
+
+      expect(await screen.findByRole("heading", { name: "Records" })).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      customizeMock.throwError = false;
+      errorSpy.mockRestore();
+    }
+  });
 });
+
 

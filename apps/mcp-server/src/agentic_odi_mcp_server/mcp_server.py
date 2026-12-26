@@ -40,6 +40,7 @@ from agentic_odi_core import (
     Link,
     MemoDecisionNotFoundError,
     MessageBudgetError,
+    NotFoundError,
     OdiError,
     ODIService,
     Outcome,
@@ -91,6 +92,7 @@ from agentic_odi_core import (
 from agentic_odi_core.errors import ValidationError as CoreValidationError
 from agentic_odi_core.errors import ValidationError as OdiValidationError
 from agentic_odi_core.remote import StudioErrorCode
+from agentic_odi_core.services import validate_link_endpoints
 from agentic_odi_core.sidecar_token import issue_sidecar_token, load_sidecar_token
 from agentic_odi_core.similarity import token_overlap
 from fastapi.responses import JSONResponse
@@ -2859,8 +2861,12 @@ async def links_add(
         )
     except (ValidationError, CoreValidationError) as exc:
         return _fail(exc)
+    repository = get_repository()
     try:
-        created = get_repository().add_link(link)
+        validate_link_endpoints(repository, link)
+        created = repository.add_link(link)
+    except NotFoundError as exc:
+        return _fail(exc)
     except ConflictError as exc:
         return _fail(exc, f"Error: {exc}")
     return created.model_dump_json()
