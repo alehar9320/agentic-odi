@@ -98,7 +98,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/mcp-server/tests/test_resources.py` | `apps/mcp-server/src/agentic_odi_mcp_server/mcp_server.py` |
 | `apps/mcp-server/tests/test_review_and_bets.py` | — no direct source pair |
 | `apps/mcp-server/tests/test_segments.py` | — no direct source pair |
-| `apps/mcp-server/tests/test_server_tools.py` | `apps/mcp-server/src/agentic_odi_mcp_server/mcp_server.py`<br>`packages/connectors/src/agentic_odi_connectors/models.py`<br>`packages/connectors/src/agentic_odi_connectors/registry.py`<br>`packages/core/src/agentic_odi_core/contract.py` |
+| `apps/mcp-server/tests/test_server_tools.py` | `apps/mcp-server/src/agentic_odi_mcp_server/mcp_server.py`<br>`packages/connectors/src/agentic_odi_connectors/models.py`<br>`packages/connectors/src/agentic_odi_connectors/registry.py`<br>`packages/core/src/agentic_odi_core/contract.py`<br>`packages/core/src/agentic_odi_core/models.py` |
 | `apps/mcp-server/tests/test_signals.py` | — no direct source pair |
 | `apps/mcp-server/tests/test_spine_tools.py` | — no direct source pair |
 | `apps/mcp-server/tests/test_studio_token.py` | `apps/mcp-server/src/agentic_odi_mcp_server/mcp_server.py` |
