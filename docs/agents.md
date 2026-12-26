@@ -350,11 +350,6 @@ These are real limits of the current setup, not aspirations:
   `agent-claim/*` predate the canonical `<agent>/<date>-<issue>` form. Until they
   are migrated, a query for one shape misses claims in another; query
   `status/in-progress` as the lowest common denominator.
-- **The provenance labeler under-reports local agents.** The branch prefixes in
-  `scripts/pr_provenance.py` do not include `freebuff`, `qoder`, `kilo`, or
-  `kiro`, so PRs from those agents are labeled `👤 human` (for example #430 and
-  #435). The provenance label answers "was this written by an agent", not "is
-  this issue claimed"; do not use it as claim state.
 - **No automated expiry.** Nothing removes a stale claim. Issue #303's
   `agent-claim/7c4e2b` and the `claimed/opencode-*` labels on #311 and #312 are
   live examples of claims that outlived the work. A scheduled sweep would need a

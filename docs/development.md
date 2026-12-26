@@ -564,7 +564,7 @@ See `.agents/workflows/test.md` for the test tiers. **Before opening a PR**, run
 
 ```bash
 uv run python scripts/verify.py --changed   # required CI checks the diff can drive (PR bar)
-uv run python scripts/verify.py --default   # adds repo-wide mypy, studio build, site build
+uv run python scripts/verify.py --default   # merge-review bar: adds repo-wide mypy, studio build, site build
 uv run python scripts/verify.py --full      # local matrix; e2e/Tauri/audit stay CI-only
 ```
 
@@ -606,11 +606,12 @@ Tests use **pytest** with **pytest-asyncio** (strict mode) and run entirely
 in-memory — no running server required. Tests live next to the package they
 cover.
 
-The pre-PR procedure is not "run everything". It is the **default** tier in
-[`.agents/workflows/test.md`](../.agents/workflows/test.md): the fast tier,
-plus type checking, plus the studio units. The full tier — the studio build
-and the browser e2e suite — is CI's job and is not asked of anyone before
-they open a pull request.
+The pre-PR procedure is not "run everything". It is the `--changed` (fast)
+tier in [`.agents/workflows/test.md`](../.agents/workflows/test.md) — run
+`--default` (adds repo-wide `mypy`, Studio units/build/bundle budget, and the
+site build) before asking for merge review. The `--full` tier — along with
+the browser e2e suite, Tauri, and dependency audits — is CI's job and is not
+asked of anyone before they open a pull request.
 
 The MCP server contract test compares the live FastMCP registry with
 `packages/core/src/agentic_odi_core/contract.py`, so add or change a tool in

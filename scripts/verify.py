@@ -47,7 +47,10 @@ _RELEASE_SURFACE_FILES = frozenset(
     {"release-please-config.json", ".release-please-manifest.json", "wrangler.jsonc"}
 )
 
-BUDGET_CEILING_SECONDS = 300  # per command ceiling
+BUDGET_CEILING_SECONDS = 300  # per-command ceiling for --changed/--default
+#: The full tier runs the whole local matrix; CI's own per-job budgets for
+#: the same steps are 5-20 minutes, so its ceiling is the documented maximum.
+FULL_BUDGET_CEILING_SECONDS = 1200
 TOTAL_BUDGET_MINUTES = 30  # total including cold uv sync
 
 TIERS = ("changed", "default", "full")
@@ -193,7 +196,15 @@ def _terminate_process_tree(proc: subprocess.Popen) -> None:
     proc.wait()
 
 
-def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, float]:
+def run_cmd(
+    cmd: list[str],
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
+) -> tuple[int, float]:
+    # Resolved here, not as a default argument: the ceiling is monkeypatched
+    # in tests and read from the module at call time.
+    if timeout is None:
+        timeout = BUDGET_CEILING_SECONDS
     start = time.time()
     print(f"  $ {' '.join(cmd)}")
     try:
@@ -212,7 +223,7 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
         print(f"    elapsed: {elapsed:.1f}s (error: {e})")
         return 127, elapsed
     try:
-        returncode = proc.wait(timeout=BUDGET_CEILING_SECONDS)
+        returncode = proc.wait(timeout=timeout)
     except KeyboardInterrupt:
         _terminate_process_tree(proc)
         raise
@@ -221,7 +232,7 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
         elapsed = time.time() - start
         print(
             f"    elapsed: {elapsed:.1f}s (error: timed out after "
-            f"{BUDGET_CEILING_SECONDS}s per-command ceiling; process tree stopped)"
+            f"{timeout:.0f}s per-command ceiling; process tree stopped)"
         )
         return 124, elapsed
     except (subprocess.SubprocessError, OSError, ValueError) as e:
@@ -392,6 +403,12 @@ def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
             # local test runner executes it, so an edit selects the root suite
             # instead of failing the gate as unmapped (the release workflow is
             # where a bad spec actually shows up).
+            targets["tests_root"] = True
+            mapped = True
+            continue
+        if path == ".pre-commit-config.yaml":
+            # The hook rev is pinned against pyproject's ruff by the root
+            # suite's version-parity test, so an edit selects that suite.
             targets["tests_root"] = True
             mapped = True
             continue
@@ -702,9 +719,10 @@ def _run_steps(tier: str, steps: list[Step], files: list[str] | None) -> int:
 
     failed = False
     total = len(steps)
+    ceiling = FULL_BUDGET_CEILING_SECONDS if tier == "full" else BUDGET_CEILING_SECONDS
     for index, step in enumerate(steps, start=1):
         print(f"[{index}/{total}] {step.name}")
-        code, _ = run_cmd(list(step.argv))
+        code, _ = run_cmd(list(step.argv), timeout=ceiling)
         if code != 0:
             failed = True
         print()
@@ -779,7 +797,10 @@ def verify_default(base: str = "origin/main", head: str = "HEAD") -> int:
 
 def verify_full() -> int:
     print("Tier: --full (everything CI runs on one Linux machine)")
-    print("Budget: the local matrix; per-job budgets in CI are 5-20 min")
+    print(
+        f"Budget: per-command ceiling {FULL_BUDGET_CEILING_SECONDS}s; "
+        "per-job budgets in CI are 5-20 min"
+    )
     print()
     return _run_steps("full", plan_full(), None)
 
