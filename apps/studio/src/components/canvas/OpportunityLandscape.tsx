@@ -37,7 +37,7 @@ import { clamp } from "../../ui/clamp";
 import { FailurePanel } from "../FailurePanel";
 import { ShareAction } from "../ShareAction";
 import { GhostMetrics, GhostOpportunityCards } from "../Skeletons";
-import { CompassIcon, FileIcon, SearchIcon } from "../icons";
+import { CloseIcon, CompassIcon, FileIcon, SearchIcon } from "../icons";
 import { OutcomeCard } from "./OutcomeCard";
 import { ScorePopover } from "./ScorePopover";
 
@@ -73,6 +73,7 @@ export function OpportunityLandscape() {
   const [searchRetryNonce, setSearchRetryNonce] = useState(0);
   const [workaroundOnly, setWorkaroundOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [selectedOutcomeId, setSelectedOutcomeId] = useState<string | null>(
     focusedSubject?.kind === "outcome" ? focusedSubject.id : null,
   );
@@ -647,10 +648,13 @@ export function OpportunityLandscape() {
             only appears when a filter is actually narrowing the board. */}
         {canvasState.kind === "error" ? null : (
           <div className="landscape-controls">
-          <label className="landscape-search" htmlFor="opportunity-search">
+          <div className="landscape-search">
             <SearchIcon size={15} aria-hidden="true" />
-            <span className="sr-only">Search outcomes</span>
+            <label className="sr-only" htmlFor="opportunity-search">
+              Search outcomes
+            </label>
             <input
+              ref={searchInputRef}
               id="opportunity-search"
               type="text"
               className="landscape-search__input"
@@ -662,7 +666,21 @@ export function OpportunityLandscape() {
                 setSearchPage(0);
               }}
             />
-          </label>
+            {searchQuery ? (
+              <button
+                type="button"
+                className="landscape-search__clear"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearchQuery("");
+                  setSearchPage(0);
+                  searchInputRef.current?.focus();
+                }}
+              >
+                <CloseIcon size={12} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
           <div className="landscape-filters" role="group" aria-label="Filters">
             <label
               className="landscape-filter landscape-filter--select"
