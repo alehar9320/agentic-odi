@@ -71,7 +71,7 @@
 .message__byline {
   margin: 0;
   color: var(--faint);
-  font-size: 0.7rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0.02em;
 }
