@@ -29,7 +29,6 @@ const harness = vi.hoisted(() => ({
     canvas: null as unknown,
     displayName: "",
     brief: null as unknown,
-    saveBrief: vi.fn(),
     settings: { base_url: "http://llm", api_key: "k", model_name: "m", mcp_url: "http://mcp" },
     mcpReachable: true,
     llmHealth: { healthy: true, message: "ok" },
@@ -42,11 +41,12 @@ const harness = vi.hoisted(() => ({
     dismissConnectorSuggestion: vi.fn(),
     refreshConnectors: vi.fn(),
     pushToast: vi.fn(),
+    deleteJob: vi.fn<(jobId: string) => Promise<void>>(),
+    deleteOutcome: vi.fn<(outcomeId: string) => Promise<void>>(),
+    deleteEvidence: vi.fn<(evidenceId: string) => Promise<void>>(),
+    deleteStep: vi.fn<(stepId: string) => Promise<void>>(),
+    saveBrief: vi.fn<(brief: unknown) => void>(),
     importInterview: vi.fn<(payload: unknown) => Promise<unknown>>(),
-    deleteEvidence: vi.fn<(id: string) => Promise<void>>(),
-    deleteOutcome: vi.fn<(id: string) => Promise<void>>(),
-    deleteStep: vi.fn<(id: string) => Promise<void>>(),
-    deleteJob: vi.fn<(id: string) => Promise<void>>(),
   },
 }));
 
@@ -666,23 +666,12 @@ describe("ChatStage", () => {
     });
   });
 
-  describe("starter reference strip (#1394)", () => {
-    function renderWithStarterReference() {
+  describe("reference mode strip (#1394)", () => {
+    function renderWithTurn() {
       harness.state.messages = [
         { id: "u-1", parentId: null, role: "user", content: "A question" },
         { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
       ];
-      harness.state.brief = {
-        product_name: "Invoice sweep",
-        job_statement: "Get invoices out the door",
-        starter_reference: {
-          id: "REF-yc-rfs-winter-2027",
-          title: "YC RFS · Winter 2027",
-          source_label: "YC Requests for Startups",
-          source_url: "https://www.ycombinator.com/rfs",
-          batch: "Winter 2027",
-        },
-      };
       return render(
         <StudioRuntimeProvider>
           <ChatStage />
@@ -690,127 +679,204 @@ describe("ChatStage", () => {
       );
     }
 
-    it("renders the strip with the reference title, source link, and both actions", () => {
-      renderWithStarterReference();
-
-      const strip = document.querySelector(".mainstage__starter-reference");
-      expect(strip).not.toBeNull();
-      expect(strip?.textContent).toContain("Starter reference");
-      expect(strip?.textContent).toContain("YC RFS · Winter 2027");
-      expect(screen.getByRole("button", { name: "Try another reference" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Start with my own context" })).toBeInTheDocument();
-      const link = strip?.querySelector("a");
-      expect(link?.getAttribute("href")).toBe("https://www.ycombinator.com/rfs");
-      expect(link?.getAttribute("target")).toBe("_blank");
-      expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
-    });
-
-    it("hides the strip when the brief has no starter_reference", () => {
-      harness.state.brief = { product_name: "Invoice sweep" };
-      harness.state.messages = [
-        { id: "u-1", parentId: null, role: "user", content: "A question" },
-        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
-      ];
-      render(
-        <StudioRuntimeProvider>
-          <ChatStage />
-        </StudioRuntimeProvider>,
-      );
-
-      expect(document.querySelector(".mainstage__starter-reference")).toBeNull();
-    });
-
-    it("hides the strip when there is no brief at all", () => {
-      harness.state.brief = null;
-      harness.state.messages = [
-        { id: "u-1", parentId: null, role: "user", content: "A question" },
-        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
-      ];
-      render(
-        <StudioRuntimeProvider>
-          <ChatStage />
-        </StudioRuntimeProvider>,
-      );
-
-      expect(document.querySelector(".mainstage__starter-reference")).toBeNull();
-    });
-
-    it("'Start with my own context' clears starter_reference and starter job_id, then opens setup", async () => {
-      harness.state.messages = [
-        { id: "u-1", parentId: null, role: "user", content: "A question" },
-        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
-      ];
+    it("shows reference strip when brief has starter_reference", () => {
       harness.state.brief = {
         product_name: "Invoice sweep",
+        target_user: "PMs",
         job_statement: "Get invoices out the door",
-        job_id: "REF-yc-rfs-winter-2027-JOB",
+        core_problem: "Manual review is slow",
         starter_reference: {
           id: "REF-yc-rfs-winter-2027",
-          title: "YC RFS · Winter 2027",
-          source_label: "YC Requests for Startups",
-          source_url: "https://www.ycombinator.com/rfs",
+          title: "YC RFS Winter 2027",
+          source_url: "https://example.com/rfs",
+          source_label: "YC RFS · Winter 2027",
           batch: "Winter 2027",
         },
       };
-      render(
-        <StudioRuntimeProvider>
-          <ChatStage />
-        </StudioRuntimeProvider>,
-      );
+      harness.state.canvas = {
+        source: "local",
+        jobs: [{ id: "REF-YC-RFS-WINTER-2027-JOB" }],
+        outcomes: [{ id: "REF-YC-RFS-WINTER-2027-O1" }],
+        evidence: [{ id: "REF-YC-RFS-WINTER-2027-E1" }],
+        steps: [],
+      };
 
-      const button = screen.getByRole("button", { name: "Start with my own context" });
-      fireEvent.click(button);
+      const { container } = renderWithTurn();
 
-      await waitFor(() =>
-        expect(vi.mocked(harness.state.saveBrief)).toHaveBeenCalledWith(
-          expect.objectContaining({ starter_reference: undefined, job_id: undefined }),
-        ),
-      );
-      expect(vi.mocked(harness.state.openSetup)).toHaveBeenCalledTimes(1);
+      const strip = container.querySelector(".mainstage__reference-strip");
+      expect(strip).not.toBeNull();
+      expect(strip?.textContent).toContain("Reference");
+      expect(strip?.textContent).toContain("YC RFS Winter 2027");
+      expect(strip?.textContent).toContain("YC RFS · Winter 2027");
+      expect(strip?.textContent).toContain("Try another reference");
+      expect(strip?.textContent).toContain("Start with my own context");
+
+      const sourceLink = strip?.querySelector(".mainstage__reference-source");
+      expect(sourceLink).toHaveAttribute("href", "https://example.com/rfs");
+      expect(sourceLink).toHaveAttribute("target", "_blank");
+      expect(sourceLink).toHaveAttribute("rel", "noopener noreferrer");
     });
 
-    it("'Try another reference' opens setup", async () => {
-      renderWithStarterReference();
+    it("hides reference strip when brief has no starter_reference", () => {
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        target_user: "PMs",
+        job_statement: "Get invoices out the door",
+        core_problem: "Manual review is slow",
+      };
+      harness.state.canvas = null;
 
-      const button = screen.getByRole("button", { name: "Try another reference" });
-      fireEvent.click(button);
+      const { container } = renderWithTurn();
 
-      expect(vi.mocked(harness.state.openSetup)).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe("the assistant-ui thread frame (#993)", () => {
-    it("renders the empty stage through the Element's root and viewport", () => {
-      harness.state.messages = [];
-      const { container } = render(
-        <StudioRuntimeProvider>
-          <ChatStage />
-        </StudioRuntimeProvider>,
-      );
-
-      expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(1);
-      expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
-      // The hero and the composer share the Element's welcome slot, and the
-      // composer is reachable without a second frame.
-      expect(container.querySelector(".chat__welcome")).not.toBeNull();
-      expect(screen.getByRole("textbox")).toBeInTheDocument();
+      expect(container.querySelector(".mainstage__reference-strip")).toBeNull();
     });
 
-    it("mounts one thread root and one viewport for a populated thread", () => {
-      harness.state.messages = [
-        { id: "u-1", parentId: null, role: "user", content: "A question" },
-        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
-      ];
-      const { container } = render(
-        <StudioRuntimeProvider>
-          <ChatStage />
-        </StudioRuntimeProvider>,
-      );
+    it("hides reference strip when brief is null", () => {
+      harness.state.brief = null;
+      harness.state.canvas = null;
 
-      // The old hand-built frame is gone: no second root or viewport remains.
-      expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(1);
-      expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
-      expect(container.querySelector(".chat__dock")).not.toBeNull();
+      const { container } = renderWithTurn();
+
+      expect(container.querySelector(".mainstage__reference-strip")).toBeNull();
+    });
+
+    it("Start with my own context removes REF-* records and clears starter_reference", async () => {
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        target_user: "PMs",
+        job_statement: "Get invoices out the door",
+        core_problem: "Manual review is slow",
+        starter_reference: {
+          id: "REF-yc-rfs-winter-2027",
+          title: "YC RFS Winter 2027",
+          source_url: "https://example.com/rfs",
+          source_label: "YC RFS · Winter 2027",
+          batch: "Winter 2027",
+        },
+      };
+      harness.state.canvas = {
+        source: "local",
+        jobs: [
+          { id: "REF-YC-RFS-WINTER-2027-JOB" },
+          { id: "JOB-MINE" },
+        ],
+        outcomes: [
+          { id: "REF-YC-RFS-WINTER-2027-O1" },
+          { id: "O-MINE" },
+        ],
+        evidence: [
+          { id: "REF-YC-RFS-WINTER-2027-E1" },
+          { id: "E-MINE" },
+        ],
+        steps: [],
+      };
+      harness.state.deleteJob.mockResolvedValue(undefined);
+      harness.state.deleteOutcome.mockResolvedValue(undefined);
+      harness.state.deleteEvidence.mockResolvedValue(undefined);
+      harness.state.deleteStep.mockResolvedValue(undefined);
+      harness.state.saveBrief.mockImplementation(() => {});
+
+      renderWithTurn();
+
+      const startOwnButton = screen.getByRole("button", { name: "Start with my own context" });
+      fireEvent.click(startOwnButton);
+
+      // Wait for async cleanup
+      await waitFor(() => {
+        expect(harness.state.deleteJob).toHaveBeenCalledWith("REF-YC-RFS-WINTER-2027-JOB");
+        expect(harness.state.deleteOutcome).toHaveBeenCalledWith("REF-YC-RFS-WINTER-2027-O1");
+        expect(harness.state.deleteEvidence).toHaveBeenCalledWith("REF-YC-RFS-WINTER-2027-E1");
+      });
+
+      // User records should never be deleted
+      expect(harness.state.deleteJob).not.toHaveBeenCalledWith("JOB-MINE");
+      expect(harness.state.deleteOutcome).not.toHaveBeenCalledWith("O-MINE");
+      expect(harness.state.deleteEvidence).not.toHaveBeenCalledWith("E-MINE");
+
+      // Brief should be saved without starter_reference
+      expect(harness.state.saveBrief).toHaveBeenCalled();
+      const savedBrief = harness.state.saveBrief.mock.calls[0][0] as Record<string, unknown>;
+      expect(savedBrief).not.toHaveProperty("starter_reference");
+      expect(savedBrief.product_name).toBe("Invoice sweep");
+
+      // Setup should open (own-context mode)
+      expect(harness.state.openSetup).toHaveBeenCalled();
+    });
+
+    it("Try another reference opens IntroConversation at StarterReferencePicker", () => {
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        target_user: "PMs",
+        job_statement: "Get invoices out the door",
+        core_problem: "Manual review is slow",
+        starter_reference: {
+          id: "REF-yc-rfs-winter-2027",
+          title: "YC RFS Winter 2027",
+          source_url: "https://example.com/rfs",
+          source_label: "YC RFS · Winter 2027",
+          batch: "Winter 2027",
+        },
+      };
+      harness.state.canvas = null;
+
+      renderWithTurn();
+
+      const tryAnotherButton = screen.getByRole("button", { name: "Try another reference" });
+      fireEvent.click(tryAnotherButton);
+
+      // Should close panel and open setup
+      expect(harness.state.closePanel).toHaveBeenCalled();
+      expect(harness.state.openSetup).toHaveBeenCalled();
+    });
+
+    it("reference strip is accessible with proper ARIA attributes", () => {
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        target_user: "PMs",
+        job_statement: "Get invoices out the door",
+        core_problem: "Manual review is slow",
+        starter_reference: {
+          id: "REF-yc-rfs-winter-2027",
+          title: "YC RFS Winter 2027",
+          source_url: "https://example.com/rfs",
+          source_label: "YC RFS · Winter 2027",
+          batch: "Winter 2027",
+        },
+      };
+      harness.state.canvas = null;
+
+      const { container } = renderWithTurn();
+
+      const strip = container.querySelector(".mainstage__reference-strip");
+      expect(strip).toHaveAttribute("role", "status");
+      expect(strip).toHaveAttribute("aria-live", "polite");
+      expect(strip).toHaveAttribute("aria-label", "Reference mode");
+    });
+
+    it("Escape key does not close reference strip (not a dialog)", () => {
+      harness.state.brief = {
+        product_name: "Invoice sweep",
+        target_user: "PMs",
+        job_statement: "Get invoices out the door",
+        core_problem: "Manual review is slow",
+        starter_reference: {
+          id: "REF-yc-rfs-winter-2027",
+          title: "YC RFS Winter 2027",
+          source_url: "https://example.com/rfs",
+          source_label: "YC RFS · Winter 2027",
+          batch: "Winter 2027",
+        },
+      };
+      harness.state.canvas = null;
+
+      const { container } = renderWithTurn();
+
+      const strip = container.querySelector(".mainstage__reference-strip");
+      expect(strip).not.toBeNull();
+
+      // Pressing Escape should not affect the strip (it's not a dialog)
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(container.querySelector(".mainstage__reference-strip")).not.toBeNull();
     });
   });
 

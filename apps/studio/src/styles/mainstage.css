@@ -105,6 +105,67 @@
   background: var(--bg-raised);
 }
 
+/* Reference mode strip: shown when exploring a starter reference.
+   It sits above the main bar so the provenance is always visible. */
+.mainstage__reference-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  padding: 8px 22px;
+  border-bottom: 1px solid var(--border, var(--line));
+  background: color-mix(in srgb, var(--primary, var(--accent)) 8%, transparent);
+}
+
+.mainstage__reference-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.mainstage__reference-badge {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--primary, var(--accent)) 40%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary, var(--accent)) 14%, transparent);
+  color: var(--primary, var(--accent));
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.mainstage__reference-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--foreground, var(--text));
+}
+
+.mainstage__reference-source {
+  flex: none;
+  color: var(--primary, var(--accent));
+  font-size: 0.8rem;
+}
+
+.mainstage__reference-source:hover {
+  color: var(--primary, var(--accent-strong));
+}
+
+.mainstage__reference-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
 /* The starter-reference strip sits below the bar, quiet and compact,
    naming the source so the person never mistakes reference data for their own. */
 .mainstage__starter-reference {
@@ -125,4 +186,5 @@
 
 .mainstage__starter-link:hover {
   color: var(--amber);
+}
 }

@@ -587,6 +587,10 @@ export interface V2Mom {
   measures?: string[];
 }
 
+/**
+ * Where a starter reference comes from. The Studio shows this next to the
+ * brief while the person explores it, so the provenance is never implied.
+ */
 export interface StarterReferenceMeta {
   id: string;
   title: string;

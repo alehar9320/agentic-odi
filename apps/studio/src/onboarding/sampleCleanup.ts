@@ -7,9 +7,9 @@ import {
 } from "../lib/sampleLoop";
 
 /**
- * Removing the sample brief.
+ * Removing the sample brief and starter references.
  *
- * The plan is built from the fixed sample ids only, so a record a person made
+ * The plan is built from the fixed sample/starter ids only, so a record a person made
  * can never be matched. Children are removed before parents.
  */
 
