@@ -441,9 +441,10 @@ class MarketplaceCache:
         if not isinstance(listings, list):
             return None
         try:
-            return [MarketplaceListing.model_validate(item) for item in listings]
+            parsed = [MarketplaceListing.model_validate(item) for item in listings]
         except ValueError:
             return None
+        return _sanitize_cached_listings(parsed)
 
     def write(self, listings: list[MarketplaceListing]) -> None:
         payload = {
@@ -455,6 +456,21 @@ class MarketplaceCache:
             self.path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         except OSError:  # pragma: no cover - a full disk must not break search
             pass
+
+
+def _sanitize_cached_listings(listings: list[MarketplaceListing]) -> list[MarketplaceListing]:
+    """Enforce the Docker publisher identity rule on cached listings.
+
+    A cache written before this identity check could hold ``verified=True`` and
+    a Docker ``pull_count`` for an unrelated publisher whose slug collided with
+    a Docker catalog entry, or a legacy ``verified=True`` preset. Re-apply the
+    identity gate before serving fallback results.
+    """
+    for listing in listings:
+        if listing.source != "official" or _docker_catalog_slug(listing.name) is None:
+            listing.verified = False
+            listing.pull_count = 0
+    return listings
 
 
 class MarketplaceService:
@@ -490,6 +506,8 @@ class MarketplaceService:
             # badge and the pull count.
             slug = _docker_catalog_slug(listing.name)
             if slug is None:
+                listing.verified = False
+                listing.pull_count = 0
                 continue
             match = await self._trust.lookup(slug)
             if match:
@@ -506,7 +524,7 @@ class MarketplaceService:
         except (MarketplaceUnavailable, OSError, ValueError, TypeError, AttributeError):
             cached = self._cache.read() if self._cache else None
             if cached is not None:
-                return self._filter(cached, query, limit), True
+                return self._filter(_sanitize_cached_listings(cached), query, limit), True
             return (await self.featured(limit))[0], True
         listings = await self._decorate(listings)
         if self._cache is not None and not query:

@@ -10,6 +10,7 @@ import json
 import pytest
 from agentic_odi_connectors.catalog import PRESETS
 from agentic_odi_connectors.marketplace import (
+    DOCKER_HUB_NAMESPACE_URL,
     DockerTrustIndex,
     MarketplaceCache,
     MarketplaceService,
@@ -379,16 +380,19 @@ async def test_a_curated_upstream_listing_maps_to_its_docker_catalog_slug() -> N
 
 @pytest.mark.asyncio
 async def test_trust_index_failure_degrades_to_unverified() -> None:
-    fetch = _fetcher({"registry.modelcontextprotocol.io": {"servers": [HTTP_RECORD]}})
+    fetch = _fetcher(
+        {"registry.modelcontextprotocol.io": {"servers": [_named_http_record("com.docker/thing")]}}
+    )
     service = MarketplaceService(
         provider=OfficialRegistryProvider(fetcher=fetch),
         trust=DockerTrustIndex(fetcher=fetch),
     )
 
-    listings, _ = await service.search("acme", 10)
+    listings, _ = await service.search("thing", 10)
 
     assert listings[0].verified is False
     assert listings[0].installable is True
+    assert any(url.startswith(DOCKER_HUB_NAMESPACE_URL) for url in fetch.calls)  # type: ignore[attr-defined]
 
 
 @pytest.mark.asyncio
@@ -405,6 +409,46 @@ async def test_network_failure_falls_back_to_the_on_disk_cache(tmp_path) -> None
 
     assert from_cache is True
     assert [item.name for item in listings] == ["com.acme/thing"]
+
+
+@pytest.mark.asyncio
+async def test_upgrade_cache_strips_untrusted_verification_on_fallback_read(tmp_path) -> None:
+    cache = MarketplaceCache(tmp_path / "marketplace.json")
+    acme = listing_from_registry_record(HTTP_RECORD)
+    docker_owned = listing_from_registry_record(_named_http_record("com.docker/thing"))
+    curated = listing_from_registry_record(
+        _named_http_record("io.github.modelcontextprotocol/server-fetch")
+    )
+    preset = listing_from_preset(next(p for p in PRESETS if p.id == "github"))
+    assert acme is not None and docker_owned is not None and curated is not None
+
+    cache.write(
+        [
+            acme.model_copy(update={"verified": True, "pull_count": 999}),
+            docker_owned.model_copy(update={"verified": True, "pull_count": 153521}),
+            curated.model_copy(update={"verified": True, "pull_count": 2043245}),
+            preset.model_copy(update={"verified": True, "pull_count": 42}),
+        ]
+    )
+    service = MarketplaceService(
+        provider=OfficialRegistryProvider(fetcher=_offline_fetch),
+        trust=DockerTrustIndex(fetcher=_unavailable_fetch),
+        cache=cache,
+    )
+
+    listings, from_cache = await service.search("", 10)
+
+    assert from_cache is True
+    by_name = {item.name: item for item in listings}
+    assert by_name["com.acme/thing"].verified is False
+    assert by_name["com.acme/thing"].pull_count == 0
+    assert by_name["com.docker/thing"].verified is True
+    assert by_name["com.docker/thing"].pull_count == 153521
+    assert by_name["io.github.modelcontextprotocol/server-fetch"].verified is True
+    assert by_name["io.github.modelcontextprotocol/server-fetch"].pull_count == 2043245
+    assert by_name["github"].source == "preset"
+    assert by_name["github"].verified is False
+    assert by_name["github"].pull_count == 0
 
 
 def test_stale_cache_is_ignored(tmp_path) -> None:
