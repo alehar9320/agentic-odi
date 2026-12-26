@@ -661,19 +661,21 @@ def test_prune_keeps_the_newest_n(tmp_path, monkeypatch) -> None:
 def test_prune_never_deletes_one_per_day_for_a_week(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("AGENTIC_ODI_BACKUP_KEEP", raising=False)
     backups = tmp_path / "backups"
-    now = time.time()
+    # Pin the clock: the per-day guarantee groups snapshots by calendar day, so
+    # wall-clock time straddling UTC midnight would shift which slot represents
+    # a day (a -1 slot instead of -0) and flake the assertion. 18:00 UTC keeps
+    # the anchor mid-day for every real offset (-12h..+14h), never midnight.
+    now = datetime(2026, 1, 20, 18, 0, tzinfo=timezone.utc)
     for day in range(10):
         for slot in range(3):
             _aged_backup(
                 backups,
                 f"odi-2026010{day}-{slot}.db",
                 age_seconds=day * DAY + slot * 60,
-                now=now,
+                now=now.timestamp(),
             )
 
-    recovery.prune_backups(
-        "/home/me/.agentic-odi/odi.db", keep=2, directory=backups, now=datetime.now(timezone.utc)
-    )
+    recovery.prune_backups("/home/me/.agentic-odi/odi.db", keep=2, directory=backups, now=now)
 
     remaining = {path.name for path in backups.glob("odi-*.db")}
     # The newest two survive outright, the newest of each of the last seven days
