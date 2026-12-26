@@ -656,6 +656,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_workflow_triggers.py` | — no direct source pair |
 | `tests/test_adr_index.py` | — no direct source pair |
 | `tests/test_architecture.py` | — no direct source pair |
+| `tests/test_desktop_docs_sync.py` | — no direct source pair |
 | `tests/test_dev_entrypoint.py` | — no direct source pair |
 | `tests/test_docs_code_overview.py` | — no direct source pair |
 | `tests/test_docs_method.py` | `apps/cli/src/agentic_odi_cli/cli.py` |

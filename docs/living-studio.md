@@ -18,7 +18,7 @@ SPA never contacts MCP or the LLM directly.
 
 An installed desktop build reaches the sidecar directly: both Python sidecars
 ship frozen inside the app bundle, and the shell prefers them over the `uv`
-development path, so a downloaded `.dmg`/`.deb`/`.msi` serves live data with no
+development path, so a downloaded `.dmg`/`.deb`/`.exe` serves live data with no
 repository checkout. See [installation](installation.md).
 
 ## Architecture
@@ -1114,10 +1114,10 @@ The app spawns the MCP server and sidecar itself:
 
 ```bash
 npm --prefix apps/studio run tauri dev     # dev window
-npm --prefix apps/studio run tauri build   # bundles: .deb / .AppImage (Linux), .app / .dmg (macOS), .msi / .exe (Windows)
+npm --prefix apps/studio run tauri build   # bundles: .deb / .AppImage (Linux), .app / .dmg (macOS), NSIS .exe (Windows)
 ```
 
-The window opens at 1100 × 760 — a focused first frame rather than a
+The window opens at 1100 × 700 — a focused first frame rather than a
 full-desktop canvas — with a usable floor of 900 × 600 and `resizable: true`, so
 the person grows it rather than shrinking it. Size, position, and the maximized
 flag are restored on the next launch by `tauri-plugin-window-state`, so the
