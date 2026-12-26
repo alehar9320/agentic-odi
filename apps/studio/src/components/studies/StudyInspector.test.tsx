@@ -175,7 +175,10 @@ describe("StudyInspector", () => {
     render(<StudyInspector />);
 
     await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
-    expect(screen.getByText("No outcomes recorded for this wave yet.")).toBeInTheDocument();
+    // `findByText` retries: the fetch is "called" as the effect starts, while the
+    // studies it resolves to land a tick later, so a bare `getByText` here can
+    // read the previous test's empty list on a loaded runner.
+    expect(await screen.findByText("No outcomes recorded for this wave yet.")).toBeInTheDocument();
   });
 
   it("shows an explicit empty state when no study has been opened", async () => {
