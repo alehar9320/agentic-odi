@@ -618,3 +618,13 @@ def test_fetch_canvas_skips_non_object_job_entries(monkeypatch) -> None:
     assert [s["id"] for s in payload["steps"]] == ["s1"]
     assert [o["id"] for o in payload["outcomes"]] == ["o1"]
     assert not any("MCP hydration error" in w for w in payload["warnings"])
+
+
+def test_mcp_client_skips_token_read_for_remote_urls(monkeypatch) -> None:
+    def _boom() -> str:
+        raise OSError("unreadable local token")
+
+    monkeypatch.setattr(mcp_data, "load_token", _boom)
+
+    client = mcp_data._client("https://remote.example/mcp")
+    assert client.transport.headers == {}

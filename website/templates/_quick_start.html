@@ -77,11 +77,18 @@ uv sync --all-packages</code>
       <button class="copy-btn" type="button" data-copy>Copy</button>
       <code>{
   "mcpServers": {
-    "agentic-odi": { "url": "http://localhost:8000/mcp" }
+    "agentic-odi": {
+      "url": "http://localhost:8000/mcp",
+      "headers": { "Authorization": "Bearer &lt;token&gt;" }
+    }
   }
 }</code>
     </div>
     <p class="quickstart__aside">
+      The server issues a bearer token on startup at
+      <code>~/.config/agentic-odi/studio-token</code> (under
+      <code>$XDG_CONFIG_HOME/agentic-odi/studio-token</code> when set, or
+      <code>AGENTIC_ODI_STUDIO_TOKEN</code>). 
       Every tool is listed in the
       <a href="{{ pages_url }}docs/mcp/">MCP tool reference</a>. The studio itself is
       optional &mdash; the server is the product, and the studio is one client of it.

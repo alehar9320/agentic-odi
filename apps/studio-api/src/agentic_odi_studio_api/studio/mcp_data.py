@@ -41,8 +41,9 @@ def _client(url: str) -> McpClient:
     machine's API, so a foreign or LAN MCP URL must never receive it
     (mirrors the LLM stored-key origin rule).
     """
-    token = load_token()
-    headers = {"Authorization": f"Bearer {token}"} if token and is_loopback_base(url) else None
+    headers = None
+    if is_loopback_base(url) and (token := load_token()):
+        headers = {"Authorization": f"Bearer {token}"}
     transport: SSETransport | StreamableHttpTransport
     if isinstance(infer_transport(url), SSETransport):
         transport = SSETransport(url=url, headers=headers)
