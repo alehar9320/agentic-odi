@@ -46,8 +46,8 @@ CLI_TARGETS = (
     "windows_x86_64",
 )
 
-# Every CLI release also ships the checksum manifest and both installers.
-CLI_SUPPORT_FILES = ("checksums.txt", "install.sh", "install.ps1")
+# Every CLI release also ships the checksum manifest, its signature, and both installers.
+CLI_SUPPORT_FILES = ("checksums.txt", "checksums.txt.minisig", "install.sh", "install.ps1")
 
 # Desktop bundles embed the product name and version, so the studio gate keys on
 # the installer types the Tauri build produces rather than exact file names.
