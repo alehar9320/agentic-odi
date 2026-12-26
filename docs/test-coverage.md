@@ -193,6 +193,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/bff/sync/startOutboxSync.test.ts` | `apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/bff/sync/startOutboxSync.ts`<br>`apps/studio/src/bff/sync/types.ts` |
 | `apps/studio/src/bridge/desktopBridge.test.ts` | `apps/studio/src/bridge/desktopBridge.ts` |
 | `apps/studio/src/bridge/runtime.test.ts` | `apps/studio/src/bridge/runtime.ts` |
+| `apps/studio/src/components/Announcer.test.tsx` | `apps/studio/src/components/Announcer.tsx`<br>`apps/studio/src/lib/announce.ts` |
 | `apps/studio/src/components/BlockedReasonNote.test.tsx` | `apps/studio/src/components/BlockedReasonNote.tsx` |
 | `apps/studio/src/components/BootFailurePage.test.tsx` | `apps/studio/src/components/BootFailurePage.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/ChangelogModal.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/components/ChangelogModal.tsx`<br>`apps/studio/src/lib/changelogRead.ts` |
@@ -299,6 +300,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/domain/strategy.test.ts` | `apps/studio/src/domain/segmentation.ts`<br>`apps/studio/src/domain/strategy.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/features/flags.test.ts` | `apps/studio/src/features/flags.ts` |
 | `apps/studio/src/install.test.ts` | `apps/studio/src/install.ts` |
+| `apps/studio/src/lib/announce.test.ts` | `apps/studio/src/lib/announce.ts` |
 | `apps/studio/src/lib/autocomplete.test.ts` | `apps/studio/src/lib/autocomplete.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/blockedReason.test.ts` | `apps/studio/src/lib/blockedReason.ts` |
 | `apps/studio/src/lib/boot.test.ts` | `apps/studio/src/lib/boot.ts` |

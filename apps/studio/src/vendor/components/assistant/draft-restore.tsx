@@ -1,7 +1,7 @@
-// vendored: https://r.assistant-ui.com/elements-draft-restore.json — MIT — retrieved 2026-11-30 — local edits: replaced shadcn/Tailwind surface utilities with Studio .aui-draft-restore classes while preserving DraftRestore props and Restore/Discard controls
+// vendored: https://r.assistant-ui.com/elements-draft-restore.json — MIT — retrieved 2026-11-30 — local edits: replaced shadcn/Tailwind surface utilities with Studio .aui-draft-restore classes while preserving DraftRestore props and Restore/Discard controls; savedAt accepts a React node so a caller can render a semantic <time>
 "use client";
 
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { PencilLineIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +17,7 @@ export function DraftRestore({
   "children" | "draft" | "savedAt" | "onRestore" | "onDiscard"
 > & {
   draft: string;
-  savedAt: string;
+  savedAt: ReactNode;
   onRestore?: () => void;
   onDiscard?: () => void;
 }) {

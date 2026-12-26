@@ -183,7 +183,13 @@ export function CommandPalette({
   const sortedGroups = groupPaletteItems(items);
 
   return (
-    <div className="palette" role="listbox" id={id} aria-label="Commands">
+    <div
+      className="palette"
+      role="listbox"
+      id={id}
+      aria-label="Commands"
+      aria-keyshortcuts="/"
+    >
       {items.length ? (
         sortedGroups.map(([groupName, groupItems]) => (
           <div key={groupName} className="palette__group">

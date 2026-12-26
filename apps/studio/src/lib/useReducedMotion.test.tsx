@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { useReducedMotion } from "./useReducedMotion";
+import { REDUCED_MOTION_QUERY, prefersReducedMotion, useReducedMotion } from "./useReducedMotion";
 
 /**
  * The preference is live, not read once at mount: toggling the OS setting has
@@ -63,6 +63,12 @@ describe("useReducedMotion", () => {
 
     act(() => media.toggle(false));
     expect(result.current).toBe(false);
+  });
+
+  it("shares the query and imperative reader used outside React", () => {
+    stubMatchMedia(true);
+    expect(REDUCED_MOTION_QUERY).toBe("(prefers-reduced-motion: reduce)");
+    expect(prefersReducedMotion()).toBe(true);
   });
 
   it("defaults to no preference when matchMedia is unavailable", () => {

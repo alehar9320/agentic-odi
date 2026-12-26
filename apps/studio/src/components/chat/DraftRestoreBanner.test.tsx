@@ -55,7 +55,12 @@ describe("DraftRestoreBanner", () => {
     );
 
     expect(screen.getByText("Synthesize Q4 churn interviews")).toBeInTheDocument();
-    expect(screen.getByText(/unsent draft ·/i)).toBeInTheDocument();
+    const meta = screen.getByText(/unsent draft ·/i);
+    expect(meta).toBeInTheDocument();
+    expect(meta.querySelector("time")).toHaveAttribute(
+      "datetime",
+      readSavedDraft("conv-1")?.savedAt,
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Restore" }));
 

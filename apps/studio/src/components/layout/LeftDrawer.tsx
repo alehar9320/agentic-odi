@@ -362,6 +362,10 @@ export function LeftDrawer({
   // the shortcut is inert, and a dialog owns its own keys.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      // A held key repeats; one press is one export, not a download per repeat.
+      if (event.repeat) {
+        return;
+      }
       const modifier = event.metaKey || event.ctrlKey;
       if (!modifier || !event.shiftKey || event.altKey) {
         return;
@@ -655,11 +659,16 @@ export function LeftDrawer({
                                 // A thread with no turns has nothing to count, so
                                 // it says nothing rather than "0 turns".
                                 meta={
-                                  conversation.turn_count > 0
-                                    ? `${formatRelativeTime(conversation.updated_at)} · ${
-                                        conversation.turn_count
-                                      } ${conversation.turn_count === 1 ? "turn" : "turns"}`
-                                    : null
+                                  conversation.turn_count > 0 ? (
+                                    <>
+                                      <time dateTime={conversation.updated_at}>
+                                        {formatRelativeTime(conversation.updated_at)}
+                                      </time>
+                                      {` · ${conversation.turn_count} ${
+                                        conversation.turn_count === 1 ? "turn" : "turns"
+                                      }`}
+                                    </>
+                                  ) : null
                                 }
                                 current={current}
                                 triggerRef={current ? activeHistoryRef : undefined}
@@ -817,6 +826,7 @@ export function LeftDrawer({
                   className="drawer__popover-item"
                   disabled={messages.length === 0}
                   onSelect={exportConversation}
+                  aria-keyshortcuts="Meta+Shift+E"
                 >
                   <FileIcon size={15} />
                   <span className="drawer__popover-label">Export → Markdown</span>

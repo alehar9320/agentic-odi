@@ -12,6 +12,7 @@ import {
 
 import type { StudioConfig, StudioTheme, StudioThemePreference } from "../../types";
 import { resolveTheme, useSystemTheme } from "../../lib/theme";
+import { prefersReducedMotion } from "../../lib/useReducedMotion";
 
 export const SETTINGS_KEY = "studio.settings";
 
@@ -164,9 +165,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     if (previous === null || previous === theme) {
       return;
     }
-    const reduceMotion =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceMotion = prefersReducedMotion();
     if (reduceMotion) {
       return;
     }

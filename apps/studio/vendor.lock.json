@@ -35,7 +35,7 @@
       "licence": "MIT",
       "upstreamIssue": "assistant-ui, registry item elements-draft-restore",
       "integrity": "sha256-e28a02ee4278a006da96036befdb357ee5aae426215b4350b9ad52451fb3a6d3",
-      "localEdits": "replaced shadcn/Tailwind surface utilities with Studio .aui-draft-restore classes while preserving DraftRestore props and Restore/Discard controls"
+      "localEdits": "replaced shadcn/Tailwind surface utilities with Studio .aui-draft-restore classes while preserving DraftRestore props and Restore/Discard controls; savedAt accepts a React node so a caller can render a semantic <time>"
     },
     "components/assistant/thread.tsx": {
       "source": "https://r.assistant-ui.com/thread.json",
@@ -53,7 +53,7 @@
       "licence": "MIT",
       "upstreamIssue": "assistant-ui, registry item thread-list (Element threadlist-sidebar)",
       "integrity": "sha256-3921072b0ff4737e8dae8bc8dc418aa741ecf209af06f1b75859b352159a766e",
-      "localEdits": "kept only the list item root, its trigger, the title line and an actions slot; dropped the search box, day grouping, skeleton, load-more, rename input and more-menu because the Studio drawer owns grouping, rename, delete and ordering; replaced shadcn/tailwind classes with the drawer's bar__history-* and drawer__thread-* classes; title, meta, active state, trigger ref and actions arrive as props instead of being read from the runtime"
+      "localEdits": "kept only the list item root, its trigger, the title line and an actions slot; dropped the search box, day grouping, skeleton, load-more, rename input and more-menu because the Studio drawer owns grouping, rename, delete and ordering; replaced shadcn/tailwind classes with the drawer's bar__history-* and drawer__thread-* classes; title, meta, active state, trigger ref and actions arrive as props instead of being read from the runtime; meta is a React node so a caller can render a semantic <time>"
     },
     "components/ui/button.tsx": {
       "source": "https://ui.shadcn.com/r/styles/new-york-v4/button.json",

@@ -140,18 +140,23 @@ export function DataSection({ sidecarReachable }: DataSectionProps) {
   const storeLabel = facts?.kind === "sidecar" ? "On this device (sidecar)" : "In this browser";
   const storePath = facts?.path ? ` · ${facts.path}` : "";
   const storeSize = ` · ${formatBytes(facts?.bytes)}`;
-  const storeRecency = ` · last written ${formatRelativeTime(facts?.lastWrittenAt)}`;
 
   const sidecarConnected = sidecarReachable === true;
 
   function storeRow(store: DataStoreStatus) {
-    const unavailable = store.bytes === null || store.lastModified === null;
+    const lastModified = store.lastModified;
+    const unavailable = store.bytes === null || lastModified === null;
     return (
       <p key={store.id} className="settings__storage-summary">
         {store.id === "odi" ? "ODI store" : "Studio store"}{" "}
-        {unavailable
+        {unavailable || lastModified === null
           ? ` · ${store.path} · not connected`
-          : ` · ${store.path} · ${formatBytes(store.bytes)} · last modified ${formatRelativeTime(store.lastModified)}`}
+          : (
+              <>
+                {` · ${store.path} · ${formatBytes(store.bytes)} · last modified `}
+                <time dateTime={lastModified}>{formatRelativeTime(lastModified)}</time>
+              </>
+            )}
       </p>
     );
   }
@@ -169,7 +174,17 @@ export function DataSection({ sidecarReachable }: DataSectionProps) {
       {!loading && !error && facts && (
         <div className="settings__storage-facts">
           <p className="settings__storage-summary">
-            {storeLabel}{storePath}{storeSize}{storeRecency}
+            {storeLabel}{storePath}{storeSize}
+            {/* Every visible time is a <time>; an unknown one says so plainly
+                rather than wearing a relative phrase that reads as a record. */}
+            {" · last written "}
+            {facts.lastWrittenAt ? (
+              <time dateTime={facts.lastWrittenAt}>
+                {formatRelativeTime(facts.lastWrittenAt)}
+              </time>
+            ) : (
+              "—"
+            )}
           </p>
           <p className="settings__storage-exclusions">
             This file does not contain uploads, connector tokens, or provider API keys.
