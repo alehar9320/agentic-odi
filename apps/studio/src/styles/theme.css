@@ -2561,7 +2561,7 @@ html.theme-light .composer__shell[data-state="offline"] {
   min-width: 0;
   font-size: 0.92rem;
   line-height: 1.62;
-  color: #e8e9ed;
+  color: var(--text);
 }
 
 .message__actions {
