@@ -39,7 +39,12 @@ export interface ContrastFinding {
 /** A colour as `[r, g, b, a]`, channels 0–255 and alpha 0–1. */
 type Channels = [number, number, number, number];
 
-export function contrastWalker(root: Element, screen: string, theme: string): ContrastFinding[] {
+export function contrastWalker(
+  root: Element,
+  screen: string,
+  theme: string,
+  exclude?: string,
+): ContrastFinding[] {
   const TRANSPARENT: Channels = [0, 0, 0, 0];
   const UNREADABLE: Channels = [Number.NaN, Number.NaN, Number.NaN, 0];
   const MAX_NODES = 2000;
@@ -214,6 +219,12 @@ export function contrastWalker(root: Element, screen: string, theme: string): Co
   const findings: ContrastFinding[] = [];
   const candidates = [root, ...Array.from(root.querySelectorAll("*"))].slice(0, MAX_NODES);
   for (const element of candidates) {
+    // A reply carries a provenance badge with its own colours. Exclude it so
+    // this gate measures the body text named by #1695 rather than a separate
+    // #330 surface.
+    if (exclude && element.matches(exclude)) {
+      continue;
+    }
     if (!hasDirectText(element) || !isVisible(element)) {
       continue;
     }
