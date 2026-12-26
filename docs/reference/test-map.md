@@ -643,6 +643,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_workflow_triggers.py` | The release workflows must be triggered by the release itself. |
 | `tests/test_adr_index.py` | The ADR index is the only map of ``docs/architecture/adr/``, and it is written by hand. |
 | `tests/test_architecture.py` | The package diagram is a contract, not an illustration. |
+| `tests/test_desktop_docs_sync.py` | The desktop guide quotes the window size and bundle formats the shell builds. |
 | `tests/test_dev_entrypoint.py` | One canonical way to run the stack locally, everywhere it is documented. |
 | `tests/test_docs_code_overview.py` | The README's Code Overview table must match the actual workspace. |
 | `tests/test_docs_method.py` | The eight-stage guide must survive being followed, not just being read. |
