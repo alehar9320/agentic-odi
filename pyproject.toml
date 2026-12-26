@@ -30,7 +30,7 @@ dev = [
     "pytest-cov==7.1.0",
     "pytest-timeout==2.4.0",
     "pytest-xdist==3.8.0",
-    "ruff==0.17.5",
+    "ruff==0.17.8",
     "grimp==3.18",
     "pillow==12.3.0",
     "inline-snapshot==0.37.0",
