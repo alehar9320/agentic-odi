@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ATTACHMENT_READ_FAILURE, MAX_ATTACHMENT_CHARS, tooLargeMessage } from "../../assistant/attachments";
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
 import type { StudioCommand } from "../../lib/commands";
+import { startComposerCommand } from "../../lib/composerFocus";
 import { focusableWithin } from "../../lib/useFocusTrap";
 import type { StudioContextValue } from "../../state/StudioContext";
 import type { ChatMessage } from "../../types";
@@ -196,6 +197,18 @@ describe("ThreadComposer during IME composition", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     expect(onCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "status" }));
+  });
+
+  it("puts an unsent draft back when the Commands shortcut opens the palette", async () => {
+    const input = renderComposer();
+
+    fireEvent.change(input, { target: { value: "how do we price" } });
+    expect(startComposerCommand()).toBe(true);
+    await waitFor(() => expect(input.value).toBe("/"));
+
+    fireEvent.keyDown(input, { key: "Escape" });
+
+    await waitFor(() => expect(input.value).toBe("how do we price"));
   });
 
   it("moves the highlight and closes on plain arrows and Escape", () => {

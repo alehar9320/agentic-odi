@@ -26,7 +26,7 @@ import { useSettings } from "../../state/settings/SettingsContext";
 import { formatRetryCountdown } from "../../state/probeBreaker";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
-import { dialogOpen } from "../../lib/composerFocus";
+import { dialogOpen, startComposerCommand } from "../../lib/composerFocus";
 import { useOptionalOnboarding } from "../../onboarding/context";
 import { useGuidedTour } from "../../onboarding/guidedTour";
 import { useUpdateSnapshot } from "../../updater";
@@ -565,6 +565,16 @@ export function LeftDrawer({
           <span className="drawer__item-label">
             {brief ? "Edit context" : "Start with you and your team"}
           </span>
+        </button>
+
+        <button
+          type="button"
+          className="drawer__item"
+          title="Open the command palette"
+          onClick={() => runNavAction(() => startComposerCommand())}
+        >
+          <SearchIcon size={16} />
+          <span className="drawer__item-label">Commands</span>
         </button>
       </div>
 

@@ -31,7 +31,7 @@ import { dictationSupported } from "../../assistant/dictation";
 import { recallAnnouncement, useComposerHistory } from "../../assistant/composerHistory";
 import { isSlashCommand, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
 import { buildPaletteItems } from "../../lib/palette";
-import { readPaletteRecents } from "../../lib/paletteRecents";
+import { addPaletteRecent, readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
 import { buildJourneyState, suggestCompletion } from "../../lib/autocomplete";
 import { useStudio } from "../../state/StudioContext";
@@ -182,11 +182,14 @@ function ComposerBody({
   // without an effect that writes state on every keystroke.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const [ghostDismissedFor, setGhostDismissedFor] = useState<string | null>(null);
+  // The draft the Commands shortcut replaced with `/`, so cancelling the palette
+  // puts it back instead of eating what the person typed.
+  const seededDraftRef = useRef<string | null>(null);
 
   const offline = llmHealth.healthy === false;
   const runtimeState = useAuiState((state) => selectComposerRuntimeState(state, activeTurnId));
   const visualState = resolveComposerVisualState(runtimeState, offline);
-  const recents = useMemo(() => readPaletteRecents(), []);
+  const [recents, setRecents] = useState(() => readPaletteRecents());
   const paletteItems = useMemo(() => {
     if (!paletteOpenFor(text)) {
       return [];
@@ -209,6 +212,11 @@ function ComposerBody({
   const showGhost = Boolean(suggestion && text !== "" && !isWrapped);
 
   function choose(item: PaletteItem) {
+    if (item.destination.kind === "panel") {
+      addPaletteRecent(item.destination.panel);
+      setRecents(readPaletteRecents());
+    }
+    seededDraftRef.current = null;
     aui.composer.setText("");
     setHighlight(0);
     setDismissedFor("");
@@ -236,13 +244,16 @@ function ComposerBody({
       registerComposer({
         focus: () => document.getElementById(inputId)?.focus(),
         startCommand: () => {
+          // An unsent draft is remembered, not thrown away: `/` seeds the palette
+          // and Escape restores the text (#1182).
+          seededDraftRef.current = text === "" ? null : text;
           aui.composer.setText("/");
           setHighlight(0);
           setDismissedFor("");
           document.getElementById(inputId)?.focus();
         },
       }),
-    [aui, inputId],
+    [aui, inputId, text],
   );
 
   function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -274,6 +285,12 @@ function ComposerBody({
       }
       if (event.key === "Escape") {
         event.preventDefault();
+        const draft = seededDraftRef.current;
+        if (draft !== null && text === "/") {
+          seededDraftRef.current = null;
+          aui.composer.setText(draft);
+          return;
+        }
         setDismissedFor(text);
         return;
       }
