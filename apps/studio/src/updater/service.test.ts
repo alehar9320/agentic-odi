@@ -1,3 +1,4 @@
+/** Tests for the desktop updater service: checks, downloads, installs, and retries. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
