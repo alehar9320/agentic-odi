@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
@@ -45,7 +46,7 @@ def test_checkout_pins_main_and_never_runs_pr_code():
 
 def test_uses_github_app_token_with_graceful_fallback():
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "actions/create-github-app-token@v3" in text
+    assert re.search(r"uses: actions/create-github-app-token@[0-9a-f]{40} # v3\b", text)
     assert "RELEASE_PLEASE_APP_CLIENT_ID" in text
     assert "RELEASE_PLEASE_APP_PRIVATE_KEY" in text
     assert "continue-on-error: true" in text
