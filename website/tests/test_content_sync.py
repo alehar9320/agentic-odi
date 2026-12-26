@@ -248,6 +248,37 @@ def test_every_sample_row_carries_the_sample_marker():
     assert html.count('class="marker"') == rows
 
 
+def test_the_sample_page_uses_a_reading_column():
+    """Header, main and footer share one centered column with a readable measure."""
+    template = (SITE / "templates" / "sample.html").read_text(encoding="utf-8")
+    html = read_page("sample/index.html")
+    for source in (template, html):
+        assert "header.banner, main, footer" in source
+        assert "max-width: 1040px" in source
+        assert "font-size: 0.78rem" in source
+        assert "overflow-wrap: anywhere" in source
+        assert "footer a { display: inline-flex" in source
+        assert "min-height: 44px" in source
+        assert "a:focus-visible" in source
+        assert 'class="outcomes"' in source
+
+
+def test_every_outcome_cell_is_labelled_for_small_screens():
+    fixture = _sample_fixture()
+    html = read_page("sample/index.html")
+    section = html.split("<h2>Outcomes, ranked by opportunity</h2>", 1)[1].split("</table>", 1)[0]
+    for label in ("Id", "Outcome", "Importance", "Satisfaction", "Opportunity", "Origin"):
+        assert section.count(f'data-label="{label}"') == len(fixture["outcomes"]), label
+
+
+def test_the_sample_page_stacks_the_outcomes_table_on_small_screens():
+    template = (SITE / "templates" / "sample.html").read_text(encoding="utf-8")
+    assert "@media (max-width: 640px)" in template
+    assert "table.outcomes tr" in template
+    assert "table.outcomes td::before" in template
+    assert 'content: attr(data-label) ": "' in template
+
+
 def test_the_sample_build_refuses_an_invented_numeral():
     # The application's own rule, applied to the build: every numeral on the
     # page must exist in the fixture. The check is exercised directly, so a
