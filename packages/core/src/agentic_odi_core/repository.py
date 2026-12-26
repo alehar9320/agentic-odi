@@ -628,12 +628,18 @@ class InMemoryRepository:
         #: Spend an id only where the event-sourced store would append an event:
         #: a write that found nothing to change must not look like a new change.
         self._last_event_id += 1
-        self._last_input_event_id += 1
+        self._last_input_event_id = self._last_event_id
+
+    def _append_non_input_event(self) -> None:
+        #: A derived or non-derivation write (chat turns, conversations, briefs,
+        #: observations, scheduled work) spends an event id without advancing
+        #: the input revision, so unrelated writes never make segments stale.
+        self._last_event_id += 1
 
     def _append_derived_event(self) -> None:
         #: A derived write spends an event id but leaves the input revision
         #: where it was, so deriving twice from the same inputs reads as fresh.
-        self._last_event_id += 1
+        self._append_non_input_event()
 
     def add_job(self, job: Job) -> Job:
         self._append_event()
@@ -1333,7 +1339,7 @@ class InMemoryRepository:
         return len(unread_signals(list(self.signals.values())))
 
     def add_scheduled_work(self, work: ScheduledWork) -> ScheduledWork:
-        self._append_event()
+        self._append_non_input_event()
         self.scheduled_work[work.id] = work
         return work
 
@@ -1358,13 +1364,13 @@ class InMemoryRepository:
         current.update(updates)
         current["id"] = work_id
         new_work = self._validate_update(type(work), current)
-        self._append_event()
+        self._append_non_input_event()
         self.scheduled_work[work_id] = new_work
         return new_work
 
     def delete_scheduled_work(self, work_id: str) -> bool:
         if work_id in self.scheduled_work:
-            self._append_event()
+            self._append_non_input_event()
             del self.scheduled_work[work_id]
             return True
         return False
@@ -1425,7 +1431,7 @@ class InMemoryRepository:
         return new_segment
 
     def add_conversation(self, conversation: Conversation) -> Conversation:
-        self._append_event()
+        self._append_non_input_event()
         self.conversations[conversation.id] = conversation
         return conversation
 
@@ -1444,13 +1450,13 @@ class InMemoryRepository:
         current.update(updates)
         current["id"] = conversation_id
         self.conversations[conversation_id] = self._validate_update(Conversation, current)
-        self._append_event()
+        self._append_non_input_event()
         return self.conversations[conversation_id]
 
     def delete_conversation(self, conversation_id: str) -> bool:
         if conversation_id not in self.conversations:
             return False
-        self._append_event()
+        self._append_non_input_event()
         del self.conversations[conversation_id]
         for message_id in [
             message.id
@@ -1461,7 +1467,7 @@ class InMemoryRepository:
         return True
 
     def add_message(self, message: Message) -> Message:
-        self._append_event()
+        self._append_non_input_event()
         self.messages[message.id] = message
         return message
 
@@ -1485,7 +1491,7 @@ class InMemoryRepository:
         return items
 
     def save_brief(self, brief: Brief) -> Brief:
-        self._append_event()
+        self._append_non_input_event()
         self.brief[BRIEF_ID] = brief
         return brief
 
@@ -1493,7 +1499,7 @@ class InMemoryRepository:
         return self.brief.get(BRIEF_ID)
 
     def add_observation(self, observation: Observation) -> Observation:
-        self._append_event()
+        self._append_non_input_event()
         self.observations[observation.id] = observation
         return observation
 
@@ -1516,13 +1522,13 @@ class InMemoryRepository:
         current.update(updates)
         current["id"] = observation_id
         self.observations[observation_id] = self._validate_update(Observation, current)
-        self._append_event()
+        self._append_non_input_event()
         return self.observations[observation_id]
 
     def delete_observation(self, observation_id: str) -> bool:
         if observation_id not in self.observations:
             return False
-        self._append_event()
+        self._append_non_input_event()
         del self.observations[observation_id]
         return True
 
@@ -1553,7 +1559,7 @@ class InMemoryRepository:
         return new_study
 
     def add_study_usage(self, usage: StudyUsage) -> StudyUsage:
-        self._append_event()
+        self._append_non_input_event()
         self.study_usage[usage.id] = usage
         return usage
 
@@ -1751,7 +1757,7 @@ class InMemoryRepository:
         return sorted(items, key=lambda q: q.ordinal)
 
     def add_candidate(self, candidate: CandidateSolution) -> CandidateSolution:
-        self._append_event()
+        self._append_non_input_event()
         self.candidates[candidate.id] = candidate
         return candidate
 
@@ -1769,7 +1775,7 @@ class InMemoryRepository:
         current.update(updates)
         current["id"] = candidate_id
         new_candidate = self._validate_update(type(candidate), current)
-        self._append_event()
+        self._append_non_input_event()
         self.candidates[candidate_id] = new_candidate
         return new_candidate
 

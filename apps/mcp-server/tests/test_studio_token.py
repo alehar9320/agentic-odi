@@ -16,7 +16,9 @@ import time
 from pathlib import Path
 
 import pytest
+from agentic_odi_mcp_server import mcp_server
 from agentic_odi_mcp_server.mcp_server import _studio_token
+from starlette.testclient import TestClient
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX file modes only")
 
@@ -108,6 +110,97 @@ def test_studio_token_recovers_an_abandoned_empty_file(
     assert token
     assert path.read_text(encoding="utf-8") == token
     assert _mode(path) == 0o600
+
+
+def test_http_app_issues_and_gates_on_first_boot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(tmp_path / "studio-token"))
+
+    app = mcp_server._http_app()
+
+    assert isinstance(app, mcp_server._AuthMiddleware)
+    token_file = tmp_path / "studio-token"
+    assert token_file.is_file()
+    assert _mode(token_file) == 0o600
+    with TestClient(app, raise_server_exceptions=False) as client:
+        for headers in (
+            {},
+            {"Authorization": ""},
+            {"Authorization": "Bearer "},
+            {"Authorization": "Bearer wrong"},
+        ):
+            unauthenticated = client.post("/mcp", json={}, headers=headers)
+            assert unauthenticated.status_code == 401
+            assert unauthenticated.json() == {
+                "error": {"code": "unauthorized", "message": "Unauthorized"}
+            }
+        refused_tool = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "get_jobs", "arguments": {}},
+            },
+        )
+        authenticated = client.post(
+            "/mcp", json={}, headers={"Authorization": f"Bearer {app.token}"}
+        )
+
+    assert refused_tool.status_code == 401
+    assert authenticated.status_code != 401
+
+
+def test_auth_middleware_refuses_before_calling_the_app() -> None:
+    reached: list[str] = []
+
+    async def app(scope, receive, send) -> None:
+        if scope["type"] == "lifespan":
+            while True:
+                message = await receive()
+                if message["type"] == "lifespan.startup":
+                    await send({"type": "lifespan.startup.complete"})
+                elif message["type"] == "lifespan.shutdown":
+                    await send({"type": "lifespan.shutdown.complete"})
+                    return
+        reached.append(scope["path"])
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    gated = mcp_server._AuthMiddleware(app, "expected-token")
+    with TestClient(gated, raise_server_exceptions=False) as client:
+        for headers in (
+            {},
+            {"Authorization": ""},
+            {"Authorization": "Bearer "},
+            {"Authorization": "Bearer wrong"},
+            {"Authorization": "Basic expected-token"},
+        ):
+            response = client.post("/mcp", json={}, headers=headers)
+            assert response.status_code == 401
+        authorized = client.post(
+            "/mcp",
+            json={},
+            headers={"Authorization": "Bearer expected-token"},
+        )
+
+    assert reached == ["/mcp"]
+    assert authorized.status_code == 200
+
+
+def test_http_app_reuses_an_existing_token_without_rotating(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "studio-token"
+    path.write_text("existing-token", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(path))
+
+    app = mcp_server._http_app()
+
+    assert isinstance(app, mcp_server._AuthMiddleware)
+    assert app.token == "existing-token"
+    assert path.read_text(encoding="utf-8") == "existing-token"
 
 
 def test_a_refused_chmod_does_not_raise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

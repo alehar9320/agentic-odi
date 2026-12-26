@@ -18,7 +18,7 @@ SPA never contacts MCP or the LLM directly.
 
 An installed desktop build reaches the sidecar directly: both Python sidecars
 ship frozen inside the app bundle, and the shell prefers them over the `uv`
-development path, so a downloaded `.dmg`/`.deb`/`.msi` serves live data with no
+development path, so a downloaded `.dmg`/`.deb`/`.exe` serves live data with no
 repository checkout. See [installation](installation.md).
 
 ## Architecture
@@ -1114,10 +1114,10 @@ The app spawns the MCP server and sidecar itself:
 
 ```bash
 npm --prefix apps/studio run tauri dev     # dev window
-npm --prefix apps/studio run tauri build   # bundles: .deb / .AppImage (Linux), .app / .dmg (macOS), .msi / .exe (Windows)
+npm --prefix apps/studio run tauri build   # bundles: .deb / .AppImage (Linux), .app / .dmg (macOS), NSIS .exe (Windows)
 ```
 
-The window opens at 1100 × 760 — a focused first frame rather than a
+The window opens at 1100 × 700 — a focused first frame rather than a
 full-desktop canvas — with a usable floor of 900 × 600 and `resizable: true`, so
 the person grows it rather than shrinking it. Size, position, and the maximized
 flag are restored on the next launch by `tauri-plugin-window-state`, so the
@@ -1144,16 +1144,33 @@ decorations, fullscreen, and visibility stay the shell's business, and a stale
 
 ## Desktop signing & updater secrets
 
-Self-updating and code signing are **env-driven**: if a secret is absent, an
-unsigned artifact is produced instead of failing. CI reads these from GitHub
+Code signing is **env-driven**: optional signing secrets can be absent, which
+produces an unsigned artifact instead of failing. The updater signing key is
+required: the release fails loudly without it. CI reads these from GitHub
 Actions secrets.
+
+macOS bundles are **ad-hoc sealed by default**: `bundle.macOS.signingIdentity`
+is `"-"` in `tauri.conf.json`, so the finished `.app` carries a consistent
+signature (`codesign --verify` passes) instead of the linker's signature
+alone, which Gatekeeper reports as "damaged". Ad-hoc is not notarization —
+this project holds no Apple Developer ID certificate, so a downloaded app
+still needs the first-launch **Open Anyway** step documented in
+[Installation](installation.md) (desktop app section). When
+`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, and `APPLE_SIGNING_IDENTITY`
+are configured in CI secrets, the workflow imports the certificate into a
+temporary keychain before `scripts/build_sidecars.sh` signs the frozen sidecars
+(and exports the signing variables for the Tauri bundle step, where
+`APPLE_SIGNING_IDENTITY` overwrites the `"-"` config default), upgrading CI
+builds to real Developer ID signing with no config edit; adding the notarization
+credentials (`APPLE_ID`, `APPLE_PASSWORD`, and `APPLE_TEAM_ID`) enables
+notarization as well.
 
 | Secret | Purpose |
 |---|---|
 | `TAURI_SIGNING_PRIVATE_KEY` | Signs updater artifacts (`.sig`) and the `latest.json` manifest. A release fails loudly without it. Generate with `npm --prefix apps/studio run tauri signer generate`. |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Password for the private key (optional when the key has none). |
-| `APPLE_CERTIFICATE` / `APPLE_CERTIFICATE_PASSWORD` | macOS Developer ID certificate (base64 `.p12`) and its password. |
-| `APPLE_SIGNING_IDENTITY` | macOS signing identity. |
+| `APPLE_CERTIFICATE` / `APPLE_CERTIFICATE_PASSWORD` | macOS Developer ID certificate (base64 `.p12`) and its password; imported into a temporary keychain before sidecar signing and again during the Tauri bundle step. |
+| `APPLE_SIGNING_IDENTITY` | macOS signing identity (e.g. `Developer ID Application: Name (TEAMID)`). Set it together with `APPLE_CERTIFICATE`: the env value overwrites the ad-hoc `"-"` config default, and a certificate whose identity does not contain the configured value fails the build loudly rather than falling back. |
 | `APPLE_ID` / `APPLE_PASSWORD` / `APPLE_TEAM_ID` | macOS notarization credentials. |
 | `WINDOWS_CERTIFICATE` / `WINDOWS_CERTIFICATE_PASSWORD` | Windows Authenticode PFX (base64) and its password; imported by CI and injected into the bundle config. |
 

@@ -82,6 +82,7 @@ _DERIVED_EVENT_TYPES = frozenset(
         "SEGMENT_UPDATED",
         "STRATEGY_CREATED",
         "STRATEGY_UPDATED",
+        "STRATEGY_RECORDED",
         "SIGNAL_CREATED",
         "SIGNAL_READ",
         "SIGNAL_DISMISSED",
@@ -95,6 +96,34 @@ _DERIVED_EVENT_TYPES = frozenset(
 #: ``FUNNEL_RESET`` is written by ``stats reset``, so leaving it out warns on
 #: an ordinary command and pollutes its output.
 _IGNORED_EVENT_TYPES = frozenset({FUNNEL_EVENT, FUNNEL_RESET})
+
+#: All writes that advance ``last_event_id`` without changing derivation inputs
+#: (derived artifacts/signals plus chat, conversation, brief, observation,
+#: scheduled-work, study usage, candidate solutions, and funnel writes).
+#: Kept in parity with InMemoryRepository.
+_NON_INPUT_EVENT_TYPES = (
+    _DERIVED_EVENT_TYPES
+    | _IGNORED_EVENT_TYPES
+    | frozenset(
+        {
+            "CONVERSATION_CREATED",
+            "CONVERSATION_UPDATED",
+            "CONVERSATION_DELETED",
+            "MESSAGE_CREATED",
+            "BRIEF_SAVED",
+            "OBSERVATION_CREATED",
+            "OBSERVATION_UPDATED",
+            "OBSERVATION_DELETED",
+            "SCHEDULED_WORK_CREATED",
+            "SCHEDULED_WORK_UPDATED",
+            "SCHEDULED_WORK_DELETED",
+            "STUDY_USAGE_RECORDED",
+            "CANDIDATE_CREATED",
+            "CANDIDATE_UPDATED",
+            "CANDIDATE_DELETED",
+        }
+    )
+)
 
 
 class SQLiteRepository(Repository):
@@ -581,7 +610,7 @@ class SQLiteRepository(Repository):
                     ev["id"],
                 )
         self._last_event_id = max(self._last_event_id, ev["id"])
-        if et not in _DERIVED_EVENT_TYPES:
+        if et not in _NON_INPUT_EVENT_TYPES:
             self._last_input_event_id = max(self._last_input_event_id, ev["id"])
 
     def _cascade_decisions(self) -> None:

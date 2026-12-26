@@ -1008,6 +1008,7 @@ class ODIService:
         # same write rather than letting a new number carry an old range.
         # Echoing a stale endpoint back (or only one side) does not describe
         # the new score, so it clears exactly like an omission.
+        invalidate_inputs = False
         score_changed = (importance, satisfaction) != (
             existing.importance,
             existing.satisfaction,
@@ -1040,9 +1041,12 @@ class ODIService:
                 updates["interval_n"] = None
                 # The retained paired inputs described the band that was just
                 # invalidated. Keeping them would let a later reader reproduce a
-                # band for a score that no longer exists, so they go with it.
+                # band for a score that no longer exists, so they go with it —
+                # but only once this write is accepted: a rejected update must
+                # leave the inputs behind the surviving band untouched,
+                # mirroring _retain_inputs' after-success rule.
                 if existing.opportunity_low is not None:
-                    self.repo.delete_survey_input_set(outcome_id)
+                    invalidate_inputs = True
         theme_ids = updates.get("theme_ids")
         if theme_ids is None and updates.get("job_id", existing.job_id) != existing.job_id:
             #: A move carries the memberships along, so re-check the ones it
@@ -1066,6 +1070,8 @@ class ODIService:
         res = self.repo.update_outcome(outcome_id, updates)
         if not res:
             raise OutcomeNotFoundError(outcome_id)
+        if invalidate_inputs:
+            self.repo.delete_survey_input_set(outcome_id)
         self._record_score_snapshot(res, note=note, at=at or _now_iso())
         self._emit_outcome_updates(existing, res)
         self._count_outcome_milestones(res)
@@ -3649,37 +3655,73 @@ class ODIService:
 
     # -- Stage 5: outcome-based segments -------------------------------------
 
+    def _evidenced_outcome_ids(self) -> frozenset[str]:
+        #: Fixture rows are stored but record nothing a person said (#78),
+        #: so they never promote a group to `research_evidence`.
+        return frozenset(
+            record.outcome_id
+            for record in self.repo.list_evidence()
+            if record.outcome_id is not None and record.source_kind != DEMO_EVIDENCE_SOURCE_KIND
+        )
+
+    def _segment_basis(
+        self,
+        group: Sequence[Outcome],
+        *,
+        people_inferred: bool,
+        evidenced_outcome_ids: frozenset[str] | None = None,
+    ) -> SegmentBasis:
+        if people_inferred or not group:
+            return SegmentBasis.JOB_STEP_INFERENCE
+        evidenced = (
+            self._evidenced_outcome_ids()
+            if evidenced_outcome_ids is None
+            else evidenced_outcome_ids
+        )
+        return (
+            SegmentBasis.RESEARCH_EVIDENCE
+            if all(outcome.id in evidenced for outcome in group)
+            else SegmentBasis.JOB_STEP_INFERENCE
+        )
+
     def segment_market(self, job_id: str | None = None, people: str | None = None) -> list[Segment]:
         """Cluster the outcomes into segments and persist what the clustering found.
 
         ``people`` is the group described in the customer's own words when the
         caller has them; a group derived from the outcomes is labelled inferred.
         Re-running is safe: a cluster keeps the same id, so the stored segment is
-        updated with the new evidence instead of a second copy appearing.
+        updated with the new evidence instead of a second copy appearing. Stale
+        custom segments in scope are also refreshed with their existing identity.
         """
         jobs = [job for job in self.repo.list_jobs() if job_id is None or job.id == job_id]
         if job_id is not None and not jobs:
             raise JobNotFoundError(job_id)
         outcomes = list(self.repo.outcomes.values())
+        evidenced = self._evidenced_outcome_ids()
         strategy = self.segmentation or OutcomeClusterStrategy(
             steps=list(self.repo.steps.values()),
             people=people,
-            #: Fixture rows are stored but record nothing a person said (#78),
-            #: so they never promote a group to `research_evidence`.
-            evidenced_outcome_ids=frozenset(
-                record.outcome_id
-                for record in self.repo.list_evidence()
-                if record.outcome_id is not None and record.source_kind != DEMO_EVIDENCE_SOURCE_KIND
-            ),
+            evidenced_outcome_ids=evidenced,
         )
         #: One read for the whole derivation: the revision the clusters were
         #: computed from, stamped on every segment so a later outcome rescore
         #: is what makes them stale — not the write of the segment itself.
         stamp = self.repo.last_input_event_id()
-        return [
+        clustered = [
             self.save_segment(item.model_copy(update={"computed_at_event_id": stamp}))
             for item in strategy.segment(jobs, outcomes)
         ]
+        clustered_ids = {item.id for item in clustered}
+        refreshed: list[Segment] = []
+        for existing in self.repo.list_segments(job_id=job_id):
+            if existing.id in clustered_ids or not is_stale(existing, stamp):
+                continue
+            if len(existing.outcome_ids) < MIN_OUTCOMES_PER_SEGMENT or any(
+                self.repo.get_outcome(oid) is None for oid in existing.outcome_ids
+            ):
+                continue
+            refreshed.append(self.refresh_segment(existing.id))
+        return clustered + refreshed
 
     def list_segments(
         self,
@@ -3964,6 +4006,14 @@ class ODIService:
         ``job_id`` narrows the scope to that job's segments. Raises
         :class:`NoStrategyEvidenceError` when no path has evidence: a bet built
         on nothing is the fabrication this stage exists to avoid.
+
+        Only fresh segments are evidence. A segment derived before the latest
+        outcome changes is stale (`freshness.is_stale`): its verdict describes
+        scores the store no longer holds, so feeding it to the builder and
+        stamping the result at the current revision would launder outdated
+        evidence into a current-looking bet. Stale segments are excluded; an
+        explicitly requested stale segment refuses by name instead. Re-running
+        ``segment_market`` refreshes the verdict and the stamp.
         """
         if job_id is not None and self.repo.get_job(job_id) is None:
             raise JobNotFoundError(job_id)
@@ -3973,18 +4023,34 @@ class ODIService:
         #: The revision the recommendation was computed from, read once and
         #: stamped so a later score change is what makes it stale.
         stamp = self.repo.last_input_event_id()
-        strategy = build_strategy(segments, jobs, outcomes)
+        stale = [item for item in segments if is_stale(item, stamp)]
+        fresh = [item for item in segments if not is_stale(item, stamp)]
+        if segment_ids is not None and stale:
+            names = ", ".join(item.id for item in stale)
+            raise NoStrategyEvidenceError(
+                f"Segment(s) {names} are stale: they were derived before the latest "
+                "outcome changes, so their verdicts no longer describe the store. "
+                "Re-run segment_market to refresh them before proposing a strategy."
+            )
+        strategy = build_strategy(fresh, jobs, outcomes)
         if strategy is None:
-            underserved = sum(1 for item in segments if item.verdict is SegmentVerdict.UNDERSERVED)
-            overserved = sum(1 for item in segments if item.verdict is SegmentVerdict.OVERSERVED)
+            underserved = sum(1 for item in fresh if item.verdict is SegmentVerdict.UNDERSERVED)
+            overserved = sum(1 for item in fresh if item.verdict is SegmentVerdict.OVERSERVED)
             known = {job.id for job in jobs}
             orphans = [item for item in outcomes if item.job_id not in known]
-            leftover = len(unclustered_outcomes(segments, outcomes))
+            leftover = len(unclustered_outcomes(fresh, outcomes))
+            stale_note = (
+                f" {len(stale)} segment(s) in scope are stale and were not used; "
+                "re-run segment_market to refresh their verdicts."
+                if stale
+                else ""
+            )
             raise NoStrategyEvidenceError(
                 f"No path is supported yet: {len(segments)} segment(s) in scope, "
                 f"{underserved} underserved, {overserved} overserved, "
                 f"{len(orphans)} outcome(s) outside a stored job, {leftover} unclustered. "
                 "Score outcomes against a job map before asking for a strategy."
+                f"{stale_note}"
             )
         return self.save_strategy(strategy.model_copy(update={"computed_at_event_id": stamp}))
 
@@ -4048,6 +4114,8 @@ class ODIService:
         members = [str(member) for member in match.members]
         for existing in self.repo.list_segments(job_id):
             if existing.name == label and list(existing.outcome_ids) == members:
+                if is_stale(existing, self.repo.last_input_event_id()):
+                    return self.refresh_segment(existing.id)
                 return self._label_freshness(existing)
         return self.add_segment(
             job_id=job_id,
@@ -4104,24 +4172,49 @@ class ODIService:
         and nothing else is: the PR's ``origin`` becomes main's
         ``people_inferred`` when the group was proposed rather than typed.
         """
+        stamp = self.repo.last_input_event_id()
         cited = list(outcome_ids or [])
         group = [o for o in (self.repo.get_outcome(oid) for oid in cited) if o is not None]
         fields = Segment.model_fields
         label = job_statement or criterion or name
+        people_inferred = str(origin) != "manual"
         kwargs: dict[str, Any] = {"job_id": job_id, "name": name, "outcome_ids": cited}
         if "people" in fields:
             kwargs["people"] = name
-            kwargs["people_inferred"] = str(origin) != "manual"
+            kwargs["people_inferred"] = people_inferred
         if "job_statement" in fields:
             kwargs["job_statement"] = label
         if "verdict" in fields:
             kwargs["verdict"] = segment_verdict(group) if group else None
+        if "basis" in fields:
+            kwargs["basis"] = self._segment_basis(group, people_inferred=people_inferred)
         if "rationale" in fields:
             kwargs["rationale"] = label
         if "confidence" in fields:
             size = min(len(cited) / _FULL_EVIDENCE_COUNT, 1.0)
             kwargs["confidence"] = round(0.5 + 0.5 * size, 2)
+        if "computed_at_event_id" in fields:
+            kwargs["computed_at_event_id"] = stamp
         return self.save_segment(Segment(**kwargs))
+
+    def refresh_segment(self, segment_id: str) -> Segment:
+        """Recompute a segment's verdict and basis from current inputs, keeping its id."""
+        segment = self.repo.get_segment(segment_id)
+        if segment is None:
+            raise SegmentNotFoundError(segment_id)
+        stamp = self.repo.last_input_event_id()
+        group = [
+            outcome
+            for oid in segment.outcome_ids
+            if (outcome := self.repo.get_outcome(oid)) is not None
+        ]
+        verdict = segment_verdict(group) if group else None
+        basis = self._segment_basis(group, people_inferred=segment.people_inferred)
+        return self.save_segment(
+            segment.model_copy(
+                update={"verdict": verdict, "basis": basis, "computed_at_event_id": stamp}
+            )
+        )
 
     def choose_strategy(
         self,

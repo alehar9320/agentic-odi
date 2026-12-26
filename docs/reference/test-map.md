@@ -436,7 +436,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/ui/protocol.test.ts` | A recommendation without its alternatives is a conclusion. The catalog |
 | `apps/studio/src/updater/UpdateSettings.test.tsx` | The updater's detail (the running version, the last check, the release |
 | `apps/studio/src/updater/machine.test.ts` | — |
-| `apps/studio/src/updater/service.test.ts` | — |
+| `apps/studio/src/updater/service.test.ts` | Tests for the desktop updater service: checks, downloads, installs, and retries. */ |
 | `apps/studio/src/updater/transport.test.ts` | — |
 | `apps/studio/src/vendor/boundary.test.ts` | `src/vendor` is copied presentation. It takes props and renders; it does not |
 | `apps/studio/src/vendor/components/assistant/code-header.test.tsx` | Tests for the vendored CodeHeader component: language label, clipboard copy, copied state, and empty-code guard. |
@@ -604,6 +604,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_factory_queue.py` | Tests for the decoupled factory Next 3 Actions queue generator. |
 | `tests/scripts/test_factory_ui.py` | Tests for the static factory Next 3 Actions HTML queue UI. |
 | `tests/scripts/test_fetch_yc_rfs.py` | — |
+| `tests/scripts/test_filename_case_collisions.py` | No two tracked paths may differ only by letter case. |
 | `tests/scripts/test_gen_corpus.py` | The committed corpus generator produces the documented study, deterministically. |
 | `tests/scripts/test_gen_job_stages.py` | The Studio's eight job stages are generated from the core constant (issue #79). |
 | `tests/scripts/test_hosted_first_run_workflow.py` | The hosted probe has a schedule, a commit to compare against, and no vote. |
@@ -642,6 +643,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_workflow_triggers.py` | The release workflows must be triggered by the release itself. |
 | `tests/test_adr_index.py` | The ADR index is the only map of ``docs/architecture/adr/``, and it is written by hand. |
 | `tests/test_architecture.py` | The package diagram is a contract, not an illustration. |
+| `tests/test_desktop_docs_sync.py` | The desktop guide quotes the window size and bundle formats the shell builds. |
 | `tests/test_dev_entrypoint.py` | One canonical way to run the stack locally, everywhere it is documented. |
 | `tests/test_docs_code_overview.py` | The README's Code Overview table must match the actual workspace. |
 | `tests/test_docs_method.py` | The eight-stage guide must survive being followed, not just being read. |

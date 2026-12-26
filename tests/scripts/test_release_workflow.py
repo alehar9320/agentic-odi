@@ -10,6 +10,7 @@ make asset attachment independent of who created the tag.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -27,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 TAURI = ROOT / ".github" / "workflows" / "tauri-release.yml"
 BUILD_BINARY = ROOT / "scripts" / "build_binary.sh"
+TAURI_CONF = ROOT / "apps" / "studio" / "src-tauri" / "tauri.conf.json"
 
 RELEASE_PLEASE_WORKFLOW = '"release-please"'
 RESOLVED_TAG = "${{ needs.resolve.outputs.tag }}"
@@ -489,6 +491,39 @@ def test_build_binary_zips_windows_archive_with_python_stdlib(tmp_path: Path) ->
         assert "odi.exe" in zf.namelist()
 
 
+def test_tauri_preflight_requires_the_updater_signing_key() -> None:
+    """A release must fail loudly without the key, not downgrade to unsigned."""
+    text = TAURI.read_text(encoding="utf-8")
+    preflight = text.split("\n  preflight:\n", 1)[1].split("\n  updater-proof:\n", 1)[0]
+    assert "Require updater signing key" in preflight
+    assert "TAURI_SIGNING_PRIVATE_KEY is required" in preflight
+    assert "exit 1" in preflight
+    assert "signed_updater" not in text
+    assert "Drop updater artifacts when no signing key is configured" not in text
+
+
+def test_tauri_macos_bundle_is_sealed_with_an_adhoc_identity_by_default() -> None:
+    """Without a Developer ID secret the bundle is adhoc-sealed, never linker-only.
+
+    A linker-signed-only bundle fails `codesign --verify` and Gatekeeper
+    calls it "damaged". The env var APPLE_SIGNING_IDENTITY overwrites this
+    config value in Tauri, so a future Developer ID build needs no edit.
+    """
+    conf = json.loads(TAURI_CONF.read_text(encoding="utf-8"))
+    assert conf["bundle"]["macOS"]["signingIdentity"] == "-"
+    # ...and the workflow still feeds the env override when a cert is present.
+    assert "APPLE_SIGNING_IDENTITY" in TAURI.read_text(encoding="utf-8")
+
+
+def test_tauri_csp_allows_the_users_own_loopback_model_on_any_port() -> None:
+    """Desktop users point the model at Ollama/LM Studio on arbitrary ports."""
+    conf = json.loads(TAURI_CONF.read_text(encoding="utf-8"))
+    csp = conf["app"]["security"]["csp"]
+    connect_src = next(d for d in csp.split(";") if d.strip().startswith("connect-src"))
+    assert "http://localhost:*" in connect_src
+    assert "http://127.0.0.1:*" in connect_src
+
+
 # GitHub retires GitHub-hosted runner images, and a workflow that names a retired
 # one is not failed — the job is cancelled about a second after it starts. A
 # cancelled matrix leg leaves its archive off the release, and because
@@ -554,3 +589,36 @@ def test_the_cli_matrix_builds_macos_arm64_on_a_supported_runner() -> None:
     arm64 = [leg for leg in legs if leg.get("target") == "macos_arm64"]
     assert arm64, "release.yml must build a macos_arm64 CLI archive"
     assert arm64[0]["runner"] in SUPPORTED_RUNNERS - RETIRED_RUNNERS
+
+
+def test_tauri_build_legs_do_not_upload_partial_updater_json() -> None:
+    """Only the final manifest job may publish latest.json (never per-leg tauri-action)."""
+    text = TAURI.read_text(encoding="utf-8")
+    build_job = text.split("\n  build:\n", 1)[1].split("\n  manifest:\n", 1)[0]
+    assert "uploadUpdaterJson: false" in build_job
+
+
+def test_tauri_macos_keychain_is_imported_before_sidecar_signing_and_cleaned_up() -> None:
+    """Setting APPLE_SIGNING_IDENTITY requires APPLE_CERTIFICATE in a keychain before build_sidecars.sh."""
+    text = TAURI.read_text(encoding="utf-8")
+    sidecar_proof = text.split("\n  sidecar-proof:\n", 1)[1].split("\n  build:\n", 1)[0]
+    build_job = text.split("\n  build:\n", 1)[1].split("\n  manifest:\n", 1)[0]
+
+    for job_name, job_body in (("sidecar-proof", sidecar_proof), ("build", build_job)):
+        before_sidecars, after_sidecars = job_body.split("bash scripts/build_sidecars.sh", 1)
+        assert "security create-keychain" in before_sidecars, (
+            f"{job_name} must import APPLE_CERTIFICATE into a temporary keychain before build_sidecars.sh"
+        )
+        assert "security import" in before_sidecars
+        assert "security set-key-partition-list" in before_sidecars
+        assert "security list-keychains" in before_sidecars
+        assert "security delete-keychain" in after_sidecars, (
+            f"{job_name} must clean up the temporary keychain"
+        )
+        assert "if: always()" in after_sidecars
+
+    # Build must clean up our sidecar keychain before tauri-action imports its own copy.
+    between_sidecars_and_tauri = build_job.split("bash scripts/build_sidecars.sh", 1)[1].split(
+        "uses: tauri-apps/tauri-action@v1", 1
+    )[0]
+    assert "security delete-keychain" in between_sidecars_and_tauri
