@@ -55,9 +55,9 @@ Execute strictly one PR at a time:
    - Hard prohibitions: **never delete/skip tests, never suppress linters/types, never edit `VISION.md`/`CONSTITUTION.md`, never run `git commit`/`git push`/`gh pr merge`.**
 4. **Lead QA & local verification (inside the PR worktree):**
    - `cd ../pr-worktrees/pr-<n>` so `git diff`, documentation generation, `verify.py`, and `pr_guards.py` operate on the PR branch.
-   - Inspect `git diff origin/main...HEAD` against the linked spec and `CONSTITUTION.md` (honesty, no fabricated scores/data).
-   - **Commit accepted worker fixes first** (stage + commit on `<branch>`; skip on rebase-only runs): `verify.py --changed` and `pr_guards.py diff-shape` inspect committed history, so QA run on uncommitted worker changes verifies the wrong tree.
+   - **Commit accepted worker fixes first** (stage + commit on `<branch>`; skip on rebase-only runs): `git diff origin/main...HEAD`, `verify.py --changed`, and `pr_guards.py diff-shape` inspect committed history, so QA run on uncommitted worker changes verifies the wrong tree.
    - Run `uv run python scripts/docs_index.py --write` if any test or doc-indexed file changed, and commit any generated-file updates it makes.
+   - Inspect `git diff origin/main...HEAD` against the linked spec and `CONSTITUTION.md` (honesty, no fabricated scores/data) so the reviewed diff matches the exact committed tree being pushed.
    - Run `uv run python scripts/verify.py --changed` (or `--default` for merge-review bar) and `uv run python scripts/pr_guards.py diff-shape --base-ref origin/main --branch <branch>` — now against the committed fixes.
 5. **Push & watch CI reliably:**
    - Return to the primary checkout (`cd -`), then push with explicit SHA lease:
