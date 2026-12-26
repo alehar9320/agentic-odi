@@ -79,7 +79,7 @@ Follow this sequence when guiding a user through the ODI process:
 - **Tools to use**:
   - `review_decision(decision_id, today)` — compares each chosen outcome's score at decision time with the latest, and reports `improved`, `degraded`, `no change`, `no evidence`, or `orphaned`. A missing measurement is `no evidence`, never `no change`.
   - `get_outcome_history(outcome_id)` / `get_outcome_delta(outcome_id, since?)` — the score snapshots behind the review.
-  - `record_bet(decision_id, outcome_id, hypothesis, target, measure_by)` — turn a decision into a bet with its baseline captured now, then `advance_bet` it through planned → running → measured.
+  - `record_bet(decision_id, outcome_id, hypothesis, target, measure_by)` — turn a decision into a bet with its baseline captured now, then `add_disproof` a falsifier before `advance_bet` moves it through planned → running → measured. `evaluate_disproof(bet_id)` and `measure_bet(bet_id)` report each condition as `disproved`, `holding` or `no_data`; `no_data` is never `holding`.
 
 ### General Rule
 Never skip stages. Always confirm the user has a Job defined (Stage 1) before capturing Outcomes (Stage 2), always capture Outcomes (Stage 2) before building the Job Map (Stage 3), and always score outcomes (Stage 2) before computing opportunity (Stage 4). If a tool rejects a write, read the message, fix the statement or the numbers, and try once. Do not retry the same call unchanged."""

@@ -138,6 +138,20 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["business_value", "customer_value", "job_id"],
                 "type": "object",
             },
+            "add_disproof": {
+                "additionalProperties": False,
+                "properties": {
+                    "bet_id": {"type": "string"},
+                    "by_date": {"type": "string"},
+                    "index": {"anyOf": [{"type": "integer"}, {"type": "null"}], "default": None},
+                    "metric": {"type": "string"},
+                    "operator": {"type": "string"},
+                    "rationale": {"type": "string"},
+                    "threshold": {"type": "number"},
+                },
+                "required": ["bet_id", "by_date", "metric", "operator", "rationale", "threshold"],
+                "type": "object",
+            },
             "add_evidence": {
                 "additionalProperties": False,
                 "properties": {
@@ -567,6 +581,12 @@ async def test_live_registry_snapshot() -> None:
                 "additionalProperties": False,
                 "properties": {"signal_id": {"type": "string"}},
                 "required": ["signal_id"],
+                "type": "object",
+            },
+            "evaluate_disproof": {
+                "additionalProperties": False,
+                "properties": {"bet_id": {"type": "string"}},
+                "required": ["bet_id"],
                 "type": "object",
             },
             "evaluate_outcome": {
@@ -1330,6 +1350,12 @@ async def test_live_registry_snapshot() -> None:
                 "required": ["signal_id"],
                 "type": "object",
             },
+            "measure_bet": {
+                "additionalProperties": False,
+                "properties": {"bet_id": {"type": "string"}},
+                "required": ["bet_id"],
+                "type": "object",
+            },
             "merge_candidate": {
                 "additionalProperties": False,
                 "properties": {
@@ -1501,6 +1527,12 @@ async def test_live_registry_snapshot() -> None:
                 "additionalProperties": False,
                 "properties": {"proposal_id": {"type": "string"}},
                 "required": ["proposal_id"],
+                "type": "object",
+            },
+            "remove_disproof": {
+                "additionalProperties": False,
+                "properties": {"bet_id": {"type": "string"}, "index": {"type": "integer"}},
+                "required": ["bet_id", "index"],
                 "type": "object",
             },
             "rename_theme": {
@@ -1985,6 +2017,22 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "Add a Customer Outcome pairing customer and business value.",
             },
+            "add_disproof": {
+                "arguments": [
+                    "bet_id",
+                    "by_date",
+                    "index",
+                    "metric",
+                    "operator",
+                    "rationale",
+                    "threshold",
+                ],
+                "effect": "write",
+                "required": ["bet_id", "by_date", "metric", "operator", "rationale", "threshold"],
+                "returns": "The Bet with its committed disproof conditions.",
+                "stage": "6",
+                "summary": "Commit a typed disproof condition before a bet runs.",
+            },
             "add_evidence": {
                 "arguments": [
                     "confidence",
@@ -2115,7 +2163,7 @@ def test_declared_tool_surface_snapshot() -> None:
                 "required": ["bet_id", "status"],
                 "returns": "The updated Bet.",
                 "stage": "6",
-                "summary": "Move a bet to a new status. planned -> running -> measured, or planned -> abandoned. An illegal transition is refused and names the legal ones.",
+                "summary": "Move a bet to a new status. planned -> running -> measured, or planned -> abandoned. A bet cannot move to running without at least one committed disproof condition; an illegal transition is refused and names the legal ones.",
             },
             "approve_proposal": {
                 "arguments": ["importance", "proposal_id", "satisfaction", "statement"],
@@ -2267,6 +2315,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The updated Signal.",
                 "stage": None,
                 "summary": "Dismiss a signal; it stays recorded but leaves the feed.",
+            },
+            "evaluate_disproof": {
+                "arguments": ["bet_id"],
+                "effect": "read",
+                "required": ["bet_id"],
+                "returns": "One verdict per condition; no_data stays distinct from holding.",
+                "stage": "6",
+                "summary": "Judge each committed disproof condition: disproved, holding or no_data.",
             },
             "evaluate_outcome": {
                 "arguments": ["job_id", "statement"],
@@ -2876,6 +2932,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "stage": None,
                 "summary": "Mark a signal as read so it stops counting toward the unread badge.",
             },
+            "measure_bet": {
+                "arguments": ["bet_id"],
+                "effect": "read",
+                "required": ["bet_id"],
+                "returns": "The measurement result and the per-condition disproof verdicts.",
+                "stage": "6",
+                "summary": "Measure a recorded bet against its stored baseline and target, and include one verdict per committed disproof condition.",
+            },
             "merge_candidate": {
                 "arguments": ["candidate_id", "merged_into"],
                 "effect": "write",
@@ -2996,6 +3060,14 @@ def test_declared_tool_surface_snapshot() -> None:
                 "returns": "The rejected OutcomeProposal.",
                 "stage": "2",
                 "summary": "Reject a proposal; nothing is written to the ODI store.",
+            },
+            "remove_disproof": {
+                "arguments": ["bet_id", "index"],
+                "effect": "write",
+                "required": ["bet_id", "index"],
+                "returns": "The Bet with its remaining disproof conditions.",
+                "stage": "6",
+                "summary": "Remove a disproof condition from a bet that is not yet measured.",
             },
             "rename_theme": {
                 "arguments": [
@@ -3320,14 +3392,65 @@ own, never derived from the opportunity score.\
                         "enum": ["abandoned", "measured", "planned", "running"],
                         "title": "BetStatus",
                         "type": "string",
-                    }
+                    },
+                    "DisproofCondition": {
+                        "description": """\
+A falsification condition committed before a bet runs.
+
+A condition names the metric, the comparison and the value that would
+prove the bet wrong, plus the day by which it must be judged. Storing it as
+typed fields (not prose) is what lets ``evaluate_disproof`` return a verdict
+instead of an opinion.\
+""",
+                        "properties": {
+                            "by_date": {
+                                "description": "The day by which this must be judged",
+                                "format": "date",
+                                "title": "By Date",
+                                "type": "string",
+                            },
+                            "metric": {
+                                "description": "opportunity, importance or satisfaction",
+                                "title": "Metric",
+                                "type": "string",
+                            },
+                            "operator": {
+                                "$ref": "#/$defs/DisproofOperator",
+                                "description": "How the metric is compared",
+                            },
+                            "rationale": {
+                                "description": "Why this would disprove the bet",
+                                "minLength": 1,
+                                "title": "Rationale",
+                                "type": "string",
+                            },
+                            "threshold": {
+                                "description": "The value the metric is compared against",
+                                "title": "Threshold",
+                                "type": "number",
+                            },
+                        },
+                        "required": ["by_date", "metric", "operator", "rationale", "threshold"],
+                        "title": "DisproofCondition",
+                        "type": "object",
+                    },
+                    "DisproofOperator": {
+                        "description": "How an observed value is compared against a condition's threshold.",
+                        "enum": ["above", "at_or_above", "at_or_below", "below"],
+                        "title": "DisproofOperator",
+                        "type": "string",
+                    },
                 },
                 "description": """\
 A recorded expectation: a hypothesis with a baseline that cannot drift.
 
 ``baseline`` is captured at creation and stored, never recomputed, because
 the whole point of a bet is that its starting point does not move with the
-score. ``measure_by`` is a date, not a datetime: a bet is looked at on a day.\
+score. ``measure_by`` is a date, not a datetime: a bet is looked at on a day.
+
+``disproof`` holds the conditions committed before the bet runs. A bet may
+be created ``planned`` with none, but it cannot move to ``running`` without
+at least one — a bet that can run without a falsifier is a wish.\
 """,
                 "properties": {
                     "baseline": {
@@ -3339,6 +3462,12 @@ score. ``measure_by`` is a date, not a datetime: a bet is looked at on a day.\
                         "description": "The Decision this bet follows from",
                         "title": "Decision Id",
                         "type": "string",
+                    },
+                    "disproof": {
+                        "description": "Conditions committed before the bet runs; required to start it",
+                        "items": {"$ref": "#/$defs/DisproofCondition"},
+                        "title": "Disproof",
+                        "type": "array",
                     },
                     "hypothesis": {
                         "description": "What we expect to happen",
@@ -4112,6 +4241,55 @@ why, and is the parent of the :class:`BetRecord` that tests it.\
                 },
                 "required": ["choice", "decided_at", "rationale", "subject_id"],
                 "title": "DecisionRecord",
+                "type": "object",
+            },
+            "DisproofCondition": {
+                "$defs": {
+                    "DisproofOperator": {
+                        "description": "How an observed value is compared against a condition's threshold.",
+                        "enum": ["above", "at_or_above", "at_or_below", "below"],
+                        "title": "DisproofOperator",
+                        "type": "string",
+                    }
+                },
+                "description": """\
+A falsification condition committed before a bet runs.
+
+A condition names the metric, the comparison and the value that would
+prove the bet wrong, plus the day by which it must be judged. Storing it as
+typed fields (not prose) is what lets ``evaluate_disproof`` return a verdict
+instead of an opinion.\
+""",
+                "properties": {
+                    "by_date": {
+                        "description": "The day by which this must be judged",
+                        "format": "date",
+                        "title": "By Date",
+                        "type": "string",
+                    },
+                    "metric": {
+                        "description": "opportunity, importance or satisfaction",
+                        "title": "Metric",
+                        "type": "string",
+                    },
+                    "operator": {
+                        "$ref": "#/$defs/DisproofOperator",
+                        "description": "How the metric is compared",
+                    },
+                    "rationale": {
+                        "description": "Why this would disprove the bet",
+                        "minLength": 1,
+                        "title": "Rationale",
+                        "type": "string",
+                    },
+                    "threshold": {
+                        "description": "The value the metric is compared against",
+                        "title": "Threshold",
+                        "type": "number",
+                    },
+                },
+                "required": ["by_date", "metric", "operator", "rationale", "threshold"],
+                "title": "DisproofCondition",
                 "type": "object",
             },
             "Evidence": {

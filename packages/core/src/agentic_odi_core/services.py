@@ -46,6 +46,7 @@ from agentic_odi_core.evaluation import (
 )
 from agentic_odi_core.freshness import is_stale
 from agentic_odi_core.funnel import FIRST_OUTCOME, FIRST_SCORE, count_milestone
+from agentic_odi_core.history import parse_at
 from agentic_odi_core.job_statements import massage_job_statement
 from agentic_odi_core.mapping import (
     HeuristicProposalStrategy,
@@ -83,6 +84,8 @@ from agentic_odi_core.models import (
     CustomerValue,
     Decision,
     DecisionConfidence,
+    DisproofCondition,
+    DisproofOperator,
     Evidence,
     EvidenceItemType,
     Interview,
@@ -621,6 +624,78 @@ def _require_iso_date(value: str, field: str) -> None:
         date.fromisoformat(value.strip())
     except ValueError as exc:
         raise ValidationError(f"{field} must be an ISO-8601 date, got {value!r}.") from exc
+
+
+def _metric_value(condition: DisproofCondition, snapshot: ScoreSnapshot) -> float | None:
+    """The observed value of a condition's metric on one snapshot."""
+    if condition.metric == "importance":
+        return snapshot.importance
+    if condition.metric == "satisfaction":
+        return snapshot.satisfaction
+    return snapshot.opportunity_score
+
+
+def _condition_holds(condition: DisproofCondition, observed: float) -> bool:
+    """Whether the observation crosses the condition's threshold, equality included."""
+    if condition.operator is DisproofOperator.BELOW:
+        return observed < condition.threshold
+    if condition.operator is DisproofOperator.AT_OR_BELOW:
+        return observed <= condition.threshold
+    if condition.operator is DisproofOperator.ABOVE:
+        return observed > condition.threshold
+    return observed >= condition.threshold
+
+
+def _evaluate_condition(
+    condition: DisproofCondition,
+    index: int,
+    snapshot: ScoreSnapshot | None,
+    when: datetime,
+) -> dict[str, Any]:
+    """One condition's verdict, with the observed value and source when available."""
+    base: dict[str, Any] = {
+        "index": index,
+        "condition": condition.model_dump(mode="json"),
+    }
+    if snapshot is None:
+        base.update(
+            {
+                "verdict": "no_data",
+                "observed": None,
+                "reason": (
+                    "no accepted score in the measurement window for this bet "
+                    f"(looked {when.date().isoformat()})"
+                ),
+            }
+        )
+        return base
+    observed = _metric_value(condition, snapshot)
+    if observed is None:
+        base.update(
+            {
+                "verdict": "no_data",
+                "observed": None,
+                "snapshot_id": snapshot.id,
+                "snapshot_at": snapshot.at,
+                "reason": f"the {condition.metric} metric was not measured in this snapshot",
+            }
+        )
+        return base
+    base.update(
+        {
+            "observed": observed,
+            "snapshot_id": snapshot.id,
+            "snapshot_at": snapshot.at,
+            "verdict": "disproved" if _condition_holds(condition, observed) else "holding",
+        }
+    )
+    if base["verdict"] == "holding":
+        base["reason"] = (
+            f"the observed {condition.metric} {observed:g} did not cross the "
+            f"{condition.operator.value} {condition.threshold:g} condition by "
+            f"{condition.by_date.isoformat()}"
+        )
+    return base
 
 
 _TITLE_LENGTH = 80
@@ -3134,8 +3209,10 @@ class ODIService:
     def advance_bet(self, bet_id: str, status: BetStatus | str, *, at: str | None = None) -> Bet:
         """Move a bet to a new status, refusing an illegal transition.
 
-        The refusal names the legal successors, and no event is appended when the
-        transition is refused.
+        A bet cannot move to ``running`` without at least one committed disproof
+        condition: a bet that can run without a falsifier is a wish. The refusal
+        names the missing field and writes no event. Any other illegal transition
+        names the legal successors instead.
         """
         bet = self.repo.get_bet(bet_id)
         if bet is None:
@@ -3152,10 +3229,193 @@ class ODIService:
                 f"A bet cannot move from {bet.status.value} to {resolved.value}. "
                 f"Legal next: {', '.join(legal)}."
             )
+        if resolved is BetStatus.RUNNING and not bet.disproof:
+            raise ValidationError(
+                "a bet cannot start running without a disproof condition; "
+                "add one with `bets disprove --bet-id <id> --metric ... --op ... "
+                "--threshold ... --by ... --rationale ...` "
+                "(the missing field is `disproof`)"
+            )
         updates: dict[str, Any] = {"status": resolved.value}
         if resolved is BetStatus.MEASURED:
             updates["measured_at"] = at or _now_iso()
         return self.repo.update_bet(bet_id, updates) or bet
+
+    def add_disproof(
+        self,
+        bet_id: str,
+        condition: DisproofCondition | dict[str, Any],
+        *,
+        index: int | None = None,
+    ) -> Bet:
+        """Append a disproof condition, or replace the one at ``index``.
+
+        Conditions are locked once the bet is ``measured``: adding, editing or
+        removing one after the fact would let the goalposts move. Editing while
+        ``planned`` or ``running`` is allowed, so a condition can be sharpened
+        before it is judged.
+        """
+        bet = self.get_bet(bet_id)
+        if bet is None:
+            raise BetNotFoundError(bet_id)
+        conditions = self._writable_disproof(bet)
+        if not isinstance(condition, DisproofCondition):
+            try:
+                condition = DisproofCondition.model_validate(condition)
+            except PydanticValidationError as exc:
+                raise ValidationError(_pydantic_message(exc)) from exc
+        if index is None:
+            conditions.append(condition)
+        else:
+            if index < 0 or index >= len(conditions):
+                raise ValidationError(f"no disproof condition at index {index}")
+            conditions[index] = condition
+        return self._store_disproof(bet, conditions)
+
+    def remove_disproof(self, bet_id: str, index: int) -> Bet:
+        """Remove the disproof condition at ``index``; refused once measured."""
+        bet = self.get_bet(bet_id)
+        if bet is None:
+            raise BetNotFoundError(bet_id)
+        conditions = self._writable_disproof(bet)
+        if index < 0 or index >= len(conditions):
+            raise ValidationError(f"no disproof condition at index {index}")
+        del conditions[index]
+        return self._store_disproof(bet, conditions)
+
+    def _writable_disproof(self, bet: Bet) -> list[DisproofCondition]:
+        """A mutable copy of the conditions, refused once the bet is measured."""
+        if bet.status is BetStatus.MEASURED:
+            raise ConflictError(
+                "a measured bet's disproof conditions are locked; "
+                "they cannot be added, edited or removed"
+            )
+        return list(bet.disproof)
+
+    def _store_disproof(self, bet: Bet, conditions: list[DisproofCondition]) -> Bet:
+        return (
+            self.repo.update_bet(
+                bet.id, {"disproof": [c.model_dump(mode="json") for c in conditions]}
+            )
+            or bet
+        )
+
+    def evaluate_disproof(
+        self, bet_id: str, *, looked_at: datetime | None = None
+    ) -> dict[str, Any]:
+        """Judge each committed disproof condition against the bet's own evidence.
+
+        Each condition is evaluated independently against the latest accepted
+        snapshot in the bet's measurement window (the same window ``measure_bet``
+        reads, so the two surfaces agree). A condition whose comparison holds is
+        ``disproved``; one that does not is ``holding``; one with no eligible
+        observation is ``no_data`` — never ``holding``, because conflating the
+        two is how a dead bet looks alive.
+
+        This is a read: it writes no snapshot, condition or status, and the same
+        fixed store and time give the same report.
+        """
+        bet = self.get_bet(bet_id)
+        if bet is None:
+            raise BetNotFoundError(bet_id)
+        when = looked_at or datetime.now(timezone.utc)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        snapshot = self._disproof_observation(bet, when)
+        lines: list[dict[str, Any]] = [
+            _evaluate_condition(condition, index, snapshot, when)
+            for index, condition in enumerate(bet.disproof)
+        ]
+        summary = {
+            "disproved": sum(1 for line in lines if line["verdict"] == "disproved"),
+            "holding": sum(1 for line in lines if line["verdict"] == "holding"),
+            "no_data": sum(1 for line in lines if line["verdict"] == "no_data"),
+        }
+        return {
+            "bet_id": bet.id,
+            "status": bet.status.value,
+            "looked_at": when.isoformat(),
+            "measure_by": bet.measure_by,
+            "conditions": lines,
+            "summary": summary,
+        }
+
+    def disproof_report(self, bet_id: str, *, looked_at: datetime | None = None) -> dict[str, Any]:
+        """The review rendering of :meth:`evaluate_disproof`, one line per condition."""
+        return self.evaluate_disproof(bet_id, looked_at=looked_at)
+
+    def _disproof_observation(self, bet: Bet, when: datetime) -> ScoreSnapshot | None:
+        """The latest accepted snapshot in the bet's measurement window, if any."""
+        measure_by = date.fromisoformat(bet.measure_by.strip())
+        eligible = [
+            snapshot
+            for snapshot in self.repo.list_score_snapshots(bet.outcome_id)
+            if parse_at(snapshot.at).date() >= measure_by and parse_at(snapshot.at) <= when
+        ]
+        eligible.sort(key=lambda snapshot: parse_at(snapshot.at))
+        return eligible[-1] if eligible else None
+
+    def measure_bet(self, bet_id: str, *, looked_at: datetime | None = None) -> dict[str, Any]:
+        """Compare the latest eligible snapshot against the bet's target.
+
+        Reads the same measurement window and snapshot as ``evaluate_disproof``
+        and folds the per-condition disproof verdicts into the result under
+        ``disproof``. A missing observation is ``no_data``, never a fabricated
+        zero, and this is a read: it writes no snapshot, condition or status.
+        """
+        bet = self.get_bet(bet_id)
+        if bet is None:
+            raise BetNotFoundError(bet_id)
+        when = looked_at or datetime.now(timezone.utc)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        latest = self._disproof_observation(bet, when)
+        base: dict[str, Any] = {
+            "bet_id": bet.id,
+            "status": bet.status.value,
+            "looked_at": when.isoformat(),
+            "measure_by": bet.measure_by,
+            "baseline": bet.baseline,
+            "target": bet.target,
+        }
+        if latest is None:
+            base.update(
+                {
+                    "result": "no_data",
+                    "observed": None,
+                    "disproof": [
+                        _evaluate_condition(condition, index, None, when)
+                        for index, condition in enumerate(bet.disproof)
+                    ],
+                }
+            )
+            return base
+        disproof_lines = [
+            _evaluate_condition(condition, index, latest, when)
+            for index, condition in enumerate(bet.disproof)
+        ]
+        observed = latest.opportunity_score
+        if observed is None:
+            base.update(
+                {
+                    "result": "no_data",
+                    "observed": None,
+                    "snapshot_id": latest.id,
+                    "snapshot_at": latest.at,
+                    "disproof": disproof_lines,
+                }
+            )
+            return base
+        base.update(
+            {
+                "result": "met" if observed >= bet.target else "missed",
+                "observed": observed,
+                "snapshot_id": latest.id,
+                "snapshot_at": latest.at,
+                "disproof": disproof_lines,
+            }
+        )
+        return base
 
     # ---------------------------------------------------------------- segments
 

@@ -149,7 +149,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 
 <!-- BEGIN GENERATED TOOLS (scripts/integration_guide.py) -->
 
-133 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
+137 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
 
 | Tool | Effect | Stage | Required arguments | Purpose |
 | ---- | ------ | ----- | ------------------ | ------- |
@@ -223,6 +223,9 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `get_bet` | `read` | 6 | `bet_id` |  |
 | `list_bets` | `read` | 6 | — |  |
 | `advance_bet` | `write` | 6 | `bet_id`, `status` |  |
+| `add_disproof` | `write` | 6 | `bet_id`, `metric`, `operator`, `threshold`, `by_date`, `rationale` | Commit a typed disproof condition before a bet runs. |
+| `remove_disproof` | `write` | 6 | `bet_id`, `index` | Remove a disproof condition from a bet that is not yet measured. |
+| `evaluate_disproof` | `read` | 6 | `bet_id` | Judge each committed disproof condition: disproved, holding or no_data. |
 | `add_segment` | `write` | 6 | `job_id`, `name`, `criterion`, `outcome_ids` |  |
 | `get_segment` | `read` | 6 | `segment_id` |  |
 | `list_segments` | `read` | 6 | — |  |
@@ -249,6 +252,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `get_brief` | `read` | — | `subject_id` | Render the brief for a subject; every figure carries its basis. |
 | `track_bet` | `write` | — | `decision_id`, `statement`, `metric` | Track a bet under a decision, with the metric that would move. |
 | `get_measurement` | `read` | — | `bet_id` | Read what a bet measured; an unmeasured bet reports nothing yet. |
+| `measure_bet` | `read` | 6 | `bet_id` | Measure a bet against its stored baseline and target, with the disproof verdicts. |
 | `list_signals` | `read` | — | — | List recorded signals, newest first, one page at a time. |
 | `mark_signal_read` | `write` | — | `signal_id` | Mark a signal as read so it stops counting toward the unread badge. |
 | `dismiss_signal` | `write` | — | `signal_id` | Dismiss a signal; it stays recorded but leaves the feed. |

@@ -1045,7 +1045,11 @@ agentic-odi bets add --decision-id DEC-1 --outcome-id OUT-1 \
   --target 17 --measure-by 2026-04-01
 agentic-odi bets list --job-id JOB-1
 agentic-odi bets show --bet-id BET-1
+agentic-odi bets disprove --bet-id BET-1 --metric opportunity --op at_or_below \
+  --threshold 11 --by 2026-06-30 --rationale "no movement means the bet is wrong"
 agentic-odi bets advance --bet-id BET-1 --status running
+agentic-odi bets verdict --bet-id BET-1
+agentic-odi bets measure --bet-id BET-1
 agentic-odi bets advance --bet-id BET-1 --status measured --at 2026-04-02T00:00:00Z
 ```
 
@@ -1055,6 +1059,20 @@ it. The baseline is never recomputed from the live score, so the starting point
 cannot drift. The outcome must be one the decision chose. `bets advance` moves a
 bet through `planned → running → measured` (or `abandoned`); an illegal
 transition is refused by name. `--at` pins the transition timestamp.
+
+A bet cannot move to `running` without at least one **disproof condition**
+committed first: a bet that can run without a falsifier is a wish. A condition
+is typed, not prose — `metric` (`opportunity`, `importance` or `satisfaction`),
+`operator` (`below`, `above`, `at_or_below`, `at_or_above`), `threshold`, the
+`by` date it must be judged by, and a `rationale`. `bets disprove` adds one;
+pass `--index N` to replace an existing condition. Conditions may be edited or
+removed while the bet is `planned` or `running`, but are locked once it is
+`measured` — the goalposts cannot move after the result is in. `bets verdict`
+judges each condition against the latest accepted score in the bet's window:
+`disproved` when the comparison crosses, `holding` when it does not, and
+`no_data` when there is no observation yet. `no_data` is never reported as
+`holding`, because conflating the two is how a dead bet looks alive. The same
+verdicts are folded into `bets measure` under `disproof`.
 
 ## Back up and restore
 
