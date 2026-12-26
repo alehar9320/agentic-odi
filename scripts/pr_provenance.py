@@ -26,10 +26,14 @@ AGENT_BRANCH_PREFIXES: frozenset[str] = frozenset(
         "cursor",
         "devin",
         "factory",
+        "freebuff",
         "goose",
         "jules",
+        "kilo",
+        "kiro",
         "openhands",
         "otto",
+        "qoder",
         "slay",
         "sweep",
     }
@@ -38,7 +42,9 @@ AGENT_BRANCH_PREFIXES: frozenset[str] = frozenset(
 
 # Tool names that identify an agent in a login or a commit identity. Matched on
 # word boundaries, so "amp" does not fire inside "example" and "otto" does not
-# fire inside "ottomatic".
+# fire inside "ottomatic". Names that are also common human given names (like
+# "kiro") are excluded here and matched only via unambiguous bot/tool patterns
+# below, while still acting as agent branch prefixes above.
 AGENT_TOKENS: frozenset[str] = frozenset(
     {
         "agent",
@@ -50,18 +56,29 @@ AGENT_TOKENS: frozenset[str] = frozenset(
         "cursor",
         "devin",
         "factory",
+        "freebuff",
         "goose",
         "jules",
+        "kilo",
         "openhands",
         "opencode",
         "otto",
+        "qoder",
         "slay",
         "sweep",
     }
 )
 
+_AGENT_IDENTITY_PATTERNS: tuple[str, ...] = (
+    r"\[bot\]",
+    r"\bkiro[-_](?:cli|ai|bot|agent)\b",
+    r"@(?:[a-z0-9.-]+\.)?kiro\.[a-z]{2,}\b",
+    r"\bnoreply@kiro\b",
+    r"\b(?:" + "|".join(sorted(AGENT_TOKENS)) + r")\b",
+)
+
 _AGENT_PATTERN = re.compile(
-    r"\[bot\]|\b(?:" + "|".join(sorted(AGENT_TOKENS)) + r")\b",
+    "|".join(_AGENT_IDENTITY_PATTERNS),
     re.IGNORECASE,
 )
 

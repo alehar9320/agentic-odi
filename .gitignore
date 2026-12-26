@@ -35,6 +35,8 @@ MANIFEST
 *.manifest
 *.spec
 !packaging/pyinstaller/odi.spec
+!packaging/pyinstaller/studio_api.spec
+!packaging/pyinstaller/mcp_server.spec
 /odi_*.tar.gz
 /odi_*.zip
 
@@ -187,3 +189,7 @@ node_modules/
 # Generated site output is built in CI and never committed.
 _site/
 factory/factory-queue.json
+
+# Frozen sidecars staged by scripts/build_sidecars.sh (built per release, never committed)
+apps/studio/src-tauri/resources/sidecars/*
+!apps/studio/src-tauri/resources/sidecars/.gitkeep

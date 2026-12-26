@@ -35,6 +35,9 @@ export function ModelSelector() {
   const [announcement, setAnnouncement] = useState("");
 
   const triggerRef = useRef<HTMLButtonElement>(null);
+  // Set when a close should hand focus back to the trigger; the effect below
+  // acts on it once the menu has left the DOM.
+  const restoreFocus = useRef(false);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const currentSelection = catalog?.selection ?? settings.model_selection ?? "auto";
@@ -112,9 +115,24 @@ export function ModelSelector() {
     optionRefs.current[activeIndex]?.focus();
   }, [open, activeIndex, flatOptions.length]);
 
-  async function choose(selectionId: string, label: string) {
-    setOpen(false);
+  // Focus goes back to the trigger once the menu is gone. Restoring it from the
+  // key handler races the unmount of the row that holds focus: when the row is
+  // removed the browser drops focus to the body, so the restore is lost.
+  useEffect(() => {
+    if (open || !restoreFocus.current) {
+      return;
+    }
+    restoreFocus.current = false;
     triggerRef.current?.focus();
+  }, [open]);
+
+  function closeAndRestoreFocus() {
+    restoreFocus.current = true;
+    setOpen(false);
+  }
+
+  async function choose(selectionId: string, label: string) {
+    closeAndRestoreFocus();
     if (selectionId !== currentSelection) {
       saveSettings({ ...settings, model_selection: selectionId });
       setAnnouncement(`Model set to ${label}`);
@@ -130,8 +148,7 @@ export function ModelSelector() {
   function onListKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
-      setOpen(false);
-      triggerRef.current?.focus();
+      closeAndRestoreFocus();
       return;
     }
     if (flatOptions.length === 0) {

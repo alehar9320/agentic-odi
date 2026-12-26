@@ -1,17 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import type { ShareLink } from "../types";
+import {
+  downloadSnapshotHtml,
+  encodeSnapshot,
+  snapshotPayload,
+} from "../lib/shareSnapshot";
+import type { ShareLink, SharedArtifactPayload } from "../types";
 import { CheckIcon, CopyIcon } from "./icons";
 import { Dialog } from "@/components/ui/dialog";
 
 /**
  * The one place a read-only link is made.
  *
- * Choosing a duration mints a link for one artifact and shows it once. When the
- * store offers no revoke, the sheet says the link cannot be revoked from this
- * build rather than pretending otherwise — the honest thing is the whole point
- * of the page the link opens. The share-creation flow and the read-only page are
- * separate journeys; this is only the creation half.
+ * When a sidecar is reachable, choosing a duration mints a scoped token and
+ * shows it once. When no sidecar is reachable, the landscape is deflated into
+ * the URL fragment (`/shared#s=…`) — or downloaded as a self-contained HTML
+ * file when it does not fit a link — because a browser with no server has
+ * nowhere to mint a token.
  */
 
 const DURATIONS = [
@@ -27,14 +32,173 @@ interface ShareSheetProps {
   onCreate: (days: number) => Promise<ShareLink>;
   /** Revoke a link by id, when the store supports it. Omit to hide revoke. */
   onRevoke?: (id: string) => Promise<void>;
+  /** When set, build a serverless URL-fragment snapshot instead of calling the sidecar. */
+  snapshotSource?: SharedArtifactPayload | null;
 }
 
-export function ShareSheet({ isOpen, onClose, onCreate, onRevoke }: ShareSheetProps) {
+export function ShareSheet({
+  isOpen,
+  onClose,
+  onCreate,
+  onRevoke,
+  snapshotSource,
+}: ShareSheetProps) {
   // The body mounts only while open, so each open starts from fresh state
   // without an effect resetting it after the fact.
-  return isOpen ? (
+  if (!isOpen) {
+    return null;
+  }
+  return snapshotSource ? (
+    <SnapshotShareBody onClose={onClose} payload={snapshotSource} />
+  ) : (
     <ShareSheetBody onClose={onClose} onCreate={onCreate} onRevoke={onRevoke} />
-  ) : null;
+  );
+}
+
+type SnapshotEncodeState =
+  | { status: "encoding" }
+  | { status: "ready"; url: string }
+  | { status: "tooLarge"; length: number }
+  | { status: "error"; message: string };
+
+function SnapshotShareBody({
+  onClose,
+  payload,
+}: {
+  onClose: () => void;
+  payload: SharedArtifactPayload;
+}) {
+  const [includeEvidence, setIncludeEvidence] = useState(false);
+  const [state, setState] = useState<SnapshotEncodeState>({ status: "encoding" });
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    encodeSnapshot(payload, { includeEvidence })
+      .then((encoded) => {
+        if (cancelled) {
+          return;
+        }
+        if (encoded.tooLarge) {
+          setState({ status: "tooLarge", length: encoded.length });
+          return;
+        }
+        const url = `${window.location.origin}/shared#s=${encoded.fragment}`;
+        setState({ status: "ready", url });
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          navigator.clipboard
+            .writeText(url)
+            .then(() => {
+              if (!cancelled) {
+                setCopied(true);
+              }
+            })
+            .catch(() => {
+              // Clipboard permission may require an explicit button click.
+            });
+        }
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setState({
+            status: "error",
+            message: caught instanceof Error ? caught.message : "Could not prepare the snapshot.",
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [payload, includeEvidence]);
+
+  async function copy(url: string) {
+    setCopyError(null);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      setCopyError("Copying was blocked. Select the link and copy it by hand.");
+    }
+  }
+
+  const hasEvidence = (payload.evidence?.length ?? 0) > 0;
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title="Share a read-only link"
+    >
+      <p className="share-sheet__body">
+        Anyone with the link can read this copy. It won&apos;t update when you edit.
+      </p>
+
+      {hasEvidence ? (
+        <label className="share-sheet__field" htmlFor="share-include-evidence">
+          <span>Include evidence quotes</span>
+          <input
+            id="share-include-evidence"
+            type="checkbox"
+            checked={includeEvidence}
+            onChange={(event) => {
+              setState({ status: "encoding" });
+              setCopied(false);
+              setCopyError(null);
+              setIncludeEvidence(event.target.checked);
+            }}
+          />
+        </label>
+      ) : null}
+
+      {copyError ? (
+        <p className="share-sheet__error" role="alert">
+          {copyError}
+        </p>
+      ) : null}
+
+      {state.status === "encoding" ? (
+        <p className="share-sheet__note" role="status">
+          Preparing snapshot…
+        </p>
+      ) : state.status === "error" ? (
+        <p className="share-sheet__error" role="alert">
+          {state.message}
+        </p>
+      ) : state.status === "tooLarge" ? (
+        <div className="share-sheet__result">
+          <p className="share-sheet__note" role="status">
+            This landscape is too large for a link ({state.length.toLocaleString()} characters).
+            Download a self-contained file instead.
+          </p>
+          <button
+            type="button"
+            className="button share-sheet__primary"
+            onClick={() => downloadSnapshotHtml(snapshotPayload(payload, { includeEvidence }))}
+          >
+            Download as file
+          </button>
+        </div>
+      ) : (
+        <div className="share-sheet__result">
+          <label className="sr-only" htmlFor="share-url">
+            Shareable link
+          </label>
+          <input id="share-url" className="input" readOnly value={state.url} />
+          <button type="button" className="button" onClick={() => void copy(state.url)}>
+            {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />} Copy link
+          </button>
+          <p className="share-sheet__note">
+            This link cannot be revoked. Nothing in the link is sent to a server.
+          </p>
+        </div>
+      )}
+    </Dialog>
+  );
 }
 
 function ShareSheetBody({

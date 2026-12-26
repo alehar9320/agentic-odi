@@ -21,9 +21,7 @@ about the extractor, and a merge is information about duplicates.
 
 from __future__ import annotations
 
-import logging
-
-from agentic_odi_core.errors import ValidationError
+from agentic_odi_core.errors import StoreError, ValidationError
 from agentic_odi_core.models import CandidateStatus, ExtractedCandidate, Outcome
 from agentic_odi_core.repository import Repository
 from agentic_odi_core.services import (
@@ -32,8 +30,6 @@ from agentic_odi_core.services import (
     ODIService,
     OutcomeNotFoundError,
 )
-
-log = logging.getLogger(__name__)
 
 
 class CandidateAlreadyDecidedError(ValidationError):
@@ -80,6 +76,19 @@ def _record_quote_evidence(
     )
 
 
+def _flip_failure(repo: Repository, candidate_id: str) -> Exception:
+    """Name why a conditional flip did not apply, by re-reading the row."""
+    current = repo.get_extracted_candidate(candidate_id)
+    if current is None:
+        return CandidateNotFoundError(candidate_id)
+    if current.status is not CandidateStatus.PROPOSED:
+        return CandidateAlreadyDecidedError(candidate_id, current.status)
+    return StoreError(
+        f"candidate {candidate_id} could not be flipped from proposed; "
+        "the store did not apply the decision"
+    )
+
+
 def accept_candidate(
     service: ODIService,
     repo: Repository,
@@ -116,33 +125,26 @@ def accept_candidate(
         )
 
     resolved_statement = statement if statement is not None else candidate.statement
-    outcome = service.add_outcome(
-        job_id=candidate.job_id,
-        statement=resolved_statement,
-        importance=importance,
-        satisfaction=satisfaction,
-        step_id=step_id if step_id is not None else candidate.step_id,
-    )
-    try:
-        _record_quote_evidence(service, repo, candidate, quote, outcome)
-    except Exception as exc:
-        # An outcome with no evidence is the one state acceptance must never
-        # leave behind, so undo the write and let the caller see the failure.
-        log.warning(
-            "quote evidence could not be written; rolling back outcome %s (%s)",
-            outcome.id,
-            type(exc).__name__,
+    with repo.transaction():
+        outcome = service.add_outcome(
+            job_id=candidate.job_id,
+            statement=resolved_statement,
+            importance=importance,
+            satisfaction=satisfaction,
+            step_id=step_id if step_id is not None else candidate.step_id,
         )
-        repo.delete_outcome(outcome.id)
-        raise
-    repo.update_extracted_candidate(
-        candidate_id,
-        {
-            "status": CandidateStatus.ACCEPTED.value,
-            "statement": resolved_statement,
-            "outcome_id": outcome.id,
-        },
-    )
+        _record_quote_evidence(service, repo, candidate, quote, outcome)
+        flipped = repo.update_extracted_candidate_if_status(
+            candidate_id,
+            CandidateStatus.PROPOSED,
+            {
+                "status": CandidateStatus.ACCEPTED.value,
+                "statement": resolved_statement,
+                "outcome_id": outcome.id,
+            },
+        )
+        if flipped is None:
+            raise _flip_failure(repo, candidate_id)
     return outcome
 
 
@@ -155,14 +157,13 @@ def reject_candidate(repo: Repository, candidate_id: str, *, reason: str) -> Ext
     if not reason or not reason.strip():
         raise ValidationError("A rejection requires a non-empty reason.")
     _require_proposed(repo, candidate_id)
-    updated = repo.update_extracted_candidate(
+    updated = repo.update_extracted_candidate_if_status(
         candidate_id,
+        CandidateStatus.PROPOSED,
         {"status": CandidateStatus.REJECTED.value, "rejection_reason": reason.strip()},
     )
     if updated is None:
-        # _require_proposed proved it exists, so this is a store that lost the
-        # row between the read and the write, not a caller error.
-        raise CandidateNotFoundError(candidate_id)
+        raise _flip_failure(repo, candidate_id)
     return updated
 
 
@@ -183,8 +184,9 @@ def merge_candidate(
         raise OutcomeNotFoundError(merged_into)
     if candidate.job_id is not None and target.job_id != candidate.job_id:
         raise ValidationError("merged_into outcome does not belong to the candidate's job")
-    updated = repo.update_extracted_candidate(
+    updated = repo.update_extracted_candidate_if_status(
         candidate_id,
+        CandidateStatus.PROPOSED,
         {
             "status": CandidateStatus.MERGED.value,
             "merged_into": merged_into,
@@ -192,9 +194,7 @@ def merge_candidate(
         },
     )
     if updated is None:
-        # The candidate was read a moment ago under _require_proposed, so a
-        # missing row here means the store lost it, not that the id was wrong.
-        raise CandidateNotFoundError(candidate_id)
+        raise _flip_failure(repo, candidate_id)
     return updated
 
 

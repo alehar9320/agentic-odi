@@ -253,9 +253,9 @@ approval prompts beside it.
   `docs/assistant-ui-ledger/<slug>.json` file (never shared markdown tables or counts).
 
 ### 6. Testing Strategy (FastMCP)
-- **Tiers, not a mandate**: before opening a pull request, run the **default**
-  tier in `.agents/workflows/test.md` — that is the bar. The fast tier is a
-  quick answer on the changed slice; the full tier is CI's job and nobody is
+- **Tiers, not a mandate**: before opening a pull request, run the `--changed`
+  (fast) tier in `.agents/workflows/test.md` — that is the bar; run `--default`
+  before asking for merge review. The `--full` tier is CI's job and nobody is
   asked to run it locally. See `.agents/workflows/test.md` and
   `docs/architecture/testing.md`.
 - **First-Class Documentation**: Treat tests as living documentation that demonstrate how features work while protecting against regressions.

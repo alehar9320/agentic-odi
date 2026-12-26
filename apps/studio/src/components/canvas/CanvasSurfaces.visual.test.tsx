@@ -67,6 +67,26 @@ const harness = vi.hoisted(() => ({
   },
 }));
 
+// The canvas slice hooks (#1089) read the same mocked studio, so a component
+// that migrated to `useCanvasState` sees the canvas its test already sets up.
+vi.mock("../../state/canvas/CanvasContext", async () => {
+  const { useStudio } = await import("../../state/StudioContext");
+  const useCanvasState = () => {
+    const studio = useStudio() as unknown as Record<string, unknown>;
+    const canvasState = studio.canvasState as { data?: unknown } | undefined;
+    const canvas = studio.canvas ?? canvasState?.data ?? null;
+    return {
+      canvas,
+      canvasLoading: studio.canvasLoading === true,
+      canvasCached: studio.canvasCached === true,
+      canvasState: canvasState ?? { kind: "ready", data: canvas },
+      canvasError: studio.canvasError ?? null,
+    };
+  };
+  const useCanvasActions = () => useStudio();
+  return { useCanvasState, useCanvasActions };
+});
+
 vi.mock("../../state/StudioContext", () => ({
   useStudio: () => harness.state,
 }));
@@ -116,15 +136,14 @@ function expectAliasResolution() {
 }
 
 function expectLandscapePaint(container: HTMLElement) {
-  // The selected view button is a gradient fill; `none` means the aliases broke.
-  const primary = painted(container, ".studio-button--primary");
-  expect(primary.backgroundImage).toContain("linear-gradient(");
+  // The selected view is a filled segment; transparent means the token broke.
+  const activeView = painted(container, '.landscape__view[aria-pressed="true"]');
+  expect(activeView.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
 
-  // The metric cards are cards: a 1px solid border, not the shorthand's initial
-  // `none` that a dropped `var(--studio-border)` leaves behind.
-  const metric = painted(container, ".studio-metric");
-  expect(metric.borderTopStyle).toBe("solid");
-  expect(metric.borderTopWidth).toBe("1px");
+  // The chart card draws a 1px solid border; `none` means the token broke.
+  const figure = painted(container, ".landscape-figure");
+  expect(figure.borderTopStyle).toBe("solid");
+  expect(figure.borderTopWidth).toBe("1px");
 }
 
 it("paints the landscape in the dark theme", async () => {
@@ -132,7 +151,7 @@ it("paints the landscape in the dark theme", async () => {
   themed("dark");
   const screen = await render(<OpportunityLandscape />);
 
-  await expect.element(screen.getByRole("button", { name: /Visual Cards/ })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Cards" })).toBeVisible();
   expectAliasResolution();
   expectLandscapePaint(screen.container);
 });
@@ -142,7 +161,7 @@ it("paints the landscape in the light theme", async () => {
   themed("light");
   const screen = await render(<OpportunityLandscape />);
 
-  await expect.element(screen.getByRole("button", { name: /Visual Cards/ })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Cards" })).toBeVisible();
   expectAliasResolution();
   expectLandscapePaint(screen.container);
 });

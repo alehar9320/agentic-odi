@@ -137,6 +137,19 @@ describe("ModelSelector", () => {
     expect(studioState.saveSettings).toHaveBeenCalled();
   });
 
+  it("closes on Escape and returns focus to the trigger", async () => {
+    render(<ModelSelector />);
+    const trigger = screen.getByRole("combobox", { name: /Model Auto/i });
+
+    fireEvent.click(trigger);
+    const option = await screen.findByRole("option", { name: /Auto/i });
+
+    fireEvent.keyDown(option, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
   it("opens ProviderKeysDialog from Manage API keys & providers", async () => {
     render(<ModelSelector />);
     fireEvent.click(screen.getByRole("combobox", { name: /Model Auto/i }));

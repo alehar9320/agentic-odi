@@ -7,7 +7,7 @@
  * without rendering anything.
  */
 
-import type { StudioBrief } from "../types";
+import type { StarterReferenceMeta, StudioBrief } from "../types";
 
 export type IntroField = "role" | "customer" | "win" | "friction" | "evidence";
 
@@ -82,6 +82,8 @@ export interface IntroDraft {
   quotes: IntroQuotes;
   /** A line kept from an earlier setup draft. Never invented. */
   note?: string;
+  /** Selected starter reference, kept until the introduction is saved or discarded. */
+  starter_reference?: StarterReferenceMeta;
 }
 
 export interface IntroAnswer {
@@ -364,11 +366,33 @@ function normaliseDraft(value: unknown): IntroDraft {
       ? source.turn
       : firstUnansweredTurn(answers);
   const note = typeof source.note === "string" && source.note.trim() ? source.note.trim() : undefined;
+  const rawReference =
+    source.starter_reference && typeof source.starter_reference === "object"
+      ? (source.starter_reference as Partial<StarterReferenceMeta>)
+      : undefined;
+  const starterReference =
+    rawReference &&
+    typeof rawReference.id === "string" &&
+    rawReference.id.trim().length > 0 &&
+    typeof rawReference.title === "string" &&
+    rawReference.title.trim().length > 0 &&
+    typeof rawReference.source_label === "string" &&
+    typeof rawReference.source_url === "string" &&
+    typeof rawReference.batch === "string"
+      ? {
+          id: rawReference.id,
+          title: rawReference.title,
+          source_label: rawReference.source_label,
+          source_url: rawReference.source_url,
+          batch: rawReference.batch,
+        }
+      : undefined;
   return {
     turn,
     answers,
     quotes: cleanAnswers(source.quotes),
     ...(note ? { note } : {}),
+    ...(starterReference ? { starter_reference: starterReference } : {}),
   };
 }
 

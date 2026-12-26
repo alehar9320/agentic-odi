@@ -1,0 +1,237 @@
+/*
+ * Desktop minimalist polish and structured component styles (#1181 / #737).
+ * Composes existing theme tokens exclusively.
+ */
+
+/* 1. Command palette trigger in ShellBar */
+.bar__palette-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-family: var(--font);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-out),
+              border-color var(--motion-fast) var(--ease-out),
+              color var(--motion-fast) var(--ease-out);
+}
+
+.bar__palette-trigger:hover {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.bar__palette-label {
+  color: inherit;
+}
+
+.bar__palette-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 4px;
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--faint);
+}
+
+/* 2. Sidebar thread filter input */
+.drawer__search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  padding: 6px 10px;
+  margin: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  color: var(--faint);
+  transition: border-color var(--motion-fast) var(--ease-out);
+}
+
+.drawer__search:focus-within {
+  border-color: var(--line-strong);
+}
+
+.drawer__search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-family: var(--font);
+  outline: none;
+}
+
+.drawer__search-input::placeholder {
+  color: var(--faint);
+}
+
+.drawer__search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.drawer__search-clear:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* 3. Keyboard shortcuts modal table */
+.shortcuts-modal__content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-height: 60vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.shortcuts-modal__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shortcuts-modal__heading {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--faint);
+}
+
+.shortcuts-modal__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shortcuts-modal__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  transition: background var(--motion-fast) var(--ease-out);
+}
+
+.shortcuts-modal__row:hover {
+  background: var(--surface-hover);
+}
+
+.shortcuts-modal__label {
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.shortcuts-modal__keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shortcuts-modal__kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  box-shadow: 0 1px 0 var(--line);
+}
+
+/* 4. Desktop subtle scrollbars and glassmorphic elevation polish */
+.drawer__body,
+.lens__body,
+.chat__viewport {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.chat__latest {
+  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--bg-raised) 85%, transparent);
+}
+
+/* 5. Composer drag-and-drop overlay */
+.composer {
+  position: relative;
+}
+
+.composer__drop-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  border-radius: var(--radius-lg);
+  border: 1.5px dashed var(--accent);
+  background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  z-index: 20;
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+
+[data-dragging="true"] > .composer__drop-overlay {
+  opacity: 1;
+}
+
+/* 6. Crisp desktop split-pane resize handle hover/active polish */
+[data-slot="resizable-handle"] {
+  transition: background-color var(--motion-fast) var(--ease-out);
+}
+
+[data-slot="resizable-handle"]:hover,
+[data-slot="resizable-handle"][data-panel-group-resize-handle-active] {
+  background-color: var(--accent);
+}
+
+/* 7. Calm, editorial hover-revealed turn action bar polish on desktop fine-pointer devices */
+@media (hover: hover) and (pointer: fine) {
+  .message__actions {
+    opacity: 0.35;
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+
+  .message:hover .message__actions,
+  .message:focus-within .message__actions {
+    opacity: 1;
+  }
+}
