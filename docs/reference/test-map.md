@@ -436,7 +436,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/ui/protocol.test.ts` | A recommendation without its alternatives is a conclusion. The catalog |
 | `apps/studio/src/updater/UpdateSettings.test.tsx` | The updater's detail (the running version, the last check, the release |
 | `apps/studio/src/updater/machine.test.ts` | — |
-| `apps/studio/src/updater/service.test.ts` | — |
+| `apps/studio/src/updater/service.test.ts` | Tests for the desktop updater service: checks, downloads, installs, and retries. */ |
 | `apps/studio/src/updater/transport.test.ts` | — |
 | `apps/studio/src/vendor/boundary.test.ts` | `src/vendor` is copied presentation. It takes props and renders; it does not |
 | `apps/studio/src/vendor/components/assistant/code-header.test.tsx` | Tests for the vendored CodeHeader component: language label, clipboard copy, copied state, and empty-code guard. |
