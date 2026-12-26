@@ -102,6 +102,16 @@ function renderDrawer(props: Partial<LeftDrawerProps> = {}) {
   };
 }
 
+/**
+ * A row's one overflow menu: open it, then pick the action by its name.
+ */
+function chooseRowAction(label: string, action: "Rename" | "Delete") {
+  const trigger = screen.getByRole("button", { name: `More actions for ${label}` });
+  // Radix opens the menu on pointerdown; a click alone does nothing.
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+  fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: action }));
+}
+
 function StudioBar(props: Pick<LeftDrawerProps, "onHome" | "onNew" | "onChangelog">) {
   return (
     <SettingsProvider>
@@ -127,6 +137,12 @@ const stubSnapshot = (overrides: Partial<UpdateSnapshot> = {}): UpdateSnapshot =
   skippedVersion: null,
   dismissedVersion: null,
   ...overrides,
+});
+
+// Every describe below renders the drawer, which reads the updater snapshot.
+// Stubbing it once here keeps each describe independent of test order.
+beforeEach(() => {
+  vi.mocked(useUpdateSnapshot).mockReturnValue(stubSnapshot() as never);
 });
 
 async function openStudioMenu() {
@@ -1134,7 +1150,7 @@ describe("LeftDrawer delete conversation (#643)", () => {
     const deleteConversation = vi.fn(async () => true);
     openHistory({ deleteConversation });
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete Current thread" }));
+    chooseRowAction("Current thread", "Delete");
 
     // Nothing is deleted until the ask is answered: the question is not the act.
     expect(deleteConversation).not.toHaveBeenCalled();
@@ -1147,19 +1163,21 @@ describe("LeftDrawer delete conversation (#643)", () => {
     const deleteConversation = vi.fn(async () => true);
     openHistory({ deleteConversation });
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete Current thread" }));
+    chooseRowAction("Current thread", "Delete");
     fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
 
     expect(deleteConversation).not.toHaveBeenCalled();
     expect(screen.queryByRole("group", { name: "Delete Current thread?" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Delete Current thread" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "More actions for Current thread" }),
+    ).toBeInTheDocument();
   });
 
   it("deletes the thread once when confirmed", async () => {
     const deleteConversation = vi.fn(async () => true);
     openHistory({ deleteConversation });
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete Current thread" }));
+    chooseRowAction("Current thread", "Delete");
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() => expect(deleteConversation).toHaveBeenCalledWith("c-2"));
@@ -1173,7 +1191,7 @@ describe("LeftDrawer delete conversation (#643)", () => {
     const deleteConversation = vi.fn(async () => true);
     openHistory({ deleteConversation });
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete An older thread" }));
+    chooseRowAction("An older thread", "Delete");
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() => expect(deleteConversation).toHaveBeenCalledWith("c-1"));
@@ -1184,14 +1202,16 @@ describe("LeftDrawer delete conversation (#643)", () => {
     const deleteConversation = vi.fn(async () => false);
     openHistory({ deleteConversation });
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete An older thread" }));
+    chooseRowAction("An older thread", "Delete");
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() => expect(deleteConversation).toHaveBeenCalledWith("c-1"));
     // A failed delete is not a hidden row: the thread is still there to retry.
     const list = screen.getByLabelText("Recent conversations");
     expect(within(list).getByRole("button", { name: /^an older thread/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete An older thread" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "More actions for An older thread" }),
+    ).toBeInTheDocument();
   });
 
   it("names an untitled thread in the confirmation rather than quoting nothing", () => {
@@ -1199,7 +1219,7 @@ describe("LeftDrawer delete conversation (#643)", () => {
       conversations: [conversation("c-9", "", new Date(2026, 9, 22, 9, 0).toISOString(), 0)],
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete New conversation" }));
+    chooseRowAction("New conversation", "Delete");
 
     expect(screen.getByRole("group", { name: "Delete New conversation?" })).toHaveTextContent(
       "This cannot be undone.",
@@ -1224,7 +1244,7 @@ describe("LeftDrawer rename conversation (#642)", () => {
     const renameConversation = vi.fn(async () => true);
     openHistory({ renameConversation });
 
-    fireEvent.click(screen.getByRole("button", { name: "Rename Current thread" }));
+    chooseRowAction("Current thread", "Rename");
 
     expect(screen.getByRole("textbox", { name: "Rename Current thread" })).toHaveValue(
       "Current thread",
@@ -1237,7 +1257,7 @@ describe("LeftDrawer rename conversation (#642)", () => {
     const renameConversation = vi.fn(async () => true);
     openHistory({ renameConversation });
 
-    fireEvent.click(screen.getByRole("button", { name: "Rename An older thread" }));
+    chooseRowAction("An older thread", "Rename");
     const input = screen.getByRole("textbox", { name: "Rename An older thread" });
     fireEvent.change(input, { target: { value: "Renamed thread" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -1250,7 +1270,7 @@ describe("LeftDrawer rename conversation (#642)", () => {
     const renameConversation = vi.fn(async () => true);
     openHistory({ renameConversation });
 
-    fireEvent.click(screen.getByRole("button", { name: "Rename An older thread" }));
+    chooseRowAction("An older thread", "Rename");
     const input = screen.getByRole("textbox", { name: "Rename An older thread" });
     fireEvent.change(input, { target: { value: "Thrown away" } });
     fireEvent.keyDown(input, { key: "Escape" });
@@ -1267,7 +1287,7 @@ describe("LeftDrawer rename conversation (#642)", () => {
     const renameConversation = vi.fn(async () => true);
     openHistory({ renameConversation });
 
-    fireEvent.click(screen.getByRole("button", { name: "Rename An older thread" }));
+    chooseRowAction("An older thread", "Rename");
     const input = screen.getByRole("textbox", { name: "Rename An older thread" });
     fireEvent.keyDown(input, { key: "Enter" });
 
@@ -1278,7 +1298,7 @@ describe("LeftDrawer rename conversation (#642)", () => {
     const renameConversation = vi.fn(async () => true);
     openHistory({ renameConversation });
 
-    fireEvent.click(screen.getByRole("button", { name: "Rename An older thread" }));
+    chooseRowAction("An older thread", "Rename");
     const input = screen.getByRole("textbox", { name: "Rename An older thread" });
     fireEvent.change(input, { target: { value: "   " } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -1293,7 +1313,7 @@ describe("LeftDrawer rename conversation (#642)", () => {
       conversations: [conversation("c-9", "", new Date(2026, 9, 22, 9, 0).toISOString(), 0)],
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Rename New conversation" }));
+    chooseRowAction("New conversation", "Rename");
 
     expect(screen.getByRole("textbox", { name: "Rename New conversation" })).toHaveValue("");
   });

@@ -723,9 +723,10 @@ All of the timing arithmetic lives in `packages/core` (`run_scheduled_work`,
 turn with no outcome yet shows no run line rather than a plausible-looking
 default.
 
-The history list is also where a thread gets its name. **Rename** on any row swaps
-the row into a field holding the current name: Enter or leaving the field commits
-it, Escape puts the old name back, and a blank name is refused without a request.
+The history list is also where a thread gets its name. **More actions** on a row
+opens one assistant-ui overflow menu for that row; **Rename** swaps the row into a
+field holding the current name: Enter or leaving the field commits it, Escape puts
+the old name back, and a blank name is refused without a request.
 The name is stored with the conversation, so it survives a reload. Renaming never
 opens the thread it renames and never touches the branch that was visible — a
 name is not a reason to move the person off the reply they were reading.
