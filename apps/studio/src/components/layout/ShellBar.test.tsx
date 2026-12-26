@@ -57,6 +57,17 @@ describe("ShellBar", () => {
     const leftOpen = screen.getByRole("button", { name: "Show navigation" });
     expect(leftOpen).toHaveAttribute("aria-expanded", "true");
     expect(leftOpen).toHaveAttribute("aria-controls", "studio-left-drawer");
+    expect(screen.queryByRole("button", { name: "Hide details panel" })).not.toBeInTheDocument();
+
+    rerender(
+      <ShellBar
+        leftDrawerOpen={false}
+        rightDrawerOpen
+        isMobile={false}
+        onToggleLeftDrawer={vi.fn()}
+        onToggleRightDrawer={vi.fn()}
+      />,
+    );
 
     const rightOpen = screen.getByRole("button", { name: "Hide details panel" });
     expect(rightOpen).toHaveAttribute("aria-expanded", "true");
@@ -68,7 +79,8 @@ describe("ShellBar", () => {
     const onToggleLeftDrawer = vi.fn();
     const onToggleRightDrawer = vi.fn();
 
-    render(
+    // One toggle per form factor: navigation on mobile, details on desktop.
+    const { rerender } = render(
       <ShellBar
         leftDrawerOpen={false}
         rightDrawerOpen={false}
@@ -79,6 +91,17 @@ describe("ShellBar", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Show navigation" }));
+
+    rerender(
+      <ShellBar
+        leftDrawerOpen={false}
+        rightDrawerOpen={false}
+        isMobile={false}
+        onToggleLeftDrawer={onToggleLeftDrawer}
+        onToggleRightDrawer={onToggleRightDrawer}
+      />,
+    );
+
     fireEvent.click(screen.getByRole("button", { name: "Show details panel" }));
 
     expect(onToggleLeftDrawer).toHaveBeenCalledOnce();

@@ -45,6 +45,13 @@ test.describe("mobile shell", () => {
     await nav.getByRole("button", { name: "Where to focus", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Where to focus", exact: true })).toBeVisible();
 
+    // Dock into the non-modal mobile sheet and confirm the persistent bottom bar
+    // remains above it and switches destinations without closing the sheet first.
+    await page.getByRole("button", { name: "Open side-by-side" }).click();
+    await expect(page.getByRole("dialog", { name: "Where to focus" })).toBeVisible();
+    await nav.getByRole("button", { name: "Records", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Records", exact: true })).toBeVisible();
+
     await nav.getByRole("button", { name: "More", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Studio navigation" });
     await expect(drawer).toBeVisible();

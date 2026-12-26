@@ -80,10 +80,13 @@ The macOS build is **ad-hoc signed but not notarized** — this project has no
 Apple Developer ID certificate, so Gatekeeper cannot verify it and a
 downloaded copy cannot open on the first double-click:
 
-1. In Finder, **right-click** (or Control-click) **Living Studio** in
-   Applications and choose **Open**, then confirm **Open** in the dialog — or
-2. open **System Settings → Privacy & Security**, scroll to the blocked
-   message for Living Studio, and choose **Open Anyway**; or
+1. **On macOS Sequoia (15+)**: try opening **Living Studio** once, then open
+   **System Settings → Privacy & Security**, scroll to the blocked message for
+   Living Studio, and choose **Open Anyway** (Finder Control-click → Open no
+   longer overrides Gatekeeper for non-notarized apps on Sequoia); or
+2. **On earlier macOS versions**: in Finder, **right-click** (or
+   Control-click) **Living Studio** in Applications and choose **Open**, then
+   confirm **Open** in the dialog; or
 3. remove the quarantine flag yourself:
    `xattr -d -r com.apple.quarantine '/Applications/Living Studio.app'`
 
@@ -105,6 +108,14 @@ with:
 
 When running from a non-frozen source install, auto-update is suppressed
 automatically.
+
+An update is installed only when the release's `checksums.txt` carries a
+valid minisign signature from the project updater key (the same key the
+desktop updater trusts, pinned in `apps/studio/src-tauri/tauri.conf.json`).
+The CLI verifies that signature before trusting any checksum in the
+manifest, and verifies the archive against the manifest entry — never
+against a hash of the archive itself. An unsigned or badly signed release
+is refused by name; auto-update simply skips it.
 
 The store records the schema version it was written with. A database newer than
 the installed build is refused on open — the message names the stored version,
@@ -209,7 +220,10 @@ reports the tag to build and whether that release is actually missing assets.
 A run that finds the release complete does nothing instead of rebuilding every
 platform. Because the check is "what is missing", re-running also repairs a
 release that lost assets — the next push to `main`, or a manual run, fills the
-gap.
+gap. A platform whose runner never arrives cannot take the whole manifest with
+it: the `checksums` job runs whenever the build job ran, so it publishes
+`checksums.txt` for the archives that did attach and records in the run
+summary which archives are covered.
 
 **Manual self-heal.** To repair a specific release:
 

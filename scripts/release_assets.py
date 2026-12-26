@@ -17,7 +17,8 @@ actually missing assets. A run that finds the release complete does nothing.
 Pure functions:
     version_of(tag)
     expected_cli_assets(version)
-    missing_assets(stream, version, present)
+    manifest_gaps(version, manifest)
+    missing_assets(stream, version, present, *, manifest=None)
     should_build(missing, force)
     should_publish_instructions(build, instructions_present)
 
@@ -46,12 +47,21 @@ CLI_TARGETS = (
     "windows_x86_64",
 )
 
-# Every CLI release also ships the checksum manifest and both installers.
-CLI_SUPPORT_FILES = ("checksums.txt", "install.sh", "install.ps1")
+# Every CLI release also ships the checksum manifest, its signature, and both installers.
+CLI_SUPPORT_FILES = ("checksums.txt", "checksums.txt.minisig", "install.sh", "install.ps1")
 
 # Desktop bundles embed the product name and version, so the studio gate keys on
 # the installer types the Tauri build produces rather than exact file names.
 STUDIO_SUFFIXES = (".deb", ".AppImage", ".dmg", ".exe")
+
+# Updater platform keys a complete studio latest.json must cover (kept aligned
+# with scripts/release_manifest.py).
+STUDIO_PLATFORM_KEYS = (
+    "linux-x86_64",
+    "windows-x86_64",
+    "darwin-aarch64",
+    "darwin-x86_64",
+)
 
 # Kept in sync with scripts/release_instructions.py so the gate can tell whether
 # a release page already carries the end-user instructions.
@@ -73,7 +83,30 @@ def expected_cli_assets(version: str) -> list[str]:
     return names + list(CLI_SUPPORT_FILES)
 
 
-def missing_assets(stream: str, version: str, present: list[str]) -> list[str]:
+def manifest_gaps(version: str, manifest: dict | None) -> list[str]:
+    """Issues that make a studio ``latest.json`` incomplete for ``version``."""
+    if not isinstance(manifest, dict):
+        return ["latest.json"]
+    gaps: list[str] = []
+    if manifest.get("version") != version:
+        gaps.append("latest.json(version)")
+    platforms = manifest.get("platforms")
+    if not isinstance(platforms, dict):
+        platforms = {}
+    for key in STUDIO_PLATFORM_KEYS:
+        entry = platforms.get(key)
+        if not isinstance(entry, dict) or not entry.get("url") or not entry.get("signature"):
+            gaps.append(f"latest.json({key})")
+    return gaps
+
+
+def missing_assets(
+    stream: str,
+    version: str,
+    present: list[str],
+    *,
+    manifest: dict | None = None,
+) -> list[str]:
     """Names (or ``*<suffix>`` patterns) a release is missing for ``stream``."""
     have = set(present)
     if stream == "cli":
@@ -83,10 +116,14 @@ def missing_assets(stream: str, version: str, present: list[str]) -> list[str]:
             f"*{suffix}" for suffix in STUDIO_SUFFIXES if not any(p.endswith(suffix) for p in have)
         ]
         # Bundles without the signed updater manifest cannot update anybody,
-        # so a release carrying every installer type but no latest.json is
-        # still missing an asset and must rebuild (self-heal), not pass.
+        # so a release carrying every installer type without a complete,
+        # signed latest.json is still missing an asset and must rebuild.
         if "latest.json" not in have:
             missing.append("latest.json")
+        elif manifest is not None:
+            missing.extend(manifest_gaps(version, manifest))
+        if "latest.json.sig" not in have:
+            missing.append("latest.json.sig")
         return missing
     raise ValueError(f"unknown stream: {stream!r} (expected 'cli' or 'studio')")
 
@@ -115,6 +152,23 @@ def _fetch_release(repo: str, tag: str) -> dict | None:
         return json.loads(out)
     except json.JSONDecodeError:
         return None
+
+
+def _fetch_manifest(repo: str, tag: str, release: dict) -> dict:
+    """Download and parse ``latest.json`` from ``release``; return ``{}`` on failure."""
+    asset = next(
+        (a for a in release.get("assets", []) if a.get("name") == "latest.json"),
+        None,
+    )
+    url = (asset or {}).get(
+        "browser_download_url"
+    ) or f"{GITHUB_RELEASES}/{repo}/releases/download/{tag}/latest.json"
+    try:
+        out = _run(["curl", "-fsSL", url]).stdout
+        parsed = json.loads(out)
+    except (subprocess.CalledProcessError, json.JSONDecodeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -153,7 +207,11 @@ def main(argv: list[str] | None = None) -> int:
         present = [a.get("name", "") for a in release.get("assets", [])]
         body = release.get("body") or ""
 
-    missing = missing_assets(args.stream, version, present)
+    manifest: dict | None = None
+    if args.stream == "studio" and release is not None and "latest.json" in present:
+        manifest = _fetch_manifest(args.repo, tag, release)
+
+    missing = missing_assets(args.stream, version, present, manifest=manifest)
     build = should_build(missing, args.force)
     instructions_present = DOWNLOAD_START in body
     publish = should_publish_instructions(build, instructions_present)

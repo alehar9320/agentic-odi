@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 import os
+import secrets
 import stat
+import subprocess
+import sys
+import threading
+import time
+import types
 from pathlib import Path
+from typing import Any
 
 import pytest
+from agentic_odi_core import sidecar_token
 from agentic_odi_core.sidecar_token import (
     TOKEN_PATH_ENV,
     is_loopback_url,
@@ -29,6 +37,195 @@ def test_issue_then_load_round_trips_the_same_token(token_home) -> None:
     assert issued
     assert load_sidecar_token() == issued
     assert issue_sidecar_token() == issued
+
+
+def test_concurrent_issuers_converge_on_one_token(token_home, monkeypatch) -> None:
+    real = secrets.token_urlsafe
+    generated: list[str] = []
+
+    def slow(n: int) -> str:
+        time.sleep(0.15)
+        value = real(n)
+        generated.append(value)
+        return value
+
+    monkeypatch.setattr(secrets, "token_urlsafe", slow)
+    barrier = threading.Barrier(2)
+    results: list[str] = []
+
+    def run() -> None:
+        barrier.wait(timeout=5)
+        results.append(issue_sidecar_token())
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5)
+
+    assert len(results) == 2
+    assert results[0] == results[1]
+    assert len(generated) == 1
+    assert token_home.read_text(encoding="utf-8") == results[0]
+
+
+def test_concurrent_recoverers_on_abandoned_empty_file_converge(token_home, monkeypatch) -> None:
+    token_home.touch()
+    real = secrets.token_urlsafe
+    generated: list[str] = []
+
+    def slow(n: int) -> str:
+        time.sleep(0.15)
+        value = real(n)
+        generated.append(value)
+        return value
+
+    monkeypatch.setattr(secrets, "token_urlsafe", slow)
+    barrier = threading.Barrier(2)
+    results: list[str] = []
+
+    def run() -> None:
+        barrier.wait(timeout=5)
+        results.append(issue_sidecar_token())
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5)
+
+    assert len(results) == 2
+    assert results[0] == results[1]
+    assert len(generated) == 1
+    assert token_home.read_text(encoding="utf-8") == results[0]
+    assert stat.S_IMODE(token_home.stat().st_mode) == 0o600
+
+
+def test_concurrent_subprocesses_converge_on_one_token(token_home) -> None:
+    script = (
+        "import pathlib, time\n"
+        "from agentic_odi_core.sidecar_token import issue_sidecar_token\n"
+        "ready = pathlib.Path(__import__('sys').argv[1])\n"
+        "while not ready.exists():\n"
+        "    time.sleep(0.01)\n"
+        "print(issue_sidecar_token(), end='')\n"
+    )
+    ready_flag = token_home.parent / "go"
+    env = os.environ.copy()
+    env[TOKEN_PATH_ENV] = str(token_home)
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", script, str(ready_flag)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        for _ in range(2)
+    ]
+    time.sleep(0.05)
+    ready_flag.touch()
+    outputs = [proc.communicate(timeout=10) for proc in procs]
+
+    assert all(proc.returncode == 0 for proc in procs), outputs
+    tokens = [out for out, _err in outputs]
+    assert tokens[0]
+    assert tokens[0] == tokens[1]
+    assert token_home.read_text(encoding="utf-8") == tokens[0]
+
+
+def test_an_abandoned_empty_token_file_is_recovered(token_home) -> None:
+    token_home.touch()
+
+    token = issue_sidecar_token()
+
+    assert token
+    assert token_home.read_text(encoding="utf-8") == token
+    assert stat.S_IMODE(token_home.stat().st_mode) == 0o600
+
+
+def test_unreadable_existing_token_raises_without_replacing_file(token_home, monkeypatch) -> None:
+    token_home.write_text("kept-secret\n", encoding="utf-8")
+    real_read_text = Path.read_text
+
+    def refuse(self: Path, *args: object, **kwargs: object) -> str:
+        if self == token_home:
+            raise PermissionError("denied")
+        return real_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", refuse)
+
+    with pytest.raises(PermissionError, match="denied"):
+        issue_sidecar_token()
+
+    monkeypatch.undo()
+    assert token_home.read_text(encoding="utf-8") == "kept-secret\n"
+
+
+def test_failed_publish_cleans_up_temp_file_without_touching_target(
+    token_home, monkeypatch
+) -> None:
+    def fail_replace(_src: object, _dst: object) -> None:
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+
+    with pytest.raises(OSError, match="replace failed"):
+        issue_sidecar_token()
+
+    assert not token_home.exists()
+    assert list(token_home.parent.glob("*.tmp")) == []
+
+
+def test_windows_lock_and_unlock_protocol(token_home, monkeypatch) -> None:
+    calls: list[tuple[int, int]] = []
+    fake_msvcrt: Any = types.ModuleType("msvcrt")
+    fake_msvcrt.LK_LOCK = 1
+    fake_msvcrt.LK_UNLCK = 2
+
+    def fake_locking(_fd: int, mode: int, nbytes: int) -> None:
+        calls.append((mode, nbytes))
+
+    fake_msvcrt.locking = fake_locking
+    monkeypatch.setattr(sidecar_token.sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+
+    token = issue_sidecar_token()
+
+    assert token
+    assert calls == [(fake_msvcrt.LK_LOCK, 1), (fake_msvcrt.LK_UNLCK, 1)]
+
+
+def test_windows_failed_lock_closes_descriptor_without_unlocking(token_home, monkeypatch) -> None:
+    calls: list[tuple[int, int]] = []
+    fake_msvcrt: Any = types.ModuleType("msvcrt")
+    fake_msvcrt.LK_LOCK = 1
+    fake_msvcrt.LK_UNLCK = 2
+
+    def fake_locking(_fd: int, mode: int, nbytes: int) -> None:
+        calls.append((mode, nbytes))
+        if mode == fake_msvcrt.LK_LOCK:
+            raise OSError("lock busy")
+
+    fake_msvcrt.locking = fake_locking
+    monkeypatch.setattr(sidecar_token.sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+
+    closed: list[int] = []
+    real_close = os.close
+
+    def tracking_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    monkeypatch.setattr(os, "close", tracking_close)
+
+    with pytest.raises(OSError, match="lock busy"):
+        issue_sidecar_token()
+
+    assert calls == [(fake_msvcrt.LK_LOCK, 1)]
+    assert len(closed) == 1
+    assert not token_home.exists()
 
 
 def test_issued_token_file_is_owner_only(token_home) -> None:
