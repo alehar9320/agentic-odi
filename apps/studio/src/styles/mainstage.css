@@ -117,8 +117,13 @@
   font-size: var(--text-sm);
 }
 
-.mainstage__starter-link {
+.mainstage__starter-title {
   color: var(--text);
+  font-weight: 500;
+}
+
+.mainstage__starter-link {
+  color: var(--muted);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

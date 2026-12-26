@@ -697,9 +697,11 @@ describe("ChatStage", () => {
       expect(strip).not.toBeNull();
       expect(strip?.textContent).toContain("Starter reference");
       expect(strip?.textContent).toContain("YC RFS · Winter 2027");
+      expect(strip?.textContent).toContain("YC Requests for Startups");
       expect(screen.getByRole("button", { name: "Try another reference" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Start with my own context" })).toBeInTheDocument();
       const link = strip?.querySelector("a");
+      expect(link?.textContent).toBe("YC Requests for Startups");
       expect(link?.getAttribute("href")).toBe("https://www.ycombinator.com/rfs");
       expect(link?.getAttribute("target")).toBe("_blank");
       expect(link?.getAttribute("rel")).toBe("noopener noreferrer");

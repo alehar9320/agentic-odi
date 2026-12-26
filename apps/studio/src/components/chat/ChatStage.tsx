@@ -117,14 +117,26 @@ function StarterReferenceStrip({
   return (
     <div className="mainstage__starter-reference" role="region" aria-label="Starter reference">
       <span className="mainstage__provenance">Starter reference</span>
-      <a
-        href={starterReference.source_url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="mainstage__starter-link"
-      >
-        {starterReference.title}
-      </a>
+      <span className="mainstage__starter-title">{starterReference.title}</span>
+      {starterReference.source_label ? (
+        <a
+          href={starterReference.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mainstage__starter-link"
+        >
+          {starterReference.source_label}
+        </a>
+      ) : (
+        <a
+          href={starterReference.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mainstage__starter-link"
+        >
+          {starterReference.title}
+        </a>
+      )}
       <button type="button" className="quiet-action" onClick={onTryAnother}>
         Try another reference
       </button>
