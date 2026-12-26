@@ -168,15 +168,26 @@ def _banded_outcome_with_inputs() -> tuple[ODIService, str]:
     return service, outcome.id
 
 
-def test_a_rejected_update_does_not_delete_retained_survey_inputs() -> None:
+def test_a_rejected_update_does_not_delete_retained_survey_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     service, outcome_id = _banded_outcome_with_inputs()
     assert service.get_outcome_inputs(outcome_id) is not None
+    delete_calls: list[str] = []
+    real_delete = service.repo.delete_survey_input_set
+
+    def _spy_delete(oid: str) -> bool:
+        delete_calls.append(oid)
+        return real_delete(oid)
+
+    monkeypatch.setattr(service.repo, "delete_survey_input_set", _spy_delete)
 
     # The repository validates the merged record and raises before any write.
     with pytest.raises(ValidationError) as caught:
         service.update_outcome(outcome_id, {"importance": 9.0, "importance_n": 0})
 
     assert "importance_n" in str(caught.value)
+    assert delete_calls == []
     unchanged = service.get_outcome(outcome_id)
     assert unchanged is not None
     assert unchanged.importance == 8.0
@@ -186,13 +197,24 @@ def test_a_rejected_update_does_not_delete_retained_survey_inputs() -> None:
     assert len(inputs) == 40
 
 
-def test_a_rejected_satisfaction_update_does_not_delete_retained_inputs() -> None:
+def test_a_rejected_satisfaction_update_does_not_delete_retained_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     service, outcome_id = _banded_outcome_with_inputs()
+    delete_calls: list[str] = []
+    real_delete = service.repo.delete_survey_input_set
+
+    def _spy_delete(oid: str) -> bool:
+        delete_calls.append(oid)
+        return real_delete(oid)
+
+    monkeypatch.setattr(service.repo, "delete_survey_input_set", _spy_delete)
 
     with pytest.raises(ValidationError) as caught:
         service.update_outcome(outcome_id, {"satisfaction": 9.0, "satisfaction_n": 0})
 
     assert "satisfaction_n" in str(caught.value)
+    assert delete_calls == []
     unchanged = service.get_outcome(outcome_id)
     assert unchanged is not None
     assert unchanged.satisfaction == 4.0
