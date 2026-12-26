@@ -950,3 +950,75 @@ def test_chat_and_operational_writes_advance_event_id_without_advancing_input_re
     assert reloaded.last_event_id() == expected_event + 1
     assert reloaded.last_input_event_id() == expected_event + 1
     assert reloaded.last_input_event_id() > before_input
+
+
+def test_delete_job_cascades_segments_and_strategies(repo: Repository) -> None:
+    job = repo.add_job(Job(name="Ship releases", description=""))
+    other = repo.add_job(Job(name="Other job", description=""))
+    seg = repo.add_segment(
+        Segment(
+            job_id=job.id,
+            name="Release owners",
+            people="Platform engineers",
+            job_statement="Ship releases",
+            rationale="High urgency",
+            confidence=0.8,
+        )
+    )
+    other_seg = repo.add_segment(
+        Segment(
+            job_id=other.id,
+            name="Other owners",
+            people="Other team",
+            job_statement="Other job",
+            rationale="Keep intact",
+            confidence=0.7,
+        )
+    )
+    strat = repo.add_strategy(
+        Strategy(
+            kind=StrategyKind.DIFFERENTIATED,
+            segment_id=seg.id,
+            thesis="Underserved segment",
+        )
+    )
+    other_strat = repo.add_strategy(
+        Strategy(
+            kind=StrategyKind.DIFFERENTIATED,
+            segment_id=other_seg.id,
+            thesis="Keep other job intact",
+        )
+    )
+    repo.add_link(
+        Link(
+            source_type=EntityType.SEGMENT,
+            source_id=seg.id,
+            target_type=EntityType.JOB,
+            target_id=other.id,
+            relationship_type=RelationshipType.RELATES_TO,
+        )
+    )
+    repo.add_link(
+        Link(
+            source_type=EntityType.STRATEGY,
+            source_id=strat.id,
+            target_type=EntityType.JOB,
+            target_id=other.id,
+            relationship_type=RelationshipType.RELATES_TO,
+        )
+    )
+
+    assert repo.delete_job(job.id) is True
+    for view in (repo,):
+        assert view.get_segment(seg.id) is None
+        assert view.get_strategy(strat.id) is None
+        assert view.get_segment(other_seg.id) is not None
+        assert view.get_strategy(other_strat.id) is not None
+        assert view.links == {}
+
+    reopened = _reopen(repo)
+    assert reopened.get_segment(seg.id) is None
+    assert reopened.get_strategy(strat.id) is None
+    assert reopened.get_segment(other_seg.id) is not None
+    assert reopened.get_strategy(other_strat.id) is not None
+    assert reopened.links == {}
