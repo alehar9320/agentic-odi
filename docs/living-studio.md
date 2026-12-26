@@ -1156,12 +1156,14 @@ alone, which Gatekeeper reports as "damaged". Ad-hoc is not notarization —
 this project holds no Apple Developer ID certificate, so a downloaded app
 still needs the first-launch **Open Anyway** step documented in
 [Installation](installation.md) (desktop app section). When
-`APPLE_CERTIFICATE` and `APPLE_SIGNING_IDENTITY` are configured in CI secrets,
-the workflow imports the certificate into a temporary keychain before
-`scripts/build_sidecars.sh` signs the frozen sidecars (and exports the signing
-and notarization variables for the Tauri bundle step, where
+`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, and `APPLE_SIGNING_IDENTITY`
+are configured in CI secrets, the workflow imports the certificate into a
+temporary keychain before `scripts/build_sidecars.sh` signs the frozen sidecars
+(and exports the signing variables for the Tauri bundle step, where
 `APPLE_SIGNING_IDENTITY` overwrites the `"-"` config default), upgrading CI
-builds to real signing and notarization with no config edit.
+builds to real Developer ID signing with no config edit; adding the notarization
+credentials (`APPLE_ID`, `APPLE_PASSWORD`, and `APPLE_TEAM_ID`) enables
+notarization as well.
 
 | Secret | Purpose |
 |---|---|

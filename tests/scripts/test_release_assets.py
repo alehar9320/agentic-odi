@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import subprocess
 
+import release_assets
 from release_assets import (
     CLI_TARGETS,
     STUDIO_PLATFORM_KEYS,
@@ -316,3 +317,11 @@ def test_main_studio_rebuilds_when_latest_json_download_fails(monkeypatch, capsy
     rc = main(["--stream", "studio", "--tag", "v0.12.0", "--repo", "alehar9320/agentic-odi"])
     assert rc == 0
     assert "should_build=true" in capsys.readouterr().out
+
+
+def test_fetch_manifest_treats_invalid_utf8_as_unreadable(monkeypatch) -> None:
+    def fake_run(_args: list[str]):
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    monkeypatch.setattr(release_assets, "_run", fake_run)
+    assert release_assets._fetch_manifest("owner/repo", "v0.1.0", {}) == {}

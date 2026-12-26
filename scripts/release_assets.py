@@ -166,7 +166,7 @@ def _fetch_manifest(repo: str, tag: str, release: dict) -> dict:
     try:
         out = _run(["curl", "-fsSL", url]).stdout
         parsed = json.loads(out)
-    except (subprocess.CalledProcessError, json.JSONDecodeError):
+    except (subprocess.CalledProcessError, UnicodeDecodeError, json.JSONDecodeError):
         return {}
     return parsed if isinstance(parsed, dict) else {}
 
