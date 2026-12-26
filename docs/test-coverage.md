@@ -679,7 +679,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/test_worker_security_headers.py` | — no direct source pair |
 | `website/tests/site_support.py` | `website/tools/build_site.py` |
 | `website/tests/test_ci_required.py` | — no direct source pair |
-| `website/tests/test_content_sync.py` | `website/tools/build_sample.py`<br>`website/tools/extract.py` |
+| `website/tests/test_content_sync.py` | `website/tools/build_sample.py`<br>`website/tools/build_site.py`<br>`website/tools/extract.py` |
 | `website/tests/test_design_system.py` | `website/tools/extract.py` |
 | `website/tests/test_docs_render.py` | `scripts/artifact_a11y.py`<br>`website/tools/build_site.py`<br>`website/tools/markdown_render.py` |
 | `website/tests/test_generated.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`website/tools/build_site.py`<br>`website/tools/extract.py` |

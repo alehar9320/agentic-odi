@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 import build_sample
+import build_site
 import extract
+import pytest
 from site_support import (
     CATALOG_PY,
     CATALOG_TS,
@@ -253,3 +256,75 @@ def test_the_sample_build_refuses_an_invented_numeral():
     page = build_sample.render()
     assert build_sample.invented_numbers(page, fixture) == []
     assert build_sample.invented_numbers(page + " 4242", fixture) == ["4242"]
+
+
+def test_sample_outcomes_stay_about_invoice_reconciliation():
+    forbidden = ("payment", "refund", "churn")
+    offenders = [
+        outcome["id"]
+        for outcome in _sample_fixture()["outcomes"]
+        if any(word in outcome["statement"].lower() for word in forbidden)
+    ]
+    assert not offenders, f"outcomes mention unrelated work: {offenders}"
+
+
+def test_every_outcome_is_supported_by_named_evidence():
+    fixture = _sample_fixture()
+    outcome_ids = {outcome["id"] for outcome in fixture["outcomes"]}
+    evidence = fixture["evidence"]
+    assert evidence, "the sample needs at least one evidence row"
+    for outcome in fixture["outcomes"]:
+        assert any(item["outcome_id"] == outcome["id"] for item in evidence), (
+            f"{outcome['id']} has no evidence row"
+        )
+    for item in evidence:
+        assert item["outcome_id"] in outcome_ids, item
+        assert item["source"].strip(), item
+        assert " — " in item["source"], item
+
+
+def test_sample_opportunity_scores_match_the_formula():
+    for outcome in _sample_fixture()["outcomes"]:
+        expected = outcome["importance"] + (outcome["importance"] - outcome["satisfaction"])
+        assert outcome["opportunity"] == pytest.approx(expected), outcome["id"]
+
+
+def test_the_sample_copy_has_no_demo_workspace_instruction():
+    paths = (
+        SAMPLE_FIXTURE,
+        SITE / "templates" / "sample.html",
+        SAMPLE_OUTPUT,
+    )
+    for path in paths:
+        text = path.read_text(encoding="utf-8").lower()
+        assert "demo workspace" not in text, path
+        assert "load a demo" not in text, path
+
+
+def _footer_links(path: Path) -> list[str]:
+    html = path.read_text(encoding="utf-8")
+    footer = html.split("<footer>", 1)[1].split("</footer>", 1)[0]
+    return re.findall(r'<a\s+[^>]*href="([^"]+)"', footer)
+
+
+def test_the_sample_footer_links_only_to_existing_pages(tmp_path):
+    built = tmp_path / "site"
+    build_site.build(built)
+    for path in (SITE / "templates" / "sample.html", SAMPLE_OUTPUT):
+        hrefs = _footer_links(path)
+        assert hrefs, f"{path} has no footer links"
+        assert hrefs == ["../docs/", "../"], hrefs
+        for href in hrefs:
+            assert not href.startswith(("http://", "https://", "//", "#")), href
+            assert not href.startswith("/"), href
+            target = (built / "sample" / href).resolve()
+            assert target.exists(), f"{href} does not resolve under the built site"
+
+
+def test_the_evidence_table_shows_each_outcome():
+    fixture = _sample_fixture()
+    html = read_page("sample/index.html")
+    section = html.split("<h2>Evidence</h2>", 1)[1].split("</table>", 1)[0]
+    assert '<th scope="col">Outcome</th>' in section
+    for item in fixture["evidence"]:
+        assert f"<td>{item['outcome_id']}</td>" in section
