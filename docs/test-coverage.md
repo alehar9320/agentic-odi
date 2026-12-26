@@ -346,7 +346,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/windowSize.test.ts` | `apps/studio/src/lib/windowSize.ts` |
 | `apps/studio/src/lib/windowState.test.ts` | — no direct source pair |
 | `apps/studio/src/onboarding/FirstRunWizard.test.tsx` | `apps/studio/src/lib/sampleLoop.ts`<br>`apps/studio/src/onboarding/FirstRunWizard.tsx`<br>`apps/studio/src/onboarding/OnboardingProvider.tsx`<br>`apps/studio/src/onboarding/context.ts`<br>`apps/studio/src/onboarding/storage.ts` |
-| `apps/studio/src/onboarding/LandScene.test.tsx` | `apps/studio/src/lib/sampleLoop.ts`<br>`apps/studio/src/onboarding/LandScene.tsx` |
+| `apps/studio/src/onboarding/LandScene.test.tsx` | `apps/studio/src/lib/odi.ts`<br>`apps/studio/src/lib/sampleLoop.ts`<br>`apps/studio/src/onboarding/LandScene.tsx` |
 | `apps/studio/src/onboarding/guidedTour/GuidedTourProvider.test.tsx` | `apps/studio/src/onboarding/guidedTour/GuidedTourProvider.tsx`<br>`apps/studio/src/onboarding/guidedTour/storage.ts`<br>`apps/studio/src/onboarding/guidedTour/types.ts` |
 | `apps/studio/src/onboarding/guidedTour/driverAdapter.test.ts` | `apps/studio/src/onboarding/guidedTour/driverAdapter.ts`<br>`apps/studio/src/onboarding/guidedTour/types.ts` |
 | `apps/studio/src/onboarding/machine.test.ts` | `apps/studio/src/onboarding/machine.ts`<br>`apps/studio/src/onboarding/storage.ts` |

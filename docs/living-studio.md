@@ -117,6 +117,14 @@ and replayable from **Settings → About** with **Take the tour**. Nothing opens
 automatically, and a fresh
 install writes no record until the person asks for it.
 
+The **Land** step rehearses the score, not only the result: it shows the sample
+quote with its source line and asks which of three readings is the job. A wrong
+pick names the workaround or solution in disguise; the right one reveals the
+linked evidence and outcome records. Two sliders then score that outcome with
+`opportunityScore` and show the arithmetic before the number, and the
+underserved label flips at the same threshold of 10 the rest of the studio uses.
+The number is computed, never a hard-coded literal.
+
 Everything lives in `apps/studio/src/onboarding/`:
 
 | File | Role |
