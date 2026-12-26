@@ -175,7 +175,10 @@ export function Composer({
         activeIndex={activeIndex}
         onHover={setHighlight}
         onChoose={choose}
-        onClose={() => setDismissedFor(value)}
+        onClose={() => {
+          setDismissedFor(value);
+          inputRef.current?.focus();
+        }}
       />
       <ConnectorChips />
       <form

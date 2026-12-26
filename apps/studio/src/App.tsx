@@ -542,13 +542,13 @@ function StudioShell() {
               <ResizablePanelGroup orientation="horizontal" className="stage__split-group">
                 <ResizablePanel className="stage__thread" minSize="40%">
                   {customizeOpen ? (
-                    <PanelBoundary name="customize">
+                    <PanelBoundary key="customize" name="customize">
                       <Suspense fallback={null}>
                         <CustomizePage />
                       </Suspense>
                     </PanelBoundary>
                   ) : stageView ? (
-                    <PanelBoundary name={stageView}>
+                    <PanelBoundary key={stageView} name={stageView}>
                       <Suspense fallback={null}>
                         <WorkspaceStage panelId={stageView} />
                       </Suspense>

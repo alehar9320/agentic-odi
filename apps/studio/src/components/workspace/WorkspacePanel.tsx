@@ -123,7 +123,7 @@ function LensChrome({
           </div>
         </div>
         <nav className="lens__siblings" aria-label="Other views">
-          {WORKSPACE_PANELS.filter((item) => item.id !== panel.id).map((item) => {
+          {WORKSPACE_PANELS.map((item) => {
             const count = siblingCounts[item.id];
             const label = typeof count === "number" ? `${item.label} (${count})` : item.label;
             const current = item.id === panel.id;
@@ -132,9 +132,14 @@ function LensChrome({
                 key={item.id}
                 ref={current ? activeViewRef : undefined}
                 type="button"
-                className="lens__sibling"
+                className={current ? "lens__sibling is-current" : "lens__sibling"}
+                aria-current={current ? "page" : undefined}
                 aria-label={label}
-                onClick={() => onOpenPanel(item.id)}
+                onClick={() => {
+                  if (!current) {
+                    onOpenPanel(item.id);
+                  }
+                }}
               >
                 <span className="lens__view-icon" aria-hidden="true">
                   {item.icon}
@@ -608,6 +613,11 @@ export function WorkspacePanel({
             side="right"
             showCloseButton={false}
             aria-label={panel ? panel.title : "Details"}
+            onFocusOutside={(event) => {
+              // Allow keyboard focus to move between the non-modal sheet and
+              // persistent shell chrome (like MobileBottomNav) without auto-closing.
+              event.preventDefault();
+            }}
             onCloseAutoFocus={(event) => {
               const opener = mobileOpenerRef.current;
               mobileOpenerRef.current = null;

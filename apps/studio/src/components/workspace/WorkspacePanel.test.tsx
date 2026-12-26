@@ -197,6 +197,30 @@ describe("WorkspacePanel", () => {
     ).toBeInTheDocument();
   });
 
+  it("renders the active lens in the sibling strip with aria-current, centers it, and ignores self-clicks", () => {
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      render(<Stage />);
+
+      const siblingNav = screen.getByRole("navigation", { name: /other views|siblings/i });
+      const activeSibling = within(siblingNav).getByRole("button", { name: /where to focus/i });
+      expect(activeSibling).toHaveAttribute("aria-current", "page");
+      expect(activeSibling).toHaveClass("is-current");
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        inline: "center",
+        block: "nearest",
+        behavior: "auto",
+      });
+
+      fireEvent.click(activeSibling);
+      expect(studio.openDetail).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("returns focus to the opener on Escape (#324)", () => {
     const opener = document.createElement("button");
     opener.textContent = "Open landscape";
@@ -390,7 +414,11 @@ describe("WorkspacePanel as a mobile sheet", () => {
     expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
-  it("keeps Tab inside the sheet and wraps at both ends", () => {
+  it("allows Tab and Shift+Tab to leave the non-modal sheet so persistent navigation stays reachable", () => {
+    const outsideNavBtn = document.createElement("button");
+    outsideNavBtn.textContent = "Home";
+    document.body.append(outsideNavBtn);
+
     render(<Stage />);
 
     const dialog = screen.getByRole("dialog", { name: /where to focus/i });
@@ -399,12 +427,31 @@ describe("WorkspacePanel as a mobile sheet", () => {
     const last = buttons[buttons.length - 1];
 
     last.focus();
-    fireEvent.keyDown(last, { key: "Tab" });
-    expect(first).toHaveFocus();
+    const tabForward = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    });
+    last.dispatchEvent(tabForward);
+    expect(tabForward.defaultPrevented).toBe(false);
+    expect(first).not.toHaveFocus();
 
     first.focus();
-    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
-    expect(last).toHaveFocus();
+    const tabBackward = new KeyboardEvent("keydown", {
+      key: "Tab",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    first.dispatchEvent(tabBackward);
+    expect(tabBackward.defaultPrevented).toBe(false);
+    expect(last).not.toHaveFocus();
+
+    // Moving focus outside the sheet to persistent mobile nav keeps the sheet open.
+    outsideNavBtn.focus();
+    expect(screen.getByRole("dialog", { name: /where to focus/i })).toBeInTheDocument();
+    expect(studio.closeDetail).not.toHaveBeenCalled();
+    outsideNavBtn.remove();
   });
 
   it("closes on Escape before the app's global handler can stop a reply", () => {
@@ -458,7 +505,7 @@ describe("WorkspacePanel as a mobile sheet", () => {
     outside.remove();
   });
 
-  it("keeps the mobile focus trap live and moves focus when selecting a lens from empty Details", () => {
+  it("moves focus to the new lens heading when selecting a lens from empty Details", () => {
     const trigger = document.createElement("button");
     trigger.textContent = "Show details panel";
     document.body.append(trigger);
@@ -480,13 +527,6 @@ describe("WorkspacePanel as a mobile sheet", () => {
     const liveDialog = screen.getByRole("dialog", { name: "Where to focus" });
     expect(liveDialog).toBe(emptyDialog);
     expect(screen.getByRole("heading", { name: "Where to focus" })).toHaveFocus();
-
-    const buttons = within(liveDialog).getAllByRole("button");
-    const first = buttons[0];
-    const last = buttons[buttons.length - 1];
-    last.focus();
-    fireEvent.keyDown(last, { key: "Tab" });
-    expect(first).toHaveFocus();
 
     fireEvent.click(screen.getByRole("button", { name: /close workspace view/i }));
     expect(studio.closeDetail).toHaveBeenCalled();

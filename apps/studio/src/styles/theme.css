@@ -4606,7 +4606,7 @@ button.message__tag:hover {
   .lens {
     position: fixed;
     inset: 0;
-    z-index: 60;
+    z-index: 40;
     width: 100%;
     max-width: none;
     border-left: 0;
@@ -6695,6 +6695,16 @@ details[open] summary {
 .lens__sibling:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+.lens__sibling.is-current {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.lens__sibling.is-current .lens__view-icon {
+  color: var(--accent);
 }
 
 .lens__controls {
@@ -9199,6 +9209,8 @@ textarea,
 }
 
 .mobile-bottom-nav {
+  position: relative;
+  z-index: 45;
   display: flex;
   flex: none;
   align-items: stretch;
@@ -12239,6 +12251,10 @@ html.theme-light .landscape__view[aria-pressed="true"] {
     z-index: 80;
   }
 
+  .lens--sheet {
+    padding-bottom: calc(57px + env(safe-area-inset-bottom, 0px));
+  }
+
   .lens__head {
     padding: 10px 16px;
     gap: 8px 10px;
@@ -12248,13 +12264,15 @@ html.theme-light .landscape__view[aria-pressed="true"] {
     display: none;
   }
 
-  .lens__views {
+  .lens__views,
+  .lens__siblings {
     -webkit-mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 20px), transparent 100%);
     mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 20px), transparent 100%);
   }
 
-  .lens__view {
-    min-height: 38px;
+  .lens__view,
+  .lens__sibling {
+    min-height: 44px;
     padding: 6px 12px;
   }
 
@@ -12335,7 +12353,7 @@ html.theme-light .landscape__view[aria-pressed="true"] {
     mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
   }
 
-  .suggestion--pill {
+  .suggestion--card {
     min-height: 44px;
   }
 }

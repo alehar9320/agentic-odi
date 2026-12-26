@@ -166,6 +166,7 @@ function ComposerBody({
   const attachmentHelpId = useId();
   const inputId = useId();
   const paletteId = useId();
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const text = useAuiState((state) => state.composer.text);
   const running = useAuiState((state) => state.thread.isRunning);
   // A file whose bytes never became content has to be dealt with before the
@@ -373,7 +374,10 @@ function ComposerBody({
         activeIndex={activeIndex}
         onHover={setHighlight}
         onChoose={choose}
-        onClose={() => setDismissedFor(text)}
+        onClose={() => {
+          setDismissedFor(text);
+          (inputRef.current ?? document.getElementById(inputId))?.focus();
+        }}
       />
       <ConnectorChips />
       <ContextChip />
@@ -423,6 +427,7 @@ function ComposerBody({
           ) : null}
           <ComposerPrimitive.Input
             id={inputId}
+            ref={inputRef}
             className="composer__input"
             rows={1}
             autoFocus={autoFocus}

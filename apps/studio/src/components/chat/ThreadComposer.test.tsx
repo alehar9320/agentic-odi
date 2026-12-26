@@ -733,5 +733,35 @@ describe("ThreadComposer Element shell", () => {
       "idle",
     );
   });
+
+  it("returns focus to the owning textarea when dismissing the mobile command palette even with another composer mounted", () => {
+    vi.mocked(useStudio).mockReturnValue(context(history));
+    render(
+      <>
+        <StudioRuntimeProvider>
+          <ThreadComposer onCommand={() => {}} />
+        </StudioRuntimeProvider>
+        <StudioRuntimeProvider>
+          <ThreadComposer onCommand={() => {}} />
+        </StudioRuntimeProvider>
+      </>,
+    );
+
+    const textboxes = screen.getAllByRole("textbox", { name: "Message the studio" });
+    expect(textboxes).toHaveLength(2);
+
+    fireEvent.change(textboxes[1], { target: { value: "/" } });
+    const closeBtn = screen.getByRole("button", { name: "Close commands" });
+    closeBtn.focus();
+    expect(closeBtn).toHaveFocus();
+
+    fireEvent.click(closeBtn);
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(textboxes[1]).toHaveFocus();
+    expect(textboxes[0]).not.toHaveFocus();
+    expect((textboxes[1] as HTMLTextAreaElement).value).toBe("/");
+  });
 });
+
 

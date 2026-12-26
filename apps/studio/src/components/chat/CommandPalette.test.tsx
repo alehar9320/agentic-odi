@@ -141,13 +141,19 @@ describe("Composer command palette", () => {
     }
   });
 
-  it("dismisses the palette from its Close commands button", () => {
+  it("dismisses the palette from its Close commands button and returns focus to the textarea", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext);
-    render(<Composer {...baseProps} value="/" />);
+    const inputRef = createRef<HTMLTextAreaElement>();
+    render(<Composer {...baseProps} inputRef={inputRef} value="/" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Close commands" }));
+    const closeBtn = screen.getByRole("button", { name: "Close commands" });
+    closeBtn.focus();
+    expect(closeBtn).toHaveFocus();
+
+    fireEvent.click(closeBtn);
 
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveFocus();
   });
 
   it("reopens the palette when the same command is retyped after clearing a dismissed draft", () => {
