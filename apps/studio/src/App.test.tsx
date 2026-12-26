@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
 import {
+  fetchCanvas,
   fetchConfig,
   fetchConversationTree,
   fetchLatestConversation,
@@ -147,6 +148,29 @@ const SIDECAR_CONFIG = {
   mcp_url: "http://localhost:8000/mcp",
 };
 
+const DEFAULT_CANVAS = {
+  jobs: [{ id: "JOB-402", name: "Propagate secrets" }],
+  steps: [],
+  outcomes: [
+    {
+      id: "O-1",
+      job_id: "JOB-402",
+      statement: "Minimize the time it takes to propagate secrets",
+      importance: 9.2,
+      satisfaction: 3.1,
+      opportunity_score: 15.3,
+    },
+  ],
+  source: "local" as const,
+};
+
+const EMPTY_CANVAS = {
+  jobs: [],
+  steps: [],
+  outcomes: [],
+  source: "local" as const,
+};
+
 beforeEach(() => {
   for (const key of [
     "studio.brief",
@@ -172,6 +196,8 @@ beforeEach(() => {
   window.localStorage.setItem("studio.brief", JSON.stringify(BRIEF));
   // Reset before the default, so a `*Once` answer left over from a test that
   // did not consume it cannot leak into this one.
+  vi.mocked(fetchCanvas).mockReset();
+  vi.mocked(fetchCanvas).mockResolvedValue(DEFAULT_CANVAS);
   vi.mocked(fetchConfig).mockReset();
   vi.mocked(fetchConfig).mockResolvedValue(SIDECAR_CONFIG);
   vi.mocked(healthLlm).mockReset();
@@ -183,6 +209,7 @@ beforeEach(() => {
 
 describe("studio shell", () => {
   it("opens as a conversation with an invitation and suggestion pills", async () => {
+    vi.mocked(fetchCanvas).mockResolvedValue(EMPTY_CANVAS);
     render(<App />);
 
     expect(
@@ -198,6 +225,7 @@ describe("studio shell", () => {
   });
 
   it("sends the runtime prompt when a contextual starter card is selected", async () => {
+    vi.mocked(fetchCanvas).mockResolvedValue(EMPTY_CANVAS);
     render(<App />);
 
     const start = await screen.findByRole("button", {
@@ -354,6 +382,7 @@ describe("studio shell", () => {
     // #309. No sidecar, no model: the studio answers from the device and says
     // nothing about what is missing until the person asks or something breaks.
     const { fetchConfig } = await import("./api/studioApi");
+    vi.mocked(fetchCanvas).mockResolvedValue(EMPTY_CANVAS);
     vi.mocked(fetchConfig).mockRejectedValueOnce(new Error("no sidecar"));
     vi.mocked(healthLlm).mockResolvedValueOnce({ healthy: false, message: "offline" });
     render(<App />);
