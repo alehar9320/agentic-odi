@@ -133,7 +133,7 @@ jobs:
             runner: ubuntu-24.04-arm
             target: linux_arm64
           - os: macos
-            runner: macos-14
+            runner: macos-15
             target: macos_arm64
           - os: macos
             runner: macos-15-intel
