@@ -781,6 +781,24 @@ describe("StudioContext memory and resume", () => {
     ]);
   });
 
+  it("forwards settings.model_selection into POST /api/chat requests", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.settings.model_selection).toBe("auto"));
+
+    act(() => {
+      result.current.saveSettings({
+        ...result.current.settings,
+        model_selection: "anthropic:claude-sonnet-4-5",
+      });
+    });
+
+    await act(async () => {
+      await result.current.sendMessage("What should we build next?");
+    });
+
+    expect(chatBody?.model_selection).toBe("anthropic:claude-sonnet-4-5");
+  });
+
   it("keeps a dropped answer and rejoins it from the last event (#424)", async () => {
     advertisedCapabilities = [{ id: "chat-resume", available: true }];
     chatDrops = true;

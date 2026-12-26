@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 import { ArrowDownIcon, ArrowUpIcon, KeyRoundIcon, Trash2Icon } from "lucide-react";
 
 import { Dialog } from "@/components/ui/dialog";
@@ -16,6 +16,7 @@ interface ProviderKeysDialogProps {
   onOpenChange: (open: boolean) => void;
   catalog: ModelCatalog | null;
   onCatalogChange: (next: ModelCatalog) => void;
+  returnFocusTo?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -30,21 +31,47 @@ export function ProviderKeysDialog({
   onOpenChange,
   catalog,
   onCatalogChange,
+  returnFocusTo,
 }: ProviderKeysDialogProps) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [priorityBusy, setPriorityBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const customProvider = catalog?.providers?.find((p) => p.id === "custom");
+  const customSeed = `${customProvider?.base_url ?? ""}\0${customProvider?.models?.[0]?.id ?? ""}`;
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [prevCustomSeed, setPrevCustomSeed] = useState(customSeed);
+  const [customDirty, setCustomDirty] = useState(false);
+
   const [customBaseUrl, setCustomBaseUrl] = useState(customProvider?.base_url ?? "");
   const [customModel, setCustomModel] = useState(customProvider?.models?.[0]?.id ?? "");
   const [customKey, setCustomKey] = useState("");
   const [savingCustom, setSavingCustom] = useState(false);
 
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    setPrevCustomSeed(customSeed);
+    if (open) {
+      setCustomBaseUrl(customProvider?.base_url ?? "");
+      setCustomModel(customProvider?.models?.[0]?.id ?? "");
+      setCustomKey("");
+      setCustomDirty(false);
+      setError(null);
+    }
+  } else if (customSeed !== prevCustomSeed) {
+    setPrevCustomSeed(customSeed);
+    if (open && !customDirty) {
+      setCustomBaseUrl(customProvider?.base_url ?? "");
+      setCustomModel(customProvider?.models?.[0]?.id ?? "");
+    }
+  }
+
   const builtinProviders: CatalogProviderItem[] = (catalog?.providers ?? []).filter(
     (p) => !p.is_local && !p.is_custom,
   );
   const priorityOrder = catalog?.priority_order ?? [];
+  const hasCustomKey = Boolean(customProvider?.key_configured || customProvider?.set_at);
 
   async function handleSaveKey(providerId: string) {
     const value = (drafts[providerId] ?? "").trim();
@@ -81,6 +108,9 @@ export function ProviderKeysDialog({
   }
 
   async function movePriority(providerId: string, direction: -1 | 1) {
+    if (priorityBusy) {
+      return;
+    }
     const current = [...priorityOrder];
     const index = current.indexOf(providerId);
     if (index === -1) {
@@ -95,12 +125,15 @@ export function ProviderKeysDialog({
       return;
     }
     current.splice(target, 0, item);
+    setPriorityBusy(true);
     setError(null);
     try {
       const refreshed = await updateModelPreferences({ provider_priority: current });
       onCatalogChange(refreshed);
     } catch (caught) {
       setError(asStudioError(caught).message);
+    } finally {
+      setPriorityBusy(false);
     }
   }
 
@@ -114,13 +147,13 @@ export function ProviderKeysDialog({
     setSavingCustom(true);
     setError(null);
     try {
-      if (customKey.trim()) {
-        await saveProviderKey("custom", customKey.trim());
-        setCustomKey("");
-      }
+      const trimmedKey = customKey.trim();
       const refreshed = await updateModelPreferences({
         custom_provider: { base_url, model, label: "Custom" },
+        ...(trimmedKey ? { custom_api_key: trimmedKey } : {}),
       });
+      setCustomKey("");
+      setCustomDirty(false);
       onCatalogChange(refreshed);
     } catch (caught) {
       setError(asStudioError(caught).message);
@@ -134,6 +167,7 @@ export function ProviderKeysDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="Providers & API keys"
+      returnFocusTo={returnFocusTo}
       footer={
         <button
           type="button"
@@ -175,7 +209,7 @@ export function ProviderKeysDialog({
                       type="button"
                       className="quiet-action"
                       aria-label={`Move ${provider.label} up in Auto priority`}
-                      disabled={priorityIndex <= 0}
+                      disabled={priorityBusy || priorityIndex <= 0}
                       onClick={() => void movePriority(provider.id, -1)}
                     >
                       <ArrowUpIcon size={14} aria-hidden="true" />
@@ -184,7 +218,11 @@ export function ProviderKeysDialog({
                       type="button"
                       className="quiet-action"
                       aria-label={`Move ${provider.label} down in Auto priority`}
-                      disabled={priorityIndex === -1 || priorityIndex >= priorityOrder.length - 1}
+                      disabled={
+                        priorityBusy ||
+                        priorityIndex === -1 ||
+                        priorityIndex >= priorityOrder.length - 1
+                      }
                       onClick={() => void movePriority(provider.id, 1)}
                     >
                       <ArrowDownIcon size={14} aria-hidden="true" />
@@ -245,7 +283,10 @@ export function ProviderKeysDialog({
               spellCheck={false}
               placeholder="https://api.example.com/v1"
               value={customBaseUrl}
-              onChange={(event) => setCustomBaseUrl(event.target.value)}
+              onChange={(event) => {
+                setCustomDirty(true);
+                setCustomBaseUrl(event.target.value);
+              }}
             />
           </div>
           <div className="field">
@@ -257,7 +298,10 @@ export function ProviderKeysDialog({
               spellCheck={false}
               placeholder="my-model"
               value={customModel}
-              onChange={(event) => setCustomModel(event.target.value)}
+              onChange={(event) => {
+                setCustomDirty(true);
+                setCustomModel(event.target.value);
+              }}
             />
           </div>
           <div className="field">
@@ -268,19 +312,33 @@ export function ProviderKeysDialog({
               type="password"
               autoComplete="off"
               spellCheck={false}
-              placeholder="Optional key…"
+              placeholder={hasCustomKey ? "Replace stored key…" : "Optional key…"}
               value={customKey}
               onChange={(event) => setCustomKey(event.target.value)}
             />
           </div>
-          <button
-            type="button"
-            className="quiet-action"
-            disabled={savingCustom}
-            onClick={() => void handleSaveCustom()}
-          >
-            {savingCustom ? "Saving…" : "Save custom provider"}
-          </button>
+          <div className="field__row">
+            <button
+              type="button"
+              className="quiet-action"
+              disabled={savingCustom || busyId === "custom"}
+              onClick={() => void handleSaveCustom()}
+            >
+              {savingCustom ? "Saving…" : "Save custom provider"}
+            </button>
+            {hasCustomKey ? (
+              <button
+                type="button"
+                className="quiet-action"
+                aria-label="Remove Custom API key"
+                disabled={savingCustom || busyId === "custom"}
+                onClick={() => void handleDeleteKey("custom")}
+              >
+                <Trash2Icon size={14} aria-hidden="true" />{" "}
+                {busyId === "custom" ? "Removing…" : "Remove Custom API key"}
+              </button>
+            ) : null}
+          </div>
         </section>
       </div>
     </Dialog>

@@ -1103,7 +1103,7 @@ export interface paths {
         get?: never;
         /**
          * Put Models Preferences
-         * @description Update model selection, provider priority order, or custom endpoint.
+         * @description Update model selection, provider priority order, or custom endpoint atomically with optional key.
          */
         put: operations["put_models_preferences_api_models_preferences_put"];
         post?: never;
@@ -2706,6 +2706,11 @@ export interface components {
              * @default false
              */
             is_local: boolean;
+            /**
+             * Key Configured
+             * @default false
+             */
+            key_configured: boolean;
             /** Label */
             label: string;
             /** Models */
@@ -3541,6 +3546,8 @@ export interface components {
         };
         /** ModelPreferencesUpdateRequest */
         ModelPreferencesUpdateRequest: {
+            /** Custom Api Key */
+            custom_api_key?: string | null;
             custom_provider?: components["schemas"]["CustomProviderConfig"] | null;
             /** Provider Priority */
             provider_priority?: string[] | null;

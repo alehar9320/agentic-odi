@@ -80,7 +80,7 @@ class StudioSettings:
         secret store, and a settings edit must never move it here.
         """
         with self._lock:
-            self._read()
+            self._values = self._read()
             for field in CONFIG_FIELDS:
                 if field in values:
                     self._values[field] = str(values.get(field) or "")
@@ -88,6 +88,7 @@ class StudioSettings:
 
     def redacted(self) -> dict[str, Any]:
         with self._lock:
+            self._values = self._read()
             return {
                 **{field: str(self._values.get(field) or "") for field in CONFIG_FIELDS},
                 "has_api_key": False,
@@ -99,6 +100,7 @@ class StudioSettings:
         from agentic_odi_core import DEFAULT_PROVIDER_PRIORITY
 
         with self._lock:
+            self._values = self._read()
             selection = str(self._values.get("model_selection") or "auto").strip() or "auto"
             raw_priority = self._values.get("provider_priority")
             priority = (
@@ -132,6 +134,7 @@ class StudioSettings:
     ) -> dict[str, Any]:
         """Persist non-secret model selection, priority order, and custom endpoint."""
         with self._lock:
+            self._values = self._read()
             if selection is not None:
                 self._values["model_selection"] = selection.strip() or "auto"
             if provider_priority is not None:

@@ -465,6 +465,7 @@ export interface CatalogProviderItem {
   id: string;
   label: string;
   configured: boolean;
+  key_configured?: boolean;
   set_at: string | null;
   is_local: boolean;
   is_custom: boolean;
@@ -756,6 +757,7 @@ export interface ChatStreamRequest {
   api_key: string;
   model: string;
   mcp_url: string;
+  model_selection?: string | null;
   messages: ChatMessage[];
   brief?: StudioBrief | null;
   /** What this client can render. Omitted by clients that only read prose. */

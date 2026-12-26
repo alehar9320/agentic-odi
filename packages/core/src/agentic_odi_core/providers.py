@@ -194,6 +194,18 @@ def _param_billions(model_id: str) -> float:
         return 0.0
 
 
+def is_embedding_model(model_id: str) -> bool:
+    """Return True when ``model_id`` names an embedding or reranker model."""
+    lowered = model_id.lower()
+    return any(marker in lowered for marker in _EMBEDDING_MARKERS)
+
+
+def filter_chat_local_models(models: list[str]) -> list[str]:
+    """Return cleaned local model ids excluding embedding/reranker models."""
+    cleaned = [m.strip() for m in models if isinstance(m, str) and m.strip()]
+    return [m for m in cleaned if not is_embedding_model(m)]
+
+
 def rank_local_models(
     models: list[str],
     configured_model: str | None = None,
@@ -203,13 +215,17 @@ def rank_local_models(
     if not cleaned:
         return None, "No local models were reported by the local server."
 
-    chat_candidates = [
-        m for m in cleaned if not any(marker in m.lower() for marker in _EMBEDDING_MARKERS)
-    ]
-    pool = chat_candidates if chat_candidates else cleaned
+    chat_candidates = [m for m in cleaned if not is_embedding_model(m)]
+    if not chat_candidates:
+        return (
+            None,
+            f"Only embedding/reranker local model(s) were found ({', '.join(cleaned)}); none are chat-capable.",
+        )
+
+    pool = chat_candidates
     skipped_note = (
         f" (skipped {len(cleaned) - len(chat_candidates)} embedding model(s))"
-        if chat_candidates and len(chat_candidates) < len(cleaned)
+        if len(chat_candidates) < len(cleaned)
         else ""
     )
 

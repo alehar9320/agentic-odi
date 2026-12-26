@@ -170,14 +170,43 @@ class ModelRouter:
         custom_ready = bool(custom_base_url and custom_model)
 
         if local_available is None:
-            local_available = self.local_engine.is_available()
+            if local_base_url.rstrip("/") == self.local_engine.base_url.rstrip("/"):
+                local_available = self.local_engine.is_available()
+            else:
+                local_available = LocalOpenAIEngine(
+                    base_url=local_base_url,
+                    timeout=self.local_engine.timeout,
+                    ttl_seconds=self.local_engine.ttl_seconds,
+                ).is_available()
+
+        has_reported_local = bool(local_models and any(m.strip() for m in local_models))
+        ranked_local: str | None = None
+        rank_reason = ""
+        if local_available:
+            if has_reported_local:
+                ranked_local, rank_reason = rank_local_models(
+                    local_models or [], configured_model=local_default_model
+                )
+                local_chat_usable = ranked_local is not None
+            else:
+                ranked_local = local_default_model
+                rank_reason = f"Using {local_default_model} locally."
+                local_chat_usable = True
+        else:
+            local_chat_usable = False
+
+        has_cloud_configured = any(
+            pid not in {"local", "deterministic"}
+            and ((pid == "custom" and custom_ready) or configured_providers.get(pid, False))
+            for pid in merged_priority
+        )
 
         candidates: list[str] = [
             pid
             for pid in merged_priority
             if (pid == "custom" and custom_ready)
-            or (pid == "local" and local_available)
-            or configured_providers.get(pid, False)
+            or (pid == "local" and local_chat_usable)
+            or (pid not in {"custom", "local"} and configured_providers.get(pid, False))
         ]
 
         fallback_note = ""
@@ -216,8 +245,8 @@ class ModelRouter:
                     priority_order=merged_priority,
                     candidates_considered=candidates,
                 )
-            if req_provider == "local" and local_available:
-                chosen_local = req_model or local_default_model
+            if req_provider == "local" and local_chat_usable:
+                chosen_local = req_model or ranked_local or local_default_model
                 return ModelResolution(
                     mode="manual",
                     tier=ModelTier.LOCAL_LLM,
@@ -269,11 +298,18 @@ class ModelRouter:
                     priority_order=merged_priority,
                     candidates_considered=candidates,
                 )
-            if pid == "local" and local_available:
-                ranked_model, rank_reason = rank_local_models(
-                    local_models or [], configured_model=local_default_model
+            if pid == "local" and local_chat_usable:
+                chosen = ranked_local or local_default_model
+                prefix = (
+                    f"Using Local as priority #{index} (ahead of configured cloud providers)"
+                    if has_cloud_configured
+                    else "No cloud API key is configured"
                 )
-                chosen = ranked_model or local_default_model
+                rank_detail = (
+                    rank_reason[0].lower() + rank_reason[1:]
+                    if rank_reason
+                    else f"using {chosen} locally."
+                )
                 return ModelResolution(
                     mode="auto",
                     tier=ModelTier.LOCAL_LLM,
@@ -282,15 +318,17 @@ class ModelRouter:
                     model=chosen,
                     base_url=local_base_url,
                     is_local=True,
-                    reason=(
-                        f"{fallback_note}No cloud API key is configured; "
-                        f"{rank_reason[0].lower() + rank_reason[1:] if rank_reason else f'using {chosen} locally.'}"
-                    ),
+                    reason=f"{fallback_note}{prefix}; {rank_detail}",
                     task_type=task_type,
                     priority_order=merged_priority,
                     candidates_considered=candidates,
                 )
 
+        local_note = (
+            rank_reason
+            if local_available and not local_chat_usable and rank_reason
+            else "no local model server is reachable"
+        )
         return ModelResolution(
             mode="auto",
             tier=ModelTier.DETERMINISTIC,
@@ -300,7 +338,7 @@ class ModelRouter:
             base_url="",
             is_local=False,
             reason=(
-                f"{fallback_note}No cloud API key is configured and no local model server is reachable; "
+                f"{fallback_note}No cloud API key is configured and {local_note.rstrip('.')}; "
                 "using the honest deterministic responder."
             ),
             task_type=task_type,

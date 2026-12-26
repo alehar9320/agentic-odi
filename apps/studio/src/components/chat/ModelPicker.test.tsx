@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { axe } from "vitest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -124,9 +124,12 @@ describe("ModelSelector", () => {
     expect(screen.getByRole("option", { name: /Auto/i })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("option", { name: /Claude Sonnet 4\.5/i })).toBeInTheDocument();
 
-    // Maintainer explainability is tucked behind Routing details
+    // Maintainer explainability is tucked behind Routing details, and local
+    // options stay owned by the model listbox.
     fireEvent.click(screen.getByRole("button", { name: /Routing details/i }));
     expect(screen.getByText(/No cloud API key is configured/i)).toBeInTheDocument();
+    const listbox = screen.getByRole("listbox");
+    expect(within(listbox).getByRole("option", { name: /^qwen2\.5:14b$/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("option", { name: /Claude Sonnet 4\.5/i }));
     await waitFor(() =>
@@ -135,6 +138,54 @@ describe("ModelSelector", () => {
       }),
     );
     expect(studioState.saveSettings).toHaveBeenCalled();
+  });
+
+  it("keeps Enter and Space native on Routing details and Manage API keys", async () => {
+    render(<ModelSelector />);
+    fireEvent.click(screen.getByRole("combobox", { name: /Model Auto/i }));
+    await waitFor(() => expect(screen.getByRole("listbox")).toBeInTheDocument());
+
+    const detailsBtn = screen.getByRole("button", { name: /Routing details/i });
+    detailsBtn.focus();
+    fireEvent.keyDown(detailsBtn, { key: "Enter" });
+    fireEvent.click(detailsBtn);
+    expect(api.updateModelPreferences).not.toHaveBeenCalled();
+    expect(screen.getByText(/No cloud API key is configured/i)).toBeInTheDocument();
+  });
+
+  it("ignores stale catalog reads that resolve after a saved selection", async () => {
+    let resolveSlowRead!: (value: ModelCatalog) => void;
+    api.fetchModelCatalog
+      .mockReset()
+      .mockResolvedValueOnce(SAMPLE_CATALOG)
+      .mockImplementationOnce(
+        () =>
+          new Promise<ModelCatalog>((resolve) => {
+            resolveSlowRead = resolve;
+          }),
+      );
+
+    render(<ModelSelector />);
+    await waitFor(() => expect(api.fetchModelCatalog).toHaveBeenCalledTimes(1));
+
+    // Opening the popover starts a second catalog read that stays pending.
+    fireEvent.click(screen.getByRole("combobox", { name: /Model Auto/i }));
+    const claudeOpt = await screen.findByRole("option", { name: /Claude Sonnet 4\.5/i });
+    fireEvent.click(claudeOpt);
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: /Model Claude Sonnet 4\.5/i }),
+      ).toBeInTheDocument(),
+    );
+
+    // Late resolution of the older Auto read must not overwrite the saved Claude selection.
+    resolveSlowRead(SAMPLE_CATALOG);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: /Model Claude Sonnet 4\.5/i }),
+      ).toBeInTheDocument(),
+    );
   });
 
   it("closes on Escape and returns focus to the trigger", async () => {
@@ -150,12 +201,26 @@ describe("ModelSelector", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it("opens ProviderKeysDialog from Manage API keys & providers", async () => {
+  it("opens ProviderKeysDialog and restores focus to trigger on Done and Escape", async () => {
     render(<ModelSelector />);
-    fireEvent.click(screen.getByRole("combobox", { name: /Model Auto/i }));
+    const trigger = screen.getByRole("combobox", { name: /Model Auto/i });
+    fireEvent.click(trigger);
     await waitFor(() => expect(screen.getByRole("listbox")).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("button", { name: /Manage API keys & providers/i }));
-    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Done$/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+
+    fireEvent.click(trigger);
+    await waitFor(() => expect(screen.getByRole("listbox")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Manage API keys & providers/i }));
+    const dialog2 = await screen.findByRole("dialog");
+
+    fireEvent.keyDown(dialog2, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 });

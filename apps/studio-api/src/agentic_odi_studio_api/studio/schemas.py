@@ -109,6 +109,7 @@ class ModelPreferencesUpdateRequest(BaseModel):
     selection: str | None = None
     provider_priority: list[str] | None = None
     custom_provider: CustomProviderConfig | None = None
+    custom_api_key: str | None = None
 
 
 class CatalogModelItem(BaseModel):
@@ -123,6 +124,7 @@ class CatalogProviderItem(BaseModel):
     id: str
     label: str
     configured: bool
+    key_configured: bool = False
     set_at: str | None = None
     is_local: bool = False
     is_custom: bool = False

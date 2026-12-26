@@ -891,6 +891,11 @@
             "title": "Is Local",
             "type": "boolean"
           },
+          "key_configured": {
+            "default": false,
+            "title": "Key Configured",
+            "type": "boolean"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -2665,6 +2670,17 @@
       },
       "ModelPreferencesUpdateRequest": {
         "properties": {
+          "custom_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Api Key"
+          },
           "custom_provider": {
             "anyOf": [
               {
@@ -8475,7 +8491,7 @@
     },
     "/api/models/preferences": {
       "put": {
-        "description": "Update model selection, provider priority order, or custom endpoint.",
+        "description": "Update model selection, provider priority order, or custom endpoint atomically with optional key.",
         "operationId": "put_models_preferences_api_models_preferences_put",
         "requestBody": {
           "content": {

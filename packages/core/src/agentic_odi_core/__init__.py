@@ -271,7 +271,9 @@ from agentic_odi_core.providers import (
     CuratedModel,
     ModelResolution,
     ProviderSpec,
+    filter_chat_local_models,
     get_provider_spec,
+    is_embedding_model,
     rank_local_models,
 )
 from agentic_odi_core.remote import (
@@ -634,7 +636,9 @@ __all__ = [
     "ModelResolution",
     "NO_CHANGE",
     "ProviderSpec",
+    "filter_chat_local_models",
     "get_provider_spec",
+    "is_embedding_model",
     "rank_local_models",
     "NotFoundError",
     "RESOURCE_SPECS",

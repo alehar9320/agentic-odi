@@ -567,6 +567,7 @@ export function updateModelPreferences(patch: {
   selection?: string;
   provider_priority?: string[];
   custom_provider?: import("../types").CustomProviderConfig;
+  custom_api_key?: string;
 }): Promise<import("../types").ModelCatalog> {
   return putJson<import("../types").ModelCatalog>("/api/models/preferences", patch);
 }

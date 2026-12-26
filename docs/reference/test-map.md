@@ -292,7 +292,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/Hero.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/LocalIntelligenceStatus.test.tsx` | — |
 | `apps/studio/src/components/chat/Markdown.test.tsx` | CommonMark keeps the fenced block's own trailing newline. |
-| `apps/studio/src/components/chat/ModelPicker.test.tsx` | Maintainer explainability is tucked behind Routing details |
+| `apps/studio/src/components/chat/ModelPicker.test.tsx` | Maintainer explainability is tucked behind Routing details, and local |
 | `apps/studio/src/components/chat/PendingCalls.test.tsx` | The pending-call strip (issue #390). |
 | `apps/studio/src/components/chat/PlanPanel.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/ProviderKeysDialog.test.tsx` | — |

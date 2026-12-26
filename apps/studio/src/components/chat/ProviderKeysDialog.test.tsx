@@ -76,9 +76,9 @@ describe("ProviderKeysDialog", () => {
     api.updateModelPreferences.mockReset().mockResolvedValue(CATALOG);
   });
 
-  it("saves and clears a provider key, deletes an existing key, and passes axe", async () => {
+  it("saves and clears a provider key, deletes an existing key, and passes axe on the rendered dialog", async () => {
     const onCatalogChange = vi.fn();
-    const { container } = render(
+    render(
       <ProviderKeysDialog
         open
         onOpenChange={vi.fn()}
@@ -87,7 +87,7 @@ describe("ProviderKeysDialog", () => {
       />,
     );
 
-    const results = await axe(container);
+    const results = await axe(screen.getByRole("dialog"));
     expect(results.violations).toEqual([]);
 
     const input = screen.getByLabelText("Anthropic API key") as HTMLInputElement;
@@ -103,14 +103,56 @@ describe("ProviderKeysDialog", () => {
     await waitFor(() => expect(api.deleteProviderKey).toHaveBeenCalledWith("openai"));
   });
 
-  it("saves bare-bones custom provider fields", async () => {
-    render(
+  it("saves custom endpoint and key atomically, loads arrived catalog, and deletes custom key", async () => {
+    const { rerender } = render(
       <ProviderKeysDialog
         open
         onOpenChange={vi.fn()}
-        catalog={CATALOG}
+        catalog={null}
         onCatalogChange={vi.fn()}
       />,
+    );
+
+    const customCatalog: ModelCatalog = {
+      ...CATALOG,
+      providers: [
+        ...CATALOG.providers,
+        {
+          id: "custom",
+          label: "Custom",
+          configured: true,
+          key_configured: true,
+          set_at: "2026-12-06T00:00:00Z",
+          is_local: false,
+          is_custom: true,
+          base_url: "https://existing.example.com/v1",
+          models: [
+            {
+              id: "existing-model",
+              full_id: "custom:existing-model",
+              name: "existing-model",
+              description: "Custom",
+              is_default: true,
+            },
+          ],
+        },
+      ],
+    };
+
+    rerender(
+      <ProviderKeysDialog
+        open
+        onOpenChange={vi.fn()}
+        catalog={customCatalog}
+        onCatalogChange={vi.fn()}
+      />,
+    );
+
+    expect((screen.getByLabelText("Base URL") as HTMLInputElement).value).toBe(
+      "https://existing.example.com/v1",
+    );
+    expect((screen.getByLabelText("Model name") as HTMLInputElement).value).toBe(
+      "existing-model",
     );
 
     fireEvent.change(screen.getByLabelText("Base URL"), {
@@ -118,6 +160,9 @@ describe("ProviderKeysDialog", () => {
     });
     fireEvent.change(screen.getByLabelText("Model name"), {
       target: { value: "custom-70b" },
+    });
+    fireEvent.change(screen.getByLabelText("API key (optional)"), {
+      target: { value: "sk-custom-atomic" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Save custom provider/i }));
 
@@ -128,7 +173,40 @@ describe("ProviderKeysDialog", () => {
           model: "custom-70b",
           label: "Custom",
         },
+        custom_api_key: "sk-custom-atomic",
       }),
     );
+    expect(api.saveProviderKey).not.toHaveBeenCalledWith("custom", expect.anything());
+
+    fireEvent.click(screen.getByRole("button", { name: /Remove Custom API key/i }));
+    await waitFor(() => expect(api.deleteProviderKey).toHaveBeenCalledWith("custom"));
+  });
+
+  it("disables priority buttons while saving so rapid clicks serialize", async () => {
+    let resolvePriority!: (value: ModelCatalog) => void;
+    api.updateModelPreferences.mockImplementation(
+      () =>
+        new Promise<ModelCatalog>((resolve) => {
+          resolvePriority = resolve;
+        }),
+    );
+
+    render(
+      <ProviderKeysDialog
+        open
+        onOpenChange={vi.fn()}
+        catalog={CATALOG}
+        onCatalogChange={vi.fn()}
+      />,
+    );
+
+    const moveDown = screen.getByRole("button", { name: /Move Anthropic down in Auto priority/i });
+    fireEvent.click(moveDown);
+    expect(moveDown).toBeDisabled();
+    fireEvent.click(moveDown);
+    expect(api.updateModelPreferences).toHaveBeenCalledTimes(1);
+
+    resolvePriority(CATALOG);
+    await waitFor(() => expect(moveDown).not.toBeDisabled());
   });
 });

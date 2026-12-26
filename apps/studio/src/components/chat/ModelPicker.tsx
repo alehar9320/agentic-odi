@@ -39,23 +39,35 @@ export function ModelSelector() {
   // acts on it once the menu has left the DOM.
   const restoreFocus = useRef(false);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const catalogEpoch = useRef(0);
+  const mutationInFlight = useRef(false);
+  const hasLoadedCatalog = useRef(false);
 
   const currentSelection = catalog?.selection ?? settings.model_selection ?? "auto";
   const isAuto = currentSelection === "auto";
 
-  // Load catalog on mount (non-blocking) and whenever the popover opens.
+  // Load catalog on initial mount and whenever the popover opens (never on
+  // close, and never letting an overlapping read overwrite a saved mutation).
   useEffect(() => {
+    if (!open && hasLoadedCatalog.current) {
+      return;
+    }
+    if (mutationInFlight.current) {
+      return;
+    }
+    hasLoadedCatalog.current = true;
+    const epoch = ++catalogEpoch.current;
     let cancelled = false;
     void fetchModelCatalog()
       .then((data) => {
-        if (!cancelled) {
+        if (!cancelled && !mutationInFlight.current && catalogEpoch.current === epoch) {
           setCatalog(data);
           setError(null);
           setLoading(false);
         }
       })
       .catch((caught: unknown) => {
-        if (!cancelled) {
+        if (!cancelled && catalogEpoch.current === epoch) {
           setError(caught instanceof Error ? caught.message : "Could not load model catalog.");
           setLoading(false);
         }
@@ -134,13 +146,24 @@ export function ModelSelector() {
   async function choose(selectionId: string, label: string) {
     closeAndRestoreFocus();
     if (selectionId !== currentSelection) {
+      const writeEpoch = ++catalogEpoch.current;
+      mutationInFlight.current = true;
       saveSettings({ ...settings, model_selection: selectionId });
       setAnnouncement(`Model set to ${label}`);
       try {
         const updated = await updateModelPreferences({ selection: selectionId });
-        setCatalog(updated);
+        if (catalogEpoch.current === writeEpoch) {
+          setCatalog(updated);
+          setError(null);
+        }
       } catch (caught) {
-        setError(caught instanceof Error ? caught.message : "Could not save model selection.");
+        if (catalogEpoch.current === writeEpoch) {
+          setError(caught instanceof Error ? caught.message : "Could not save model selection.");
+        }
+      } finally {
+        if (catalogEpoch.current === writeEpoch) {
+          mutationInFlight.current = false;
+        }
       }
     }
   }
@@ -149,6 +172,11 @@ export function ModelSelector() {
     if (event.key === "Escape") {
       event.preventDefault();
       closeAndRestoreFocus();
+      return;
+    }
+    // Leave non-option controls (Routing details, Manage API keys) with their
+    // native Enter/Space/Tab behavior.
+    if (!(event.target instanceof HTMLElement) || !event.target.closest('[role="option"]')) {
       return;
     }
     if (flatOptions.length === 0) {
@@ -308,6 +336,41 @@ export function ModelSelector() {
                   })}
                 </div>
               ))}
+
+              {showRoutingDetails && localProvider && (localProvider.models?.length ?? 0) > 0 ? (
+                <div role="group" aria-labelledby="provider-group-local">
+                  <div id="provider-group-local" className="model-picker__group-label">
+                    Local models
+                  </div>
+                  {(localProvider.models ?? []).map((model) => {
+                    const idx = optionCursor++;
+                    const selected = currentSelection === model.full_id;
+                    return (
+                      <button
+                        key={model.full_id}
+                        ref={(el) => {
+                          optionRefs.current[idx] = el;
+                        }}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        tabIndex={idx === activeIndex ? 0 : -1}
+                        className={`model-picker__option${selected ? " is-selected" : ""}`}
+                        onClick={() => void choose(model.full_id, model.name)}
+                      >
+                        <span className="model-picker__option-copy">
+                          <span className="model-picker__option-name">{model.name}</span>
+                        </span>
+                        <span className="model-picker__check-slot" aria-hidden="true">
+                          {selected ? (
+                            <CheckIcon className="model-picker__check" size={15} />
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
 
             {loading && !catalog ? (
@@ -329,37 +392,6 @@ export function ModelSelector() {
               {showRoutingDetails && catalog?.active ? (
                 <div className="model-picker__explain-body">
                   <p>{catalog.active.reason}</p>
-                  {localProvider && (localProvider.models?.length ?? 0) > 0 ? (
-                    <div role="group" aria-label="Local models">
-                      {(localProvider.models ?? []).map((model) => {
-                        const idx = optionCursor++;
-                        const selected = currentSelection === model.full_id;
-                        return (
-                          <button
-                            key={model.full_id}
-                            ref={(el) => {
-                              optionRefs.current[idx] = el;
-                            }}
-                            type="button"
-                            role="option"
-                            aria-selected={selected}
-                            tabIndex={idx === activeIndex ? 0 : -1}
-                            className={`model-picker__option${selected ? " is-selected" : ""}`}
-                            onClick={() => void choose(model.full_id, model.name)}
-                          >
-                            <span className="model-picker__option-copy">
-                              <span className="model-picker__option-name">{model.name}</span>
-                            </span>
-                            <span className="model-picker__check-slot" aria-hidden="true">
-                              {selected ? (
-                                <CheckIcon className="model-picker__check" size={15} />
-                              ) : null}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -385,7 +417,9 @@ export function ModelSelector() {
         open={keysOpen}
         onOpenChange={setKeysOpen}
         catalog={catalog}
+        returnFocusTo={triggerRef}
         onCatalogChange={(next) => {
+          catalogEpoch.current += 1;
           setCatalog(next);
           saveSettings({ ...settings, model_selection: next.selection });
         }}

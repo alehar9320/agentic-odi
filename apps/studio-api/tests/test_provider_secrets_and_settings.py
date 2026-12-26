@@ -31,10 +31,31 @@ def test_provider_keys_are_write_only_and_never_returned_in_status(tmp_path, mon
     assert secrets.delete_provider_key("anthropic") is False
 
 
-def test_legacy_model_key_falls_back_for_custom_provider(tmp_path, monkeypatch) -> None:
+def test_legacy_model_key_falls_back_for_custom_provider_and_deletes_cleanly(
+    tmp_path, monkeypatch
+) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     secrets.set_model_key("sk-legacy-custom-999")
     assert secrets.load_provider_key("custom") == "sk-legacy-custom-999"
+    assert secrets.provider_keys_status(["custom"])["custom"]["configured"] is True
+
+    assert secrets.delete_provider_key("custom") is True
+    assert secrets.load_provider_key("custom") is None
+    assert secrets.provider_keys_status(["custom"])["custom"]["configured"] is False
+    assert secrets.model_key_status()["configured"] is False
+
+
+def test_concurrent_provider_key_writes_do_not_drop_keys(tmp_path, monkeypatch) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    providers = ["anthropic", "openai", "google", "openrouter", "mistral"]
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(lambda pid: secrets.set_provider_key(pid, f"sk-{pid}"), providers))
+
+    status = secrets.provider_keys_status(providers)
+    assert all(status[pid]["configured"] for pid in providers)
 
 
 def test_studio_settings_model_preferences_default_to_auto(tmp_path) -> None:
@@ -57,5 +78,10 @@ def test_studio_settings_model_preferences_default_to_auto(tmp_path) -> None:
     assert updated["provider_priority"][:2] == ["openai", "anthropic"]
     assert updated["custom_provider"]["model"] == "my-model"
 
+    # Second writer updates preferences; first writer calling update() must not clobber them
+    second = StudioSettings(path=tmp_path / "studio.json")
+    second.update_model_preferences(selection="anthropic:claude-sonnet-4-5")
+    settings.update({"base_url": "http://localhost:8001/v1"})
+
     reloaded = StudioSettings(path=tmp_path / "studio.json")
-    assert reloaded.get_model_preferences()["selection"] == "openai:gpt-5"
+    assert reloaded.get_model_preferences()["selection"] == "anthropic:claude-sonnet-4-5"
