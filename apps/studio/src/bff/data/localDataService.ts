@@ -1,6 +1,8 @@
-import type { CanvasData, Evidence, Job, Outcome, ScoreSnapshot, Step } from "../../types";
+import type { CanvasData, Evidence, Job, Outcome, ScoreSnapshot, Segment, Step, Strategy } from "../../types";
 import { toJobStatement } from "../../lib/jobStatement";
 import { confidenceWeightedInputs, opportunityScore } from "../../lib/odi";
+import { clusterStrategy } from "../../domain/segmentation";
+import { proposeStrategy as proposeDomainStrategy } from "../../domain/strategy";
 import { LocalAnonymousSession, type AuthSession } from "../auth/session";
 import { notFound, validation } from "../errors";
 import { newId, nowIso } from "../id";
@@ -816,4 +818,67 @@ export class LocalDataService {
       validateScore(satisfaction, "Satisfaction") ?? satisfaction,
     );
   }
+
+  /**
+   * The segments this device's outcomes form (#1291), computed on read with the
+   * same rules as core. Nothing is stored: a new score changes the answer.
+   */
+  async listSegments(jobId?: string): Promise<Segment[]> {
+    const [jobs, steps, outcomes] = await Promise.all([
+      this.store.listJobs(),
+      this.store.listSteps(jobId),
+      this.store.listOutcomes(jobId),
+    ]);
+    const scopedJobs = jobId ? jobs.filter((job) => job.id === jobId) : jobs;
+    return clusterStrategy(
+      scopedJobs.map(stripJob),
+      outcomes.map(stripOutcome),
+      steps.map(stripStep),
+      { createdAt: nowIso() },
+    );
+  }
+
+  /** The strategy this device last proposed, or null before any proposal. */
+  async getStrategy(jobId?: string): Promise<Strategy | null> {
+    const key = jobId ? strategyKey(jobId) : STRATEGY_LATEST;
+    const stored = await this.store.getPreference(key);
+    return stored === null ? null : (JSON.parse(stored) as Strategy);
+  }
+
+  /**
+   * Propose the strategy the local canvas supports and remember it under
+   * `strategy:<job_id>` plus a latest pointer, so no schema change is needed. A
+   * canvas with no evidence has no answer, and that is refused rather than
+   * invented.
+   */
+  async proposeStrategy(jobId?: string): Promise<Strategy> {
+    const [segments, jobs, outcomes] = await Promise.all([
+      this.listSegments(jobId),
+      this.store.listJobs(),
+      this.store.listOutcomes(),
+    ]);
+    const strategy = proposeDomainStrategy(
+      segments,
+      jobs.map(stripJob),
+      outcomes.map(stripOutcome),
+      nowIso(),
+    );
+    if (strategy === null) {
+      throw validation(
+        "No strategy is supported yet; score outcomes against a job map before asking for one.",
+      );
+    }
+    const encoded = JSON.stringify(strategy);
+    await Promise.all([
+      this.store.setPreference(strategyKey(jobId), encoded),
+      this.store.setPreference(STRATEGY_LATEST, encoded),
+    ]);
+    return strategy;
+  }
+}
+
+const STRATEGY_LATEST = "strategy:latest";
+
+function strategyKey(jobId?: string): string {
+  return `strategy:${jobId ?? "all"}`;
 }

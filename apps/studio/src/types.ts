@@ -559,6 +559,11 @@ export interface ChatMessage {
   /** The question this turn answered, kept so a failed turn can be retried. */
   retryText?: string;
   /**
+   * Assistant turns only: the last stream event applied before a drop, when the
+   * sidecar can rejoin the turn. Its presence is what makes Resume honest.
+   */
+  resumeFrom?: string;
+  /**
    * When the turn was written, ISO 8601. Optional because a thread saved before
    * this field existed replays without it: the transcript then shows no clock
    * rather than an invented one.

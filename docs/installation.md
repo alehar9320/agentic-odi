@@ -21,10 +21,17 @@ On Windows (PowerShell):
 iex (Invoke-WebRequest -Uri https://github.com/alehar9320/agentic-odi/releases/latest/download/install.ps1 -UseBasicParsing)
 ```
 
-Both installers verify the download against `checksums.txt`. The installer places
-the binary under `~/.local/share/agentic-odi/versions/<version>/`, creates a
-`current` symlink, and symlinks `odi`, `odipm`, `odi-cli`, and `agentic-odi` into
-`~/.local/bin/`.
+Both installers verify the download against `checksums.txt`. `install.sh`
+also verifies `checksums.txt.minisig` against the pinned updater pubkey
+(the minisign key from `tauri.conf.json`) whenever a signature is published:
+a bad or malformed signature, an unreachable signature file, or a missing
+`minisign` binary fails the install closed. Releases published before signing
+existed (no signature file: HTTP 404/410) install with a warning, unless
+`AGENTIC_ODI_REQUIRE_SIGNATURE=1` demands a signature. Set
+`AGENTIC_ODI_MINISIGN` to use a `minisign` binary outside `PATH`. (`install.ps1`
+does not verify signatures yet.) The installer places the binary under
+`~/.local/share/agentic-odi/versions/<version>/`, creates a `current` symlink,
+and symlinks `odi`, `odipm`, `odi-cli`, and `agentic-odi` into `~/.local/bin/`.
 
 If `~/.local/bin` is not on your PATH, add it (e.g.,
 `export PATH="$HOME/.local/bin:$PATH"`). On Windows, the PowerShell installer
@@ -71,6 +78,14 @@ with:
 
 When running from a non-frozen source install, auto-update is suppressed
 automatically.
+
+An update is installed only when the release's `checksums.txt` carries a
+valid minisign signature from the project updater key (the same key the
+desktop updater trusts, pinned in `apps/studio/src-tauri/tauri.conf.json`).
+The CLI verifies that signature before trusting any checksum in the
+manifest, and verifies the archive against the manifest entry — never
+against a hash of the archive itself. An unsigned or badly signed release
+is refused by name; auto-update simply skips it.
 
 The store records the schema version it was written with. A database newer than
 the installed build is refused on open — the message names the stored version,
@@ -175,7 +190,10 @@ reports the tag to build and whether that release is actually missing assets.
 A run that finds the release complete does nothing instead of rebuilding every
 platform. Because the check is "what is missing", re-running also repairs a
 release that lost assets — the next push to `main`, or a manual run, fills the
-gap.
+gap. A platform whose runner never arrives cannot take the whole manifest with
+it: the `checksums` job runs whenever the build job ran, so it publishes
+`checksums.txt` for the archives that did attach and records in the run
+summary which archives are covered.
 
 **Manual self-heal.** To repair a specific release:
 
