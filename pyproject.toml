@@ -56,9 +56,37 @@ select = ["E4", "E7", "E9", "F", "I", "UP", "B", "BLE"]
 python_version = "3.10"
 # Two test suites use a bare `conftest` module name; mypy cannot map both.
 exclude = ['^apps/studio-api/tests/conftest\.py$', '^apps/cli/tests/conftest\.py$', '^apps/mcp-server/tests/conftest\.py$']
-ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
 disable_error_code = ["prop-decorator"]
+
+# The website tree runs under this same config (it has no pyproject of its
+# own): its environment carries pygments without stubs, it imports the
+# workspace `agentic_odi_cli` package (installed without a py.typed marker),
+# and its tests import the repo-level scripts modules that are not on its
+# import path. Those gaps stay ignored, narrowly; everything else is strict.
+[[tool.mypy.overrides]]
+module = [
+    "pygments",
+    "pygments.*",
+    "assistant_ui_ledger",
+    "artifact_a11y",
+    "agentic_odi_cli",
+    "agentic_odi_cli.*",
+]
+ignore_missing_imports = true
+
+# openpyxl (the optional xlsx extra) ships without stubs and no stub package
+# is declared; keep its absence narrow rather than restoring the global ignore.
+[[tool.mypy.overrides]]
+module = ["openpyxl", "openpyxl.*"]
+ignore_missing_imports = true
+
+# PyYAML ships without stubs and no stub package is declared; the scripts tree
+# imports it for the release config. Keep its absence narrow rather than
+# restoring the global ignore.
+[[tool.mypy.overrides]]
+module = ["yaml", "yaml.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "strict"
