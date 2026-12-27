@@ -61,6 +61,8 @@ export default defineConfig({
       // Pausing animations at their end frame means shimmer and fade-in
       // components diff on real changes instead of on capture timing.
       pauseAnimationAtEnd: true,
+      // TurboSnap: only capture tests whose module graph changed; copy the rest.
+      turboSnap: true,
     }),
   ],
   define: {

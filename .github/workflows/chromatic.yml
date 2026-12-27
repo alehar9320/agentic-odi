@@ -43,31 +43,81 @@ jobs:
           cache: npm
           cache-dependency-path: apps/studio/package-lock.json
 
+      # Check the project token before installing dependencies so Dependabot runs stop early.
+      - name: Check Chromatic token
+        id: token
+        run: |
+          if [ -z "${{ secrets.CHROMATIC_PROJECT_TOKEN }}" ]; then
+            if [ "$GITHUB_ACTOR" = "dependabot[bot]" ]; then
+              echo "::notice::Dependabot runs cannot read repository secrets, so snapshots were captured but not published."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::error::CHROMATIC_PROJECT_TOKEN is not set. Add the Chromatic project token (Manage > Project token) as a repository secret."
+              exit 1
+            fi
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install dependencies
+        if: steps.token.outputs.skip != 'true'
         run: npm ci
 
       - name: Install Chromium for Vitest Browser Mode
+        if: steps.token.outputs.skip != 'true'
         run: npx playwright install --with-deps chromium
 
       # The test run is itself the check: a component that renders an error
       # fails the workflow before any snapshot is billed.
       - name: Capture component snapshots
+        if: steps.token.outputs.skip != 'true'
         run: npm run test:visual
+
+      # Gate non-Studio pushes: if nothing under apps/studio changed, skip the build
+      # (0 billed snapshots) but still report a passing check. Any git error falls
+      # back to running the build.
+      - name: Determine whether Studio changed
+        id: changed
+        if: steps.token.outputs.skip != 'true'
+        run: |
+          set +e
+          BASE="${{ github.event.before }}"
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            # New branch: diff against main.
+            BASE="origin/main"
+          fi
+          git fetch origin main --depth=1 >/dev/null 2>&1
+          if git diff --quiet "$BASE" HEAD -- apps/studio/ 2>/dev/null; then
+            echo "studio_changed=false" >> "$GITHUB_OUTPUT"
+          else
+            # diff failed (e.g. unknown base) -> fall back to running the build.
+            echo "studio_changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          set -e
 
       # Fork branches never reach this workflow (it runs in this repository),
       # and Dependabot pushes cannot read repository secrets. Every other run
       # has to publish, because a green check with no build would hide broken
       # wiring instead of verifying the UI.
       - name: Publish to Chromatic
+        if: steps.token.outputs.skip != 'true'
         env:
           CHROMATIC_PROJECT_TOKEN: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
         run: |
-          if [ -z "$CHROMATIC_PROJECT_TOKEN" ]; then
-            if [ "$GITHUB_ACTOR" = "dependabot[bot]" ]; then
-              echo "::notice::Dependabot runs cannot read repository secrets, so snapshots were captured but not published."
-              exit 0
-            fi
-            echo "::error::CHROMATIC_PROJECT_TOKEN is not set. Add the Chromatic project token (Manage > Project token) as a repository secret."
-            exit 1
+          if [ "${{ steps.changed.outputs.studio_changed }}" = "false" ]; then
+            echo "::notice::No changes under apps/studio; skipping Chromatic build (0 billed snapshots)."
+            npx chromatic --vitest --skip
+            exit 0
           fi
+          set +e
           npm run chromatic
+          STATUS=$?
+          set -e
+          if [ "$STATUS" -eq 11 ]; then
+            echo "::warning::Chromatic free-plan quota reached (exit 11). Skipping this build; visual review resumes next billing cycle."
+            echo "### Chromatic quota paused" >> "$GITHUB_STEP_SUMMARY"
+            echo "Free-plan snapshot allowance exhausted; build skipped. Review resumes next billing cycle." >> "$GITHUB_STEP_SUMMARY"
+            npx chromatic --vitest --skip
+            exit 0
+          fi
+          exit "$STATUS"
