@@ -1,124 +1,131 @@
 /**
- * The model picker in the composer's hint row.
+ * The accessible, minimalistic model selector aligned with assistant-ui's
+ * ModelSelector pattern.
  *
- * The list comes from the sidecar because the model server may only be
- * reachable from the host machine and is not necessarily CORS-open. Choosing a
- * model is the same write as the Settings field, so both stay in sync through
- * `StudioContext.saveSettings`.
+ * Defaults to Auto so everyday users never think about local vs. cloud setup.
+ * Uses `radix-ui` Popover for portal positioning, outside-click dismissal,
+ * Escape close, and focus return, and opens `ProviderKeysDialog` directly for
+ * adding API keys without leaving the composer.
  */
 
+import { Popover } from "radix-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CheckIcon, ChevronDownIcon, KeyRoundIcon, SparklesIcon } from "lucide-react";
 
-import { fetchModels } from "../../api/studioApi";
+import { fetchModelCatalog, updateModelPreferences } from "../../api/studioApi";
 import { useStudio } from "../../state/StudioContext";
-import { CheckIcon, ChevronDownIcon } from "../icons";
+import type { ModelCatalog } from "../../types";
+import { ProviderKeysDialog } from "./ProviderKeysDialog";
 
-export function ModelPicker() {
-  const { settings, saveSettings, llmHealth, openPanel } = useStudio();
+interface FlatOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export function ModelSelector() {
+  const { settings, saveSettings } = useStudio();
   const [open, setOpen] = useState(false);
-  const [models, setModels] = useState<string[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [loading, setLoading] = useState(false);
-  const [active, setActive] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [showRoutingDetails, setShowRoutingDetails] = useState(false);
   const [announcement, setAnnouncement] = useState("");
 
-  const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   // Set when a close should hand focus back to the trigger; the effect below
   // acts on it once the menu has left the DOM.
   const restoreFocus = useRef(false);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  // One probe per backend+key, not one per open: reopening a menu the user has
-  // already seen must not hit the model server again.
-  const loadedFor = useRef<string | null>(null);
-  const cacheKey = `${settings.base_url}\u0000${settings.api_key}`;
+  const catalogEpoch = useRef(0);
+  const mutationInFlight = useRef(false);
+  const hasLoadedCatalog = useRef(false);
 
-  // The reported list may not mention the model that is actually configured, so
-  // the current one is always offered rather than silently disappearing.
-  const options = useMemo(() => {
-    // An empty answer is not a list to decorate: it means the backend told us
-    // nothing, and offering only the configured name would hide that.
-    if (!models?.length) {
-      return [];
-    }
-    if (!settings.model_name || models.includes(settings.model_name)) {
-      return models;
-    }
-    return [settings.model_name, ...models];
-  }, [models, settings.model_name]);
+  const currentSelection = catalog?.selection ?? settings.model_selection ?? "auto";
+  const isAuto = currentSelection === "auto";
 
+  // Load catalog on initial mount and whenever the popover opens (never on
+  // close, and never letting an overlapping read overwrite a saved mutation).
   useEffect(() => {
-    if (!open) {
+    if (!open && hasLoadedCatalog.current) {
       return;
     }
-    const requestedFor = cacheKey;
-    if (loadedFor.current === requestedFor) {
+    if (mutationInFlight.current) {
       return;
     }
-
+    hasLoadedCatalog.current = true;
+    const epoch = ++catalogEpoch.current;
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    void fetchModels({ base_url: settings.base_url, api_key: settings.api_key })
-      .then((result) => {
-        if (cancelled) {
-          return;
-        }
-        loadedFor.current = requestedFor;
-        setModels(result.models);
-        setError(result.error);
-        // The list arrives after the menu opened, so the keyboard cursor is
-        // still on the first row. Put it on the model in use instead, where the
-        // reader expects to start.
-        if (result.models.length > 0) {
-          const listed = result.models.includes(settings.model_name)
-            ? result.models
-            : [settings.model_name, ...result.models];
-          setActive(Math.max(listed.indexOf(settings.model_name), 0));
+    void fetchModelCatalog()
+      .then((data) => {
+        if (!cancelled && !mutationInFlight.current && catalogEpoch.current === epoch) {
+          setCatalog(data);
+          setError(null);
+          setLoading(false);
         }
       })
-      .catch((failure: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        setModels([]);
-        setError(
-          failure instanceof Error ? failure.message : "Could not reach the model server.",
-        );
-      })
-      .finally(() => {
-        if (!cancelled) {
+      .catch((caught: unknown) => {
+        if (!cancelled && catalogEpoch.current === epoch) {
+          setError(caught instanceof Error ? caught.message : "Could not load model catalog.");
           setLoading(false);
         }
       });
-
     return () => {
       cancelled = true;
     };
-  }, [open, cacheKey, settings.base_url, settings.api_key, settings.model_name]);
-
-  // Clicking anywhere else is a dismissal, not a selection.
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    function onPointerDown(event: PointerEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
-  // Move focus onto the current option when the list appears, so a keyboard
-  // user lands inside it instead of having to Tab from the trigger.
+  const configuredCloudProviders = useMemo(
+    () =>
+      (catalog?.providers ?? []).filter(
+        (p) => !p.is_local && p.configured && (p.models?.length ?? 0) > 0,
+      ),
+    [catalog],
+  );
+  const localProvider = useMemo(
+    () => catalog?.providers?.find((p) => p.is_local) ?? null,
+    [catalog],
+  );
+
+  const flatOptions = useMemo<FlatOption[]>(() => {
+    const list: FlatOption[] = [
+      {
+        id: "auto",
+        label: "Auto",
+        description: catalog?.active
+          ? `${catalog.active.model} · ${catalog.active.is_local ? "Local fallback" : catalog.active.provider_label}`
+          : "Best available model",
+      },
+    ];
+    for (const provider of configuredCloudProviders) {
+      for (const model of provider.models ?? []) {
+        list.push({
+          id: model.full_id,
+          label: model.name,
+          description: model.description,
+        });
+      }
+    }
+    if (showRoutingDetails && localProvider) {
+      for (const model of localProvider.models ?? []) {
+        list.push({
+          id: model.full_id,
+          label: model.name,
+          description: model.description,
+        });
+      }
+    }
+    return list;
+  }, [catalog, configuredCloudProviders, localProvider, showRoutingDetails]);
+
   useEffect(() => {
-    if (!open || options.length === 0) {
+    if (!open || flatOptions.length === 0) {
       return;
     }
-    optionRefs.current[active]?.focus();
-  }, [open, active, options.length]);
+    optionRefs.current[activeIndex]?.focus();
+  }, [open, activeIndex, flatOptions.length]);
 
   // Focus goes back to the trigger once the menu is gone. Restoring it from the
   // key handler races the unmount of the row that holds focus: when the row is
@@ -136,66 +143,68 @@ export function ModelPicker() {
     setOpen(false);
   }
 
-  function openMenu(position: "selected" | "last") {
-    removeErrorToRetry();
-    const selected = Math.max(options.indexOf(settings.model_name), 0);
-    setActive(position === "last" ? Math.max(options.length - 1, 0) : selected);
-    setOpen(true);
-  }
-
-  // A previous failure must not make reopening look cached.
-  function removeErrorToRetry() {
-    if (loadedFor.current !== null && error) {
-      loadedFor.current = null;
-    }
-  }
-
-  function choose(model: string) {
-    if (model !== settings.model_name) {
-      saveSettings({ ...settings, model_name: model });
-      setAnnouncement(`Model set to ${model}`);
-    }
+  async function choose(selectionId: string, label: string) {
     closeAndRestoreFocus();
+    if (selectionId !== currentSelection) {
+      const writeEpoch = ++catalogEpoch.current;
+      mutationInFlight.current = true;
+      saveSettings({ ...settings, model_selection: selectionId });
+      setAnnouncement(`Model set to ${label}`);
+      try {
+        const updated = await updateModelPreferences({ selection: selectionId });
+        if (catalogEpoch.current === writeEpoch) {
+          setCatalog(updated);
+          setError(null);
+        }
+      } catch (caught) {
+        if (catalogEpoch.current === writeEpoch) {
+          setError(caught instanceof Error ? caught.message : "Could not save model selection.");
+        }
+      } finally {
+        if (catalogEpoch.current === writeEpoch) {
+          mutationInFlight.current = false;
+        }
+      }
+    }
   }
 
-  function onMenuKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+  function onListKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
       closeAndRestoreFocus();
       return;
     }
-    if (event.key === "Tab") {
-      setOpen(false);
+    // Leave non-option controls (Routing details, Manage API keys) with their
+    // native Enter/Space/Tab behavior.
+    if (!(event.target instanceof HTMLElement) || !event.target.closest('[role="option"]')) {
       return;
     }
-    // With no options the menu holds plain content (the explanation and its
-    // Settings button); those keys belong to whatever has focus there.
-    if (options.length === 0) {
+    if (flatOptions.length === 0) {
       return;
     }
-
     switch (event.key) {
       case "ArrowDown":
-      case "ArrowUp": {
         event.preventDefault();
-        const delta = event.key === "ArrowDown" ? 1 : -1;
-        setActive((index) => (index + delta + options.length) % options.length);
+        setActiveIndex((i) => (i + 1) % flatOptions.length);
         return;
-      }
+      case "ArrowUp":
+        event.preventDefault();
+        setActiveIndex((i) => (i - 1 + flatOptions.length) % flatOptions.length);
+        return;
       case "Home":
         event.preventDefault();
-        setActive(0);
+        setActiveIndex(0);
         return;
       case "End":
         event.preventDefault();
-        setActive(Math.max(options.length - 1, 0));
+        setActiveIndex(flatOptions.length - 1);
         return;
       case "Enter":
       case " ": {
-        const model = options[active];
-        if (model) {
+        const opt = flatOptions[activeIndex];
+        if (opt) {
           event.preventDefault();
-          choose(model);
+          void choose(opt.id, opt.label);
         }
         return;
       }
@@ -204,93 +213,217 @@ export function ModelPicker() {
     }
   }
 
-  const offline = llmHealth.healthy === false;
+  const triggerLabel = useMemo(() => {
+    if (isAuto) {
+      return "Auto";
+    }
+    for (const provider of catalog?.providers ?? []) {
+      const match = (provider.models ?? []).find((m) => m.full_id === currentSelection);
+      if (match) {
+        return match.name;
+      }
+    }
+    return currentSelection.includes(":") ? currentSelection.split(":", 2)[1] : currentSelection;
+  }, [isAuto, catalog?.providers, currentSelection]);
+
+  const activeReason = catalog?.active?.reason ?? "Using Auto routing.";
+  let optionCursor = 0;
 
   return (
-    <div className="model-picker" ref={rootRef}>
-      <button
-        ref={triggerRef}
-        type="button"
-        className={`model-picker__trigger${offline ? " is-offline" : ""}`}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={`${offline ? "Model server offline. " : ""}Model ${
-          settings.model_name || "none configured"
-        }. Choose a model`}
-        title={offline ? "Model server offline — the last choice is still shown" : settings.model_name}
-        onClick={() => (open ? setOpen(false) : openMenu("selected"))}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            openMenu(event.key === "ArrowDown" ? "selected" : "last");
-          }
-          if (event.key === "Escape" && open) {
-            event.preventDefault();
-            setOpen(false);
-          }
-        }}
-      >
-        <span className="model-picker__label">Model</span>{" "}
-        <span className="model-picker__value">{settings.model_name || "Not set"}</span>
-        <ChevronDownIcon size={13} />
-      </button>
+    <div className="model-picker">
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger asChild>
+          <button
+            ref={triggerRef}
+            type="button"
+            role="combobox"
+            className="model-picker__trigger"
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            aria-label={`Model ${triggerLabel}. Choose a model`}
+            title={isAuto ? `Auto — ${activeReason}` : triggerLabel}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                setOpen(true);
+              }
+            }}
+          >
+            <SparklesIcon size={13} aria-hidden="true" />
+            <span className="model-picker__value">{triggerLabel}</span>
+            <ChevronDownIcon size={13} aria-hidden="true" />
+          </button>
+        </Popover.Trigger>
 
-      {open ? (
-        <div className="model-picker__menu" onKeyDown={onMenuKeyDown}>
-          {loading ? (
-            <p className="model-picker__state" role="status">
-              Looking for models…
-            </p>
-          ) : options.length > 0 ? (
-            <>
-              {/* Only options live inside the listbox; a note beside it would
-                  be read as an item. */}
-              <div role="listbox" aria-label="Choose a model">
-                {options.map((model, index) => {
-                  const selected = model === settings.model_name;
-                  return (
-                    <button
-                      key={model}
-                      ref={(element) => {
-                        optionRefs.current[index] = element;
-                      }}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      tabIndex={index === active ? 0 : -1}
-                      className={`model-picker__option${selected ? " is-selected" : ""}`}
-                      onClick={() => choose(model)}
-                    >
-                      <span className="model-picker__option-name">{model}</span>
-                      {/* A check, not the word "Current": the row's
-                          aria-selected already carries the state, and a glyph
-                          keeps the menu width stable when selection moves. */}
-                      {selected ? (
-                        <CheckIcon className="model-picker__check" size={15} />
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-              {error ? <p className="model-picker__note">{error}</p> : null}
-            </>
-          ) : (
-            <div className="model-picker__state" role="status">
-              <p>{error ?? "The model server reported no models."}</p>
+        <Popover.Portal>
+          <Popover.Content
+            className="model-picker__menu"
+            side="top"
+            align="end"
+            sideOffset={8}
+            onKeyDown={onListKeyDown}
+          >
+            <div role="listbox" aria-label="Choose a model">
+              {(() => {
+                const idx = optionCursor++;
+                const selected = currentSelection === "auto";
+                return (
+                  <button
+                    key="auto"
+                    ref={(el) => {
+                      optionRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    tabIndex={idx === activeIndex ? 0 : -1}
+                    className={`model-picker__option${selected ? " is-selected" : ""}`}
+                    onClick={() => void choose("auto", "Auto")}
+                  >
+                    <span className="model-picker__option-copy">
+                      <span className="model-picker__option-name">Auto</span>
+                      <span className="model-picker__option-desc">
+                        {catalog?.active
+                          ? `${catalog.active.model} · ${
+                              catalog.active.is_local
+                                ? "Local fallback"
+                                : catalog.active.provider_label
+                            }`
+                          : "Best available model"}
+                      </span>
+                    </span>
+                    <span className="model-picker__check-slot" aria-hidden="true">
+                      {selected ? <CheckIcon className="model-picker__check" size={15} /> : null}
+                    </span>
+                  </button>
+                );
+              })()}
+
+              {configuredCloudProviders.map((provider) => (
+                <div key={provider.id} role="group" aria-labelledby={`provider-group-${provider.id}`}>
+                  <div id={`provider-group-${provider.id}`} className="model-picker__group-label">
+                    {provider.label}
+                  </div>
+                  {provider.models.map((model) => {
+                    const idx = optionCursor++;
+                    const selected = currentSelection === model.full_id;
+                    return (
+                      <button
+                        key={model.full_id}
+                        ref={(el) => {
+                          optionRefs.current[idx] = el;
+                        }}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        tabIndex={idx === activeIndex ? 0 : -1}
+                        className={`model-picker__option${selected ? " is-selected" : ""}`}
+                        onClick={() => void choose(model.full_id, model.name)}
+                      >
+                        <span className="model-picker__option-copy">
+                          <span className="model-picker__option-name">{model.name}</span>
+                          {model.description ? (
+                            <span className="model-picker__option-desc">{model.description}</span>
+                          ) : null}
+                        </span>
+                        <span className="model-picker__check-slot" aria-hidden="true">
+                          {selected ? (
+                            <CheckIcon className="model-picker__check" size={15} />
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+
+              {showRoutingDetails && localProvider && (localProvider.models?.length ?? 0) > 0 ? (
+                <div role="group" aria-labelledby="provider-group-local">
+                  <div id="provider-group-local" className="model-picker__group-label">
+                    Local models
+                  </div>
+                  {(localProvider.models ?? []).map((model) => {
+                    const idx = optionCursor++;
+                    const selected = currentSelection === model.full_id;
+                    return (
+                      <button
+                        key={model.full_id}
+                        ref={(el) => {
+                          optionRefs.current[idx] = el;
+                        }}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        tabIndex={idx === activeIndex ? 0 : -1}
+                        className={`model-picker__option${selected ? " is-selected" : ""}`}
+                        onClick={() => void choose(model.full_id, model.name)}
+                      >
+                        <span className="model-picker__option-copy">
+                          <span className="model-picker__option-name">{model.name}</span>
+                        </span>
+                        <span className="model-picker__check-slot" aria-hidden="true">
+                          {selected ? (
+                            <CheckIcon className="model-picker__check" size={15} />
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+
+            {loading && !catalog ? (
+              <p className="model-picker__state" role="status">
+                Checking available models…
+              </p>
+            ) : null}
+            {error ? <p className="model-picker__note">{error}</p> : null}
+
+            <div className="model-picker__explain">
               <button
                 type="button"
                 className="quiet-action"
+                aria-expanded={showRoutingDetails}
+                onClick={() => setShowRoutingDetails((v) => !v)}
+              >
+                {showRoutingDetails ? "Hide routing details" : "Routing details"}
+              </button>
+              {showRoutingDetails && catalog?.active ? (
+                <div className="model-picker__explain-body">
+                  <p>{catalog.active.reason}</p>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="model-picker__footer">
+              <button
+                type="button"
+                className="model-picker__manage"
                 onClick={() => {
                   setOpen(false);
-                  openPanel("settings");
+                  setKeysOpen(true);
                 }}
               >
-                Model settings
+                <KeyRoundIcon size={14} aria-hidden="true" />
+                <span>Manage API keys &amp; providers…</span>
               </button>
             </div>
-          )}
-        </div>
-      ) : null}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+
+      <ProviderKeysDialog
+        open={keysOpen}
+        onOpenChange={setKeysOpen}
+        catalog={catalog}
+        returnFocusTo={triggerRef}
+        onCatalogChange={(next) => {
+          catalogEpoch.current += 1;
+          setCatalog(next);
+          saveSettings({ ...settings, model_selection: next.selection });
+        }}
+      />
 
       <span className="sr-only" role="status">
         {announcement}
@@ -298,3 +431,5 @@ export function ModelPicker() {
     </div>
   );
 }
+
+export { ModelSelector as ModelPicker };

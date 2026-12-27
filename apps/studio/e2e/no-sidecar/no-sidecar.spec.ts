@@ -26,8 +26,8 @@ import {
 
 const JOB = "Get a service from commit to production";
 const STATEMENT = "Minimize the time it takes to rotate deployment secrets";
-/** What `writeReceipt` says when a write landed in the browser store. */
-const PENDING_RECEIPT = "Saved on this device · will sync";
+/** What `writeReceipt` says when a browser-primary write landed on this device. */
+const LOCAL_RECEIPT = /Job created: .*saved on this device/i;
 /** The browser store the BFF owns (`bff/store/migrations.ts`). */
 const CANVAS_DB = "agentic-odi-studio";
 
@@ -94,6 +94,27 @@ async function stored(
     },
     { dbName: CANVAS_DB, storeName: store, fieldName: field },
   );
+}
+
+/** Number of pending outbox rows in the browser store. */
+async function outboxCount(page: Page): Promise<number> {
+  return page.evaluate(async (dbName) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(dbName);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<number>((resolve, reject) => {
+        const transaction = db.transaction("outbox", "readonly");
+        const request = transaction.objectStore("outbox").count();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  }, CANVAS_DB);
 }
 
 test("runs with no sidecar process on 8100", async ({ request }) => {
@@ -169,11 +190,22 @@ test("captures a job and an outcome, then keeps them across a reload", async ({ 
   const panel = openLens(page);
   await expect(panel).toBeVisible();
 
+  const allowedApiPaths = new Set(["/api/capabilities", "/api/build", "/api/deploy"]);
+  const unexpectedApiRequests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/") && !allowedApiPaths.has(path)) {
+      unexpectedApiRequests.push(path);
+    }
+  });
+
   // A job first: an outcome is always a metric for a job.
   await panel.getByLabel("Job name").fill(JOB);
   await panel.getByRole("button", { name: "Add job" }).click();
-  // A browser-only write is acknowledged as a local save, not as a sidecar ack.
-  await expect(page.getByText(PENDING_RECEIPT).first()).toBeVisible();
+  // Browser-primary writes save straight to this device with no pending sync.
+  const receipt = page.getByText(LOCAL_RECEIPT).first();
+  await expect(receipt).toBeVisible();
+  await expect(receipt).not.toContainText("will sync");
 
   await panel.getByLabel("Desired outcome").fill(STATEMENT);
   await panel.getByRole("button", { name: "Record outcome" }).click();
@@ -181,6 +213,8 @@ test("captures a job and an outcome, then keeps them across a reload", async ({ 
   // than on a receipt a sidecar would have produced.
   await expect.poll(async () => await stored(page, "jobs", "name")).toContain(JOB);
   await expect.poll(async () => await stored(page, "outcomes", "statement")).toContain(STATEMENT);
+  await expect.poll(async () => await outboxCount(page)).toBe(0);
+  expect(unexpectedApiRequests).toEqual([]);
   await expect(banners(page).filter({ hasText: "That write was rejected" })).toHaveCount(0);
 
   await page.reload();

@@ -189,7 +189,7 @@ describe("micro-delight motion", () => {
     const start = recordsCss.indexOf("@keyframes score-saved-pop");
     expect(start).toBeGreaterThanOrEqual(0);
     const keyframeBlock = recordsCss.slice(start);
-    expect(keyframeBlock).toMatch(/0%\s*\{[^}]*color:\s*var\(--green\)/);
-    expect(keyframeBlock).toMatch(/100%\s*\{[^}]*color:\s*var\(--muted\)/);
+    expect(keyframeBlock).toMatch(/0%\s*\{[^}]*color:\s*var\(--success\)/);
+    expect(keyframeBlock).toMatch(/100%\s*\{[^}]*color:\s*var\(--muted-foreground\)/);
   });
 });

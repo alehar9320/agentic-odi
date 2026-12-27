@@ -115,6 +115,7 @@ export default defineConfig({
         /no-sidecar\.spec\.ts$/,
         /promote\.spec\.ts$/,
         /alternatives\.spec\.ts$/,
+        /segments\.spec\.ts$/,
         /share-snapshot\.spec\.ts$/,
         /consent\.spec\.ts$/,
       ],
