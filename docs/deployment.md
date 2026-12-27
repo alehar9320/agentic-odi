@@ -111,10 +111,11 @@ Live MCP data needs the sidecar tunnel described below.
 Every `*.visual.test.tsx` file in `apps/studio` renders one component state in a
 real Chromium browser. The `Chromatic` workflow
 ([`.github/workflows/chromatic.yml`](../.github/workflows/chromatic.yml)) runs
-those tests on every branch push and publishes the snapshots to
-**[Chromatic](https://www.chromatic.com/)**. Reviewers compare the pixels,
-approve or reject the change in Chromatic, and the approved build becomes the
-baseline for the next comparison.
+those tests on branch pushes that change `apps/studio` and publishes the
+snapshots to **[Chromatic](https://www.chromatic.com/)**. Pushes that change
+nothing under `apps/studio` are skipped with a passing check. Reviewers compare
+the pixels, approve or reject the change in Chromatic, and the approved build
+becomes the baseline for the next comparison.
 
 ### Project setup
 
@@ -132,17 +133,22 @@ To rotate the token, generate a new one in **Manage → Project token** and run
 
 | Event | Result |
 |---|---|
-| Push to any branch | Captures the component states, publishes a build, reports its status against that commit |
-| Push to `main` | Same, and `chromatic.config.json` auto-accepts, so `main` becomes the baseline |
-| Push from Dependabot | Captures snapshots, skips the upload with a notice: Dependabot runs cannot read repository secrets |
+| Push to `main` that changes `apps/studio` | Publishes a TurboSnap build and auto-accepts it, so `main` becomes the baseline |
+| Push to any branch that changes `apps/studio` | Publishes a TurboSnap build and reports its status against that commit |
+| Push that changes nothing under `apps/studio` | Skips the browser run and calls `chromatic --skip`: 0 billed snapshots, and the commit is marked as passed |
+| Free-plan quota exhausted (CLI exit 11) | Warns, calls `chromatic --skip` so the commit check passes, and notes the pause in the job summary; testing resumes at the next billing cycle |
+| Push from Dependabot | Stops at the token check with a notice: Dependabot runs cannot read repository secrets |
 | Pull request from a fork | No build; the workflow runs in this repository and never sees a fork branch |
 | Missing token in any other run | The job fails rather than passing without publishing |
 
 The workflow triggers on `push` rather than `pull_request`, which is
 Chromatic's recommendation: GitHub builds pull_request runs from an ephemeral
 merge commit, so the diff would include everything merged into `main` since the
-branch point. Chromatic still reports its **UI Tests** status on the pull
-request that contains the commit.
+branch point. It is also what TurboSnap needs. Chromatic still reports its
+**UI Tests** status on the pull request that contains the commit. Pushes to
+`main` are compared with the previous commit, feature branches with their
+merge-base against `main`; if either comparison cannot run, the workflow
+publishes the build instead of skipping it.
 
 To stop a visual change from merging before someone looks at it, add **Visual
 tests (Chromatic)** and Chromatic's **UI Tests** to the required status checks
@@ -158,25 +164,38 @@ request red until they are approved in Chromatic.
 
 ### Staying inside the free plan
 
-Chromatic bills `tests × builds × browsers × viewports`, and the free plan
-includes **5,000 billed snapshots per month** with Chrome only. Three deliberate
-choices keep this project far below that ceiling:
+Chromatic bills `tests × builds × browsers × modes` (visual snapshots), and
+the free plan includes **5,000 billed snapshots per month** with Chromium only.
+When the allowance is used up, review and testing pause until the next billing
+cycle, with no overage charge on Free.
 
 | Choice | Where | Why |
 |---|---|---|
-| Browser mode only picks up `*.visual.test.tsx` | `apps/studio/vitest.visual.config.ts` | The 29 jsdom unit tests never bill a snapshot; adding a component to visual review is one explicit new file. |
+| TurboSnap for Vitest | `apps/studio/chromatic.config.json` (`onlyChanged`, `externals`) and `vitest.visual.config.ts` (`turboSnap`) | Captures only tests whose Vite module graph changed; unaffected tests are copied at 0.2 billed snapshots each, and a build with no affected test is bypassed at 0. Changes to `public/**` or the visual config are `externals`, so they force a full retest instead of being missed. |
+| Non-Studio pushes skipped | `.github/workflows/chromatic.yml` (`--skip`) | A push with no `apps/studio` change runs `chromatic --skip` for 0 billed snapshots and still marks the commit passed. |
+| Browser mode only picks up `*.visual.test.tsx` | `apps/studio/vitest.visual.config.ts` | The jsdom unit tests never bill a snapshot; adding a component to visual review is one explicit new file. |
 | One Chromium instance, one viewport | same file | No browser or viewport matrix multiplying each test. |
 | Animations paused at their end frame | same file (`pauseAnimationAtEnd`) | Shimmer and fade-in components do not diff on capture timing. |
 
-Today that is **2 snapshots per build**, one build per branch push, so the
-monthly allowance would cover ~2,500 builds. A component added to visual review
-costs one snapshot per state per build, so keep new files focused on the states
-that matter rather than every prop permutation.
+The suite has **22 tests across 9 files** (2026-12-27), so a full-capture build
+costs 22 billed snapshots (tests × 1 browser × 1 viewport × 0 extra modes).
+Before TurboSnap, 5,000 ÷ 22 ≈ 227 full builds per month, about 7.5 per day,
+which agent branches pushing several commits each exhausted within days. With
+TurboSnap, a change that affects one test costs `1 + 21 × 0.2 = 5.2` billed
+snapshots; a build whose changed files are in no test's dependency graph is
+bypassed for 0. The worst case stays 22 for a shared theme or style change.
+Keep new visual test files focused on the states that matter rather than every
+prop permutation.
 
 `apps/studio/chromatic.config.json` auto-accepts changes on `main` (so the
 default branch updates its baseline without a manual review) and exits zero on
 visual changes elsewhere, so the job itself reports success while the review
 lands in Chromatic's **UI Tests** check. Rendering errors still fail the job.
+The workflow treats Chromatic CLI exit code 11 (`ACCOUNT_QUOTA_REACHED`) as a
+quota pause: it warns, marks the commit skipped with `--skip`, and exits green
+so a paused free plan does not leave pull requests with a failing check. Set a
+custom usage alert in Chromatic (Billing → Alerts, for example at 4,000 billed
+snapshots) for an early warning before the pause.
 
 ### Commands
 
@@ -186,6 +205,9 @@ npm --prefix apps/studio run test:visual
 
 # Upload the archives captured above
 CHROMATIC_PROJECT_TOKEN=... npm --prefix apps/studio run chromatic
+
+# Skip a build without billing snapshots; the commit is marked as passed
+CHROMATIC_PROJECT_TOKEN=... npm --prefix apps/studio run chromatic -- --skip
 ```
 
 ### Adding a component
