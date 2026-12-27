@@ -57,6 +57,16 @@ export async function seedCanvas(
   const jobId = body.id ?? body.result?.id;
   expect(jobId).toBeTruthy();
 
+  // The domain refuses a step map without a desired outcome: outcomes are what
+  // give the steps their meaning, so the seed creates them before the steps.
+  // (Creating the step first returns a validation error from /api/steps.)
+  for (const outcome of job.outcomes ?? []) {
+    const outcomeRes = await request.post("/api/outcomes", {
+      data: { mcp_url: "", job_id: jobId, ...outcome },
+    });
+    expect(outcomeRes.ok()).toBeTruthy();
+  }
+
   for (const step of job.steps ?? []) {
     const stepRes = await request.post("/api/steps", {
       data: {
@@ -68,13 +78,6 @@ export async function seedCanvas(
       },
     });
     expect(stepRes.ok()).toBeTruthy();
-  }
-
-  for (const outcome of job.outcomes ?? []) {
-    const outcomeRes = await request.post("/api/outcomes", {
-      data: { mcp_url: "", job_id: jobId, ...outcome },
-    });
-    expect(outcomeRes.ok()).toBeTruthy();
   }
 
   for (const record of job.evidence ?? []) {
@@ -121,8 +124,8 @@ export const RECORD_JOB: SeedJob = {
   ],
 };
 
-/** A canvas with two jobs, so the rail and the landscape both have rows. */
-export const MULTI_JOB: SeedJob = {
+/** A canvas with one job, so the rail and the landscape both have a row. */
+export const SAMPLE_JOB: SeedJob = {
   name: "Deploy a service safely",
   description: "Platform engineers",
   steps: [{ name: "Write the runbook", order: 1 }],

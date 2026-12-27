@@ -25,13 +25,15 @@ type DialogProps = {
   children: React.ReactNode;
   /** Optional actions row, kept outside the scrolling body. */
   footer?: React.ReactNode;
+  /** Explicit element to restore focus to on close when the opener unmounted. */
+  returnFocusTo?: React.RefObject<HTMLElement | null>;
 };
 
 /**
  * A presentational modal: props in, markup out. It reads no store, calls no
  * API, and knows nothing about the surface it is shown over.
  */
-function Dialog({ open, onOpenChange, title, children, footer }: DialogProps) {
+function Dialog({ open, onOpenChange, title, children, footer, returnFocusTo }: DialogProps) {
   // Radix returns focus to a `Dialog.Trigger`, and this API is controlled: the
   // element that opened the dialog is whatever held focus a moment before. The
   // primitive hands us that moment through `onOpenAutoFocus` and the close
@@ -57,7 +59,7 @@ function Dialog({ open, onOpenChange, title, children, footer }: DialogProps) {
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            returnFocusRef.current?.focus();
+            (returnFocusTo?.current ?? returnFocusRef.current)?.focus();
           }}
           className={cn(
             "fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2*var(--space-5))]",

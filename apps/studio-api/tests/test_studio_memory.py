@@ -230,6 +230,26 @@ def test_clear_memory_removes_conversations_and_observations(memory: StudioMemor
         memory.list_turns(conversation.id)
 
 
+def test_clear_memory_also_forgets_brief_and_shares(memory: StudioMemory) -> None:
+    conversation = memory.create_conversation()
+    memory.set_preference("active_conversation_id", conversation.id)
+    memory.save_brief({"product_name": "SecretProduct"})
+    share = memory.create_share(
+        token_hash="hash123",
+        artifact_kind="brief",
+        artifact_id="brief",
+        expires_at="2999-01-01T00:00:00Z",
+    )
+
+    memory.clear_memory()
+
+    assert memory.get_brief() is None
+    assert memory.list_shares() == []
+    assert memory.get_share_by_token_hash("hash123") is None
+    assert memory.get_share(share.id) is None
+    assert memory.get_preference("active_conversation_id") is None
+
+
 def test_default_db_path_prefers_environment(tmp_path, monkeypatch) -> None:
     target = tmp_path / "studio.db"
     monkeypatch.setenv("AGENTIC_ODI_STUDIO_DB", str(target))

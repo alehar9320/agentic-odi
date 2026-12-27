@@ -35,10 +35,6 @@ const ALLOWED_FILES: Record<string, { reason: string; issue: number }> = {
     reason: "The first-run introduction is a fixed dark scrim with its own gradients.",
     issue: 330,
   },
-  "src/components/canvas/OpportunityLandscape.tsx": {
-    reason: "SVG chart colour encodes the score band; it is data, not theme.",
-    issue: 335,
-  },
   "src/components/canvas/JobMap.tsx": {
     reason: "SVG job-map strokes and fills are structural geometry, not theme.",
     issue: 335,

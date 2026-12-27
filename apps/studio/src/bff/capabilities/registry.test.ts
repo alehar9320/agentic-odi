@@ -219,6 +219,7 @@ describe("CapabilityRegistry", () => {
             JSON.stringify({
               capabilities: [
                 { id: "sidecar-llm", available: true },
+                { id: "chat-resume", available: true },
                 { id: "sidecar-import", available: true },
               ],
             }),
@@ -246,6 +247,7 @@ describe("CapabilityRegistry", () => {
     });
     const byId = Object.fromEntries(statuses.map((c) => [c.id, c]));
     expect(byId["sidecar-llm"].status).toBe("available");
+    expect(byId["chat-resume"].status).toBe("available");
     expect(byId["sidecar-connectors"].status).toBe("available");
     expect(byId["sidecar-mcp"].status).toBe("available");
     expect(byId["sidecar-import"].status).toBe("available");
@@ -268,6 +270,7 @@ describe("CapabilityRegistry", () => {
             JSON.stringify({
               capabilities: [
                 { id: "sidecar-llm", available: true },
+                { id: "chat-resume", available: true },
                 { id: "sidecar-import", available: true },
               ],
             }),
@@ -303,7 +306,7 @@ describe("CapabilityRegistry", () => {
     localStorage.removeItem("studio.token");
   });
 
-  it("returns all eight capability ids", async () => {
+  it("returns all capability ids", async () => {
     const statuses = await capabilityRegistry.statuses({
       base_url: "http://localhost:8001/v1",
       api_key: "local",
@@ -320,11 +323,12 @@ describe("CapabilityRegistry", () => {
       "browser-model",
       "endpoint-model",
       "sidecar-llm",
+      "chat-resume",
       "sidecar-connectors",
       "sidecar-mcp",
       "sidecar-import",
     ]);
-    expect(statuses).toHaveLength(9);
+    expect(statuses).toHaveLength(10);
   });
 });
 
@@ -508,5 +512,42 @@ describe("endpoint-model reachability", () => {
       expect(capabilityRegistry.hostPolicyOrigin()).toBeNull();
       expect(byId["endpoint-model"].status).toBe("available");
     });
+  });
+});
+
+describe("capability groups (#517)", () => {
+  it("assigns every capability id to exactly one group", async () => {
+    const { capabilityGroup } = await import("./registry");
+    expect(capabilityGroup("local-data")).toBe("device");
+    expect(capabilityGroup("local-memory")).toBe("device");
+    expect(capabilityGroup("deterministic-assistant")).toBe("device");
+    expect(capabilityGroup("browser-model")).toBe("model");
+    expect(capabilityGroup("endpoint-model")).toBe("model");
+    expect(capabilityGroup("sidecar-llm")).toBe("sidecar");
+    expect(capabilityGroup("sidecar-connectors")).toBe("sidecar");
+    expect(capabilityGroup("sidecar-mcp")).toBe("sidecar");
+    expect(capabilityGroup("sidecar-import")).toBe("sidecar");
+  });
+
+  it("groups a snapshot in registry order within each group", async () => {
+    const { CAPABILITY_GROUPS, groupCapabilities } = await import("./registry");
+    const caps = [
+      { id: "sidecar-mcp" },
+      { id: "endpoint-model" },
+      { id: "local-data" },
+      { id: "browser-model" },
+    ] as never[];
+    const grouped = groupCapabilities(caps);
+    expect(grouped.map((g) => g.id)).toEqual(["device", "model", "sidecar"]);
+    expect(grouped[0].items.map((c) => c.id)).toEqual(["local-data"]);
+    expect(grouped[1].items.map((c) => c.id)).toEqual(["endpoint-model", "browser-model"]);
+    expect(grouped[2].items.map((c) => c.id)).toEqual(["sidecar-mcp"]);
+    expect(CAPABILITY_GROUPS.device).toMatch(/this device/i);
+  });
+
+  it("drops a group with no rows so no heading stands over an empty list", async () => {
+    const { groupCapabilities } = await import("./registry");
+    const grouped = groupCapabilities([{ id: "local-data" }] as never[]);
+    expect(grouped.map((g) => g.id)).toEqual(["device"]);
   });
 });

@@ -252,6 +252,29 @@ def test_clean_green_standard_pr_merges_now():
     assert decision["should_disarm"] is False
 
 
+def test_pr_with_no_file_changes_is_skipped_and_not_merged():
+    decision = evaluate_pr(base_facts(files=[]), protected_files_text=PROTECTED_TEXT)
+    assert decision["action"] == "skip"
+    assert decision["risk"] == "standard"
+    assert decision["should_disarm"] is True
+    assert decision["reasons"] == ["PR has no file changes (already merged or empty diff)"]
+
+
+def test_empty_pr_with_hold_label_preserves_high_risk_while_skipping_and_disarming():
+    decision = evaluate_pr(
+        base_facts(files=[], labels=["do-not-merge", "ship:high-risk"], auto_merge_armed=True),
+        protected_files_text=PROTECTED_TEXT,
+    )
+    assert decision["action"] == "skip"
+    assert decision["risk"] == "high"
+    assert decision["should_disarm"] is True
+    assert decision["has_high_risk_label"] is True
+
+    plan = plan_train([decision], main_health=green_main())
+    assert [d["number"] for d in plan["disarm"]] == [decision["number"]]
+    assert plan["unlabel_high_risk"] == []
+
+
 def test_behind_green_standard_pr_requests_branch_update_priority_0():
     decision = evaluate_pr(
         base_facts(merge_state="BEHIND"),
@@ -725,6 +748,87 @@ def test_fetch_open_prs_marks_review_threads_incomplete_on_error(monkeypatch):
     prs = _fetch_open_prs("alehar9320/agentic-odi")
     assert len(prs) == 1
     assert prs[0]["review_threads_incomplete"] is True
+
+
+def _completed(returncode: int, stdout: str = "", stderr: str = "") -> SimpleNamespace:
+    return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr, args=["gh"])
+
+
+def test_gh_json_retries_a_transient_graphql_timeout(monkeypatch):
+    """GitHub aborting a heavy query clears on the next attempt, so the read is retried."""
+    calls: list[int] = []
+    responses = [
+        _completed(
+            1,
+            stderr="gh: Something went wrong while executing your query. "
+            "Please include `ABCD:1234` when reporting this issue.",
+        ),
+        _completed(0, stdout=json.dumps({"data": {"ok": True}})),
+    ]
+
+    def fake_run(cmd, **kwargs):
+        calls.append(1)
+        return responses[len(calls) - 1]
+
+    monkeypatch.setattr(pr_ship.subprocess, "run", fake_run)
+    monkeypatch.setattr(pr_ship.time, "sleep", lambda seconds: None)
+
+    assert pr_ship._gh_json(["api", "graphql", "-f", "query=..."]) == {"data": {"ok": True}}
+    assert len(calls) == 2
+
+
+def test_gh_json_gives_up_after_the_attempt_budget(monkeypatch):
+    calls: list[int] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(1)
+        return _completed(1, stderr="gh: Something went wrong while executing your query.")
+
+    monkeypatch.setattr(pr_ship.subprocess, "run", fake_run)
+    monkeypatch.setattr(pr_ship.time, "sleep", lambda seconds: None)
+
+    with pytest.raises(pr_ship.GhCallError):
+        pr_ship._gh_json(["api", "graphql", "-f", "query=..."])
+    assert len(calls) == pr_ship._GH_READ_ATTEMPTS
+
+
+def test_gh_json_does_not_retry_a_permanent_error_and_names_the_cause(monkeypatch):
+    """A bad cursor is not a transient failure: one attempt, and stderr is in the message."""
+    calls: list[int] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(1)
+        return _completed(1, stderr="gh: Could not resolve to a node with the global id of 'CUR1'.")
+
+    monkeypatch.setattr(pr_ship.subprocess, "run", fake_run)
+    monkeypatch.setattr(pr_ship.time, "sleep", lambda seconds: None)
+
+    with pytest.raises(pr_ship.GhCallError) as excinfo:
+        pr_ship._gh_json(["api", "graphql", "-f", "query=..."])
+    assert len(calls) == 1
+    assert "Could not resolve to a node" in str(excinfo.value)
+
+
+def test_gh_run_never_retries_a_mutation(monkeypatch):
+    """Merging or labeling twice is worse than failing, so mutations stay single-shot."""
+    calls: list[int] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(1)
+        raise pr_ship.subprocess.CalledProcessError(1, ["gh", *cmd[1:]])
+
+    monkeypatch.setattr(pr_ship.subprocess, "run", fake_run)
+    monkeypatch.setattr(pr_ship.time, "sleep", lambda seconds: None)
+
+    with pytest.raises(pr_ship.subprocess.CalledProcessError):
+        pr_ship._gh_run(["pr", "merge", "1", "--repo", "o/r"])
+    assert len(calls) == 1
+
+
+def test_the_open_prs_query_page_stays_below_the_graphql_budget():
+    """A page of 50 PRs with 100 files each is what timed out; 25 halves the node count."""
+    pr_page = pr_ship._OPEN_PRS_QUERY.split("pullRequests(", 1)[1].split(")", 1)[0]
+    assert "first: 25" in pr_page
 
 
 def test_run_live_refreshes_main_health_and_aborts_merge_when_red(monkeypatch):

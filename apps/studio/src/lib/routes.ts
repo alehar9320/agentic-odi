@@ -133,4 +133,15 @@ export function withSearch(path: string, search: string): string {
   return `${path}${search}`;
 }
 
+/**
+ * The current browser path, honoring the file/protocol split: http(s) uses
+ * the pathname; anything else (Tauri's asset protocol) uses the hash.
+ */
+export function currentPath(): string {
+  if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+    return window.location.pathname;
+  }
+  return window.location.hash.replace(/^#/, "") || "/";
+}
+
 export type { WorkspacePanelId, SignalSubjectKind };

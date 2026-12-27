@@ -17,8 +17,15 @@ import {
 } from "../../lib/palette";
 import { addPaletteRecent, readPaletteRecents } from "../../lib/paletteRecents";
 import { hasCommandRunner, runStudioCommand } from "../../lib/composerFocus";
+import { currentPath, routeToPath } from "../../lib/routes";
 import { useStudio } from "../../state/StudioContext";
 import { CommandPalette } from "../chat/composerParts";
+
+/**
+ * Shown on every command destination when no stage can run commands.
+ */
+const COMMAND_UNAVAILABLE_REASON =
+  "Open a conversation first — Esc closes Settings to return to the thread.";
 
 /**
  * One palette for the whole room.
@@ -55,7 +62,17 @@ export function GlobalCommandPalette({
  * resets the query, the highlight, and the recents for the next open.
  */
 function PaletteBody({ onClose }: { onClose: () => void }) {
-  const { openPanel, closeCustomize } = useStudio();
+  const {
+    openPanel,
+    closeCustomize,
+    closeStageView,
+    conversations = [],
+    conversationId,
+    openConversation,
+    navigateTo,
+    closeSetup,
+    pushToast,
+  } = useStudio();
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [recents, setRecents] = useState(() => readPaletteRecents());
@@ -70,18 +87,19 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   }, []);
 
   const commandsAvailable = hasCommandRunner();
-  const disabled = useMemo(() => {
-    const set = new Set<string>();
+  const disabledReasons = useMemo(() => {
     if (!commandsAvailable) {
+      const reasons = new Map<string, string>();
       for (const id of PALETTE_COMMAND_IDS) {
-        set.add(id);
+        reasons.set(id, COMMAND_UNAVAILABLE_REASON);
       }
+      return reasons;
     }
-    return set;
+    return new Map<string, string>();
   }, [commandsAvailable]);
   const items = useMemo(
-    () => buildPaletteItems(query, recents, disabled),
-    [query, recents, disabled],
+    () => buildPaletteItems(query, recents, disabledReasons, conversations),
+    [query, recents, disabledReasons, conversations],
   );
   // Filtering can shrink the list under the highlight; clamp at read instead of
   // writing state from an effect.
@@ -98,6 +116,20 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
       setRecents(readPaletteRecents());
       closeCustomize();
       openPanel(item.destination.panel);
+    } else if (item.destination.kind === "conversation") {
+      closeCustomize();
+      closeSetup?.();
+      closeStageView();
+      if (item.destination.id === conversationId) {
+        const threadRoute = { name: "thread" as const, threadId: item.destination.id };
+        if (currentPath() !== routeToPath(threadRoute)) {
+          navigateTo?.(threadRoute);
+        }
+      } else if (openConversation) {
+        void openConversation(item.destination.id).catch(() =>
+          pushToast?.("error", "I couldn't open that conversation."),
+        );
+      }
     } else {
       const command: StudioCommand | undefined = STUDIO_COMMANDS.find(
         (entry) => entry.id === item.id,
@@ -140,7 +172,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   return (
     <div className="command-palette">
       <label className="sr-only" htmlFor={inputId}>
-        Search commands and views
+        Search commands, views, and conversations
       </label>
       <input
         ref={inputRef}
@@ -153,7 +185,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         aria-autocomplete="list"
         aria-activedescendant={activeOptionId}
         aria-describedby={statusId}
-        placeholder="Search commands and views"
+        placeholder="Search commands, views, and conversations"
         autoComplete="off"
         spellCheck={false}
         value={query}
