@@ -17,9 +17,13 @@ import socket
 import time
 from collections.abc import AsyncIterator, Callable
 from enum import Enum
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from agentic_odi_core.steve_jobs import generate_steve_jobs_response
+
+if TYPE_CHECKING:
+    from agentic_odi_core.providers import ModelResolution
 
 
 class ModelTier(str, Enum):
@@ -133,6 +137,214 @@ class ModelRouter:
         if local_available:
             return ModelTier.LOCAL_LLM
         return ModelTier.DETERMINISTIC
+
+    def resolve_model(
+        self,
+        *,
+        selection: str = "auto",
+        configured_providers: dict[str, bool],
+        priority_order: list[str] | None = None,
+        local_models: list[str] | None = None,
+        local_base_url: str = "http://localhost:8001/v1",
+        local_default_model: str = "local-tools-model",
+        local_available: bool | None = None,
+        custom_provider: dict[str, str] | None = None,
+        task_type: str | None = None,
+    ) -> ModelResolution:
+        """Resolve the active provider/model and explain why it was chosen."""
+        from agentic_odi_core.providers import (
+            DEFAULT_PROVIDER_PRIORITY,
+            ModelResolution,
+            get_provider_spec,
+            rank_local_models,
+        )
+
+        merged_priority: list[str] = []
+        for pid in list(priority_order or []) + list(DEFAULT_PROVIDER_PRIORITY):
+            if pid not in merged_priority:
+                merged_priority.append(pid)
+
+        custom_base_url = (custom_provider or {}).get("base_url", "").strip()
+        custom_model = (custom_provider or {}).get("model", "").strip()
+        custom_label = (custom_provider or {}).get("label", "").strip() or "Custom"
+        custom_ready = bool(custom_base_url and custom_model)
+
+        if local_available is None:
+            if local_base_url.rstrip("/") == self.local_engine.base_url.rstrip("/"):
+                local_available = self.local_engine.is_available()
+            else:
+                local_available = LocalOpenAIEngine(
+                    base_url=local_base_url,
+                    timeout=self.local_engine.timeout,
+                    ttl_seconds=self.local_engine.ttl_seconds,
+                ).is_available()
+
+        has_reported_local = bool(local_models and any(m.strip() for m in local_models))
+        ranked_local: str | None = None
+        rank_reason = ""
+        if local_available:
+            if has_reported_local:
+                ranked_local, rank_reason = rank_local_models(
+                    local_models or [], configured_model=local_default_model
+                )
+                local_chat_usable = ranked_local is not None
+            else:
+                ranked_local = local_default_model
+                rank_reason = f"Using {local_default_model} locally."
+                local_chat_usable = True
+        else:
+            local_chat_usable = False
+
+        has_cloud_configured = any(
+            pid not in {"local", "deterministic"}
+            and ((pid == "custom" and custom_ready) or configured_providers.get(pid, False))
+            for pid in merged_priority
+        )
+
+        candidates: list[str] = [
+            pid
+            for pid in merged_priority
+            if (pid == "custom" and custom_ready)
+            or (pid == "local" and local_chat_usable)
+            or (pid not in {"custom", "local"} and configured_providers.get(pid, False))
+        ]
+
+        fallback_note = ""
+        normalized = (selection or "auto").strip()
+        if normalized and normalized.lower() != "auto" and ":" in normalized:
+            req_provider, req_model = normalized.split(":", 1)
+            req_provider = req_provider.strip()
+            req_model = req_model.strip()
+
+            spec = get_provider_spec(req_provider)
+            if spec is not None and configured_providers.get(req_provider, False):
+                return ModelResolution(
+                    mode="manual",
+                    tier=ModelTier.REMOTE_LLM,
+                    provider_id=spec.id,
+                    provider_label=spec.label,
+                    model=req_model or spec.default_model,
+                    base_url=spec.base_url,
+                    is_local=False,
+                    reason=f"Manually selected {req_model or spec.default_model} on {spec.label}.",
+                    task_type=task_type,
+                    priority_order=merged_priority,
+                    candidates_considered=candidates,
+                )
+            if req_provider == "custom" and custom_ready:
+                return ModelResolution(
+                    mode="manual",
+                    tier=ModelTier.REMOTE_LLM,
+                    provider_id="custom",
+                    provider_label=custom_label,
+                    model=req_model or custom_model,
+                    base_url=custom_base_url,
+                    is_local=False,
+                    reason=f"Manually selected {req_model or custom_model} on {custom_label}.",
+                    task_type=task_type,
+                    priority_order=merged_priority,
+                    candidates_considered=candidates,
+                )
+            if req_provider == "local" and local_chat_usable:
+                chosen_local = req_model or ranked_local or local_default_model
+                return ModelResolution(
+                    mode="manual",
+                    tier=ModelTier.LOCAL_LLM,
+                    provider_id="local",
+                    provider_label="Local",
+                    model=chosen_local,
+                    base_url=local_base_url,
+                    is_local=True,
+                    reason=f"Manually selected local model {chosen_local}.",
+                    task_type=task_type,
+                    priority_order=merged_priority,
+                    candidates_considered=candidates,
+                )
+            fallback_note = f"Requested {normalized} is unavailable; fell back to Auto. "
+
+        for index, pid in enumerate(merged_priority, start=1):
+            spec = get_provider_spec(pid)
+            if spec is not None and configured_providers.get(pid, False):
+                return ModelResolution(
+                    mode="auto",
+                    tier=ModelTier.REMOTE_LLM,
+                    provider_id=spec.id,
+                    provider_label=spec.label,
+                    model=spec.default_model,
+                    base_url=spec.base_url,
+                    is_local=False,
+                    reason=(
+                        f"{fallback_note}Using {spec.label} ({spec.default_model}) "
+                        f"as priority #{index} configured provider."
+                    ),
+                    task_type=task_type,
+                    priority_order=merged_priority,
+                    candidates_considered=candidates,
+                )
+            if pid == "custom" and custom_ready:
+                return ModelResolution(
+                    mode="auto",
+                    tier=ModelTier.REMOTE_LLM,
+                    provider_id="custom",
+                    provider_label=custom_label,
+                    model=custom_model,
+                    base_url=custom_base_url,
+                    is_local=False,
+                    reason=(
+                        f"{fallback_note}Using {custom_label} ({custom_model}) "
+                        f"as priority #{index} configured endpoint."
+                    ),
+                    task_type=task_type,
+                    priority_order=merged_priority,
+                    candidates_considered=candidates,
+                )
+            if pid == "local" and local_chat_usable:
+                chosen = ranked_local or local_default_model
+                prefix = (
+                    f"Using Local as priority #{index} (ahead of configured cloud providers)"
+                    if has_cloud_configured
+                    else "No cloud API key is configured"
+                )
+                rank_detail = (
+                    rank_reason[0].lower() + rank_reason[1:]
+                    if rank_reason
+                    else f"using {chosen} locally."
+                )
+                return ModelResolution(
+                    mode="auto",
+                    tier=ModelTier.LOCAL_LLM,
+                    provider_id="local",
+                    provider_label="Local",
+                    model=chosen,
+                    base_url=local_base_url,
+                    is_local=True,
+                    reason=f"{fallback_note}{prefix}; {rank_detail}",
+                    task_type=task_type,
+                    priority_order=merged_priority,
+                    candidates_considered=candidates,
+                )
+
+        local_note = (
+            rank_reason
+            if local_available and not local_chat_usable and rank_reason
+            else "no local model server is reachable"
+        )
+        return ModelResolution(
+            mode="auto",
+            tier=ModelTier.DETERMINISTIC,
+            provider_id="deterministic",
+            provider_label="Deterministic",
+            model="deterministic",
+            base_url="",
+            is_local=False,
+            reason=(
+                f"{fallback_note}No cloud API key is configured and {local_note.rstrip('.')}; "
+                "using the honest deterministic responder."
+            ),
+            task_type=task_type,
+            priority_order=merged_priority,
+            candidates_considered=candidates,
+        )
 
     async def generate_fallback_stream(self, prompt: str, tier: ModelTier) -> AsyncIterator[str]:
         """Stream response for deterministic or local fallback tiers.

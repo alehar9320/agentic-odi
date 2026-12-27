@@ -189,6 +189,64 @@ def test_propose_batch_dedupes_on_reingest(tmp_path):
     assert len(proposals2) == 1
 
 
+def test_reproposing_the_same_evidence_returns_the_existing_proposal(tmp_path):
+    repo = build_repository(str(tmp_path / "odi.db"))
+    service = ODIService(repo)
+    job = service.add_job("Secret rotation")
+    ev = service.add_evidence(
+        source_name="gong",
+        source_kind="mcp",
+        name="Q3 call",
+        content="It takes too long to rotate production secrets before the next deploy.",
+        job_id=job.id,
+    )
+
+    first = service.propose_outcome_from_evidence(ev.id)
+    second = service.propose_outcome_from_evidence(ev.id)
+
+    assert second.id == first.id
+    assert len(service.list_proposals()) == 1
+
+
+def test_reproposing_after_rejection_creates_a_fresh_proposal(tmp_path):
+    repo = build_repository(str(tmp_path / "odi.db"))
+    service = ODIService(repo)
+    job = service.add_job("Secret rotation")
+    ev = service.add_evidence(
+        source_name="gong",
+        source_kind="mcp",
+        name="Q3 call",
+        content="It takes too long to rotate production secrets before the next deploy.",
+        job_id=job.id,
+    )
+    first = service.propose_outcome_from_evidence(ev.id)
+    service.reject_proposal(first.id)
+
+    second = service.propose_outcome_from_evidence(ev.id)
+
+    assert second.id != first.id
+    assert len(service.list_proposals()) == 2
+
+
+def test_propose_batch_rerun_stores_one_proposal_per_evidence(tmp_path):
+    repo = build_repository(str(tmp_path / "odi.db"))
+    service = ODIService(repo)
+    job = service.add_job("Secret rotation")
+    ev = service.add_evidence(
+        source_name="gong",
+        source_kind="mcp",
+        name="Q3 call",
+        content="It takes too long to rotate production secrets before the next deploy.",
+        job_id=job.id,
+    )
+
+    first = service.propose_outcomes_from_batch([ev.id, ev.id])
+    second = service.propose_outcomes_from_batch([ev.id])
+
+    assert {p.id for p in first + second} == {first[0].id}
+    assert len(service.list_proposals()) == 1
+
+
 def test_propose_nonexistent_evidence_raises(tmp_path):
 
     repo = build_repository(str(tmp_path / "odi.db"))
@@ -225,3 +283,45 @@ def test_reject_already_approved_proposal_raises(tmp_path):
 
     with pytest.raises(ValidationError):
         service.reject_proposal(proposal.id)
+
+
+def test_propose_and_approve_preserves_explicit_step_over_lexical_sibling(tmp_path):
+    repo = build_repository(str(tmp_path / "odi.db"))
+    service = ODIService(repo)
+
+    job = service.add_job("Rotate production secrets")
+    explicit_step = service.add_step(
+        job.id, "Unrelated zebra gardening", order=1, allow_empty_job_map=True
+    )
+    _lexical_step = service.add_step(
+        job.id, "Rotate production secrets", order=2, allow_empty_job_map=True
+    )
+    ev = service.add_evidence(
+        source_name="gong",
+        source_kind="mcp",
+        name="Q3 call",
+        content="It takes too long to rotate production secrets before the next deploy.",
+        job_id=job.id,
+        step_id=explicit_step.id,
+    )
+
+    proposal = service.propose_outcome_from_evidence(ev.id)
+    assert (proposal.job_id, proposal.step_id) == (job.id, explicit_step.id)
+
+    outcome = service.approve_proposal(proposal.id)
+    assert (outcome.job_id, outcome.step_id) == (job.id, explicit_step.id)
+
+
+def test_propose_with_missing_explicit_job_stays_unmatched_and_refuses_approval(tmp_path):
+    repo = build_repository(str(tmp_path / "odi.db"))
+    service = ODIService(repo)
+
+    _unrelated = service.add_job("Rotate production secrets")
+    dangling = repo.add_evidence(_evidence(id="ev-dangling", job_id="deleted-job"))
+
+    proposal = service.propose_outcome_from_evidence(dangling.id)
+    assert proposal.job_id is None
+    assert proposal.step_id is None
+
+    with pytest.raises(ValidationError, match="no routed job"):
+        service.approve_proposal(proposal.id)

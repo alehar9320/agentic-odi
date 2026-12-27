@@ -156,8 +156,9 @@ def triage_label_decision(
     add: list[str] = []
     if decision["gate"]:
         add.append(GATE_LABEL)
-    if decision["review_label"] is not None:
-        add.append(decision["review_label"])
+    review_label = decision["review_label"]
+    if isinstance(review_label, str):
+        add.append(review_label)
 
     return {
         "add": add,

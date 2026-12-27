@@ -7,6 +7,7 @@ import re
 from types import SimpleNamespace
 from typing import Any
 
+from agentic_odi_cli import chat as chat_module
 from agentic_odi_cli.chat import (
     ChatConfig,
     ChatSession,
@@ -237,6 +238,111 @@ def test_session_streams_the_answer_and_executes_tool_calls() -> None:
         message.get("role") == "tool" and message.get("content") == '{"id": "job-1"}'
         for message in session.messages
     )
+
+
+class _AlwaysToolCompletions:
+    """A model that always answers with one tool call (self-stopping fake)."""
+
+    def __init__(self, *, content: str | None = None) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self._content = content
+
+    async def create(self, **kwargs: Any) -> _FakeStream:
+        self.calls.append(kwargs)
+        if len(self.calls) > 10:
+            raise RuntimeError("fake model self-stop")
+        tool_call = SimpleNamespace(
+            index=0,
+            id=f"call-{len(self.calls)}",
+            function=SimpleNamespace(name="add_job", arguments='{"name": "x"}'),
+        )
+        return _FakeStream([_chunk(content=self._content, tool_calls=[tool_call])])
+
+
+class _RaisingMCP(_FakeMCP):
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        self.calls.append((name, arguments))
+        raise RuntimeError("mcp unavailable")
+
+
+def _add_job_tools() -> list[Any]:
+    return [
+        SimpleNamespace(
+            name="add_job",
+            description="Add a job",
+            input_schema={"type": "object", "properties": {"name": {"type": "string"}}},
+        )
+    ]
+
+
+def _tool_round_limit_note(cap: int) -> str:
+    return (
+        f"I reached the limit of {cap} tool rounds for this turn. "
+        "Ask me to continue and I will pick up where I left off."
+    )
+
+
+def _session_with_always_tool(
+    mcp: _FakeMCP, *, content: str | None = None
+) -> tuple[ChatSession, _AlwaysToolCompletions]:
+    completions = _AlwaysToolCompletions(content=content)
+    openai_client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    session = ChatSession(
+        _config(), openai_client, mcp, connection_state=ConnectionState(llm_ok=True)
+    )
+    return session, completions
+
+
+def test_session_stops_after_max_tool_rounds() -> None:
+    mcp = _FakeMCP(_add_job_tools(), {"add_job": '{"id": "job-1"}'})
+    session, completions = _session_with_always_tool(mcp)
+    asyncio.run(session.initialize())
+    cap = getattr(chat_module, "MAX_TOOL_ROUNDS", 3)
+    pieces: list[str] = []
+
+    reply = asyncio.run(session.ask("add jobs", on_delta=pieces.append))
+
+    expected = _tool_round_limit_note(cap)
+    assert len(mcp.calls) == cap
+    assert len(completions.calls) == cap
+    assert reply == expected
+    assert "".join(pieces) == expected
+    assert session.messages[-1]["role"] == "assistant"
+    assert session.messages[-1]["content"] == expected
+
+
+def test_session_stops_after_max_tool_rounds_when_tools_error() -> None:
+    mcp = _RaisingMCP(_add_job_tools(), {})
+    session, completions = _session_with_always_tool(mcp)
+    asyncio.run(session.initialize())
+
+    reply = asyncio.run(session.ask("add jobs"))
+
+    cap = getattr(chat_module, "MAX_TOOL_ROUNDS", 3)
+    assert len(mcp.calls) == cap
+    assert len(completions.calls) == cap
+    assert reply == _tool_round_limit_note(cap)
+
+
+def test_session_streams_limit_note_after_partial_content() -> None:
+    mcp = _FakeMCP(_add_job_tools(), {"add_job": '{"id": "job-1"}'})
+    session, completions = _session_with_always_tool(mcp, content="Still working. ")
+    asyncio.run(session.initialize())
+    cap = getattr(chat_module, "MAX_TOOL_ROUNDS", 3)
+    pieces: list[str] = []
+
+    reply = asyncio.run(session.ask("add jobs", on_delta=pieces.append))
+
+    expected = f"{'Still working. ' * cap}\n\n{_tool_round_limit_note(cap)}"
+    assert len(completions.calls) == cap
+    assert reply == expected
+    assert "".join(pieces) == expected
+    assert session.messages[-1]["role"] == "assistant"
+    assert session.messages[-1]["content"] == _tool_round_limit_note(cap)
+    # Earlier tool-call rounds keep their own prose without duplication in the final note.
+    assert [m["content"] for m in session.messages if "tool_calls" in m] == [
+        "Still working. "
+    ] * cap
 
 
 def test_session_rolls_back_failed_turn() -> None:

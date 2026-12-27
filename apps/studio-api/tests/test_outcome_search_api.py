@@ -119,6 +119,7 @@ def test_the_filters_narrow_without_leaking_and_the_facets_follow_the_query() ->
     staged = _get(client, f"job_id={ids['job']}&stage=execute")
     assert {item["id"] for item in staged["items"]} == {ids["timing"], ids["accuracy"]}
     assert staged["facets"]["stage"]["locate"] == 0
+    assert staged["facets"]["stage_total"] == 3
 
     banded = _get(client, f"job_id={ids['job']}&min_score=8&max_score=12")
     assert [item["id"] for item in banded["items"]] == [ids["accuracy"]]

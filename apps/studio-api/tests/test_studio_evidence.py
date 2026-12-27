@@ -160,3 +160,36 @@ def test_missing_evidence_answers_404_with_a_way_out() -> None:
     assert removed.status_code == 404
     assert promoted.status_code == 404
     assert "list_evidence" in removed.json()["error"]["message"]
+
+
+def test_patching_evidence_links_it_to_an_outcome() -> None:
+    client = _client()
+    job_id = _job(client)
+    outcome = client.post(
+        "/api/outcomes",
+        json={"mcp_url": "", "job_id": job_id, "statement": STATEMENT},
+    ).json()
+    record = _capture(client, job_id, url=LINK)
+
+    patched = client.patch(
+        f"/api/evidence/{record['id']}",
+        json={"outcome_id": outcome["id"]},
+        headers={"Idempotency-Key": "ev-link-1"},
+    )
+
+    assert patched.status_code == 200
+    assert patched.json()["result"]["outcome_id"] == outcome["id"]
+    linked = client.get(f"/api/outcomes/{outcome['id']}/evidence").json()["result"]
+    assert [item["id"] for item in linked] == [record["id"]]
+
+
+def test_patching_missing_evidence_or_outcome_returns_404() -> None:
+    client = _client()
+    job_id = _job(client)
+    record = _capture(client, job_id, url=LINK)
+
+    missing_ev = client.patch("/api/evidence/nope", json={"outcome_id": "o-1"})
+    missing_out = client.patch(f"/api/evidence/{record['id']}", json={"outcome_id": "nope"})
+
+    assert missing_ev.status_code == 404
+    assert missing_out.status_code == 404
