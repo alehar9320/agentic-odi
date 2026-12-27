@@ -125,3 +125,22 @@ document.head.append(
   }),
 );
 
+// jsdom 31.3+ implements window.matchMedia and defaults (prefers-color-scheme: light)
+// to true, flipping tests that expect THEME_FALLBACK ("dark") when no theme is stored.
+// Stub a deterministic baseline (no media query matches) while leaving it configurable
+// for tests that exercise light mode, reduced motion, mobile breakpoints, or missing matchMedia.
+Object.defineProperty(window, "matchMedia", {
+  configurable: true,
+  writable: true,
+  value: (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  }),
+});
+

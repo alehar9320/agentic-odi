@@ -12,6 +12,7 @@ Usage:
 
 from __future__ import annotations
 
+import logging
 import os
 import signal
 import socket
@@ -19,8 +20,15 @@ import subprocess  # nosec B404 - launches only fixed child commands (see B603 n
 import sys
 import time
 
+log = logging.getLogger(__name__)
+
 MCP_PORT = 8000
 STUDIO_PORT = 8100
+
+#: How long a service may take to bind its port on a cold machine.
+READY_TIMEOUT_SECONDS = 30.0
+#: How often the launcher checks readiness while a service is starting.
+READY_POLL_SECONDS = 0.1
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPA_DIST = os.environ.get(
@@ -34,6 +42,34 @@ SPA_BUILD_HINT = (
 def is_port_in_use(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         return s.connect_ex(("localhost", port)) == 0
+
+
+def wait_for_port(
+    port: int,
+    *,
+    timeout: float = READY_TIMEOUT_SECONDS,
+    process: subprocess.Popen | None = None,
+    poll_interval: float = READY_POLL_SECONDS,
+) -> None:
+    """Wait until ``port`` accepts connections, failing fast if the child exits.
+
+    A fixed sleep guesses at startup time: it wastes seconds when the service is
+    already up and fails under load when the service needs longer. Poll the
+    port with a deadline instead, and report an exited child immediately.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        if process is not None:
+            returncode = process.poll()
+            if returncode is not None:
+                raise RuntimeError(
+                    f"Process exited with code {returncode} before port {port} was ready."
+                )
+        if is_port_in_use(port):
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Port {port} did not become ready within {timeout:.0f}s.")
+        time.sleep(poll_interval)
 
 
 def build_commands() -> tuple[list[str], list[str]]:
@@ -78,6 +114,10 @@ def start_studio() -> subprocess.Popen:
 def main() -> None:
     server = None
     studio = None
+    # A signal means the operator asked us to stop, so that path stays status 0.
+    # A startup failure must survive cleanup as a nonzero status, or the caller
+    # cannot tell a failed launch from a clean shutdown.
+    exit_code = 0
 
     def shutdown(signum=None, frame=None):
         print("\nShutting down...")
@@ -98,16 +138,16 @@ def main() -> None:
                 server.kill()
 
         print("✅ All processes stopped.")
-        sys.exit(0)
+        sys.exit(0 if signum is not None else exit_code)
 
     signal.signal(signal.SIGINT, shutdown)
     signal.signal(signal.SIGTERM, shutdown)
 
     try:
         server = start_server()
-        # Give the server a moment to bind its port before the sidecar connects
-        time.sleep(2)
+        wait_for_port(MCP_PORT, process=server)
         studio = start_studio()
+        wait_for_port(STUDIO_PORT, process=studio)
 
         print("\nBoth processes are running.")
         print(f"MCP Server   -> http://localhost:{MCP_PORT}/mcp")
@@ -131,7 +171,11 @@ def main() -> None:
 
             time.sleep(1)
 
-    except Exception as e:  # noqa: BLE001
+    except SystemExit as e:
+        exit_code = e.code if isinstance(e.code, int) else 1
+    except Exception as e:  # noqa: BLE001 - reported to the developer below
+        exit_code = 1
+        log.warning("dev launcher stopped: %s", type(e).__name__)
         print(f"\nError: {e}")
     finally:
         shutdown()

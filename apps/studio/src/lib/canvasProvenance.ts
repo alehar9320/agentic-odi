@@ -54,6 +54,12 @@ export function keptByBrowserCaption(
   if (sidecarKnown === false) {
     return null;
   }
+  const conflicts = data?.provenance?.sync_conflicts ?? 0;
+  if (conflicts > 0) {
+    return conflicts === 1
+      ? "1 write conflicted with the sidecar · kept in this browser"
+      : `${conflicts} writes conflicted with the sidecar · kept in this browser`;
+  }
   return data?.provenance?.kept_by_browser ? "Kept by this browser · will sync" : null;
 }
 

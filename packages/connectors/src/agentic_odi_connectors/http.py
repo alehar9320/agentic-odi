@@ -35,6 +35,11 @@ DEFAULT_POOL_SIZE = 10
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_RETRIES = 3
 
+#: One response fits in memory or the fetch refuses it: an unbounded read
+#: lets a hostile endpoint exhaust the process before parsing ever sees it.
+#: Shared by every connector fetcher that reads bodies whole.
+MAX_RESPONSE_BYTES = 10_000_000
+
 POOL_SIZE_ENV = "AGENTIC_ODI_HTTP_POOL_SIZE"
 TIMEOUT_ENV = "AGENTIC_ODI_HTTP_TIMEOUT"
 RETRIES_ENV = "AGENTIC_ODI_HTTP_RETRIES"
@@ -303,6 +308,7 @@ class ConnectorHTTPClient:
         *,
         max_bytes: int,
         follow_redirects: bool = True,
+        same_origin_redirects: bool = False,
         **kwargs: Any,
     ) -> tuple[int, bytes]:
         """Send one request and return its status and body.
@@ -314,7 +320,8 @@ class ConnectorHTTPClient:
         covering eligible transport errors during both header send and body
         iteration. When ``follow_redirects`` is true, HTTP(S) redirects are
         followed with per-hop scheme validation and cross-origin credential
-        stripping.
+        stripping. With ``same_origin_redirects`` true, a redirect to a
+        different origin is refused instead of followed.
         """
         replayable = _body_is_replayable(kwargs.get("content")) and _body_is_replayable(
             kwargs.get("data")
@@ -342,7 +349,13 @@ class ConnectorHTTPClient:
                             "Exceeded maximum allowed redirects.", request=request
                         )
                     validate_http_url(str(next_request.url))
-                    if _url_origin(next_request.url) != _url_origin(request.url):
+                    origin_changed = _url_origin(next_request.url) != _url_origin(request.url)
+                    if same_origin_redirects and origin_changed:
+                        raise ValueError(
+                            f"Refusing cross-origin redirect from {request.url} "
+                            f"to {next_request.url}"
+                        )
+                    if origin_changed:
                         for header in SENSITIVE_REDIRECT_HEADERS:
                             next_request.headers.pop(header, None)
                     request = next_request

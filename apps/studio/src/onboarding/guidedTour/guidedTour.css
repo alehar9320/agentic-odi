@@ -1,17 +1,17 @@
 .studio-tour-popover {
   max-width: min(300px, calc(100vw - 32px));
   padding: 16px 18px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  background: var(--bg-raised);
-  color: var(--text);
-  font-family: var(--font);
+  background: var(--card);
+  color: var(--foreground);
+  font-family: var(--font-sans);
   box-shadow: var(--shadow-dialog);
 }
 
 .studio-tour-popover .driver-popover-title {
   margin: 0 0 6px;
-  color: var(--text);
+  color: var(--foreground);
   font-size: var(--text-base);
   font-weight: 600;
   line-height: var(--leading-snug);
@@ -19,7 +19,7 @@
 
 .studio-tour-popover .driver-popover-description {
   margin: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--text-sm);
   line-height: var(--leading-normal);
 }
@@ -33,7 +33,7 @@
 }
 
 .studio-tour-popover .driver-popover-progress-text {
-  color: var(--faint);
+  color: var(--muted-foreground);
   font-size: var(--text-xs);
 }
 
@@ -48,7 +48,7 @@
   padding: 5px 11px;
   border-radius: var(--radius-sm);
   font-family: inherit;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1.4;
   text-shadow: none;
@@ -60,49 +60,49 @@
 }
 
 .studio-tour-popover .driver-popover-prev-btn {
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   background: transparent;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .studio-tour-popover .driver-popover-prev-btn:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-hover);
-  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--accent);
+  color: var(--foreground);
 }
 
 .studio-tour-popover .driver-popover-next-btn {
   border: 1px solid transparent;
-  background: var(--accent);
-  color: var(--accent-contrast);
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .studio-tour-popover .driver-popover-next-btn:hover {
-  background: var(--accent-strong);
-  color: var(--accent-contrast);
+  background: var(--primary-strong);
+  color: var(--primary-foreground);
 }
 
 .studio-tour-popover .driver-popover-close-btn {
-  color: var(--faint);
+  color: var(--muted-foreground);
   transition: color var(--motion-fast) ease;
 }
 
 .studio-tour-popover .driver-popover-close-btn:hover {
-  color: var(--text);
+  color: var(--foreground);
 }
 
 .studio-tour-popover .driver-popover-arrow-side-left.driver-popover-arrow {
-  border-left-color: var(--bg-raised);
+  border-left-color: var(--card);
 }
 
 .studio-tour-popover .driver-popover-arrow-side-right.driver-popover-arrow {
-  border-right-color: var(--bg-raised);
+  border-right-color: var(--card);
 }
 
 .studio-tour-popover .driver-popover-arrow-side-top.driver-popover-arrow {
-  border-top-color: var(--bg-raised);
+  border-top-color: var(--card);
 }
 
 .studio-tour-popover .driver-popover-arrow-side-bottom.driver-popover-arrow {
-  border-bottom-color: var(--bg-raised);
+  border-bottom-color: var(--card);
 }
