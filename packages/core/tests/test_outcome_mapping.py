@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from agentic_odi_core.mapping import (
     HeuristicProposalStrategy,
     OutcomeProposal,
@@ -205,19 +206,19 @@ def test_no_complaint_pattern_returns_none():
     assert proposal is None
 
 
-def test_invalid_statement_not_created():
+def test_a_complaint_with_no_measurable_object_yields_no_proposal():
+    """A complaint we cannot turn into an ODI object of control is dropped, not guessed.
+
+    The proposal engine must never fabricate an outcome statement out of a
+    complaint it cannot parse into the four-part format.
+    """
     strategy = HeuristicProposalStrategy()
-    # Evidence with a complaint but no measurable object — should not produce a valid proposal
     jobs = [_job("Data entry")]
     evidence = _evidence(content="It is hard when things happen.")
-    proposal = strategy.propose(evidence, jobs, [])
-    # May or may not produce a proposal depending on parsing, but if it does,
-    # the statement must be valid ODI format
-    if proposal is not None:
-        from agentic_odi_core.evaluation import evaluate_outcome_statement
 
-        verdict = evaluate_outcome_statement(proposal.statement)
-        assert verdict["valid"]
+    proposal = strategy.propose(evidence, jobs, [])
+
+    assert proposal is None
 
 
 def test_importance_satisfaction_are_suggestions():
@@ -255,3 +256,200 @@ def test_proposal_strategy_protocol_is_satisfied():
     """HeuristicProposalStrategy satisfies the ProposalStrategy protocol."""
     strategy: HeuristicProposalStrategy = HeuristicProposalStrategy()
     assert callable(strategy.propose)
+
+
+# --- Routing: which job and step a record lands on -------------------------
+
+
+def test_no_candidate_jobs_leave_a_proposal_jobless_not_dropped():
+    """A mappable complaint with no candidate jobs is a jobless proposal, not a drop."""
+    strategy = HeuristicProposalStrategy()
+
+    proposal = strategy.propose(_evidence(), [], [])
+
+    assert proposal is not None
+    assert (proposal.job_id, proposal.step_id) == (None, None)
+
+
+def test_evidence_without_usable_terms_cannot_route_to_a_job():
+    """When neither side yields a 3+ letter term, overlap is zero, not a lucky match."""
+    strategy = HeuristicProposalStrategy()
+    jobs = [_job("Secret rotation")]
+
+    assert strategy._route_to_job(_evidence(name="ab", content="cd ef"), jobs) == (None, None)
+
+
+def test_candidate_jobs_without_usable_terms_are_skipped_not_matched():
+    strategy = HeuristicProposalStrategy()
+
+    assert strategy._route_to_job(_evidence(), [_job("a b c")]) == (None, None)
+
+
+def test_job_route_threshold_is_inclusive_at_the_boundary():
+    """A score exactly at the threshold routes; the comparison is ``>=``."""
+    evidence = _evidence(content="rotate production secrets before deploy")
+    jobs = [_job("production secrets")]  # overlap 2 / union 6 == 1/3
+
+    at_bar = HeuristicProposalStrategy(job_route_threshold=1 / 3)._route_to_job(evidence, jobs)
+    just_above = HeuristicProposalStrategy(job_route_threshold=1 / 3 + 1e-9)._route_to_job(
+        evidence, jobs
+    )
+
+    assert at_bar[0] == "j1"
+    assert just_above == (None, None)
+
+
+def test_equal_overlap_ties_route_to_the_first_candidate():
+    """Routing is deterministic: the first candidate wins a tie, never later ones."""
+    strategy = HeuristicProposalStrategy()
+    evidence = _evidence(content="rotate production secrets before deploy")
+    jobs = [_job("production secrets", job_id="j1"), _job("production secrets", job_id="j2")]
+
+    assert strategy._route_to_job(evidence, jobs)[0] == "j1"
+
+
+def test_step_routing_needs_a_routed_job_and_candidate_steps():
+    strategy = HeuristicProposalStrategy()
+    job = _job("Secret rotation")
+    step = _step("Rotate production secrets")
+
+    assert strategy._route_to_step(_evidence(), [step], None) is None
+    assert strategy._route_to_step(_evidence(), [], job) is None
+
+
+def test_step_routing_ignores_steps_that_belong_to_another_job():
+    strategy = HeuristicProposalStrategy()
+    job = _job("Secret rotation", job_id="j1")
+    foreign = _step("Rotate production secrets", step_id="sX", job_id="other-job")
+
+    assert strategy._route_to_step(_evidence(), [foreign], job) is None
+
+
+def test_step_routing_requires_usable_evidence_terms():
+    strategy = HeuristicProposalStrategy()
+    job = _job("Secret rotation", job_id="j1")
+    step = _step("Rotate production secrets")
+
+    assert strategy._route_to_step(_evidence(name="ab", content="cd ef"), [step], job) is None
+
+
+def test_step_routing_picks_the_highest_overlap_step_and_skips_termless_names():
+    strategy = HeuristicProposalStrategy()
+    job = _job("production secrets", job_id="j1")
+    evidence = _evidence(content="rotate production secrets before deploy")
+    steps = [
+        _step("a b c", step_id="s-empty"),  # no usable terms: skipped, not scored
+        _step("unrelated zebra", step_id="s-weak"),
+        _step("rotate production secrets", step_id="s-match"),
+    ]
+
+    assert strategy._route_to_step(evidence, steps, job) == "s-match"
+
+
+# --- Extraction: the four ODI parts ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("it takes 12 minutes", "minutes"),  # a named unit wins over the digits
+        ("the tool is too slow", "time"),  # a time-implying word maps to "time"
+        ("we retried 7 times", "number"),  # digits but no named unit fall back to "number"
+        ("everything is fine", None),
+    ],
+)
+def test_unit_of_measure_inference(text: str, expected: str | None):
+    assert HeuristicProposalStrategy._find_unit_of_measure(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("we want to increase throughput", Direction.MAXIMIZE),
+        ("boost the signal", Direction.MAXIMIZE),
+        ("it is too slow", Direction.MINIMIZE),
+        ("reduce wasted time", Direction.MINIMIZE),
+    ],
+)
+def test_direction_inference(text: str, expected: Direction):
+    assert HeuristicProposalStrategy._infer_direction(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("rotate secrets before the next deploy", "before the next deploy"),
+        ("rotate secrets when", "when"),  # a marker at the end still counts as context
+        ("rotate secrets now", None),
+    ],
+)
+def test_context_extraction(text: str, expected: str | None):
+    assert HeuristicProposalStrategy._find_context(text) == expected
+
+
+def test_compose_statement_requires_an_object_of_control():
+    assert (
+        HeuristicProposalStrategy._compose_statement(Direction.MINIMIZE, "time", None, None) is None
+    )
+
+
+def test_compose_statement_omits_a_missing_unit_and_ends_with_a_period():
+    statement = HeuristicProposalStrategy._compose_statement(
+        Direction.MINIMIZE, None, "production secrets", None
+    )
+
+    assert statement == "Minimize to production secrets."
+
+
+def test_compose_statement_includes_every_supplied_part():
+    statement = HeuristicProposalStrategy._compose_statement(
+        Direction.MAXIMIZE, "uptime", "deploy", "during a release"
+    )
+
+    assert statement == "Maximize the uptime to deploy during a release."
+
+
+# --- Scoring signals ------------------------------------------------------
+
+
+def test_severity_raises_importance_and_lowers_satisfaction():
+    strategy = HeuristicProposalStrategy()
+    quiet = _evidence(content="Everything is fine.")
+    severe = _evidence(content="It is stuck and broken; it cannot rotate secrets manually.")
+
+    quiet_importance, quiet_satisfaction, quiet_confidence = strategy._score_signals(quiet)
+    severe_importance, severe_satisfaction, severe_confidence = strategy._score_signals(severe)
+
+    assert severe_importance > quiet_importance
+    assert severe_satisfaction < quiet_satisfaction
+    assert severe_confidence > quiet_confidence
+
+
+def test_more_speakers_raise_importance_and_confidence():
+    strategy = HeuristicProposalStrategy()
+    one = _evidence(content="It is slow to rotate secrets. Alice Smith reported it.")
+    two = _evidence(content="It is slow to rotate secrets. Alice Smith and Bob Jones reported it.")
+
+    one_importance, _, one_confidence = strategy._score_signals(one)
+    two_importance, _, two_confidence = strategy._score_signals(two)
+
+    assert two_importance > one_importance
+    assert two_confidence > one_confidence
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Everything is fine.",
+        "It is stuck and broken; it cannot rotate secrets manually, retry again.",
+        "Alice Smith and Bob Jones and Carol Danvers all hit error after error.",
+    ],
+)
+def test_scores_stay_within_their_public_bounds(content: str):
+    importance, satisfaction, confidence = HeuristicProposalStrategy._score_signals(
+        _evidence(content=content)
+    )
+
+    assert 1.0 <= importance <= 10.0
+    assert 1.0 <= satisfaction <= 10.0
+    assert 0.1 <= confidence <= 0.95
