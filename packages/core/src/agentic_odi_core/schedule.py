@@ -1,5 +1,6 @@
 """Parsing and next-run computation for scheduled work."""
 
+import re
 from datetime import datetime, timedelta, timezone
 
 _CRON_ALIASES = {
@@ -126,6 +127,27 @@ def _parse_relative(expr: str) -> timedelta:
     return total
 
 
+_BASIC_ISO = re.compile(r"^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(.*))?$")
+_HOUR_ONLY_OFFSET = re.compile(r"([+-]\d{2})$")
+
+
+def _normalize_iso(text: str) -> str:
+    """Expand the ISO forms ``fromisoformat`` only accepts from Python 3.11.
+
+    The Studio port normalizes the same shapes, so whether a schedule is a valid
+    one-shot must not depend on the interpreter running the sidecar.
+    """
+    basic = _BASIC_ISO.match(text)
+    if basic:
+        year, month, day, hour, minute, second, rest = basic.groups()
+        text = (
+            f"{year}-{month}-{day}T{hour}:{minute}:{second}{rest or ''}"
+            if hour
+            else f"{year}-{month}-{day}"
+        )
+    return _HOUR_ONLY_OFFSET.sub(r"\1:00", text)
+
+
 def _looks_like_iso(expr: str) -> bool:
     """True for strings shaped like a date/timestamp attempt, never cron."""
     if "T" in expr:
@@ -157,7 +179,7 @@ def compute_next_run(expression: str, now: datetime | None = None) -> datetime:
     # fall through to cron; a parsed timestamp decides here, so a past time
     # raises its own error instead of being swallowed into a cron complaint.
     try:
-        dt = datetime.fromisoformat(expr.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(_normalize_iso(expr.replace("Z", "+00:00")))
     except ValueError:
         dt = None
     if dt is not None:

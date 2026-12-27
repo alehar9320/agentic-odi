@@ -57,6 +57,21 @@ def test_validate_schedule_expression_rejects_invalid():
         validate_schedule_expression("25 25 * * *")
 
 
+@pytest.mark.parametrize(
+    "expression,expected",
+    [
+        ("20260601", _utc(2026, 6, 1, 0)),
+        ("20260601T100000", _utc(2026, 6, 1, 10)),
+        ("2026-06-01T10:00:00+02", _utc(2026, 6, 1, 8)),
+    ],
+    ids=["basic-date", "basic-timestamp", "hour-only-offset"],
+)
+def test_iso_forms_311_accepts_parse_the_same_on_every_python(expression, expected):
+    # `fromisoformat` only accepts these from 3.11; the schedule fixture is
+    # generated on one interpreter and replayed against a sidecar on another.
+    assert compute_next_run(expression, now=_utc(2026, 1, 1, 0)) == expected
+
+
 def test_a_past_iso_timestamp_names_the_real_problem():
     now = _utc(2026, 1, 1, 0)
 
