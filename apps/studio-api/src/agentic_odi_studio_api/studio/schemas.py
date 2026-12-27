@@ -21,6 +21,7 @@ from agentic_odi_core.models import (
 )
 from agentic_odi_core.models import ObservationCategory as CoreObservationCategory
 from agentic_odi_core.models import ObservationStatus as CoreObservationStatus
+from agentic_odi_core.settings import missing_env_vars
 from pydantic import BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:
@@ -592,6 +593,9 @@ class MarketplaceListingOut(BaseModel):
     repository: str | None = None
     docs: str | None = None
     env_vars: list[str] = Field(default_factory=list)
+    #: Env vars from `env_vars` that are not set in the sidecar process
+    #: environment, so the studio never offers an action that cannot connect.
+    missing_env_vars: list[str] = Field(default_factory=list)
     headers: dict[str, str] = Field(default_factory=dict)
     auth: str = "none"
     installable: bool = False
@@ -605,7 +609,12 @@ class MarketplaceListingOut(BaseModel):
 
     @classmethod
     def from_listing(cls, listing: MarketplaceListing) -> MarketplaceListingOut:
-        return cls(**listing.model_dump(), connector_name=listing.connector_name)
+        missing = missing_env_vars(listing.env_vars)
+        return cls(
+            **listing.model_dump(),
+            connector_name=listing.connector_name,
+            missing_env_vars=missing,
+        )
 
 
 class MarketplaceSearchResponse(BaseModel):

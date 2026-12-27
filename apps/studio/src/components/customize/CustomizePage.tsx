@@ -343,9 +343,9 @@ function ListingCard({
         ) : null}
         {listing.auth === "oauth" ? <span className="connector-card__tag">sign-in</span> : null}
       </div>
-      {listing.env_vars.length > 0 ? (
+      {listing.missing_env_vars.length > 0 ? (
         <p className="connector-card__creds">
-          Needs <code>{listing.env_vars.join(", ")}</code> in your environment.
+          Needs <code>{listing.missing_env_vars.join(", ")}</code> in the environment where the Studio's local service runs.
         </p>
       ) : null}
       <div className="connector-card__actions">

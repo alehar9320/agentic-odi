@@ -19,6 +19,7 @@ import {
 import type { StudioContextValue } from "./StudioContext";
 import { SETTINGS_KEY } from "./settings/SettingsContext";
 import { StudioProvider, useStudio, writeReceipt } from "./StudioContext";
+import type { MarketplaceListing } from "../types";
 import { isSimulatedCanvas, LOCAL_BOARD_NOTE } from "../lib/canvasProvenance";
 import { useToasts } from "./notices/NoticesContext";
 import { PROBE_BASE_MS, PROBE_JITTER, PROBE_SETTINGS_DEBOUNCE_MS } from "./scheduleProbe";
@@ -146,6 +147,7 @@ let configAborts = 0;
 let modelKeySaveFails = false;
 let catalogFetches = 0;
 let featuredFetches = 0;
+let featuredListings: MarketplaceListing[] = [];
 let capabilityProbes = 0;
 let advertisedCapabilities: { id: string; available: boolean }[] = [];
 let approvalCalls: Record<string, unknown>[] = [];
@@ -379,7 +381,7 @@ function route(
   }
   if (url.startsWith("/api/marketplace/featured")) {
     featuredFetches += 1;
-    return json({ listings: [], areas: {}, cached: false, types: [] });
+    return json({ listings: featuredListings, areas: {}, cached: false, types: [] });
   }
   if (url === "/api/capabilities") {
     capabilityProbes += 1;
@@ -610,6 +612,7 @@ afterEach(() => {
 describe("StudioContext memory and resume", () => {
   beforeEach(() => {
     localStorage.clear();
+    featuredListings = [];
     chatBody = null;
     chatStream = null;
     chatFailure = null;
@@ -1247,6 +1250,152 @@ describe("StudioContext memory and resume", () => {
 
     expect(result.current.messages).toEqual([]);
     await waitFor(() => expect(result.current.conversationId).toBe("c-new"));
+  });
+});
+
+describe("StudioContext connector suggestions", () => {
+  const EXA_LISTING: MarketplaceListing = {
+    id: "exa",
+    name: "exa",
+    title: "Exa",
+    summary: "Semantic web search for competitor launches and market gaps.",
+    version: "1.0.0",
+    url: "https://mcp.exa.ai/mcp",
+    source: "preset",
+    area: "market-intelligence",
+    repository: null,
+    docs: null,
+    env_vars: ["EXA_API_KEY"],
+    missing_env_vars: [],
+    headers: {},
+    auth: "none",
+    installable: true,
+    verified: true,
+    pull_count: 0,
+    is_recommended: true,
+    unavailable_reason: null,
+    connector_name: "exa",
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    featuredListings = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(input, init)),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows no connector nudge on a thin studio that has featured listings", async () => {
+    featuredListings = [EXA_LISTING];
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+    await act(async () => {
+      await result.current.refreshFeatured();
+    });
+    expect(result.current.featured).toHaveLength(1);
+
+    // The empty-state Editor's pick branch is removed: a thin studio stays clear.
+    expect(result.current.connectorSuggestion).toBeNull();
+  });
+
+  it("persists a dismissed agent suggestion and stays dismissed across provider recreation", async () => {
+    featuredListings = [EXA_LISTING];
+    chatStream = 'event: connector\ndata: {"preset":"exa"}\n\n';
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await result.current.sendMessage("add exa");
+    });
+    await waitFor(() =>
+      expect(result.current.connectorSuggestion).toMatchObject({ id: "exa", reason: "agent" }),
+    );
+
+    act(() => {
+      result.current.dismissConnectorSuggestion("exa");
+    });
+    expect(localStorage.getItem("studio.connectorSuggestionsDismissed")).toBe('["exa"]');
+    expect(result.current.connectorSuggestion).toBeNull();
+
+    // A fresh provider re-reads the dismissal from localStorage.
+    const { result: next } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(next.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await next.current.sendMessage("add exa");
+    });
+    // The agent re-suggests exa, but it stays dismissed.
+    expect(next.current.connectorSuggestion).toBeNull();
+    expect(localStorage.getItem("studio.connectorSuggestionsDismissed")).toBe('["exa"]');
+  });
+
+  it("re-arms suggestions when Customize is opened", async () => {
+    featuredListings = [EXA_LISTING];
+    chatStream = 'event: connector\ndata: {"preset":"exa"}\n\n';
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await result.current.sendMessage("add exa");
+    });
+    await waitFor(() =>
+      expect(result.current.connectorSuggestion).toMatchObject({ id: "exa", reason: "agent" }),
+    );
+
+    act(() => {
+      result.current.dismissConnectorSuggestion("exa");
+    });
+    expect(localStorage.getItem("studio.connectorSuggestionsDismissed")).toBe('["exa"]');
+
+    act(() => {
+      result.current.openCustomize();
+    });
+    expect(localStorage.getItem("studio.connectorSuggestionsDismissed")).toBeNull();
+
+    // Closing Customize re-arms the suggestion: the agent's pick shows again.
+    act(() => {
+      result.current.closeCustomize();
+    });
+    await act(async () => {
+      await result.current.sendMessage("add exa");
+    });
+    await waitFor(() =>
+      expect(result.current.connectorSuggestion).toMatchObject({ id: "exa", reason: "agent" }),
+    );
+  });
+
+  it("qualifies the install toast when a listing is missing env vars", async () => {
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    const listing = {
+      id: "exa",
+      missing_env_vars: ["EXA_API_KEY"],
+    } as MarketplaceListing;
+
+    await act(async () => {
+      await result.current.installFromMarketplace(listing);
+    });
+
+    const messages = result.current.toasts.map((toast) => toast.message);
+    expect(messages).toEqual(
+      expect.arrayContaining([expect.stringContaining("EXA_API_KEY")]),
+    );
+    expect(messages).toEqual(
+      expect.arrayContaining([expect.stringContaining("environment where the Studio's local service runs")]),
+    );
   });
 });
 
