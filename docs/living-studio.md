@@ -478,6 +478,10 @@ satisfaction — as a slider and a number each, prints the arithmetic live as
 one `updateOutcome`. The stored score is shown beside the draft, and when it no
 longer matches the inputs it was made from the panel says so and offers
 **Recompute**; it never repairs the record on its own.
+When a save moves a stored score from served to underserved (above 10), the
+panel marks the moment once with a "Crossed 10 — underserved" verdict and one
+factual sentence; read-only explain panels and bundled sample rows never
+celebrate.
 
 A score that was computed also says how well it is backed. The card and the
 landscape's **Backed by** column read one derived helper, `scoreConfidence`, over

@@ -379,6 +379,7 @@ export function OutcomeCard({
           outcome={outcome}
           evidenceCount={linkedEvidence.length}
           readOnly
+          sample={sample}
           onClose={() => setExplainOpen(false)}
         />
       ) : null}
@@ -387,6 +388,7 @@ export function OutcomeCard({
         <ScorePopover
           outcome={outcome}
           evidenceCount={linkedEvidence.length}
+          sample={sample}
           onClose={() => setScorePopoverOpen(false)}
         />
       ) : null}

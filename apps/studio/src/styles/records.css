@@ -351,6 +351,14 @@
   animation: score-verdict-pop var(--motion-base) var(--ease-spring);
 }
 
+/* The crossing state replaces the ordinary underserved verdict once: a calm
+   acknowledgement that the save itself pushed the score over the line. */
+.score-popover__verdict.is-crossed {
+  color: var(--warning);
+  font-weight: 600;
+  animation: score-verdict-pop var(--motion-base) var(--ease-spring);
+}
+
 .score-popover__spark {
   flex: none;
   color: var(--warning);
@@ -370,6 +378,14 @@
    ordinary muted stored reading. */
 .score-popover__stored b.is-fresh {
   animation: score-saved-pop var(--motion-slow) var(--ease-spring);
+}
+
+/* The one-shot sentence under a crossed verdict. It is polite status text:
+   announced once, no motion of its own, colour is not the only cue. */
+.score-popover__crossed-line {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
 }
 
 .score-popover__mismatch {

@@ -146,6 +146,89 @@ describe("ScorePopover save", () => {
   });
 });
 
+describe("ScorePopover threshold crossing", () => {
+  // The fixture starts served at exactly 10 (8.6 + 1.4). Dragging satisfaction
+  // to 7.1 makes the saved score 10.1, which crosses the line.
+  it("marks the crossing once when a save moves served to underserved", async () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "7.1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+
+    await waitFor(() =>
+      expect(harness.state.updateOutcome).toHaveBeenCalledWith("O-101", {
+        importance: 8.6,
+        satisfaction: 7.1,
+      }),
+    );
+    expect(harness.state.updateOutcome).toHaveBeenCalledTimes(1);
+
+    await waitFor(() =>
+      expect(screen.getByText("Crossed 10 — underserved")).toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This outcome now scores above 10 on the importance and satisfaction",
+      ),
+    );
+  });
+
+  it("does not replay the crossing when a later save stays underserved", async () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "7.1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+    await waitFor(() =>
+      expect(screen.getByText("Crossed 10 — underserved")).toBeInTheDocument(),
+    );
+
+    // Still underserved (8.6 + 1.5 = 10.1): no new crossing, so the saved pop
+    // still lands but the crossing does not replay.
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "7.0" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+    await waitFor(() =>
+      expect(harness.state.updateOutcome).toHaveBeenCalledTimes(2),
+    );
+
+    // The verdict stays as crossed once; no second sentence is announced.
+    expect(screen.getAllByText("Crossed 10 — underserved")).toHaveLength(1);
+  });
+
+  it("keeps sample outcomes from ever celebrating a crossing", async () => {
+    const sampled = { ...outcome, opportunity_score: 10 };
+    render(<ScorePopover outcome={sampled} sample onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "7.1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+
+    // The sample guard short-circuits save before any write.
+    expect(harness.state.updateOutcome).not.toHaveBeenCalled();
+
+    expect(screen.queryByText("Crossed 10 — underserved")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("never celebrates in read-only explain mode", async () => {
+    // Stored and computed agree (8 + 4 = 12) so no mismatch notice appears.
+    const underserved = { ...outcome, importance: 8, satisfaction: 4, opportunity_score: 12 };
+    render(
+      <ScorePopover outcome={underserved} readOnly onClose={vi.fn()} />,
+    );
+
+    expect(screen.queryByText("Crossed 10 — underserved")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(harness.state.updateOutcome).not.toHaveBeenCalled();
+  });
+});
+
 describe("ScorePopover stored-versus-computed mismatch", () => {
   // 8.6 + max(8.6 − 4.9, 0) = 12.3, but the record stores 14.0.
   const mismatched = { ...outcome, importance: 8.6, satisfaction: 4.9, opportunity_score: 14 };

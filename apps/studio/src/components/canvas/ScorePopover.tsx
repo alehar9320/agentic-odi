@@ -4,6 +4,7 @@ import { SparkIcon } from "../icons";
 
 import {
   confidenceClass,
+  crossedThreshold,
   explainOpportunityScore,
   formatOpportunityScore,
   importanceForThreshold,
@@ -75,6 +76,7 @@ export function ScorePopover({
   onClose,
   evidenceCount,
   readOnly = false,
+  sample = false,
 }: {
   outcome: Outcome;
   onClose: () => void;
@@ -83,6 +85,9 @@ export function ScorePopover({
    * panel — no sliders, no save, no PATCH. Editing stays behind the #500
    * entry points (Adjust scores, Score me). */
   readOnly?: boolean;
+  /** Sample rows are bundled data, not the person's own work, so they never
+   * celebrate a crossing. Mirrors the guard OutcomeCard already applies. */
+  sample?: boolean;
 }) {
   const { updateOutcome } = useStudio();
 
@@ -98,6 +103,11 @@ export function ScorePopover({
   // Bumped on each landed save so the stored value replays its confirmation
   // pop even when the same score is saved twice in one session.
   const [savedCount, setSavedCount] = useState(0);
+  // True once a save moves the score from served to underserved; stays true
+  // for the rest of the dialog's open time. Bumped on each new crossing so
+  // the one-shot pop replays.
+  const [crossed, setCrossed] = useState(false);
+  const [crossedCount, setCrossedCount] = useState(0);
 
   const explanation = useMemo(
     () => explainOpportunityScore(importance, satisfaction),
@@ -125,7 +135,7 @@ export function ScorePopover({
   const canSave = Boolean(outcomeId) && changed && !saving;
 
   async function save() {
-    if (readOnly || !outcomeId || saving) {
+    if (readOnly || !outcomeId || saving || sample) {
       return;
     }
     setSaving(true);
@@ -142,6 +152,11 @@ export function ScorePopover({
         satisfaction,
         score: result.opportunity_score ?? null,
       });
+      const didCross = crossedThreshold(stored.score, result.opportunity_score);
+      if (didCross) {
+        setCrossed(true);
+        setCrossedCount((count) => count + 1);
+      }
       setSavedCount((count) => count + 1);
     } catch (error) {
       setSaveError((error as Error).message || "Could not save scores");
@@ -266,14 +281,31 @@ export function ScorePopover({
             </>
           )}
         </p>
-        <p className={`score-popover__verdict${displayUnderserved ? " is-underserved" : ""}`}>
-          {displayUnderserved ? <SparkIcon size={12} className="score-popover__spark" /> : null}
-          <span>
-            {displayUnderserved
-              ? `Underserved — above ${displayExplanation.threshold}`
-              : `Served — ${displayExplanation.threshold} or below`}
-          </span>
+        <p
+          className={`score-popover__verdict${
+            crossed ? " is-crossed" : displayUnderserved ? " is-underserved" : ""
+          }`}
+          data-crossed={crossed || undefined}
+          key={crossedCount}
+        >
+          {crossed ? (
+            <span>Crossed 10 — underserved</span>
+          ) : (
+            <>
+              {displayUnderserved ? <SparkIcon size={12} className="score-popover__spark" /> : null}
+              <span>
+                {displayUnderserved
+                  ? `Underserved — above ${displayExplanation.threshold}`
+                  : `Served — ${displayExplanation.threshold} or below`}
+              </span>
+            </>
+          )}
         </p>
+        {crossed && (
+          <p className="score-popover__crossed-line" role="status">
+            This outcome now scores above {displayExplanation.threshold} on the importance and satisfaction you recorded.
+          </p>
+        )}
 
         <p className="score-popover__stored">
           Stored score{" "}

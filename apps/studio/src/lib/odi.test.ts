@@ -9,6 +9,7 @@ import {
   MIN_MEANINGFUL_N,
   confidenceClass,
   confidenceWeightedInputs,
+  crossedThreshold,
   existingSolutionLabel,
   formatBand,
   formatBandProvenance,
@@ -187,6 +188,29 @@ describe("isUnderserved", () => {
     expect(UNDERSERVED_THRESHOLD).toBe(10);
     expect(isUnderserved(UNDERSERVED_THRESHOLD)).toBe(false);
     expect(isUnderserved(UNDERSERVED_THRESHOLD + 0.1)).toBe(true);
+  });
+});
+
+describe("crossedThreshold", () => {
+  it("is true when a save crosses from served to underserved", () => {
+    expect(crossedThreshold(10, 11)).toBe(true);
+    expect(crossedThreshold(9.9, 10.1)).toBe(true);
+    expect(crossedThreshold(null, 12)).toBe(true);
+    expect(crossedThreshold(undefined, 15)).toBe(true);
+  });
+
+  it("is false when nothing crosses", () => {
+    expect(crossedThreshold(10, 10)).toBe(false);
+    expect(crossedThreshold(9.9, 10)).toBe(false);
+    expect(crossedThreshold(11, 11)).toBe(false);
+    expect(crossedThreshold(11, 10)).toBe(false);
+    expect(crossedThreshold(null, 10)).toBe(false);
+    expect(crossedThreshold(undefined, null)).toBe(false);
+  });
+
+  it("never flags a first served score as a crossing", () => {
+    expect(crossedThreshold(null, 8)).toBe(false);
+    expect(crossedThreshold(undefined, 10)).toBe(false);
   });
 });
 
