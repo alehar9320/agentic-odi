@@ -89,6 +89,10 @@ def _draft_from_record(
     outcome_id: str | None,
 ) -> EvidenceDraft:
     url = None
+    # The discriminator is the source record's stable key: prefer the
+    # source's own uri/url fields (identical across re-ingests) over the
+    # per-ingest record id, which is a fresh uuid every sync.
+    discriminator = record.id
     if isinstance(record.raw, dict):
         url = (
             record.raw.get("url")
@@ -96,6 +100,11 @@ def _draft_from_record(
             or record.raw.get("link")
             or record.raw.get("uri")
         )
+        for stable_key in ("uri", "url", "html_url", "link"):
+            candidate = record.raw.get(stable_key)
+            if isinstance(candidate, str) and candidate:
+                discriminator = candidate
+                break
     return EvidenceDraft(
         source_name=record.source_name,
         source_kind=record.source_kind,
@@ -107,5 +116,5 @@ def _draft_from_record(
         job_id=job_id,
         step_id=step_id,
         outcome_id=outcome_id,
-        discriminator=record.id,
+        discriminator=discriminator,
     )

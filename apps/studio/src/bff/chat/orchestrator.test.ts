@@ -10,11 +10,15 @@ import { ChatOrchestrator } from "./orchestrator";
 import type { ChatMessage } from "../../types";
 import type { RawSseEvent } from "../../api/sse";
 
-function makeBff() {
+function makeBffWithMemory() {
   const store = new MemoryLocalStore();
   const data = new LocalDataService(store);
   const memory = new LocalMemoryService(store);
-  return new ChatOrchestrator(store, data, memory);
+  return { orchestrator: new ChatOrchestrator(store, data, memory), store, memory };
+}
+
+function makeBff() {
+  return makeBffWithMemory().orchestrator;
 }
 
 function collectEvents() {
@@ -60,6 +64,23 @@ describe("ChatOrchestrator deterministic mode", () => {
     expect(created.some((c) => c.includes("Job \u201cOnboard customers\u201d created."))).toBe(true);
   });
 
+  it("massages a conversational job description into a Job-to-be-Done", async () => {
+    const orchestrator = makeBff();
+    const { events, onEvent } = collectEvents();
+    await orchestrator.stream(
+      streamRequest("add job I need to reconcile supplier invoices before the close"),
+      onEvent,
+    );
+
+    const created = events.filter((e) => e.event === "message").map((e) => String(e.data.content));
+    expect(
+      created.some((c) =>
+        c.includes("Job \u201cReconcile supplier invoices before the close\u201d created."),
+      ),
+    ).toBe(true);
+    expect(created.some((c) => c.includes("I need to"))).toBe(false);
+  });
+
   it("adds an outcome and computes opportunity score", async () => {
     const orchestrator = makeBff();
     const { events, onEvent } = collectEvents();
@@ -101,14 +122,106 @@ describe("ChatOrchestrator deterministic mode", () => {
     });
   });
 
-  it("persists user and assistant turns with ids", async () => {
-    const orchestrator = makeBff();
-    const { events, onEvent } = collectEvents();
-    await orchestrator.stream(streamRequest("add job Onboard customers", "u-1"), onEvent);
+  it("persists user and assistant turns with ids and parent links across reload", async () => {
+    const { orchestrator, memory } = makeBffWithMemory();
+    const firstTurn = collectEvents();
+    await orchestrator.stream(
+      { ...streamRequest("add job Onboard customers", "u-1"), assistant_id: "a-1" },
+      firstTurn.onEvent,
+    );
 
-    const conversation = events.find((e) => e.event === "conversation");
-    expect(conversation).toBeDefined();
-    expect(conversation!.data.id).toBeTruthy();
+    const conversationId = String(
+      firstTurn.events.find((e) => e.event === "conversation")?.data.id ?? "",
+    );
+    expect(conversationId).toBeTruthy();
+
+    const secondTurn = collectEvents();
+    await orchestrator.stream(
+      {
+        ...streamRequest("how many jobs?", "u-2"),
+        conversation_id: conversationId,
+        assistant_id: "a-2",
+        messages: [
+          { id: "u-1", parentId: null, role: "user", content: "add job Onboard customers" },
+          {
+            id: "a-1",
+            parentId: "u-1",
+            role: "assistant",
+            content: "Job “Onboard customers” created.",
+          },
+          { id: "u-2", parentId: "a-1", role: "user", content: "how many jobs?" },
+        ],
+      },
+      secondTurn.onEvent,
+    );
+
+    const reloaded = await memory.conversationTree(conversationId);
+    expect(reloaded.head_id).toBe("a-2");
+    expect(
+      reloaded.messages.map((turn) => ({
+        role: turn.role,
+        message_id: turn.message_id,
+        parent_id: turn.parent_id,
+        content: turn.content,
+      })),
+    ).toEqual([
+      {
+        role: "user",
+        message_id: "u-1",
+        parent_id: null,
+        content: "add job Onboard customers",
+      },
+      {
+        role: "assistant",
+        message_id: "a-1",
+        parent_id: "u-1",
+        content: "Job “Onboard customers” created.",
+      },
+      {
+        role: "user",
+        message_id: "u-2",
+        parent_id: "a-1",
+        content: "how many jobs?",
+      },
+      {
+        role: "assistant",
+        message_id: "a-2",
+        parent_id: "u-2",
+        content: expect.stringContaining("Your canvas has 1 job"),
+      },
+    ]);
+  });
+
+  it("persists deterministic fallback reply with user parent_id when endpoint is unreachable", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+    const { orchestrator, memory } = makeBffWithMemory();
+    const { events, onEvent } = collectEvents();
+    await orchestrator.stream(
+      {
+        ...streamRequest("how many jobs?", "u-fallback"),
+        base_url: "http://127.0.0.1:11434/v1",
+        api_key: "",
+        model: "qwen3:8b",
+        assistant_id: "a-fallback",
+      },
+      onEvent,
+    );
+    vi.unstubAllGlobals();
+
+    const conversationId = String(
+      events.find((e) => e.event === "conversation")?.data.id ?? "",
+    );
+    const reloaded = await memory.conversationTree(conversationId);
+    const assistant = reloaded.messages.find((t) => t.role === "assistant");
+    expect(assistant).toBeDefined();
+    expect(assistant?.message_id).toBe("a-fallback");
+    expect(assistant?.parent_id).toBe("u-fallback");
+    expect(assistant?.content).toContain("Your canvas has 0 jobs");
   });
 });
 
@@ -277,12 +390,12 @@ describe("ChatOrchestrator endpoint tool approvals", () => {
     );
   }
 
-  it("declines a mutating tool call when approvals are on", async () => {
+  it("pauses on an acting tool until the person declines", async () => {
     const { data, orchestrator, job } = await seededOrchestrator();
     stubEndpointToolCall("delete_job", { job_id: job.id });
     const { events, onEvent } = collectEvents();
 
-    await orchestrator.stream(
+    const turn = orchestrator.stream(
       {
         ...streamRequest("delete the job please"),
         base_url: "https://api.example.com/v1",
@@ -292,6 +405,18 @@ describe("ChatOrchestrator endpoint tool approvals", () => {
       onEvent,
     );
 
+    await vi.waitFor(() => {
+      expect(events.some((event) => event.event === "approval")).toBe(true);
+    });
+    // The gate is announced before anything runs.
+    expect((await data.fetchCanvas()).jobs.map((candidate) => candidate.id)).toEqual([job.id]);
+    const approval = events.find((event) => event.event === "approval");
+    expect(approval?.data.name).toBe("delete_job");
+    expect(String(approval?.data.prompt)).toContain("delete the job");
+
+    expect(orchestrator.resolveApproval(String(approval?.data.id), false, "not now").ok).toBe(true);
+    await turn;
+
     expect((await data.fetchCanvas()).jobs.map((candidate) => candidate.id)).toEqual([job.id]);
     expect(
       events.some(
@@ -299,13 +424,38 @@ describe("ChatOrchestrator endpoint tool approvals", () => {
           event.event === "tool" && event.data.name === "delete_job" && event.data.status === "declined",
       ),
     ).toBe(true);
-    expect(
-      events.some(
-        (event) =>
-          event.event === "tool" && event.data.name === "delete_job" && event.data.status === "ok",
-      ),
-    ).toBe(false);
     expect(events.some((event) => event.event === "canvas_dirty")).toBe(false);
+  });
+
+  it("runs the acting tool once the person approves", async () => {
+    const { data, orchestrator, job } = await seededOrchestrator();
+    stubEndpointToolCall("delete_job", { job_id: job.id });
+    const { events, onEvent } = collectEvents();
+
+    const turn = orchestrator.stream(
+      {
+        ...streamRequest("delete the job please"),
+        base_url: "https://api.example.com/v1",
+        api_key: "sk-test",
+        approvals: true,
+      },
+      onEvent,
+    );
+
+    await vi.waitFor(() => {
+      expect(events.some((event) => event.event === "approval")).toBe(true);
+    });
+    const approval = events.find((event) => event.event === "approval");
+    expect(orchestrator.resolveApproval(String(approval?.data.id), true).ok).toBe(true);
+    await turn;
+
+    expect((await data.fetchCanvas()).jobs).toHaveLength(0);
+    expect(events.some((event) => event.event === "canvas_dirty")).toBe(true);
+  });
+
+  it("reports an approval id that is not waiting instead of faking success", async () => {
+    const { orchestrator } = await seededOrchestrator();
+    expect(orchestrator.resolveApproval("ap-404", true).ok).toBe(false);
   });
 
   it("still executes a read tool when approvals are on", async () => {
@@ -459,6 +609,29 @@ describe("ChatOrchestrator endpoint malformed tool arguments", () => {
     const jobs = (await data.fetchCanvas()).jobs;
     expect(jobs).toHaveLength(1);
     expect(jobs[0].name).toBe("Real job");
+    expect(
+      events.some(
+        (event) =>
+          event.event === "tool" && event.data.name === "create_job" && event.data.status === "ok",
+      ),
+    ).toBe(true);
+  });
+
+  it("massages a conversational create_job name before storing it", async () => {
+    const { data, orchestrator } = await seededOrchestrator();
+    stubEndpointToolCall(
+      "create_job",
+      '{"name": "We really want to ship a hotfix without breaking the rollout"}',
+    );
+    const { events, onEvent } = collectEvents();
+
+    await orchestrator.stream(endpointRequest("create a job please"), onEvent);
+
+    const jobs = (await data.fetchCanvas()).jobs;
+    expect(jobs.some((job) => job.name === "Ship a hotfix without breaking the rollout")).toBe(
+      true,
+    );
+    expect(jobs.some((job) => (job.name ?? "").includes("We really want"))).toBe(false);
     expect(
       events.some(
         (event) =>

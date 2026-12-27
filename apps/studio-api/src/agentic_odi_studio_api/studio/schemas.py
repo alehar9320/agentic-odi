@@ -10,10 +10,12 @@ from agentic_odi_core.models import (
     MAX_VALUE_SOURCE,
     BetStatus,
     DecisionConfidence,
+    Evidence,
     Interview,
     JobStage,
     ScoreMethod,
     StrategyKind,
+    StudyUsage,
     ValueBasis,
     ValueUnit,
 )
@@ -81,6 +83,61 @@ class ModelKeyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     value: str = Field(min_length=1)
+
+
+class ProviderKeyUpdateRequest(BaseModel):
+    """Write-only API key update for a named provider."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: str = Field(min_length=1)
+
+
+class ProviderKeyStatusResponse(BaseModel):
+    provider_id: str
+    configured: bool
+    set_at: str | None = None
+
+
+class CustomProviderConfig(BaseModel):
+    base_url: str = ""
+    model: str = ""
+    label: str = "Custom"
+
+
+class ModelPreferencesUpdateRequest(BaseModel):
+    selection: str | None = None
+    provider_priority: list[str] | None = None
+    custom_provider: CustomProviderConfig | None = None
+    custom_api_key: str | None = None
+
+
+class CatalogModelItem(BaseModel):
+    id: str
+    full_id: str
+    name: str
+    description: str = ""
+    is_default: bool = False
+
+
+class CatalogProviderItem(BaseModel):
+    id: str
+    label: str
+    configured: bool
+    key_configured: bool = False
+    set_at: str | None = None
+    is_local: bool = False
+    is_custom: bool = False
+    base_url: str = ""
+    models: list[CatalogModelItem] = Field(default_factory=list)
+    error: str | None = None
+
+
+class ModelCatalogResponse(BaseModel):
+    selection: str
+    priority_order: list[str]
+    active: dict[str, Any]
+    providers: list[CatalogProviderItem]
 
 
 class AddStepRequest(BaseModel):
@@ -473,6 +530,7 @@ class ChatRequest(BaseModel):
     model: str
     mcp_url: str
     routing_mode: str = "auto"
+    model_selection: str | None = None
     messages: list[ChatMessage] = Field(default_factory=list, max_length=MAX_CHAT_MESSAGES)
     brief: StudioBrief | None = None
     ui_catalog: UiCatalogRequest | None = None
@@ -486,6 +544,10 @@ class ChatRequest(BaseModel):
     assistant_id: str | None = None
     #: The record the person has selected on screen, if any.
     focus: FocusRef | None = None
+    #: The wave this turn works on, when the person started it from a study.
+    #: Its usage is recorded against that wave; an omitted turn is attributed
+    #: to none.
+    study_id: str | None = None
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -496,6 +558,12 @@ class ApprovalDecisionRequest(BaseModel):
 class ApprovalDecisionResponse(BaseModel):
     ok: bool
     id: str
+
+
+class ChatStreamCancelResponse(BaseModel):
+    ok: bool = True
+    assistant_id: str
+    cancelled: bool
 
 
 class AddConnectorRequest(BaseModel):
@@ -765,6 +833,22 @@ class AddEvidenceRequest(BaseModel):
     mcp_url: str = ""
 
 
+class UpdateEvidenceRequest(BaseModel):
+    """Update an evidence record's links (e.g. outcome_id after offline promotion)."""
+
+    job_id: str | None = None
+    step_id: str | None = None
+    outcome_id: str | None = None
+    mcp_url: str = ""
+
+
+class EvidenceUpdateResponse(BaseModel):
+    """Typed response for ``PATCH /api/evidence/{evidence_id}``."""
+
+    ok: bool = True
+    result: Evidence
+
+
 class PromoteEvidenceRequest(BaseModel):
     """Turn a captured record into a Job or a Desired Outcome."""
 
@@ -980,3 +1064,23 @@ class StoreObservationUpdateRequest(BaseModel):
     status: CoreObservationStatus | None = None
     data: dict[str, Any] | None = None
     confidence: float | None = Field(default=None, ge=0, le=1)
+
+
+class StudyUsageTotalsResponse(BaseModel):
+    """Totals across a wave's runs.
+
+    ``None`` for a token half means not recorded, never zero: a total is only
+    reported when every recorded run carries that half.
+    """
+
+    runs: int
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    complete: bool
+
+
+class StudyUsageReportResponse(BaseModel):
+    """A wave's recorded model runs, and the totals over them."""
+
+    records: list[StudyUsage]
+    totals: StudyUsageTotalsResponse

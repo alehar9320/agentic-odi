@@ -92,7 +92,7 @@ describe("identity backfill", () => {
     ).toEqual({ id: "row", workspace_id: "ws-real", created_by: "alice", updated_by: "bob" });
   });
 
-  it("backfills a v5 database to the current schema with a workspace and author on every record", async () => {
+  it("backfills a v5 database to the current version with a workspace and author on every record", async () => {
     const name = databaseName();
 
     const legacy = await openAt(name, 5);

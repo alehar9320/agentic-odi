@@ -26,8 +26,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
+import subprocess  # nosec B404 - fixed argv, no shell (see B603 notes)
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -134,6 +135,12 @@ def _file_paths(value: object) -> tuple[str, ...]:
     return tuple(paths)
 
 
+def _text(row: Mapping[str, object], key: str) -> str:
+    """A string field from a ``gh`` row, empty when absent or mistyped."""
+    value = row.get(key)
+    return value if isinstance(value, str) else ""
+
+
 def parse_payload(payload: object) -> list[OpenPullRequest]:
     """Read a ``gh pr list`` payload into pull requests.
 
@@ -155,14 +162,14 @@ def parse_payload(payload: object) -> list[OpenPullRequest]:
         pull_requests.append(
             OpenPullRequest(
                 number=number,
-                title=row.get("title") if isinstance(row.get("title"), str) else "",
+                title=_text(row, "title"),
                 created_at=created_at,
                 updated_at=updated_at,
                 is_draft=bool(row.get("isDraft", False)),
-                mergeable=row.get("mergeable") if isinstance(row.get("mergeable"), str) else "",
-                base_ref=row.get("baseRefName") if isinstance(row.get("baseRefName"), str) else "",
-                head_ref=row.get("headRefName") if isinstance(row.get("headRefName"), str) else "",
-                body=row.get("body") if isinstance(row.get("body"), str) else "",
+                mergeable=_text(row, "mergeable"),
+                base_ref=_text(row, "baseRefName"),
+                head_ref=_text(row, "headRefName"),
+                body=_text(row, "body"),
                 files=_file_paths(row.get("files")),
             )
         )
@@ -217,7 +224,7 @@ def fetch_live(repo: str | None) -> object:
     ]
     if repo:
         command += ["--repo", repo]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    result = subprocess.run(command, capture_output=True, text=True, check=False)  # nosec B603 - fixed argv, no shell
     if result.returncode != 0:
         raise RuntimeError(f"gh pr list failed: {result.stderr.strip()}")
     return json.loads(result.stdout or "[]")
@@ -232,7 +239,7 @@ def fetch_merged_numbers(repo: str | None) -> frozenset[int]:
     command = ["gh", "pr", "list", "--state", "merged", "--limit", "1000", "--json", "number"]
     if repo:
         command += ["--repo", repo]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    result = subprocess.run(command, capture_output=True, text=True, check=False)  # nosec B603 - fixed argv, no shell
     if result.returncode != 0:
         raise RuntimeError(f"gh pr list --state merged failed: {result.stderr.strip()}")
     payload = json.loads(result.stdout or "[]")

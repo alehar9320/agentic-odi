@@ -106,4 +106,14 @@ describe("LocalIntelligenceStatus", () => {
     fireEvent.click(screen.getByRole("button", { name: /Upgrade to On-device AI\+/i }));
     expect(harness.upgradeToStandard).toHaveBeenCalledOnce();
   });
+
+  it("closes the popover when Connect API provider is clicked", () => {
+    render(<LocalIntelligenceStatus />);
+    const trigger = screen.getByRole("button", { name: /Local guidance/i });
+    fireEvent.click(trigger);
+    const connectBtn = screen.getByRole("button", { name: /Connect API provider/i });
+    fireEvent.click(connectBtn);
+    expect(harness.openPanel).toHaveBeenCalledWith("settings");
+    expect(screen.queryByRole("button", { name: /Connect API provider/i })).toBeNull();
+  });
 });

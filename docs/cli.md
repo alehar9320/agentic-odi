@@ -36,9 +36,15 @@ A console script is also installed, so `agentic-odi --version` and
 
 | Option | Environment variable | Default | Meaning |
 |---|---|---|---|
-| `--backend auto\|local\|mcp` | `AGENTIC_ODI_BACKEND` | `local` | Run in-process against SQLite, call a remote MCP server, or (`auto`) try local first and fall back to MCP. |
+| `--backend auto\|local\|mcp` | `AGENTIC_ODI_BACKEND` | `local` | Run in-process against SQLite, call a remote MCP server, or (`auto`) try local first and fall back to MCP only when the local store is unavailable (locked or unopenable). Domain errors and corrupt or newer-schema stores are reported, not answered from another store. |
 | `--db PATH` | `AGENTIC_ODI_DB` | `~/.agentic-odi/odi.db` | Store path for the `local` backend. The Studio's conversations and the agent's observations are appended to this same log, so a thread written in the browser is readable here. |
 | `--mcp-url URL` | `AGENTIC_ODI_MCP_URL` | `http://localhost:8000/mcp` | Server URL for the `mcp` backend. |
+
+With `--backend auto`, a missing record, validation refusal, corrupt store,
+store from a newer build, or failed migration is reported as that store's
+answer and does not fall back. A locked, unreadable, or unopenable local store
+falls back to the MCP server, prints one notice on stderr, and calls only the
+MCP server for that request; it never copies over or deletes the local file.
 
 Two more variables shape *what* is written rather than where.
 `AGENTIC_ODI_WORKSPACE` (default `local`) is stamped on every conversation,
@@ -85,6 +91,11 @@ model exposes its reasoning (`reasoning_content` or `reasoning`, as vLLM,
 Ollama, and DeepSeek do), it is printed dimmed on stderr as `thinking › …`:
 the answer on stdout stays clean, and the thinking is never replayed as
 conversation history.
+
+If the model keeps calling tools, one turn stops after the same tool-round
+budget the Studio uses and returns any partial answer plus a note asking you
+to continue. The conversation history stays valid, so your next message
+continues from there.
 
 ### Connection settings
 
@@ -302,9 +313,18 @@ first — three questions to the customer before any number, and their replies a
 the answers.
 
 Job names are validated by the core model: 3–64 characters drawn from letters,
-digits, spaces, underscores, and hyphens. Descriptions may be up to 500
-characters. The CLI prints the first validation message instead of a traceback,
-and the Studio API returns a 422 with the same message.
+digits, spaces, underscores, and hyphens. Before validation, `jobs add` and
+`jobs update` apply a conservative cleanup toward the Job-to-be-Done format
+(`[Verb] + [Object] + [Contextual Clarifier]`): it strips common first-person
+and filler framing (so "I need to reconcile supplier invoices" is stored as
+"Reconcile supplier invoices"), tidies punctuation, and fits the 64-character
+bound, while leaving already-formatted names unchanged. Because it does not
+perform a semantic rewrite or invent a missing verb, object, or clarifier,
+sentences outside those framing patterns (such as "I am responsible for
+supplier invoices") are stored as-is — review the stored name and rewrite it
+with `jobs update` when needed. Descriptions may be up to 500 characters. The
+CLI prints the first validation message instead of a traceback, and the Studio
+API returns a 422 with the same message.
 
 `summary` shows how many of the eight job-map phases the Job covers, which are
 still missing, and the underserved outcomes (score above 10) in descending
@@ -481,12 +501,13 @@ Add `--json` to any command for machine-readable output.
 
 `demo` loads a labelled corpus so you can see a filled canvas before you have
 research of your own. Every row it writes carries `origin="demo"`; loading is
-additive and a second load is a no-op. `clear` removes only the `origin="demo"`
-rows and never touches your own data.
+additive and a second load is a no-op. Counts report rows inserted by that call,
+so a reload reports zero. `clear` removes only the `origin="demo"` rows and
+never touches your own data.
 
 ```bash
 agentic-odi demo load            # 1 job, 8 steps, 40 outcomes, 12 evidence rows
-agentic-odi demo load --json     # the same counts, machine-readable
+agentic-odi demo load --json     # inserted-row counts, machine-readable
 agentic-odi demo clear --yes     # remove only the sample rows
 ```
 
@@ -1143,10 +1164,18 @@ baseline wizard. Before `setup` overwrites an existing baseline it writes a
 dated `baseline.json.bak-<UTC>` copy beside it and keeps only the newest five,
 so the config directory does not grow without bound.
 
-When a profile file cannot be read or parsed, `profile show`, `profile set` and
-`setup` print one sentence naming the file and the reason, then exit 1. A
-permissions problem says `Could not read <path>: permission denied`; malformed
-JSON says `<path> is not valid JSON: <reason> (line N, column M)`.
+When a profile file cannot be read, parsed, or validated, `profile show`,
+`profile set` and `setup` print one sentence naming the file and the reason,
+then exit 1. A permissions problem says `Could not read <path>: permission
+denied`; malformed JSON says `<path> is not valid JSON: <reason> (line N,
+column M)`.
+
+Unknown keys in `baseline.json` or `llm_profile.json` are ignored when at least
+one known key is present. A DEBUG line names the dropped keys; set
+`AGENTIC_ODI_LOG_LEVEL=DEBUG` to see it. A file whose JSON root is not an
+object, or that has no known keys, exits 1 as an invalid profile. `profile set`
+and `setup` save the known fields only, so unknown keys are dropped from the
+file on the next save.
 
 ## Manage Customer Outcomes
 
@@ -1290,12 +1319,18 @@ odi doctor --timeout 5     # seconds per network check (default 2)
 ```
 
 Exit code `0` means every check passed or warned, `1` means at least one failed,
-and `2` means doctor could not run. Credentials are never printed: the value of
-`AGENTIC_ODI_API_KEY` is redacted, and URL userinfo is stripped.
+and `2` means doctor could not run. Failed HTTP probes report `HTTP <code>: <detail>`,
+using the response's error message or a short excerpt of the body. Credentials
+are never printed: the values of `AGENTIC_ODI_API_KEY` and the studio token are
+redacted, and URL userinfo is stripped. Doctor reads the shared sidecar token
+(load-only) and sends it only to loopback `/api` probes.
 
 ## Updates
 
 `odi update` checks for and installs a new binary release. Auto-update is on by
 default; disable it with `--no-update` for one run or
-`AGENTIC_ODI_NO_UPDATE=1` globally. See [Installation](installation.md).
+`AGENTIC_ODI_NO_UPDATE=1` globally. Release metadata and checksums are capped at
+1 MB. The archive streams into a temporary file beside the destination under a
+256 MiB cap and replaces it only after the checksum verifies; temporary files are
+removed on failure or interruption. See [Installation](installation.md).
 

@@ -181,3 +181,76 @@ def test_the_repository_documentation_matches_the_code() -> None:
 
 def test_env_vars_are_not_invented_by_the_checker() -> None:
     assert documented_env_vars("`AGENTIC_ODI_DB` then `AGENTIC_ODI_DB`") == {"AGENTIC_ODI_DB"}
+
+
+def test_tier_bar_wording_agrees_across_the_docs() -> None:
+    # --changed opens the PR and --default gates merge review
+    # (.agents/workflows/test.md); every doc that names the tiers must attach
+    # each timing to the matching flag rather than drifting between them.
+    import re
+
+    root = Path(__file__).resolve().parents[2]
+    test_md = (root / ".agents/workflows/test.md").read_text(encoding="utf-8")
+    template = (root / ".github/pull_request_template.md").read_text(encoding="utf-8")
+    agents = (root / "AGENTS.md").read_text(encoding="utf-8")
+    instructions = (root / ".agents/rules/agent_instructions.md").read_text(encoding="utf-8")
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    development = (root / "docs/development.md").read_text(encoding="utf-8")
+    testing = (root / "docs/architecture/testing.md").read_text(encoding="utf-8")
+
+    # .agents/workflows/test.md table rows and merge-review heading
+    assert re.search(
+        r"^\|\s*`--changed`[^|\n]*\|[^|\n]*\|[^|\n]*Bar for opening a PR", test_md, re.M
+    )
+    assert re.search(
+        r"^\|\s*`--default`[^|\n]*\|[^|\n]*\|[^|\n]*Before asking for merge review",
+        test_md,
+        re.M,
+    )
+    assert "### Default tier — the bar for merge review" in test_md
+
+    # .github/pull_request_template.md
+    assert "fast (`--changed`, the bar for opening a PR)" in template
+    assert "default (before merge review)" in template
+
+    # AGENTS.md (both the pre-PR rule and the Pillar 5 delivery note)
+    assert re.search(r"Before opening a PR.*verify\.py --changed", agents)
+    assert re.search(r"Before asking for merge review, run `--default`", agents)
+    assert re.search(
+        r"Before opening a pull request, run the `--changed` tier.*run `--default` before asking for merge review",
+        agents,
+    )
+
+    # .agents/rules/agent_instructions.md (both bullets under Testing Strategy)
+    assert re.search(
+        r"before opening a pull request,\s*run the `--changed`\s*\(fast\) tier.*run `--default`\s*before asking for merge review",
+        instructions,
+        re.DOTALL,
+    )
+    assert re.search(
+        r"verify\.py --changed` as the bar for opening a PR;\s*`--default` before asking for merge review",
+        instructions,
+    )
+
+    # README.md
+    assert re.search(
+        r"Open a pull request against the `--changed` \(fast\) tier.*run `--default` before asking for merge review",
+        readme,
+        re.DOTALL,
+    )
+    assert "verify.py --changed  # PR bar" in readme
+
+    # docs/development.md
+    assert re.search(
+        r"Before opening a PR\*\*.*verify\.py --changed.*PR bar", development, re.DOTALL
+    )
+    assert re.search(r"verify\.py --default\s*#\s*merge-review bar", development)
+    assert re.search(
+        r"pre-PR procedure.*`--changed` \(fast\)\s*tier.*run\s*`--default`.*before asking for merge review",
+        development,
+        re.DOTALL,
+    )
+
+    # docs/architecture/testing.md
+    assert re.search(r"^-\s*`--changed`\s*—\s*PR bar\.", testing, re.M)
+    assert re.search(r"^-\s*`--default`\s*—\s*merge-review bar\.", testing, re.M)

@@ -8,6 +8,7 @@ import {
 import { AlertIcon, CheckIcon } from "../icons";
 import { formatClockTime } from "../../lib/relativeTime";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState, useCanvasActions } from "../../state/canvas/CanvasContext";
 import type { ScheduledWork } from "../../types";
 
 /** Mirrors core's MAX_RETRY_ATTEMPTS; the panel only formats, it never schedules. */
@@ -62,7 +63,9 @@ function RunLine({ work }: { work: ScheduledWork }) {
  * says so; it never claims the work ran. The agent id arrives as data.
  */
 export function SchedulePanel({ agentId: initialAgentId }: { agentId?: string }) {
-  const { canvas, settings, pushToast, refreshCanvas } = useStudio();
+  const { settings, pushToast } = useStudio();
+  const { canvas } = useCanvasState();
+  const { refreshCanvas } = useCanvasActions();
   const [name, setName] = useState("");
   const [expression, setExpression] = useState("");
   const [agentId, setAgentId] = useState(initialAgentId ?? "");

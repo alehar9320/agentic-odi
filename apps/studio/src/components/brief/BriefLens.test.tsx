@@ -21,6 +21,26 @@ const studio = vi.hoisted(() => {
   };
 });
 
+// The canvas slice hooks (#1089) read the same mocked studio, so a component
+// that migrated to `useCanvasState` sees the canvas its test already sets up.
+vi.mock("../../state/canvas/CanvasContext", async () => {
+  const { useStudio } = await import("../../state/StudioContext");
+  const useCanvasState = () => {
+    const studio = useStudio() as unknown as Record<string, unknown>;
+    const canvasState = studio.canvasState as { data?: unknown } | undefined;
+    const canvas = studio.canvas ?? canvasState?.data ?? null;
+    return {
+      canvas,
+      canvasLoading: studio.canvasLoading === true,
+      canvasCached: studio.canvasCached === true,
+      canvasState: canvasState ?? { kind: "ready", data: canvas },
+      canvasError: studio.canvasError ?? null,
+    };
+  };
+  const useCanvasActions = () => useStudio();
+  return { useCanvasState, useCanvasActions };
+});
+
 vi.mock("../../state/StudioContext", () => ({
   useStudio: () => studio,
 }));
@@ -302,5 +322,68 @@ describe("the brief's structure", () => {
     expect(within(doc).getByText(/<script>alert\(1\)<\/script>/)).toBeInTheDocument();
     expect(within(doc).getByText(/The upgrade that failed/)).toBeInTheDocument();
     expect(within(doc).getByText(/Supporter "Nick"/)).toBeInTheDocument();
+  });
+
+  it("shows the sealed provenance stamp and settles once on download and copy", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const { container } = render(<BriefLens />);
+
+    const seal = container.querySelector(".brief__seal");
+    expect(seal).not.toBeNull();
+    expect(seal?.getAttribute("data-sealed")).toBe("true");
+    expect(seal?.getAttribute("data-settled")).toBeNull();
+    expect(seal?.textContent).toContain("Backed by 2 scored outcomes");
+    expect(seal?.querySelector("svg")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download .md" }));
+    expect(seal?.getAttribute("data-settled")).toBe("true");
+    expect(screen.getByRole("status").textContent).toContain("2 scored outcomes");
+
+    fireEvent(seal?.querySelector("svg") as Element, new Event("animationend", { bubbles: true }));
+    expect(seal?.getAttribute("data-settled")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(seal?.getAttribute("data-settled")).toBe("true"));
+    expect(screen.getByRole("status").textContent).toContain("Brief copied — 2 scored outcomes");
+  });
+
+  it("shows Draft with no glyph when unscored and plays no settle on failed copy", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    studio.canvas = canvas({
+      outcomes: [
+        {
+          id: "O-1",
+          job_id: "JOB-1",
+          step_id: "STEP-1",
+          statement: "Unscored outcome",
+          importance: null,
+          satisfaction: null,
+          opportunity_score: null,
+        },
+      ],
+      evidence: [],
+    });
+    const { container } = render(<BriefLens />);
+
+    const seal = container.querySelector(".brief__seal");
+    expect(seal?.getAttribute("data-sealed")).toBe("false");
+    expect(seal?.textContent).toBe("Draft — no scored outcomes yet.");
+    expect(seal?.querySelector("svg")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Could not copy the brief. Download .md instead.",
+      ),
+    );
+    expect(seal?.getAttribute("data-settled")).toBeNull();
   });
 });
