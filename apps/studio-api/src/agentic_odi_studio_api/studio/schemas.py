@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from enum import Enum
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
@@ -22,6 +21,7 @@ from agentic_odi_core.models import (
 )
 from agentic_odi_core.models import ObservationCategory as CoreObservationCategory
 from agentic_odi_core.models import ObservationStatus as CoreObservationStatus
+from agentic_odi_core.settings import missing_env_vars
 from pydantic import BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:
@@ -609,7 +609,7 @@ class MarketplaceListingOut(BaseModel):
 
     @classmethod
     def from_listing(cls, listing: MarketplaceListing) -> MarketplaceListingOut:
-        missing = [name for name in listing.env_vars if not os.environ.get(name)]
+        missing = missing_env_vars(listing.env_vars)
         return cls(
             **listing.model_dump(),
             connector_name=listing.connector_name,
