@@ -250,6 +250,7 @@ export const MIGRATIONS: Record<number, Migration> = {
     // this device. The value is ciphertext under a non-extractable key in
     // `meta`, so a database dump never reveals the plaintext.
     db.createObjectStore("secrets", { keyPath: "name" });
+  },
 };
 
 export function isIdentityBackfillState(
