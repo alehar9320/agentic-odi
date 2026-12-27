@@ -28,7 +28,7 @@ import json
 import sys
 from pathlib import Path
 
-from pr_labels import is_dependency_change, size_label
+from pr_labels import _pages, is_dependency_change, size_label
 
 LABEL = "ai-merge-safe"
 
@@ -159,26 +159,67 @@ def evaluate_ai_merge_trust(
 ) -> tuple[bool, tuple[str, ...]]:
     """Evaluate all AI-merge trust gates, returning ``(trusted, reasons)``.
 
-    Fails closed when ``files`` is missing or not a list. When
-    ``require_ready_label=False``, Gate 2 (``ready-for-merge``) is skipped so
-    the autopilot can pair trust evaluation with computed readiness.
+    Fails closed when ``facts``, ``files``, or ``labels`` are missing or
+    malformed. When ``require_ready_label=False``, Gate 2 (``ready-for-merge``)
+    is skipped so the autopilot can pair trust evaluation with computed
+    readiness.
     """
+    if not isinstance(facts, dict):
+        return False, ("pull request facts must be a JSON object",)
+
     if protected_files_text is None:
         protected_files_text = _load_protected_files()
 
     reasons: list[str] = []
-    files = facts.get("files")
-    if not isinstance(files, list):
-        reasons.append("changed files are unavailable")
-        return False, tuple(reasons)
+    # The workflow feeds `gh --paginate --slurp` output: nested pages
+    # ([[...], [...]]), possibly a single flat page. Flatten exactly as
+    # pr-risk does via pr_labels._pages, or every entry is filtered out as
+    # a non-dict and the size/sensitive/protected gates pass vacuously.
+    # Missing, non-list, mixed, or non-dict file entries fail closed so a
+    # malformed payload can never skip the size/sensitive/protected gates.
+    raw_files = facts.get("files")
+    if not isinstance(raw_files, list):
+        return False, ("changed files are unavailable",)
+    files = _pages(raw_files)
+    if any(not isinstance(entry, dict) for entry in files):
+        return False, ("changed files payload is malformed",)
 
-    filenames = [e.get("filename", "") for e in files if isinstance(e, dict)]
+    filenames: list[str] = []
+    previous_filenames: list[str] = []
+    for entry in files:
+        filename = entry.get("filename")
+        if filename is None:
+            filename = ""
+        elif not isinstance(filename, str):
+            return False, ("changed files payload is malformed",)
+        previous_filename = entry.get("previous_filename")
+        if previous_filename is None:
+            previous_filename = ""
+        elif not isinstance(previous_filename, str):
+            return False, ("changed files payload is malformed",)
+        for count_key in ("additions", "deletions"):
+            raw_count = entry.get(count_key)
+            if raw_count is not None and (
+                isinstance(raw_count, bool) or not isinstance(raw_count, int) or raw_count < 0
+            ):
+                return False, ("changed files payload is malformed",)
+        filenames.append(filename)
+        previous_filenames.append(previous_filename)
+
     # Previous (rename-source) paths participate in path-based gates:
     # renaming pyproject.toml or a workflow away must not dodge them by
     # changing the current filename.
-    previous_filenames = [e.get("previous_filename", "") for e in files if isinstance(e, dict)]
     all_filenames = filenames + previous_filenames
-    labels = set(facts.get("labels") or [])
+
+    raw_labels = facts.get("labels")
+    if raw_labels is None:
+        labels: set[str] = set()
+    elif isinstance(raw_labels, (list, tuple, set, frozenset)) and all(
+        isinstance(item, str) for item in raw_labels
+    ):
+        labels = set(raw_labels)
+    else:
+        return False, ("labels payload is malformed",)
 
     # Gate 6: hygiene — open, targets main, not a draft.
     if str(facts.get("state") or "").lower() != "open":
@@ -255,6 +296,10 @@ def main(argv: list[str] | None = None) -> int:
         except json.JSONDecodeError as error:
             print(f"could not read pull request facts: {error}", file=sys.stderr)
             return 1
+
+    if not isinstance(facts, dict):
+        print("could not read pull request facts: expected a JSON object", file=sys.stderr)
+        return 1
 
     result = compute_ai_merge_label(facts)
     for label in sorted(result):

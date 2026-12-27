@@ -28,7 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
+import subprocess  # nosec B404 - fixed argv, no shell (see B603 notes)
 import sys
 from dataclasses import dataclass
 
@@ -423,7 +423,9 @@ def plan_actions(
 
 def _gh(args: list[str]) -> str:
     """Run one read-only ``gh`` command and return stdout."""
-    completed = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+    completed = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
+        ["gh", *args], capture_output=True, text=True, check=False
+    )
     if completed.returncode != 0:
         raise RuntimeError(completed.stderr.strip() or f"gh {' '.join(args)} failed")
     return completed.stdout
@@ -438,46 +440,108 @@ def _flatten_check_runs(payload) -> list[dict]:
         if not isinstance(page, dict):
             raise ValueError("unexpected check-runs page shape")
         page_runs = page.get("check_runs")
-        if not isinstance(page_runs, list):
+        if not isinstance(page_runs, list) or any(not isinstance(r, dict) for r in page_runs):
             raise ValueError("check-runs page missing check_runs list")
         runs.extend(page_runs)
         total = page.get("total_count")
-        if isinstance(total, int):
+        if isinstance(total, int) and not isinstance(total, bool):
             expected_total = max(expected_total or 0, total)
     if expected_total is not None and len(runs) < expected_total:
         raise ValueError(f"incomplete check-runs pagination: got {len(runs)} of {expected_total}")
     return runs
 
 
-def _flatten_paginated_list(payload) -> list[dict]:
-    """Flatten a ``gh api --paginate --slurp`` array of pages into one list."""
-    if not isinstance(payload, list):
-        raise ValueError("expected paginated list response")
-    items: list[dict] = []
-    for entry in payload:
-        if isinstance(entry, list):
-            for item in entry:
-                if not isinstance(item, dict):
-                    raise ValueError("expected object inside paginated list")
-                items.append(item)
-        elif isinstance(entry, dict):
-            items.append(entry)
-        else:
-            raise ValueError("unexpected item in paginated list")
-    return items
+def _valid_oid(value: object) -> str:
+    """Return a safe commit OID/ref token or empty string if missing/unsafe."""
+    oid = str(value or "").strip()
+    if not oid or any(ch in oid for ch in ("/", "..", "?", "#")) or any(ch.isspace() for ch in oid):
+        return ""
+    return oid
+
+
+def _flatten_compare(
+    payload,
+    *,
+    head: str,
+    base_oid: str,
+) -> tuple[list[dict], list[dict]]:
+    """Combine paginated ``compare`` pages and verify they belong to ``head``."""
+    pages = payload if isinstance(payload, list) else [payload]
+    if not pages:
+        raise ValueError("empty compare response")
+
+    commits: list[dict] = []
+    files: list[dict] = []
+    expected_total_commits: int | None = None
+
+    for index, page in enumerate(pages):
+        if not isinstance(page, dict):
+            raise ValueError("unexpected compare page shape")
+        if index == 0:
+            base_commit = page.get("base_commit")
+            if isinstance(base_commit, dict) and base_commit.get("sha"):
+                if str(base_commit["sha"]) != base_oid:
+                    raise ValueError(
+                        f"compare base commit {base_commit['sha']!r} does not match {base_oid!r}"
+                    )
+
+        page_commits = page.get("commits")
+        if not isinstance(page_commits, list) or any(
+            not isinstance(item, dict) for item in page_commits
+        ):
+            raise ValueError("compare page missing commits list")
+        commits.extend(page_commits)
+
+        if "files" in page or index == 0:
+            page_files = page.get("files")
+            if not isinstance(page_files, list) or any(
+                not isinstance(item, dict) for item in page_files
+            ):
+                raise ValueError("compare page missing files list")
+            files.extend(page_files)
+
+        total_commits = page.get("total_commits")
+        if isinstance(total_commits, int) and not isinstance(total_commits, bool):
+            expected_total_commits = max(expected_total_commits or 0, total_commits)
+
+    if expected_total_commits is not None and len(commits) < expected_total_commits:
+        raise ValueError(
+            f"incomplete compare commits pagination: got {len(commits)} of {expected_total_commits}"
+        )
+    if len(files) >= 300:
+        raise ValueError(f"compare files reached truncation limit ({len(files)})")
+    if not commits and files:
+        raise ValueError("compare returned changed files with no commits")
+    if commits:
+        tip_sha = str(commits[-1].get("sha") or "")
+        if tip_sha != head:
+            raise ValueError(
+                f"compare tip commit {tip_sha!r} does not match recorded head {head!r}"
+            )
+
+    return commits, files
 
 
 def compute_ai_merge_trust(facts: dict, readiness: MergeReadiness) -> bool:
     """Apply the ``pr_ai_merge.py`` trust gates before granting trust or arming.
 
-    Fails closed when readiness is false or when ``files``/``commits`` could not
-    be enumerated. Injects ``ready-for-merge`` into the evaluated label view so
-    readiness stays computed rather than circularly required as an input label.
+    Fails closed when readiness is false, when ``files``/``commits`` could not
+    be enumerated, or when the trust inputs are not bound to the recorded
+    ``head`` commit. Injects ``ready-for-merge`` into the evaluated label view
+    so readiness stays computed rather than circularly required as an input label.
     """
     if not readiness.ready:
         return False
     if facts.get("files_error") or facts.get("commits_error"):
         return False
+    head = str(facts.get("head") or "")
+    if not head or facts.get("trust_head") != head:
+        return False
+    commits = facts.get("commits")
+    if isinstance(commits, list) and commits:
+        tip = commits[-1]
+        if not isinstance(tip, dict) or str(tip.get("sha") or "") != head:
+            return False
     eval_labels = sorted(set(facts.get("labels") or []) | {"ready-for-merge"})
     eval_facts = {**facts, "labels": eval_labels}
     return bool(compute_ai_merge_label(eval_facts))
@@ -498,14 +562,18 @@ def gather_facts(number: int, repo: str, run=_gh) -> dict:
                 "--repo",
                 repo,
                 "--json",
-                "author,body,headRefName,baseRefName,isDraft,state,labels,mergeable,headRefOid",
+                "author,body,headRefName,baseRefName,baseRefOid,isDraft,state,labels,mergeable,headRefOid",
             ]
         )
     )
-    head = str(meta.get("headRefOid") or "")
+    head = _valid_oid(meta.get("headRefOid"))
+    base_oid = _valid_oid(meta.get("baseRefOid"))
+
     check_runs: list = []
     checks_error: str | None = None
-    if head:
+    if not head:
+        checks_error = "missing head commit SHA"
+    else:
         try:
             payload = json.loads(
                 run(
@@ -523,40 +591,34 @@ def gather_facts(number: int, repo: str, run=_gh) -> dict:
             checks_error = str(error)
 
     commits: list[dict] = []
-    commits_error: str | None = None
-    try:
-        commits_payload = json.loads(
-            run(
-                [
-                    "api",
-                    f"repos/{repo}/pulls/{number}/commits?per_page=100",
-                    "--paginate",
-                    "--slurp",
-                ]
-            )
-        )
-        commits = _flatten_paginated_list(commits_payload)
-    except (RuntimeError, json.JSONDecodeError, ValueError, TypeError) as error:
-        commits = []
-        commits_error = str(error)
-
     files: list[dict] = []
+    commits_error: str | None = None
     files_error: str | None = None
-    try:
-        files_payload = json.loads(
-            run(
-                [
-                    "api",
-                    f"repos/{repo}/pulls/{number}/files?per_page=100",
-                    "--paginate",
-                    "--slurp",
-                ]
+    trust_head: str | None = None
+    if not head or not base_oid:
+        missing_oid = "missing head commit SHA" if not head else "missing base commit SHA"
+        commits_error = missing_oid
+        files_error = missing_oid
+    else:
+        try:
+            compare_payload = json.loads(
+                run(
+                    [
+                        "api",
+                        f"repos/{repo}/compare/{base_oid}...{head}?per_page=100",
+                        "--paginate",
+                        "--slurp",
+                    ]
+                )
             )
-        )
-        files = _flatten_paginated_list(files_payload)
-    except (RuntimeError, json.JSONDecodeError, ValueError, TypeError) as error:
-        files = []
-        files_error = str(error)
+            commits, files = _flatten_compare(compare_payload, head=head, base_oid=base_oid)
+            trust_head = head
+        except (RuntimeError, json.JSONDecodeError, ValueError, TypeError) as error:
+            commits = []
+            files = []
+            commits_error = str(error)
+            files_error = str(error)
+            trust_head = None
 
     return {
         "author": meta.get("author"),
@@ -572,8 +634,10 @@ def gather_facts(number: int, repo: str, run=_gh) -> dict:
         "state": meta.get("state"),
         "draft": meta.get("isDraft"),
         "base": meta.get("baseRefName"),
+        "base_oid": base_oid,
         "mergeable": meta.get("mergeable"),
         "head": head,
+        "trust_head": trust_head,
         "checks": check_runs,
         "checks_error": checks_error,
     }

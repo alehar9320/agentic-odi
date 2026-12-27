@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 import typer
 from agentic_odi_cli import backend as backend_module
@@ -15,7 +17,18 @@ from agentic_odi_cli.backend import (
     mcp_timeout,
     resolve_backend,
 )
-from agentic_odi_core.errors import ConfigurationError
+from agentic_odi_core.errors import (
+    ConfigurationError,
+    MigrationError,
+    SchemaVersionError,
+    StoreCorrupt,
+    StoreError,
+)
+
+try:
+    from agentic_odi_cli.backend import StoreUnavailableError
+except ImportError:  # pre-fix: the unavailable type does not exist yet
+    StoreUnavailableError = BackendError  # type: ignore[assignment,misc]
 
 CUSTOMER_VALUE = {
     "direction": "minimize",
@@ -197,7 +210,7 @@ def test_auto_backend_falls_back_to_mcp_and_notices_once(tmp_path, monkeypatch, 
     backend = AutoBackend(db_path=str(tmp_path / "odi.db"))
 
     def stuck(*_args):
-        raise BackendError("local store is locked")
+        raise StoreUnavailableError("local store is locked")
 
     monkeypatch.setattr(backend._local, "call", stuck)
     monkeypatch.setattr(
@@ -212,6 +225,186 @@ def test_auto_backend_falls_back_to_mcp_and_notices_once(tmp_path, monkeypatch, 
     assert first["name"] == "Remote job"
     assert second["name"] == "Remote job"
     assert capsys.readouterr().err.count("Local store unavailable") == 1
+
+
+def test_auto_backend_does_not_fall_back_on_a_local_not_found(tmp_path, monkeypatch):
+    backend = AutoBackend(db_path=str(tmp_path / "a.db"))
+    calls: list[str] = []
+
+    def remote_spy(tool, _args):
+        calls.append(tool)
+        return {"id": "job-b", "name": "Remote-only job"}
+
+    monkeypatch.setattr(backend._mcp, "call", remote_spy)
+
+    with pytest.raises(BackendError, match="Job not found") as exc_info:
+        backend.call("get_job", {"job_id": "missing"})
+
+    assert not isinstance(exc_info.value, StoreUnavailableError)
+    assert calls == []
+
+
+def test_local_backend_wraps_locked_store_errors_as_unavailable(monkeypatch):
+    backend = LocalBackend(db_path=":memory:")
+
+    def locked(_self, _args):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setitem(backend_module._LOCAL_HANDLERS, "get_jobs", locked)
+
+    with pytest.raises(StoreUnavailableError):
+        backend.call("get_jobs", {})
+
+
+def test_local_backend_keeps_corrupt_store_errors_plain(monkeypatch, tmp_path):
+    backend = LocalBackend(db_path=":memory:")
+
+    def corrupt(_self, _args):
+        raise StoreCorrupt(str(tmp_path / "odi.db"), ["database disk image is malformed"])
+
+    monkeypatch.setitem(backend_module._LOCAL_HANDLERS, "get_jobs", corrupt)
+
+    with pytest.raises(BackendError) as exc_info:
+        backend.call("get_jobs", {})
+
+    assert not isinstance(exc_info.value, StoreUnavailableError)
+    assert "left untouched" in str(exc_info.value)
+    assert "restore a backup" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "verdict",
+    [
+        "the store was written by a newer build (schema v9); this build supports schema v8.",
+        "migration to v9 failed: no step registered",
+    ],
+)
+def test_local_backend_keeps_upgrade_verdicts_plain(monkeypatch, verdict):
+    from agentic_odi_core.errors import MigrationError, SchemaVersionError
+
+    backend = LocalBackend(db_path=":memory:")
+    error_type = SchemaVersionError if "newer build" in verdict else MigrationError
+
+    def verdict_raiser(_self, _args):
+        raise error_type(verdict)
+
+    monkeypatch.setitem(backend_module._LOCAL_HANDLERS, "get_jobs", verdict_raiser)
+
+    # An upgrade verdict is about this store, so auto mode must surface it
+    # instead of answering from a different store.
+    with pytest.raises(BackendError, match="v9") as exc_info:
+        backend.call("get_jobs", {})
+
+    assert not isinstance(exc_info.value, StoreUnavailableError)
+
+
+@pytest.mark.parametrize(
+    ("error_factory", "expected"),
+    [
+        (
+            lambda path: StoreCorrupt(path, ["database disk image is malformed"]),
+            "restore a backup",
+        ),
+        (
+            lambda _path: SchemaVersionError(
+                "the store was written by a newer build (schema v9); "
+                "this build supports schema v8. Run `odi update` to upgrade."
+            ),
+            "odi update",
+        ),
+        (
+            lambda _path: MigrationError("migration to v9 failed: no step registered"),
+            "migration to v9 failed",
+        ),
+    ],
+)
+def test_auto_backend_does_not_fall_back_on_store_verdicts(
+    tmp_path, monkeypatch, error_factory, expected
+):
+    db_path = tmp_path / "odi.db"
+    backend = AutoBackend(db_path=str(db_path))
+    calls: list[str] = []
+
+    def remote_spy(tool, _args):
+        calls.append(tool)
+        return [{"id": "remote-only"}]
+
+    monkeypatch.setattr(backend._mcp, "call", remote_spy)
+
+    def verdict(_self, _args):
+        raise error_factory(str(db_path))
+
+    monkeypatch.setitem(backend_module._LOCAL_HANDLERS, "get_jobs", verdict)
+
+    with pytest.raises(BackendError) as exc_info:
+        backend.call("get_jobs", {})
+
+    assert not isinstance(exc_info.value, StoreUnavailableError)
+    assert expected in str(exc_info.value)
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        sqlite3.OperationalError("database is locked"),
+        PermissionError("permission denied"),
+        StoreError("the store could not be opened for writing"),
+    ],
+)
+def test_auto_backend_falls_back_on_unavailable_store_errors(tmp_path, monkeypatch, capsys, exc):
+    backend = AutoBackend(db_path=str(tmp_path / "odi.db"))
+    calls: list[str] = []
+
+    def unavailable(_self, _args):
+        raise exc
+
+    def remote_spy(tool, _args):
+        calls.append(tool)
+        return [{"id": "remote-only"}]
+
+    monkeypatch.setitem(backend_module._LOCAL_HANDLERS, "get_jobs", unavailable)
+    monkeypatch.setattr(backend._mcp, "call", remote_spy)
+
+    assert backend.call("get_jobs", {}) == [{"id": "remote-only"}]
+    assert calls == ["get_jobs"]
+    assert "Local store unavailable" in capsys.readouterr().err
+
+
+def test_corrupt_local_store_is_actionable_untouched_and_does_not_fall_back(
+    tmp_path, monkeypatch, capsys
+):
+    db_path = tmp_path / "odi.db"
+    original = b"this is not a sqlite database"
+    db_path.write_bytes(original)
+    backend = AutoBackend(db_path=str(db_path))
+    calls: list[str] = []
+
+    def remote_spy(tool, _args):
+        calls.append(tool)
+        return []
+
+    monkeypatch.setattr(backend._mcp, "call", remote_spy)
+    monkeypatch.setattr(backend_module, "require_backend", lambda: backend)
+
+    with pytest.raises(typer.Exit) as exc_info:
+        backend_module.run_tool("get_jobs", {})
+
+    assert exc_info.value.exit_code == 1
+    captured = capsys.readouterr()
+    assert "Error: Your database failed its integrity check" in captured.err
+    assert "left untouched" in captured.err
+    assert "restore a backup" in captured.err
+    assert calls == []
+    assert db_path.read_bytes() == original
+
+
+def test_get_backend_keeps_existing_modes_and_rejects_server(tmp_path):
+    assert isinstance(get_backend(backend="local", db_path=str(tmp_path / "odi.db")), LocalBackend)
+    assert isinstance(get_backend(backend="mcp", mcp_url="http://example/mcp"), MCPBackend)
+    assert isinstance(get_backend(backend="remote", mcp_url="http://example/mcp"), MCPBackend)
+    with pytest.raises(BackendError, match="unknown backend: server"):
+        get_backend(backend="server")
 
 
 def test_get_backend_rejects_unknown_backend():

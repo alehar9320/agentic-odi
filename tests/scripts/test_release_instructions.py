@@ -356,3 +356,11 @@ def test_studio_install_command_shell_escapes_spaced_names():
 
     assert shlex.quote(name) in cmd
     assert name in shlex.split(cmd)
+
+
+def test_studio_section_macos_instructions_distinguish_sequoia_from_earlier_versions():
+    section = build_instructions_section("v0.12.0", "alehar9320/agentic-odi", STUDIO_ARTIFACTS, "")
+
+    assert "macOS Sequoia" in section
+    assert "System Settings → Privacy & Security → Open Anyway" in section
+    assert "earlier macOS versions" in section

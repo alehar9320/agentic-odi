@@ -204,10 +204,12 @@ jobs:
               continue
             fi
 
-            armed="no"
-            if [ "$(gh pr view "$PR_NUMBER" --repo "$REPO" \
-              --json autoMergeRequest -q 'if .autoMergeRequest == null then "no" else "yes" end')" = "yes" ]; then
-              armed="yes"
+            if ! armed="$(gh pr view "$PR_NUMBER" --repo "$REPO" \
+              --json autoMergeRequest -q 'if .autoMergeRequest == null then "no" else "yes" end')" \
+              || { [ "$armed" != "yes" ] && [ "$armed" != "no" ]; }; then
+              echo "PR #$PR_NUMBER: skipped (could not read auto-merge state; failing closed)" \
+                >> "$GITHUB_STEP_SUMMARY"
+              continue
             fi
 
             decide_args=(--decide "$PR_NUMBER" --repo "$REPO" --json)

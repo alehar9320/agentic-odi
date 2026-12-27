@@ -141,6 +141,15 @@ def test_a_failed_armed_state_read_is_not_treated_as_unarmed():
     assert "ARMING STATE UNKNOWN" in TEXT
 
 
+def test_non_self_edit_armed_state_read_fails_closed():
+    """A failed ``autoMergeRequest`` read must skip the PR, never assume ``armed=no``."""
+    section = TEXT.split("ARMING STATE UNKNOWN")[1].split("decide_args=")[0]
+    assert 'armed="no"' not in section
+    assert 'if ! armed="$(gh pr view' in section
+    assert "could not read auto-merge state" in section
+    assert "continue" in section
+
+
 def test_arming_rereads_the_override_labels():
     """A human can add ``do-not-merge`` between the decision and the arm, and
     the head pin does not cover a label change."""

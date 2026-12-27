@@ -655,3 +655,12 @@
 .settings__tour-link:hover {
   color: var(--text);
 }
+
+@media (max-width: 767px) {
+  .driver-popover-close-btn,
+  .driver-popover-next-btn,
+  .driver-popover-prev-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

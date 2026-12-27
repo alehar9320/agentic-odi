@@ -29,6 +29,8 @@ const harness = vi.hoisted(() => ({
     stopStreaming: vi.fn(),
     sendMessage: vi.fn<(text: string) => Promise<void>>(),
     dismissFailedTurn: vi.fn<(messageId: string | null) => void>(),
+    resumeTurn: vi.fn<(messageId: string | null) => Promise<void>>(),
+    capabilities: [] as { id: string; status: string }[],
   },
 }));
 
@@ -82,6 +84,9 @@ afterEach(() => {
   restoreLayout = null;
   delete (harness.state as Record<string, unknown>).conversationId;
   delete (harness.state as Record<string, unknown>).openConversation;
+  harness.state.capabilities = [];
+  harness.state.resumeTurn.mockClear();
+  harness.state.sendMessage.mockClear();
 });
 
 describe("Conversation", () => {
@@ -879,7 +884,7 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
 
     expect(refetchCapability).toBe(true);
     await reloadFn!();
-    expect(openConversation).toHaveBeenCalledWith("conv-9");
+    expect(openConversation).toHaveBeenCalledWith("conv-9", { syncRoute: false });
   });
 
   it("never refetches the thread mid-reply, so a running answer is not aborted", async () => {
@@ -952,5 +957,41 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     expect(chips[0]?.querySelector("img.attachment-chip__thumb")).not.toBeNull();
     expect(chips[1]?.textContent).toContain("restored.md");
     expect(chips[1]?.querySelector("img.attachment-chip__thumb")).toBeNull();
+  });
+
+  it("offers Resume instead of Retry only when both a cursor and the chat-resume capability are available (#424)", () => {
+    const failedTurn: ChatMessage[] = [
+      { id: "u-1", parentId: null, role: "user", content: "Hello" },
+      {
+        id: "a-1",
+        parentId: "u-1",
+        role: "assistant",
+        content: "Half ",
+        parts: [{ kind: "text", text: "Half " }],
+        error: {
+          code: "internal",
+          message: "That reply could not be resumed.",
+          retryable: true,
+        },
+        retryText: "Hello",
+        resumeFrom: "a-1:5",
+      },
+    ];
+
+    harness.state.capabilities = [{ id: "chat-resume", status: "available" }];
+    const { unmount } = renderTurn(failedTurn);
+    const resumeButton = screen.getByRole("button", { name: "Resume" });
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    fireEvent.click(resumeButton);
+    expect(harness.state.resumeTurn).toHaveBeenCalledWith("a-1");
+    unmount();
+
+    // Without an available chat-resume advertisement, no Resume control appears even with a cursor.
+    harness.state.capabilities = [{ id: "chat-resume", status: "unavailable" }];
+    renderTurn(failedTurn);
+    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+    const retryButton = screen.getByRole("button", { name: "Retry" });
+    fireEvent.click(retryButton);
+    expect(harness.state.sendMessage).toHaveBeenCalledWith("Hello");
   });
 });

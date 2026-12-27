@@ -24,9 +24,11 @@ from pr_ai_authorize import (  # noqa: E402
     LABEL,
     MANAGED_LABELS,
     compute_ai_merge_authorized,
+    compute_ai_merge_trust,
     compute_ci_state,
     compute_merge_readiness,
     decide,
+    gather_facts,
     plan_actions,
 )
 
@@ -564,49 +566,68 @@ def test_a_human_override_is_never_fought():
 # ---------------------------------------------------------------------------
 
 
-def _fake_runner(commands, meta=None, checks=None, commits=None, files=None):
+def _fake_runner(commands, meta=None, checks=None, commits=None, files=None, compare=None):
     """A ``gh`` stand-in that records every command it is asked to run."""
-    meta = meta or {
-        "author": {"login": "alehar9320"},
-        "body": "",
-        "headRefName": "fix/one-thing",
-        "baseRefName": "main",
-        "isDraft": False,
-        "state": "OPEN",
-        "labels": [{"name": "safe to merge"}],
-        "mergeable": "MERGEABLE",
-        "headRefOid": "abc123",
-    }
+    meta = (
+        dict(meta)
+        if meta is not None
+        else {
+            "author": {"login": "alehar9320"},
+            "body": "",
+            "headRefName": "fix/one-thing",
+            "baseRefName": "main",
+            "baseRefOid": "base000",
+            "isDraft": False,
+            "state": "OPEN",
+            "labels": [{"name": "safe to merge"}],
+            "mergeable": "MERGEABLE",
+            "headRefOid": "abc123",
+        }
+    )
+    meta.setdefault("baseRefOid", "base000")
     checks = (
         checks
         if checks is not None
         else [{"total_count": len(green_checks()), "check_runs": green_checks()}]
     )
-    commits = commits if commits is not None else [[{"sha": "abc123"}]]
-    files = (
-        files
-        if files is not None
-        else [
-            [
-                {
-                    "filename": "packages/core/foo.py",
-                    "additions": 10,
-                    "deletions": 2,
-                    "status": "modified",
-                }
-            ]
+    if compare is None:
+        raw_commits = commits if commits is not None else [[{"sha": "abc123"}]]
+        flat_commits = [
+            item for page in raw_commits for item in (page if isinstance(page, list) else [page])
         ]
-    )
+        raw_files = (
+            files
+            if files is not None
+            else [
+                [
+                    {
+                        "filename": "packages/core/foo.py",
+                        "additions": 10,
+                        "deletions": 2,
+                        "status": "modified",
+                    }
+                ]
+            ]
+        )
+        flat_files = [
+            item for page in raw_files for item in (page if isinstance(page, list) else [page])
+        ]
+        compare = [
+            {
+                "base_commit": {"sha": meta.get("baseRefOid", "base000")},
+                "total_commits": len(flat_commits),
+                "commits": flat_commits,
+                "files": flat_files,
+            }
+        ]
 
     def run(args):
         commands.append(list(args))
         if args[:2] == ["pr", "view"]:
             return json.dumps(meta)
         endpoint = args[1] if len(args) > 1 else ""
-        if "/commits?" in endpoint:
-            return json.dumps(commits)
-        if "/files?" in endpoint:
-            return json.dumps(files)
+        if "/compare/" in endpoint:
+            return json.dumps(compare)
         return json.dumps(checks)
 
     return run
@@ -780,6 +801,7 @@ def test_decide_fails_closed_on_trust_when_files_lookup_errors():
                     "body": "",
                     "headRefName": "fix/one-thing",
                     "baseRefName": "main",
+                    "baseRefOid": "base000",
                     "isDraft": False,
                     "state": "OPEN",
                     "labels": [{"name": "safe to merge"}],
@@ -788,16 +810,245 @@ def test_decide_fails_closed_on_trust_when_files_lookup_errors():
                 }
             )
         endpoint = args[1] if len(args) > 1 else ""
-        if "/files?" in endpoint:
+        if "/compare/" in endpoint:
             raise RuntimeError("HTTP 500")
-        if "/commits?" in endpoint:
-            return json.dumps([[{"sha": "abc123"}]])
         return json.dumps([{"total_count": len(green_checks()), "check_runs": green_checks()}])
 
     decision = decide(42, "alehar9320/agentic-odi", run=failing_files_run)
     assert decision["ready"] is True
     assert decision["trust_safe"] is False
     assert decision["actions"]["arm"] is False
+
+
+def test_decide_binds_trust_inputs_to_recorded_base_and_head_via_compare():
+    """Trust inputs must come from ``compare/{baseRefOid}...{headRefOid}``, never PR-number endpoints."""
+    commands = []
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands))
+    assert decision["trust_safe"] is True
+    api_endpoints = [cmd[1] for cmd in commands if cmd[0] == "api"]
+    assert any(
+        "repos/alehar9320/agentic-odi/compare/base000...abc123" in ep for ep in api_endpoints
+    )
+    assert not any("/pulls/42/files" in ep or "/pulls/42/commits" in ep for ep in api_endpoints)
+
+
+def test_decide_denies_trust_when_compare_tip_commit_does_not_match_recorded_head():
+    commands = []
+    mismatched_compare = [
+        {
+            "base_commit": {"sha": "base000"},
+            "total_commits": 1,
+            "commits": [{"sha": "different-head-999"}],
+            "files": [
+                {
+                    "filename": "packages/core/foo.py",
+                    "additions": 2,
+                    "deletions": 1,
+                    "status": "modified",
+                }
+            ],
+        }
+    ]
+    decision = decide(
+        42,
+        "alehar9320/agentic-odi",
+        run=_fake_runner(commands, compare=mismatched_compare),
+    )
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+
+
+def test_decide_denies_trust_when_compare_base_commit_mismatches():
+    commands = []
+    mismatched_compare = [
+        {
+            "base_commit": {"sha": "wrong-base"},
+            "total_commits": 1,
+            "commits": [{"sha": "abc123"}],
+            "files": [
+                {
+                    "filename": "packages/core/foo.py",
+                    "additions": 2,
+                    "deletions": 1,
+                    "status": "modified",
+                }
+            ],
+        }
+    ]
+    decision = decide(
+        42,
+        "alehar9320/agentic-odi",
+        run=_fake_runner(commands, compare=mismatched_compare),
+    )
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+
+
+def test_decide_denies_trust_when_base_or_head_oid_is_missing():
+    def missing_base_run(args):
+        if args[:2] == ["pr", "view"]:
+            return json.dumps(
+                {
+                    "author": {"login": "alehar9320"},
+                    "body": "",
+                    "headRefName": "fix/one-thing",
+                    "baseRefName": "main",
+                    "baseRefOid": "",
+                    "isDraft": False,
+                    "state": "OPEN",
+                    "labels": [{"name": "safe to merge"}],
+                    "mergeable": "MERGEABLE",
+                    "headRefOid": "abc123",
+                }
+            )
+        return json.dumps([{"total_count": len(green_checks()), "check_runs": green_checks()}])
+
+    decision = decide(42, "alehar9320/agentic-odi", run=missing_base_run)
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+
+
+def test_decide_denies_trust_on_unsafe_oid_token():
+    commands = []
+    meta = {
+        "author": {"login": "alehar9320"},
+        "body": "",
+        "headRefName": "fix/one-thing",
+        "baseRefName": "main",
+        "baseRefOid": "base000/../evil",
+        "isDraft": False,
+        "state": "OPEN",
+        "labels": [{"name": "safe to merge"}],
+        "mergeable": "MERGEABLE",
+        "headRefOid": "abc123",
+    }
+    decision = decide(42, "alehar9320/agentic-odi", run=_fake_runner(commands, meta=meta))
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+    assert not any("/compare/" in " ".join(cmd) for cmd in commands)
+
+
+def test_decide_combines_multipage_compare_commits_without_double_counting_files():
+    commands = []
+    compare_pages = [
+        {
+            "base_commit": {"sha": "base000"},
+            "total_commits": 2,
+            "commits": [{"sha": "commit-1"}],
+            "files": [
+                {
+                    "filename": "packages/core/foo.py",
+                    "additions": 100,
+                    "deletions": 50,
+                    "status": "modified",
+                }
+            ],
+        },
+        {
+            "base_commit": {"sha": "base000"},
+            "total_commits": 2,
+            "commits": [{"sha": "abc123"}],
+            "files": [],
+        },
+    ]
+    decision = decide(
+        42,
+        "alehar9320/agentic-odi",
+        run=_fake_runner(commands, compare=compare_pages),
+    )
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is True
+    assert decision["actions"]["arm"] is True
+
+
+def test_decide_denies_trust_when_compare_commits_pagination_is_incomplete():
+    commands = []
+    incomplete_compare = [
+        {
+            "base_commit": {"sha": "base000"},
+            "total_commits": 3,
+            "commits": [{"sha": "abc123"}],
+            "files": [
+                {
+                    "filename": "packages/core/foo.py",
+                    "additions": 1,
+                    "deletions": 0,
+                    "status": "modified",
+                }
+            ],
+        }
+    ]
+    decision = decide(
+        42,
+        "alehar9320/agentic-odi",
+        run=_fake_runner(commands, compare=incomplete_compare),
+    )
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+
+
+def test_decide_denies_trust_when_compare_files_hit_truncation_limit():
+    commands = []
+    truncated_files = [
+        {"filename": f"docs/f{i}.md", "additions": 0, "deletions": 0, "status": "modified"}
+        for i in range(300)
+    ]
+    decision = decide(
+        42,
+        "alehar9320/agentic-odi",
+        run=_fake_runner(commands, files=[truncated_files]),
+    )
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+
+
+def test_decide_denies_trust_when_compare_has_files_but_no_commits():
+    commands = []
+    bad_compare = [
+        {
+            "base_commit": {"sha": "base000"},
+            "total_commits": 0,
+            "commits": [],
+            "files": [
+                {
+                    "filename": "packages/core/foo.py",
+                    "additions": 1,
+                    "deletions": 0,
+                    "status": "modified",
+                }
+            ],
+        }
+    ]
+    decision = decide(
+        42,
+        "alehar9320/agentic-odi",
+        run=_fake_runner(commands, compare=bad_compare),
+    )
+    assert decision["ready"] is True
+    assert decision["trust_safe"] is False
+    assert decision["actions"]["arm"] is False
+
+
+def test_compute_ai_merge_trust_fails_closed_without_matching_trust_head():
+    facts = gather_facts(42, "alehar9320/agentic-odi", run=_fake_runner([]))
+    readiness = compute_merge_readiness(facts)
+    assert readiness.ready is True
+    assert compute_ai_merge_trust(facts, readiness) is True
+
+    unbound = dict(facts)
+    unbound.pop("trust_head")
+    assert compute_ai_merge_trust(unbound, readiness) is False
+
+    mismatched_head = {**facts, "trust_head": "other-sha"}
+    assert compute_ai_merge_trust(mismatched_head, readiness) is False
+
+    mismatched_tip = {**facts, "commits": [{"sha": "other-sha"}]}
+    assert compute_ai_merge_trust(mismatched_tip, readiness) is False
 
 
 def test_in_progress_autopilot_control_check_does_not_block_readiness():

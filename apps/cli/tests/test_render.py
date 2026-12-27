@@ -168,3 +168,36 @@ def test_a_strategy_shows_its_freshness():
     rendered = render_strategy(strategy, as_json=False)
 
     assert "stale" in rendered
+
+
+def test_a_strategy_shows_the_basis_it_carries():
+    strategy = {
+        "id": "STR-1",
+        "kind": "new_market",
+        "segment_id": None,
+        "basis": "job_step_inference",
+        "thesis": "No served job is recorded here.",
+        "bets": ["Define the job first"],
+        "rejected": [],
+    }
+
+    rendered = render_strategy(strategy, as_json=False)
+
+    assert "basis" in rendered
+    assert "job_step_inference" in rendered
+
+
+def test_a_strategy_without_a_basis_reads_a_dash():
+    strategy = {
+        "id": "STR-1",
+        "kind": "differentiated",
+        "segment_id": "SEG-1",
+        "thesis": "Match each line is underserved.",
+        "bets": ["Build against match each line"],
+        "rejected": [],
+    }
+
+    rendered = render_strategy(strategy, as_json=False)
+
+    assert "basis" in rendered
+    assert "—" in rendered

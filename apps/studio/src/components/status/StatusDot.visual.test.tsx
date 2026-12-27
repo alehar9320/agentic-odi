@@ -56,10 +56,9 @@ function useTheme(theme: "theme-dark" | "theme-light") {
   });
 }
 
-const sizeOf = (el: Element) => {
-  const box = el.getBoundingClientRect();
-  return `${Math.round(box.width)}x${Math.round(box.height)}`;
-};
+// Layout box, not the painted box: a running transform animation would
+// otherwise report a scaled size mid-flight.
+const sizeOf = (el: HTMLElement) => `${el.offsetWidth}x${el.offsetHeight}`;
 
 /** The injected second disc, if any, is what this reads. */
 const pseudoContent = (el: Element) =>
@@ -74,7 +73,7 @@ it("shows one solid disc per tone and no dot inside the pills — dark", async (
   useTheme("theme-dark");
   const container = await renderFixture();
 
-  const dots = container.querySelectorAll(".status-dot");
+  const dots = container.querySelectorAll<HTMLElement>(".status-dot");
   expect(dots.length).toBe(TONES.length);
   for (const dot of dots) {
     expect(sizeOf(dot)).toBe("7x7");
@@ -98,7 +97,7 @@ it("shows the same discs on the light surface — light", async () => {
   useTheme("theme-light");
   const container = await renderFixture();
 
-  const dots = container.querySelectorAll(".status-dot");
+  const dots = container.querySelectorAll<HTMLElement>(".status-dot");
   for (const dot of dots) {
     expect(sizeOf(dot)).toBe("7x7");
     expect(pseudoContent(dot)).toBe("none");

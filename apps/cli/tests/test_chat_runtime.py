@@ -488,3 +488,219 @@ def test_run_chat_refreshes_journey_state_after_turn(
 
     assert exit_code == 0
     assert len(calls) == 2
+
+
+def test_try_connect_mcp_uses_the_shared_token_transport(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+    transports: list[Any] = []
+
+    def _client(transport: Any) -> _FakeMCP:
+        transports.append(transport)
+        return _FakeMCP([_tool()])
+
+    monkeypatch.setattr(chat, "Client", _client)
+
+    client, tools, error = asyncio.run(chat._try_connect_mcp("http://127.0.0.1:8000/mcp"))
+
+    assert error is None
+    assert len(tools) == 1
+    assert isinstance(client, _FakeMCP)
+    assert len(transports) == 2
+    for transport in transports:
+        assert str(transport.url) == "http://127.0.0.1:8000/mcp"
+        assert transport.headers == {"Authorization": "Bearer tok123"}
+
+
+def test_run_chat_enters_mcp_client_on_repl_loop_and_closes_on_exit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[tuple[str, int]] = []
+    repl_loop_id: list[int] = []
+
+    class _TrackedMCP(_FakeMCP):
+        def __init__(self, tools: list[Any] | None = None) -> None:
+            super().__init__(tools)
+            self.entered = False
+            self.exited = False
+
+        async def __aenter__(self) -> _TrackedMCP:
+            self.entered = True
+            self.enter_loop_id = id(asyncio.get_running_loop())
+            events.append(("enter", self.enter_loop_id))
+            return self
+
+        async def __aexit__(self, *exc: Any) -> bool:
+            self.exited = True
+            events.append(("exit", id(asyncio.get_running_loop())))
+            return False
+
+        async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+            assert self.entered and not self.exited
+            repl_loop_id.append(id(asyncio.get_running_loop()))
+            assert self.enter_loop_id == repl_loop_id[-1]
+            return await super().call_tool(name, arguments)
+
+    created: list[_TrackedMCP] = []
+
+    def _client(transport: Any) -> _TrackedMCP:
+        c = _TrackedMCP([_tool()])
+        created.append(c)
+        return c
+
+    tool_call_delta = SimpleNamespace(
+        index=0,
+        id="call_1",
+        function=SimpleNamespace(name="get_jobs", arguments="{}"),
+    )
+    streams = [
+        _FakeStream([_chunk(tool_calls=[tool_call_delta])]),
+        _FakeStream([_chunk("Done.")]),
+    ]
+    _FakeLLM.instances = []
+    monkeypatch.setattr(chat, "Client", _client)
+    monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _FakeLLM(streams, **kwargs))
+    monkeypatch.setattr("builtins.input", _inputs(["list jobs", "/exit"]))
+
+    assert asyncio.run(chat._run_chat(_config())) == 0
+    # created[0] is the discovery probe, created[1] is the session client.
+    assert len(created) == 2
+    assert created[1].entered is True
+    assert created[1].exited is True
+    assert created[1].calls == [("get_jobs", {})]
+    assert len(repl_loop_id) == 1
+    assert ("enter", repl_loop_id[0]) in events
+    assert ("exit", repl_loop_id[0]) in events
+
+
+def test_run_chat_reconnects_mcp_on_repl_loop_and_closes_previous_client(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from fastmcp.client.transports import SSETransport
+
+    token_file = tmp_path / "studio-token"
+    token_file.write_text("tok123\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTIC_ODI_STUDIO_TOKEN", str(token_file))
+
+    clients: list[tuple[Any, _TrackedMCP]] = []
+
+    class _TrackedMCP(_FakeMCP):
+        def __init__(self, tools: list[Any] | None = None) -> None:
+            super().__init__(tools)
+            self.entered = False
+            self.exited = False
+            self.enter_loop_id: int | None = None
+            self.exit_loop_id: int | None = None
+
+        async def __aenter__(self) -> _TrackedMCP:
+            self.entered = True
+            self.enter_loop_id = id(asyncio.get_running_loop())
+            return self
+
+        async def __aexit__(self, *exc: Any) -> bool:
+            self.exited = True
+            self.exit_loop_id = id(asyncio.get_running_loop())
+            return False
+
+        async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+            assert self.entered and not self.exited
+            assert self.enter_loop_id == id(asyncio.get_running_loop())
+            return await super().call_tool(name, arguments)
+
+    def _client(transport: Any) -> _TrackedMCP:
+        c = _TrackedMCP([_tool("get_jobs"), _tool("get_steps")])
+        clients.append((transport, c))
+        return c
+
+    tool_call_delta = SimpleNamespace(
+        index=0,
+        id="call_2",
+        function=SimpleNamespace(name="get_steps", arguments="{}"),
+    )
+    streams = [
+        _FakeStream([_chunk(tool_calls=[tool_call_delta])]),
+        _FakeStream([_chunk("Reconnected ok.")]),
+    ]
+    _FakeLLM.instances = []
+    monkeypatch.setattr(chat, "Client", _client)
+    monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _FakeLLM(streams, **kwargs))
+    monkeypatch.setattr(
+        "builtins.input",
+        _inputs(["/mcp http://127.0.0.1:9000/sse", "check steps", "/exit"]),
+    )
+
+    assert asyncio.run(chat._run_chat(_config())) == 0
+
+    output = capsys.readouterr().out
+    assert "MCP reconnected: http://127.0.0.1:9000/sse (2 tools)" in output
+
+    # 0,1 = startup probe+client; 2,3 = reconnect probe+client
+    assert len(clients) == 4
+    startup_client = clients[1][1]
+    reconnect_transport, reconnect_client = clients[3]
+    assert isinstance(reconnect_transport, SSETransport)
+    assert reconnect_transport.headers == {"Authorization": "Bearer tok123"}
+    assert startup_client.exited is True
+    assert reconnect_client.entered is True
+    assert reconnect_client.exited is True
+    assert startup_client.enter_loop_id == reconnect_client.enter_loop_id
+    assert startup_client.exit_loop_id == reconnect_client.enter_loop_id
+    assert reconnect_client.calls == [("get_steps", {})]
+
+
+def test_run_chat_failed_mcp_reconnect_preserves_existing_client(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clients: list[_TrackedMCP] = []
+
+    class _TrackedMCP(_FakeMCP):
+        def __init__(self, tools: list[Any] | None = None, *, fail_list: bool = False) -> None:
+            super().__init__(tools, fail_list=fail_list)
+            self.entered = False
+            self.exited = False
+
+        async def __aenter__(self) -> _TrackedMCP:
+            self.entered = True
+            return self
+
+        async def __aexit__(self, *exc: Any) -> bool:
+            self.exited = True
+            return False
+
+        async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+            assert self.entered and not self.exited
+            return await super().call_tool(name, arguments)
+
+    def _client(transport: Any) -> _TrackedMCP:
+        fail = "bad-server" in str(getattr(transport, "url", transport))
+        c = _TrackedMCP([_tool()], fail_list=fail)
+        clients.append(c)
+        return c
+
+    tool_call_delta = SimpleNamespace(
+        index=0,
+        id="call_3",
+        function=SimpleNamespace(name="get_jobs", arguments="{}"),
+    )
+    streams = [
+        _FakeStream([_chunk(tool_calls=[tool_call_delta])]),
+        _FakeStream([_chunk("Still working.")]),
+    ]
+    _FakeLLM.instances = []
+    monkeypatch.setattr(chat, "Client", _client)
+    monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _FakeLLM(streams, **kwargs))
+    monkeypatch.setattr(
+        "builtins.input",
+        _inputs(["/mcp http://bad-server:9000/mcp", "still works", "/exit"]),
+    )
+
+    assert asyncio.run(chat._run_chat(_config())) == 0
+
+    output = capsys.readouterr().out
+    assert "Failed to connect to MCP at http://bad-server:9000/mcp" in output
+    startup_client = clients[1]
+    assert startup_client.calls == [("get_jobs", {})]
+    assert startup_client.exited is True

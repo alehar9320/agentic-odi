@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 from dataclasses import dataclass
@@ -12,14 +13,41 @@ from typing import Annotated
 
 import typer
 
+log = logging.getLogger(__name__)
+
 app = typer.Typer(name="profile", help="Profile management commands")
 
 BASELINE_FILE_NAME = "baseline.json"
 BASELINE_BACKUP_KEEP = 5
 
 
+def _split_known_keys(cls: type, d: object, label: str) -> dict:
+    """Refuse a non-mapping root, then split ``d`` into known and dropped keys.
+
+    A few unknown keys never raise: forward compatibility is deliberate, so
+    the dropped keys are named once at DEBUG instead of failing the load. A
+    mapping where *nothing* is known is not a newer file, it is a typo or a
+    foreign file, and an all-defaults profile from it would look loaded — that
+    case names the dropped keys in the error and raises instead of returning
+    defaults.
+    """
+    if not isinstance(d, dict):
+        raise TypeError(f"{cls.__name__}.from_dict: expected a dict, got {type(d).__name__}")
+    fields = set(cls.__dataclass_fields__)  # type: ignore[attr-defined]
+    known = {k: v for k, v in d.items() if k in fields}
+    dropped = sorted(set(d) - fields)
+    if dropped:
+        if not known:
+            raise ValueError(
+                f"{cls.__name__}.from_dict: none of the keys are known "
+                f"({', '.join(dropped)}); valid fields: {sorted(fields)}"
+            )
+        log.debug("ignoring unknown %s keys: %s", label, ", ".join(dropped))
+    return known
+
+
 class ProfileFileError(ValueError):
-    """A profile file could not be read or parsed, with the reason named.
+    """A profile file could not be read, parsed, or validated, with the reason named.
 
     Subclasses ValueError so existing `except ValueError` handlers keep working.
     """
@@ -72,13 +100,7 @@ class Baseline:
 
     @classmethod
     def from_dict(cls, d: dict) -> Baseline:
-        fields = set(cls.__dataclass_fields__)  # type: ignore[attr-defined]
-        unknown = sorted(k for k in d if k not in fields)
-        if unknown:
-            raise ValueError(
-                f"Baseline.from_dict: unknown key(s) {unknown}; valid fields: {sorted(fields)}"
-            )
-        return cls(**{k: v for k, v in d.items() if k in fields})
+        return cls(**_split_known_keys(cls, d, "baseline"))
 
 
 _CLEARABLE_PROFILE_FIELDS = (
@@ -113,26 +135,57 @@ def baseline_exists() -> bool:
     return baseline_file().exists()
 
 
+def _migrate_legacy_baseline(cfg_dir: Path) -> None:
+    """Move a legacy baseline from ``~/agentic-odi`` to the shared config dir.
+
+    The CLI previously wrote ``baseline.json`` under ``~/agentic-odi`` while
+    every other component reads ``~/.config/agentic-odi``. Carry the old file
+    over before the first read or save so a configured profile is not silently
+    abandoned. Only moves when the legacy file exists and the current location
+    does not, so a newer profile is never clobbered.
+    """
+    legacy = Path.home() / "agentic-odi" / BASELINE_FILE_NAME
+    current = cfg_dir / BASELINE_FILE_NAME
+    if not legacy.exists() or current.exists():
+        return
+    try:
+        current.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(legacy, current)
+    except OSError as exc:
+        log.warning("Could not migrate legacy baseline from %s to %s: %s", legacy, current, exc)
+        return
+    log.info("Migrated legacy baseline from %s to %s", legacy, current)
+
+
 def load_baseline() -> Baseline | None:
     """Load the baseline file, returning None if it does not exist.
 
-    Raises ProfileFileError naming the path and whether reading or parsing failed.
+    Raises ProfileFileError naming the path and whether reading, parsing, or
+    validating failed.
     """
-    if not baseline_exists():
+    cfg_dir = config_dir()
+    _migrate_legacy_baseline(cfg_dir)
+    target = cfg_dir / BASELINE_FILE_NAME
+    if not target.exists():
         return None
-    return Baseline.from_dict(_read_json_object(baseline_file()))
+    data = _read_json_object(target)
+    try:
+        return Baseline.from_dict(data)
+    except (TypeError, ValueError) as exc:
+        raise ProfileFileError(f"{target} is not a valid profile: {exc}") from exc
 
 
 def save_baseline(b: Baseline) -> Path:
     """Save the baseline atomically, setting created_at ISO-8601 UTC when None."""
     cfg_dir = config_dir()
     cfg_dir.mkdir(parents=True, exist_ok=True)
+    _migrate_legacy_baseline(cfg_dir)
     b = (
         b
         if b.created_at is not None
         else Baseline(
             **{k: v for k, v in b.to_dict().items() if k != "created_at"},
-            created_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            created_at=datetime.now(timezone.utc).isoformat(),
         )
     )
     target = baseline_file()
@@ -220,8 +273,7 @@ class LLMProfile:
 
     @classmethod
     def from_dict(cls, d: dict) -> LLMProfile:
-        kwargs = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}  # type: ignore[attr-defined]
-        return cls(**kwargs)
+        return cls(**_split_known_keys(cls, d, "llm_profile"))
 
 
 def llm_profile_file() -> Path:
@@ -237,11 +289,17 @@ def llm_profile_exists() -> bool:
 def load_llm_profile() -> LLMProfile | None:
     """Load the LLM profile file, returning None if it does not exist.
 
-    Raises ProfileFileError naming the path and whether reading or parsing failed.
+    Raises ProfileFileError naming the path and whether reading, parsing, or
+    validating failed.
     """
     if not llm_profile_exists():
         return None
-    return LLMProfile.from_dict(_read_json_object(llm_profile_file()))
+    target = llm_profile_file()
+    data = _read_json_object(target)
+    try:
+        return LLMProfile.from_dict(data)
+    except (TypeError, ValueError) as exc:
+        raise ProfileFileError(f"{target} is not a valid profile: {exc}") from exc
 
 
 def load_llm_config_dict() -> dict[str, str]:
@@ -271,18 +329,17 @@ def save_llm_profile(p: LLMProfile) -> Path:
     Sets ``updated_at`` to UTC ISO-8601 on every save.
     Sets ``created_at`` if it is currently None.
     """
-    cfg_dir = config_dir()
-    cfg_dir.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.now(timezone.utc).isoformat()
     d = p.to_dict()
     if d["created_at"] is None:
         d["created_at"] = now
     d["updated_at"] = now
     target = llm_profile_file()
-    tmp = target.with_name(target.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(json.dumps(d))
-    os.replace(tmp, target)
+    # Owner-only atomic write: the profile holds the plaintext API key, so
+    # it must never land world-readable via a predictable temp name.
+    from agentic_odi_core.settings import write_private_json
+
+    write_private_json(target, d)
     return target
 
 
