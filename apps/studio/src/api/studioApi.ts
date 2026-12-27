@@ -1324,14 +1324,30 @@ export async function cancelChatStream(assistantId: string): Promise<void> {
  */
 export async function fetchSignals(
   mcpUrl: string,
-  options: { unreadOnly?: boolean; limit?: number } = {},
+  options: {
+    unreadOnly?: boolean;
+    limit?: number;
+    /** Narrow to one kind of subject, so a page reads one history. */
+    subjectKind?: string;
+    /** Read only these subjects; the filter applies before the page. */
+    subjectIds?: string[];
+  } = {},
 ): Promise<Signal[]> {
+  if (options.subjectIds !== undefined && options.subjectIds.length === 0) {
+    return [];
+  }
   const params = new URLSearchParams({ mcp_url: mcpUrl });
   if (options.unreadOnly) {
     params.set("unread_only", "true");
   }
   if (options.limit !== undefined) {
     params.set("limit", String(options.limit));
+  }
+  if (options.subjectKind) {
+    params.set("subject_kind", options.subjectKind);
+  }
+  for (const id of options.subjectIds ?? []) {
+    params.append("subject_ids", id);
   }
   return getJson<Signal[]>(`/api/signals?${params.toString()}`);
 }

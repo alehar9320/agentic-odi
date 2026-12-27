@@ -1194,6 +1194,32 @@ describe("signal inbox", () => {
     );
   });
 
+  it("serializes subjectKind and repeated subjectIds when filtering a subject history", async () => {
+    const calls = mockStore([]);
+
+    await expect(
+      fetchSignals("http://mcp", {
+        subjectKind: "outcome",
+        subjectIds: ["O-1", "O-2"],
+        limit: 1000,
+      }),
+    ).resolves.toEqual([]);
+
+    expect(calls[0]?.url).toBe(
+      "/api/signals?mcp_url=http%3A%2F%2Fmcp&limit=1000&subject_kind=outcome&subject_ids=O-1&subject_ids=O-2",
+    );
+  });
+
+  it("returns [] without requesting the feed when subjectIds is explicitly empty", async () => {
+    const calls = mockStore([{ id: "should-not-read" }]);
+
+    await expect(
+      fetchSignals("http://mcp", { subjectKind: "outcome", subjectIds: [] }),
+    ).resolves.toEqual([]);
+
+    expect(calls).toHaveLength(0);
+  });
+
   it("reads the badge count from the unread-count route", async () => {
     const calls = mockStore({ count: 3 });
 
