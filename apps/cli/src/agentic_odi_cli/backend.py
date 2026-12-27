@@ -1764,6 +1764,8 @@ class LocalBackend(Backend):
         signals = self.service.list_signals(
             unread_only=bool(args.get("unread_only", False)),
             limit=int(args.get("limit", 50)),
+            subject_kind=args.get("subject_kind"),
+            subject_ids=args.get("subject_ids"),
         )
         return [signal.model_dump(mode="json") for signal in signals]
 

@@ -55,7 +55,7 @@ function TrendChart({ buckets }: { buckets: Array<{ label: string; count: number
       <polyline
         points={points.join(" ")}
         fill="none"
-        stroke="var(--accent)"
+        stroke="var(--primary)"
         strokeWidth="1.6"
         strokeLinejoin="round"
         strokeLinecap="round"
