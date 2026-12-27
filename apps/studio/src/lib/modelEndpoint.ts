@@ -27,6 +27,53 @@ export interface ModelEndpointConfig {
  */
 export const PLACEHOLDER_API_KEY = "local";
 
+function normalizeHost(hostname: string): string {
+  return hostname.replace(/^\[|\]$/g, "").toLowerCase();
+}
+
+function parseIpv4(host: string): number[] | null {
+  const octets = host.split(".").map((part) => Number(part));
+  if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return null;
+  }
+  return octets;
+}
+
+/**
+ * Whether `hostname` names this machine (`localhost`, `*.localhost`, `::1`, or
+ * `127.0.0.0/8`). Loopback HTTP never leaves the device, so a browser-held key
+ * may travel to it without TLS (#1285).
+ */
+export function isLoopbackHost(hostname: string): boolean {
+  const host = normalizeHost(hostname);
+  if (host === "localhost" || host.endsWith(".localhost") || host === "::1") {
+    return true;
+  }
+  const octets = parseIpv4(host);
+  return octets !== null && octets[0] === 127;
+}
+
+/**
+ * Whether `baseUrl` uses `https:` or targets a loopback `http:` host. Non-loopback
+ * `http://` (or any non-HTTP(S)) endpoint would transmit a secret in cleartext.
+ */
+export function isHttpsOrLoopbackUrl(baseUrl: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return false;
+  }
+  const protocol = url.protocol.toLowerCase();
+  if (protocol === "https:") {
+    return true;
+  }
+  if (protocol === "http:") {
+    return isLoopbackHost(url.hostname);
+  }
+  return false;
+}
+
 /**
  * The sidecar's own proxy, in the shapes a person may actually write it: localhost or
  * 127.0.0.1 or ::1, any case, with or without a trailing slash. It names a loopback
@@ -40,25 +87,25 @@ export function isSidecarProxy(baseUrl: string): boolean {
   } catch {
     return false;
   }
-  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const host = normalizeHost(url.hostname);
   const loopback = host === "localhost" || host === "::1" || host.startsWith("127.");
   const path = url.pathname.replace(/\/+$/, "").toLowerCase();
   return loopback && url.port === "8001" && path === "/v1";
 }
 
 export function isPrivateHost(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const host = normalizeHost(hostname);
 
-  if (host === "localhost" || host.endsWith(".localhost") || host === "::1" || host === "0.0.0.0") {
+  if (isLoopbackHost(host) || host === "0.0.0.0") {
     return true;
   }
 
-  const octets = host.split(".").map((part) => Number(part));
-  if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+  const octets = parseIpv4(host);
+  if (!octets) {
     return false;
   }
   const [a, b] = octets;
-  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
 /** True when a request could be sent to this endpoint right now. */

@@ -82,8 +82,13 @@ export function ModelKeyField() {
         try {
           const store = await browserSecrets();
           const next = await store.status("model-key");
+          const remembered =
+            next.configured && store.isRemembered
+              ? await store.isRemembered("model-key")
+              : false;
           if (!cancelled) {
             setBrowserOnly(true);
+            setRemember(remembered);
             setStatus(toStatus(next));
             setEditing(!next.configured);
           }
@@ -101,23 +106,30 @@ export function ModelKeyField() {
 
   async function onRememberToggle(checked: boolean) {
     setRemember(checked);
-    // Ticking Remember after a session-only save must persist that saved key,
-    // not just flip local state a reload would lose.
-    if (!checked || !browserOnly || draft.trim() || !status?.configured) {
+    // Toggling Remember for an existing key (with no replacement draft) must
+    // update storage for both values: ticking persists the session key, and
+    // unticking moves a remembered key back to session-only storage.
+    if (!browserOnly || draft.trim() || !status?.configured) {
       return;
     }
+    setSaving(true);
     try {
       const store = await browserSecrets();
       const existing = await store.get("model-key");
       if (existing) {
-        await store.set("model-key", existing, { remember: true });
+        await store.set("model-key", existing, { remember: checked });
       }
     } catch {
       // Best-effort: the save flow is where a refusal must be surfaced.
+    } finally {
+      setSaving(false);
     }
   }
 
   async function commit() {
+    if (saving) {
+      return;
+    }
     const value = draft.trim();
     if (!value) {
       setError("Enter a key.");
@@ -189,6 +201,7 @@ export function ModelKeyField() {
                 id="api-key-remember"
                 type="checkbox"
                 checked={remember}
+                disabled={saving}
                 onChange={(event) => void onRememberToggle(event.target.checked)}
               />
               Remember on this device
