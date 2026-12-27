@@ -82,7 +82,7 @@
       "licence": "MIT",
       "upstreamIssue": "shadcn-ui/ui, registry item new-york-v4/sheet",
       "integrity": "sha256-bdf118300491675f05a9181af491217ba690929338aefd108437c2b07d25432f",
-      "localEdits": "the class-merger import moves from the \"cn\" package to \"@/lib/utils\"; the six-line header above it is ours",
+      "localEdits": "the class-merger import moves from the \"cn\" package to \"@/lib/utils\"; non-modal sheets (modal={false}) omit SheetOverlay, use z-40 so persistent mobile nav stays above them, and stop Tab bubbling to Radix FocusScope so focus can leave the sheet; the six-line header above it is ours",
       "ourCommit": "95ed73e"
     },
     "hooks/use-copy-to-clipboard.ts": {

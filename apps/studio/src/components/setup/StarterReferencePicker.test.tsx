@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { expectAccessible } from "../../test/axe";
 import { featuredStarterReferences, moreStarterReferences } from "../../lib/starterReferences";
 import { StarterReferencePicker } from "./StarterReferencePicker";
 
@@ -45,6 +46,17 @@ describe("StarterReferencePicker", () => {
     fireEvent.click(screen.getByRole("button", { name: /i'll enter my own context/i }));
 
     expect(onUseOwn).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes the axe sweep", async () => {
+    const { container } = render(
+      <main>
+        <h1>Starter references</h1>
+        <StarterReferencePicker onSelect={vi.fn()} onUseOwn={vi.fn()} />
+      </main>,
+    );
+
+    await expectAccessible(container);
   });
 
   it("states a type on every button", () => {

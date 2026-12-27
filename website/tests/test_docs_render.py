@@ -42,6 +42,42 @@ def test_a_guide_table_is_named_for_a_reader_who_cannot_see_it():
     assert audit_html(f"<main><h1>Guide</h1>{html}</main>") == []
 
 
+def test_a_crafted_fence_language_cannot_inject_html():
+    html = markdown_render.render(
+        '```python"><script>alert(1)</script>\nprint(1)\n```\n',
+        source_path="docs/x.md",
+    )
+    assert "<script>alert(1)</script>" not in html
+    assert 'class="language-python">' not in html
+    assert "print" in html
+
+
+def test_an_unhighlightable_fence_still_renders_its_content(monkeypatch):
+    from pygments.util import ClassNotFound
+
+    def no_lexer(name, **kwargs):
+        raise ClassNotFound(name)
+
+    monkeypatch.setattr(markdown_render, "get_lexer_by_name", no_lexer)
+    monkeypatch.setattr(markdown_render, "guess_lexer", no_lexer)
+
+    html = markdown_render.render(
+        "```zzunknown\nplain content here\n```\n",
+        source_path="docs/x.md",
+    )
+    assert "plain content here" in html
+
+
+def test_sharp_fence_aliases_keep_explicit_lexer_selection():
+    csharp_html = markdown_render.render("```c#\nint x = 1;\n```\n")
+    assert 'class="language-c#"' in csharp_html
+    assert '<span class="kt">int</span>' in csharp_html
+
+    fsharp_html = markdown_render.render("```f#\nlet x = 1\n```\n")
+    assert 'class="language-f#"' in fsharp_html
+    assert '<span class="k">let</span>' in fsharp_html
+
+
 def test_markdown_does_not_pass_through_raw_html():
     html = markdown_render.render(
         "<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n",

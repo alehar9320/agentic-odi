@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { asStudioError, fetchSignals, fetchStudies, fetchStudyUsage } from "../../api/studioApi";
 import { formatOpportunityScore } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import type {
   Evidence,
   Outcome,
@@ -14,6 +15,9 @@ import type {
 } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 import { StudyComparison } from "./StudyComparison";
+
+/** The most signals one subject's history read returns; the route's ceiling. */
+export const SUBJECT_SIGNAL_LIMIT = 1000;
 
 /**
  * A read-only inspector for one study wave (#1147).
@@ -136,12 +140,16 @@ function StudyTimeline({
   outcomes,
   evidence,
   signals,
+  loading,
+  truncated,
   error,
 }: {
   study: Study;
   outcomes: Outcome[];
   evidence: Evidence[];
   signals: Signal[];
+  loading: boolean;
+  truncated: boolean;
   error: StudioError | null;
 }) {
   const entries = useMemo(
@@ -154,6 +162,7 @@ function StudyTimeline({
     <section className="study-timeline" aria-label={`Activity timeline for ${study.name}`}>
       <h3 className="study-timeline__title">Activity timeline</h3>
       {error ? <p className="empty-note">Signal history could not be read.</p> : null}
+      {!error && loading ? <p className="empty-note">Loading signal history…</p> : null}
       <ol className="study-timeline__list">
         {entries.map((entry) => (
           <li key={entry.id} className={`study-timeline__item study-timeline__item--${entry.kind}`}>
@@ -165,7 +174,13 @@ function StudyTimeline({
           </li>
         ))}
       </ol>
-      {!error && !hasSignals ? (
+      {!error && !loading && truncated ? (
+        <p className="empty-note" role="status">
+          Signal history may be incomplete — reached the{" "}
+          {SUBJECT_SIGNAL_LIMIT.toLocaleString("en-US")}-signal limit for a subject kind.
+        </p>
+      ) : null}
+      {!error && !loading && !hasSignals ? (
         <p className="empty-note">No signal history recorded for this wave.</p>
       ) : null}
     </section>
@@ -209,6 +224,8 @@ function StudyDetail({
   outcomes,
   evidence,
   signals,
+  signalsLoading,
+  signalsTruncated,
   signalsError,
   usage,
   usageError,
@@ -218,6 +235,8 @@ function StudyDetail({
   outcomes: Outcome[];
   evidence: Evidence[];
   signals: Signal[];
+  signalsLoading: boolean;
+  signalsTruncated: boolean;
   signalsError: StudioError | null;
   usage: StudyUsageReport | null;
   usageError: StudioError | null;
@@ -258,6 +277,8 @@ function StudyDetail({
         outcomes={outcomes}
         evidence={evidence}
         signals={signals}
+        loading={signalsLoading}
+        truncated={signalsTruncated}
         error={signalsError}
       />
       <div className="study-detail__actions">
@@ -335,11 +356,14 @@ function StudyUsagePanel({
 }
 
 export function StudyInspector() {
-  const { canvasState, settings, ask } = useStudio();
+  const { settings, ask } = useStudio();
+  const { canvasState } = useCanvasState();
   const [studies, setStudies] = useState<Study[]>([]);
   const [studiesError, setStudiesError] = useState<StudioError | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [signals, setSignals] = useState<Signal[]>([]);
+  const [signalsFor, setSignalsFor] = useState<string | null>(null);
+  const [signalsTruncated, setSignalsTruncated] = useState(false);
   const [signalsError, setSignalsError] = useState<StudioError | null>(null);
   const [usage, setUsage] = useState<StudyUsageReport | null>(null);
   const [usageFor, setUsageFor] = useState<string | null>(null);
@@ -366,26 +390,6 @@ export function StudyInspector() {
     };
   }, [settings.mcp_url]);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchSignals(settings.mcp_url)
-      .then((result) => {
-        if (!cancelled) {
-          setSignals(result);
-          setSignalsError(null);
-        }
-      })
-      .catch((error: unknown) => {
-        // A failed signal read is reported on the timeline; it never invents rows.
-        if (!cancelled) {
-          setSignalsError(asStudioError(error));
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [settings.mcp_url]);
-
   const outcomes = useMemo(() => canvasState.data?.outcomes ?? [], [canvasState.data]);
   const evidence = useMemo(() => canvasState.data?.evidence ?? [], [canvasState.data]);
 
@@ -397,6 +401,93 @@ export function StudyInspector() {
   // another wave: show no usage rather than the previous study's.
   const visibleUsage = usageFor === selectedIdValue ? usage : null;
   const visibleUsageError = usageFor === selectedIdValue ? usageError : null;
+
+  // The selected wave's own subjects: its outcomes, and the evidence linked to
+  // one of them. The timeline reads these, never the whole feed.
+  const outcomeIds = useMemo(() => {
+    if (!selectedIdValue) {
+      return [];
+    }
+    return outcomes
+      .filter((outcome) => outcome.study_id === selectedIdValue && outcome.id)
+      .map((outcome) => outcome.id as string);
+  }, [outcomes, selectedIdValue]);
+  const evidenceIds = useMemo(() => {
+    const own = new Set(outcomeIds);
+    return evidence
+      .filter((item) => item.id && item.outcome_id && own.has(item.outcome_id))
+      .map((item) => item.id as string);
+  }, [evidence, outcomeIds]);
+
+  const hasSubjects = outcomeIds.length > 0 || evidenceIds.length > 0;
+  const signalScope = useMemo(
+    () =>
+      selectedIdValue && hasSubjects
+        ? `${settings.mcp_url}\0${selectedIdValue}\0${outcomeIds.join("\0")}\0${evidenceIds.join("\0")}`
+        : null,
+    [settings.mcp_url, selectedIdValue, hasSubjects, outcomeIds, evidenceIds],
+  );
+  const signalsLoading = signalScope !== null && signalsFor !== signalScope;
+  const signalsCurrent = signalScope !== null && signalsFor === signalScope;
+  const visibleSignals = signalsCurrent ? signals : [];
+  const visibleSignalsTruncated = signalsCurrent ? signalsTruncated : false;
+  const visibleSignalsError = signalsCurrent ? signalsError : null;
+
+  useEffect(() => {
+    if (!signalScope) {
+      return;
+    }
+    let cancelled = false;
+    // One subject-scoped read per kind. The feed is capped at its newest page,
+    // so a wave whose signals are older than that page would otherwise be
+    // reported as having no recorded activity at all. A wave with no outcomes
+    // has no subject to read, so the store is not asked to invent one.
+    void Promise.all([
+      outcomeIds.length
+        ? fetchSignals(settings.mcp_url, {
+            subjectKind: "outcome",
+            subjectIds: outcomeIds,
+            limit: SUBJECT_SIGNAL_LIMIT,
+          })
+        : Promise.resolve<Signal[]>([]),
+      evidenceIds.length
+        ? fetchSignals(settings.mcp_url, {
+            subjectKind: "evidence",
+            subjectIds: evidenceIds,
+            limit: SUBJECT_SIGNAL_LIMIT,
+          })
+        : Promise.resolve<Signal[]>([]),
+    ])
+      .then(([outcomeSignals, evidenceSignals]) => {
+        if (cancelled) {
+          return;
+        }
+        // A signal both reads name is still one row in the timeline.
+        const byId = new Map<string, Signal>();
+        for (const signal of [...outcomeSignals, ...evidenceSignals]) {
+          byId.set(signal.id, signal);
+        }
+        setSignals([...byId.values()]);
+        setSignalsTruncated(
+          outcomeSignals.length >= SUBJECT_SIGNAL_LIMIT ||
+            evidenceSignals.length >= SUBJECT_SIGNAL_LIMIT,
+        );
+        setSignalsError(null);
+        setSignalsFor(signalScope);
+      })
+      .catch((error: unknown) => {
+        // A failed signal read is reported on the timeline; it never invents rows.
+        if (!cancelled) {
+          setSignals([]);
+          setSignalsTruncated(false);
+          setSignalsError(asStudioError(error));
+          setSignalsFor(signalScope);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.mcp_url, outcomeIds, evidenceIds, signalScope]);
 
   useEffect(() => {
     if (!selectedIdValue) {
@@ -479,8 +570,10 @@ export function StudyInspector() {
           study={selected}
           outcomes={outcomes}
           evidence={evidence}
-          signals={signals}
-          signalsError={signalsError}
+          signals={visibleSignals}
+          signalsLoading={signalsLoading}
+          signalsTruncated={visibleSignalsTruncated}
+          signalsError={visibleSignalsError}
           usage={visibleUsage}
           usageError={visibleUsageError}
           onAsk={(study) => ask(`Ask about this study: ${study.name}`, study.id)}

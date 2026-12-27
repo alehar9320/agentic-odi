@@ -29,6 +29,23 @@ describe("BannerStack", () => {
     expect(screen.getByText("The assistant is paused.")).toBeInTheDocument();
   });
 
+  it("stamps a success banner with a check medallion and leaves other kinds plain", () => {
+    render(
+      <BannerStack
+        banners={[
+          banner({ id: "ok", kind: "success", severity: "success", title: "Saved.", body: "" }),
+          banner({ id: "crit", severity: "critical", title: "Down.", body: "" }),
+        ]}
+        overflow={0}
+        onDismiss={() => {}}
+        onIntent={() => {}}
+      />,
+    );
+    const marks = document.querySelectorAll(".banner__mark");
+    expect(marks).toHaveLength(1);
+    expect(marks[0].closest(".banner")).toHaveClass("banner--success");
+  });
+
   it("announces a critical banner as an alert and a quiet one as a status", () => {
     const { unmount } = render(
       <BannerStack banners={[banner()]} overflow={0} onDismiss={() => {}} onIntent={() => {}} />,

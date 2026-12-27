@@ -12,12 +12,14 @@ boundary is deliberately absent.
 | **CLI** (`agentic_odi_cli`) | terminal | local SQLite (`~/.agentic-odi/odi.db`), the user's config directory, MCP over HTTP, the LLM endpoint |
 | **MCP server** (`agentic_odi_mcp_server`) | `:8000/mcp` | the same SQLite store; no outbound LLM calls |
 | **Studio API** (`agentic_odi_studio_api`) | `127.0.0.1:8100` | the ODI store, `~/.agentic-odi/studio.db` for conversation and PM memory, MCP, the LLM, connector endpoints |
-| **Studio SPA** | browser or Tauri webview | only the sidecar origin; browser storage for settings and session context |
+| **Studio SPA** | browser or Tauri webview | the sidecar origin; the model endpoint the person configures, when no sidecar answers; browser storage for settings and session context |
 | **Cloudflare Worker** | edge | `SIDECAR_URL` and static assets |
 | **Tauri shell** | desktop | spawns the sidecar, reads the local filesystem, contacts the release endpoint for updates |
 
-The dependency direction is enforced in code: the SPA never talks to MCP or the
-LLM directly; the sidecar is its only backend.
+The dependency direction is enforced in code: the SPA never talks to MCP
+directly, and its own APIs live on the sidecar. With no sidecar, a chat turn
+goes from the browser straight to the model endpoint the person configured
+(`apps/studio/src/bff/chat/orchestrator.ts`), carrying the key the browser holds.
 
 ## Credentials
 
@@ -26,8 +28,9 @@ LLM directly; the sidecar is its only backend.
   literal `local` for self-hosted models (`apps/cli/src/agentic_odi_cli/chat.py:90-94`).
   The sidecar resolves the same values and does **not** return the key from
   `GET /api/config` (`studio/probes.py:37-49`); that route reports only whether a
-  key is set and when, and the browser no longer stores it. A key entered in
-  Settings is written to the sidecar's write-only store
+  key is set and when. With no sidecar, a key the person remembers is held in
+  the browser's own store instead (see "What this does not do"). A key entered
+  in Settings is written to the sidecar's write-only store
   (`studio/secrets.py`), a `0600` JSON file the sidecar owns, and every request
   that would carry an empty key is filled from that store (then the profile
   default). A key a previous version left in `localStorage` is migrated to the
@@ -38,13 +41,17 @@ LLM directly; the sidecar is its only backend.
   `mcp/connector.py:78-89`). The app stores names, not values.
 - **OAuth tokens.** FastMCP's client cache is in memory for the life of one CLI
   process, so an OAuth connector may ask for consent again on the next command.
-- **The per-install sidecar token.** 32 random URL-safe bytes at
-  `~/.config/agentic-odi/studio-token` (override with
+- **The per-install sidecar token.** 32 random URL-safe bytes in the profile
+  directory (`studio-token` under `config_dir()` — `$XDG_CONFIG_HOME/agentic-odi/`
+  when set, else `~/.config/agentic-odi/`; override with
   `AGENTIC_ODI_STUDIO_TOKEN`, which names the file, not the value), issued
-  lazily by whichever local process starts first and reused by the rest
-  (`apps/studio-api/src/agentic_odi_studio_api/studio/paths.py`). It is a
-  shared local secret, not an identity: every holder of the file has the same
-  rights.
+  lazily by whichever local process starts first and reused by the rest.
+  Path resolution lives in `agentic_odi_core.paths.sidecar_token_path` (using
+  `config_dir()`), and loading/issuance live in
+  `agentic_odi_core.sidecar_token` (`load_sidecar_token` /
+  `issue_sidecar_token`); the sidecar, MCP server, and CLI all import that one
+  implementation. It is a shared local secret, not an identity: every holder
+  of the file has the same rights.
 - **MCP URL.** A request argument or `AGENTIC_ODI_MCP_URL`; not a secret.
 
 ## What crosses each wire
@@ -75,11 +82,11 @@ LLM directly; the sidecar is its only backend.
   `Authorization: Bearer <token>` with the issued key. `/health` and the static
   shell stay open, because the deployment's readiness probe and the browser's
   first request need them. The comparison is constant-time, and the token is
-  never read from a URL or a query string. The token file at
-  `~/.config/agentic-odi/studio-token` is written with mode `0o600` inside a
-  `0o700` directory regardless of the process umask, and a token that was
-  issued before that fix is tightened on read without being rotated
-  (`paths.py:TOKEN_FILE_MODE`, `paths.py:_tighten`).
+  never read from a URL or a query string. The token file in the profile
+  directory is written with mode `0o600` inside a `0o700` directory
+  regardless of the process umask, and a token that was issued before that
+  fix is tightened on read without being rotated
+  (`agentic_odi_core.sidecar_token:TOKEN_FILE_MODE`, `load_sidecar_token`).
 - **CORS allow-list.** The sidecar accepts `tauri://localhost`,
   `localhost:5173`, `127.0.0.1:5173`, `localhost:8100`, and `127.0.0.1:8100`,
   without credentials (`app.py:38-45`, `:211-213`).
@@ -95,6 +102,14 @@ LLM directly; the sidecar is its only backend.
   record and its own evidence — never the canvas, the memory, a conversation, or
   a connector secret — and every dead token answers the same `404`. See
   [Running the Living Studio](../living-studio.md#sharing-one-artifact).
+- **URL-fragment snapshots (no sidecar).** When no sidecar is reachable,
+  `ShareAction` encodes a read-only landscape snapshot into the URL fragment
+  (`/shared#s=…`, or downloads a self-contained HTML file when larger than
+  8,000 characters). Browsers never transmit the `#s=` fragment over HTTP, so
+  snapshot data never reaches the Cloudflare Worker or any server. Evidence
+  quotes are omitted by default unless the sender opts in; unlike sidecar
+  tokens, snapshot links cannot be revoked and never update when the sender
+  edits.
 - **Focus is a pointer, never prose.** A chat turn may carry `focus: {kind, id}`
   for the record the person selected, and `FocusRef` rejects any extra key
   (`schemas.py`). The sidecar re-reads that id from its own store before the
@@ -125,13 +140,24 @@ LLM directly; the sidecar is its only backend.
   profile directory has the same rights as the Studio.
 - It does not yet put the key where every client can find one. The browser
   reads `studio.token` from `localStorage` and nothing in the shipped app
-  writes it, so a launcher or the desktop shell must seed it; the CLI's own MCP
-  clients (`apps/cli/src/agentic_odi_cli/backend.py`, `chat.py`) connect
-  without the header and are refused by a gated server.
+  writes it, so a launcher or the desktop shell must seed it. The CLI's own MCP
+  clients (`apps/cli/src/agentic_odi_cli/backend.py`, `chat.py`) present the
+  issued token only to loopback MCP URLs when the token file exists; they are
+  still refused by a gated server when no token has been issued yet or the
+  server runs a different install's token, and a remote MCP URL never receives
+  the local credential.
 - It does not encrypt data at rest. The SQLite databases and the LLM profile are
   plaintext files in the user's home directory.
 - It does not sandbox connector code or the LLM's network egress beyond the
   endpoints the config names.
-- It keeps the LLM key out of the browser (the sidecar's write-only store holds
-  the value), but it does not persist approval decisions.
+- It keeps the LLM key out of the browser when a sidecar is present (the
+  sidecar's write-only store holds the value), but it does not persist approval
+  decisions.
+- When no sidecar answers, a key the person chooses to remember is held in the
+  browser instead (#1285): AES-GCM ciphertext in IndexedDB under a
+  non-extractable `CryptoKey` (`apps/studio/src/bff/secrets/browserSecretStore.ts`),
+  session-only by default. It protects the key in exports and on disk; it does
+  not protect against a compromised page or browser extension, and the
+  plaintext never enters an export, diagnostics, `storageFacts`, a log, or
+  `localStorage`.
 - It is not a multi-tenant boundary: one running sidecar serves one person.

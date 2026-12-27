@@ -8,6 +8,10 @@ error a malformed one raises.
 
 from __future__ import annotations
 
+import os
+import stat
+from pathlib import Path
+
 import pytest
 from agentic_odi_core import settings
 from agentic_odi_core.errors import ConfigurationError
@@ -75,3 +79,30 @@ def test_disable_spa_reads_its_own_variable(monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setenv(settings.DISABLE_SPA_ENV, "yes")
     assert settings.disable_spa() is True
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_write_private_json_tightens_preexisting_loose_permissions(tmp_path: Path) -> None:
+    parent = tmp_path / "loose-dir"
+    parent.mkdir(mode=0o755)
+    os.chmod(parent, 0o755)
+    target = parent / "profile.json"
+    target.write_text('{"old": true}', encoding="utf-8")
+    os.chmod(target, 0o644)
+
+    settings.write_private_json(target, {"api_key": "sk-new"})
+
+    assert stat.S_IMODE(parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert list(parent.iterdir()) == [target]
+
+
+def test_write_private_json_cleans_up_temp_and_preserves_target_on_error(tmp_path: Path) -> None:
+    target = tmp_path / "cfg" / "profile.json"
+    settings.write_private_json(target, {"api_key": "sk-good"})
+
+    with pytest.raises(TypeError):
+        settings.write_private_json(target, {"bad": object()})
+
+    assert target.read_text(encoding="utf-8") == '{"api_key": "sk-good"}'
+    assert list(target.parent.iterdir()) == [target]

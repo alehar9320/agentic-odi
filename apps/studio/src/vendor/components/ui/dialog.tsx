@@ -25,13 +25,15 @@ type DialogProps = {
   children: React.ReactNode;
   /** Optional actions row, kept outside the scrolling body. */
   footer?: React.ReactNode;
+  /** Explicit element to restore focus to on close when the opener unmounted. */
+  returnFocusTo?: React.RefObject<HTMLElement | null>;
 };
 
 /**
  * A presentational modal: props in, markup out. It reads no store, calls no
  * API, and knows nothing about the surface it is shown over.
  */
-function Dialog({ open, onOpenChange, title, children, footer }: DialogProps) {
+function Dialog({ open, onOpenChange, title, children, footer, returnFocusTo }: DialogProps) {
   // Radix returns focus to a `Dialog.Trigger`, and this API is controlled: the
   // element that opened the dialog is whatever held focus a moment before. The
   // primitive hands us that moment through `onOpenAutoFocus` and the close
@@ -57,13 +59,13 @@ function Dialog({ open, onOpenChange, title, children, footer }: DialogProps) {
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            returnFocusRef.current?.focus();
+            (returnFocusTo?.current ?? returnFocusRef.current)?.focus();
           }}
           className={cn(
             "fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2*var(--space-5))]",
             "max-w-[680px] -translate-x-1/2 -translate-y-1/2 flex-col",
-            "rounded-[var(--radius-lg)] border border-[var(--line-strong)]",
-            "bg-[var(--bg-raised)] p-[var(--space-5)] text-[var(--text)]",
+            "rounded-[var(--radius-lg)] border border-border-strong",
+            "bg-card p-[var(--space-5)] text-card-foreground",
             "shadow-[var(--shadow-dialog)]",
             "data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
             "data-[state=closed]:zoom-out-95 data-[state=open]:animate-in",
@@ -77,19 +79,19 @@ function Dialog({ open, onOpenChange, title, children, footer }: DialogProps) {
             <DialogPrimitive.Close
               aria-label="Close dialog"
               className={cn(
-                "rounded-[var(--radius-sm)] p-[var(--space-1)] text-[var(--muted)]",
-                "transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]",
-                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]",
+                "rounded-[var(--radius-sm)] p-[var(--space-1)] text-muted-foreground",
+                "transition-colors hover:bg-accent hover:text-accent-foreground",
+                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               )}
             >
               <XIcon aria-hidden="true" className="size-4" />
             </DialogPrimitive.Close>
           </div>
-          <div className="flex-1 overflow-y-auto text-[var(--text-base)] text-[var(--muted)]">
+          <div className="flex-1 overflow-y-auto text-[var(--text-base)] text-muted-foreground">
             {children}
           </div>
           {footer ? (
-            <div className="flex items-center justify-end gap-[var(--space-2)] border-t border-[var(--line)] pt-[var(--space-4)]">
+            <div className="flex items-center justify-end gap-[var(--space-2)] border-t border-border pt-[var(--space-4)]">
               {footer}
             </div>
           ) : null}

@@ -31,6 +31,11 @@ describe("formatRelativeTime", () => {
     expect(formatRelativeTime("2026-10-19T10:00:00Z")).toBe("3d ago");
   });
 
+  it("says Recently for a missing value instead of crashing", () => {
+    expect(formatRelativeTime(undefined)).toBe("Recently");
+    expect(formatRelativeTime(null)).toBe("Recently");
+  });
+
   it("says Recently instead of crashing on an unparseable value", () => {
     expect(formatRelativeTime("not a date")).toBe("Recently");
   });
@@ -45,8 +50,20 @@ describe("formatRelativeTime", () => {
 
   it("rises past days into weeks, months and years", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-10-22T12:00:00Z"));
+    const now = new Date("2026-10-22T12:00:00Z");
+    vi.setSystemTime(now);
+    const daysAgo = (days: number) =>
+      new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
 
+    expect(formatRelativeTime(new Date(now.getTime() - 5 * 60 * 1000).toISOString())).toBe("5m ago");
+    expect(formatRelativeTime(daysAgo(27))).toBe("3w ago");
+    expect(formatRelativeTime(daysAgo(28))).toBe("4w ago");
+    expect(formatRelativeTime(daysAgo(29))).toBe("4w ago");
+    expect(formatRelativeTime(daysAgo(30))).toBe("1mo ago");
+    expect(formatRelativeTime(daysAgo(359))).toBe("11mo ago");
+    expect(formatRelativeTime(daysAgo(360))).toBe("12mo ago");
+    expect(formatRelativeTime(daysAgo(364))).toBe("12mo ago");
+    expect(formatRelativeTime(daysAgo(365))).toBe("1y ago");
     expect(formatRelativeTime("2026-09-12T12:00:00Z")).toBe("1mo ago");
     expect(formatRelativeTime("2024-07-01T12:00:00Z")).toBe("2y ago");
   });

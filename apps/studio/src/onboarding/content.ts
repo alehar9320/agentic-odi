@@ -1,3 +1,4 @@
+import { blockedReason } from "../lib/blockedReason";
 import type { WorkspacePanelId } from "../types";
 
 /**
@@ -34,16 +35,21 @@ export interface OnboardingStep {
   label: string;
   title: string;
   lead: string;
+  /** Shown when the step's subject has been confirmed available (#517). */
+  connectedLead?: string;
+  /** Shown instead of ``lead`` when the step's own subject is not available,
+   * so a step never states a condition the probe has not confirmed (#517). */
+  blockedLead?: string;
 }
 
 export const STEPS: OnboardingStep[] = [
   {
     id: "welcome",
     label: "Welcome",
-    title: "What do you want to win?",
+    title: "Find what's worth building.",
     lead:
-      "You already have a sense of the opportunity. The studio helps you test it — " +
-      "against customers, the business, and what you can actually do next.",
+      "Bring customer notes, a rough idea, or a roadmap. Studio helps you see " +
+      "what matters most to people before you commit to building it.",
   },
   {
     id: "goal",
@@ -56,8 +62,15 @@ export const STEPS: OnboardingStep[] = [
     label: "Instruments",
     title: "A quick look at your instruments.",
     lead:
-      "The studio runs locally. The copilot needs an OpenAI-compatible model to " +
-      "answer; everything else works by hand.",
+      "The studio runs locally. Checking whether a model can answer; " +
+      "everything else works by hand.",
+    connectedLead:
+      "The studio runs locally. A model is connected, so the copilot can answer; " +
+      "everything else works by hand.",
+    blockedLead:
+      "The studio runs locally. " +
+      blockedReason("endpoint-model").sentence +
+      " Everything else works by hand.",
   },
   {
     id: "land",

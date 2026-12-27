@@ -16,7 +16,7 @@ from agentic_odi_core.remote import (
     tool_result_text,
 )
 from fastmcp import Client as McpClient
-from fastmcp.client.transports import StreamableHttpTransport
+from fastmcp.client.transports import SSETransport, StreamableHttpTransport, infer_transport
 from fastmcp.exceptions import ToolError
 
 from agentic_odi_studio_api.studio.errors import StudioHTTPError
@@ -35,13 +35,21 @@ CanvasKind = Literal["live", "seed", "empty"]
 def _client(url: str) -> McpClient:
     """The MCP client the server will accept: it gates every tool call.
 
-    The sidecar token is scoped to loopback origins only: it is the
-    credential for this machine's API, so a foreign or LAN MCP URL must
-    never receive it (mirrors the LLM stored-key origin rule).
+    Preserves FastMCP's URL-based transport selection (``SSETransport`` for
+    ``/sse`` endpoints, ``StreamableHttpTransport`` otherwise) and scopes the
+    sidecar token to loopback origins only: it is the credential for this
+    machine's API, so a foreign or LAN MCP URL must never receive it
+    (mirrors the LLM stored-key origin rule).
     """
-    token = load_token()
-    headers = {"Authorization": f"Bearer {token}"} if token and is_loopback_base(url) else None
-    return McpClient(StreamableHttpTransport(url=url, headers=headers))
+    headers = None
+    if is_loopback_base(url) and (token := load_token()):
+        headers = {"Authorization": f"Bearer {token}"}
+    transport: SSETransport | StreamableHttpTransport
+    if isinstance(infer_transport(url), SSETransport):
+        transport = SSETransport(url=url, headers=headers)
+    else:
+        transport = StreamableHttpTransport(url=url, headers=headers)
+    return McpClient(transport)
 
 
 def _provenance(
@@ -97,7 +105,7 @@ async def fetch_canvas(mcp_url: str) -> dict[str, Any]:
     scheduled_work: list[dict[str, Any]] = []
     warnings: list[str] = []
 
-    if not is_endpoint_reachable(mcp_url, timeout=0.3):
+    if not await asyncio.to_thread(is_endpoint_reachable, mcp_url, timeout=0.3):
         log.warning("MCP endpoint unreachable at %s — falling back to seed data", mcp_url)
         return {**_seed_canvas("mcp_unreachable"), "warnings": ["MCP endpoint unreachable"]}
 
@@ -128,11 +136,13 @@ async def fetch_canvas(mcp_url: str) -> dict[str, Any]:
                 log.warning(msg)
                 warnings.append(msg)
 
-            for job in jobs:
+            async def _fetch_for_job(job: dict[str, Any]) -> tuple[list[Any], list[Any], list[str]]:
+                # Per-job fetches run concurrently (#1421); errors stay
+                # isolated per job and gather preserves job order.
                 job_id = job.get("id")
-                if not job_id:
-                    continue
-
+                job_steps: list[Any] = []
+                job_outcomes: list[Any] = []
+                job_warnings: list[str] = []
                 try:
                     raw_steps = await asyncio.wait_for(
                         mcp_client.call_tool(ToolName.GET_JOB_MAP.value, {"job_id": job_id}),
@@ -140,12 +150,11 @@ async def fetch_canvas(mcp_url: str) -> dict[str, Any]:
                     )
                     parsed_steps = json.loads(tool_result_text(raw_steps))
                     if isinstance(parsed_steps, list):
-                        steps.extend(parsed_steps)
+                        job_steps = parsed_steps
                 except Exception as exc:  # noqa: BLE001
                     msg = f"Failed to fetch steps for job {job_id}: {exc}"
                     log.warning(msg)
-                    warnings.append(msg)
-
+                    job_warnings.append(msg)
                 try:
                     raw_outcomes = await asyncio.wait_for(
                         mcp_client.call_tool(ToolName.GET_OUTCOMES.value, {"job_id": job_id}),
@@ -153,11 +162,20 @@ async def fetch_canvas(mcp_url: str) -> dict[str, Any]:
                     )
                     parsed_outcomes = json.loads(tool_result_text(raw_outcomes))
                     if isinstance(parsed_outcomes, list):
-                        outcomes.extend(parsed_outcomes)
+                        job_outcomes = parsed_outcomes
                 except Exception as exc:  # noqa: BLE001
                     msg = f"Failed to fetch outcomes for job {job_id}: {exc}"
                     log.warning(msg)
-                    warnings.append(msg)
+                    job_warnings.append(msg)
+                return job_steps, job_outcomes, job_warnings
+
+            fetched = await asyncio.gather(
+                *(_fetch_for_job(job) for job in jobs if isinstance(job, dict) and job.get("id"))
+            )
+            for job_steps, job_outcomes, job_warnings in fetched:
+                steps.extend(job_steps)
+                outcomes.extend(job_outcomes)
+                warnings.extend(job_warnings)
 
             try:
                 raw_evidence = await asyncio.wait_for(
@@ -246,7 +264,7 @@ def fetch_local_canvas(service: ODIService) -> dict[str, Any]:
 
 async def call_mcp_tool(mcp_url: str, tool: str, arguments: dict[str, Any]) -> str:
     """Invoke an MCP tool, surfacing failures as typed HTTP errors."""
-    if not is_endpoint_reachable(mcp_url, timeout=0.3):
+    if not await asyncio.to_thread(is_endpoint_reachable, mcp_url, timeout=0.3):
         raise StudioHTTPError(
             StudioError(
                 code=StudioErrorCode.MCP_UNREACHABLE,

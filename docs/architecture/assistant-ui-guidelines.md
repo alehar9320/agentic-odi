@@ -12,7 +12,8 @@ For capability-by-capability tracking, see
 ## 1. Visual design boundary
 
 Visual design tokens, color roles, typography scales, layout spacing, and
-surface themes are owned separately by the Studio's `design.md` specification
+surface themes are owned separately by the Studio's
+[design.md](../../apps/studio/design.md) specification
 and `apps/studio/src/styles/theme.css`. This document governs runtime integration,
 primitives, component boundaries, and privacy rules only — do not rewrite global
 theme variables as part of adopting upstream primitives or Elements.

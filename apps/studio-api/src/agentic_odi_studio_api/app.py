@@ -37,6 +37,7 @@ from agentic_odi_studio_api.studio.errors import (
     register_error_handlers,
     request_id_for,
 )
+from agentic_odi_studio_api.studio.idempotency import IdempotencyMiddleware
 from agentic_odi_studio_api.studio.marketplace import StudioMarketplace
 from agentic_odi_studio_api.studio.memory import StudioMemory
 from agentic_odi_studio_api.studio.paths import issue_token, load_token
@@ -245,21 +246,26 @@ def _boot_failure_error(error: StoreCorrupt) -> StudioError:
     )
 
 
-def _path_matches_another_method(app: FastAPI, request: Request) -> bool:
-    """True when the request path exists under a different method.
-
-    Starlette reports a partial match for exactly that case; the SPA
-    catch-all consults it so a wrong-method API call reads 405 (as it
-    does when no shell is built) instead of the fallback's 404.
-    """
+def _allowed_methods_for_path(app: FastAPI, request: Request) -> list[str]:
+    """Return sorted HTTP methods when the path exists under another method."""
+    allowed: set[str] = set()
+    base_scope = dict(request.scope)
     for route in app.routes:
+        if isinstance(getattr(route, "app", None), StaticFiles):
+            continue
         matches = getattr(route, "matches", None)
         if matches is None:
             continue
-        match, _child = matches(request.scope)
-        if match == Match.PARTIAL:
-            return True
-    return False
+        match, _child = matches(base_scope)
+        if match != Match.PARTIAL:
+            continue
+        for method in ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
+            probe_match, _ = matches({**base_scope, "method": method})
+            if probe_match == Match.FULL:
+                allowed.add(method)
+    if "GET" in allowed:
+        allowed.add("HEAD")
+    return sorted(allowed)
 
 
 def create_app(
@@ -361,6 +367,10 @@ def create_app(
     app.state.sharing = sharing or ShareService(service, resolved_memory)
     app.state.approvals = approvals
     app.state.studio_token = load_token() or issue_token()
+    # Added before auth so auth stays outermost: a replayed write still passes
+    # auth, then answers from the stored response instead of reaching the
+    # router a second time (#1293).
+    app.add_middleware(IdempotencyMiddleware, store=resolved_memory)
     app.add_middleware(_AuthMiddleware, token=app.state.studio_token)
     app.state.boot_error = _boot_failure_error(boot_error) if boot_error else None
     app.state.db_integrity = "corrupt" if boot_error else getattr(repo, "integrity", "unknown")
@@ -414,16 +424,17 @@ def create_app(
         @app.get("/{full_path:path}", response_model=None)
         def spa_fallback(request: Request, full_path: str) -> FileResponse | JSONResponse:
             if full_path == "api" or full_path.startswith("api/"):
-                wrong_method = _path_matches_another_method(app, request)
+                allowed = _allowed_methods_for_path(app, request)
                 raise StudioHTTPError(
                     StudioError(
                         code=(
                             StudioErrorCode.METHOD_NOT_ALLOWED
-                            if wrong_method
+                            if allowed
                             else StudioErrorCode.NOT_FOUND
                         ),
-                        message="Method Not Allowed" if wrong_method else "Not Found",
-                    )
+                        message="Method Not Allowed" if allowed else "Not Found",
+                    ),
+                    headers={"Allow": ", ".join(allowed)} if allowed else None,
                 )
             candidate = (SPA_DIST / full_path).resolve()
             if full_path and candidate.is_file() and candidate.is_relative_to(SPA_DIST.resolve()):

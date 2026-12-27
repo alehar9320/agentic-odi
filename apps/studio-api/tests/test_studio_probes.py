@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -378,3 +379,29 @@ def test_load_profile_fallback_reads_the_shared_config_dir(monkeypatch, tmp_path
     loaded = probes._load_profile_fallback()
     assert loaded.get("model") == "shared-model"
     assert loaded.get("base_url") == "http://localhost:8001/v1"
+
+
+def test_probe_llm_health_fingerprints_off_the_event_loop_thread(monkeypatch) -> None:
+    main_thread = threading.get_ident()
+    fingerprint_threads: list[int] = []
+
+    def _fake_fingerprint(api_key: str) -> str:
+        fingerprint_threads.append(threading.get_ident())
+        return "fp"
+
+    class _Models:
+        async def list(self) -> Any:
+            return type("Page", (), {"data": []})()
+
+    class _FakeOpenAI(_AsyncFakeOpenAI):
+        def __init__(self, **kwargs: Any) -> None:
+            self.models = _Models()
+
+    monkeypatch.setattr(probes, "credential_fingerprint", _fake_fingerprint)
+    monkeypatch.setattr(probes, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(probes, "AsyncOpenAI", _FakeOpenAI)
+
+    asyncio.run(probes.probe_llm_health("http://llm", "key", "model"))
+
+    assert fingerprint_threads
+    assert all(t != main_thread for t in fingerprint_threads)

@@ -22,6 +22,7 @@ export type PaletteGroup = string;
 export const GROUP_ORDER: PaletteGroup[] = [
   "Recents",
   "Threads",
+  "Conversations",
   "Start",
   "Explore",
   "Act",
@@ -32,6 +33,12 @@ const groupRank = (group: PaletteGroup) => {
   const rank = GROUP_ORDER.indexOf(group);
   return rank === -1 ? GROUP_ORDER.length : rank;
 };
+
+/** A conversation that can be searched and jumped to via the palette. */
+export interface PaletteConversation {
+  id: string;
+  title: string;
+}
 
 /** One searchable result the palette overlay can render. */
 export interface PaletteItem {
@@ -53,7 +60,8 @@ export interface PaletteItem {
   destination:
     | { kind: "command"; name: string }
     | { kind: "panel"; panel: WorkspacePanelId }
-    | { kind: "thread"; conversationId: string };
+    | { kind: "thread"; conversationId: string }
+    | { kind: "conversation"; id: string };
 }
 
 /**
@@ -96,15 +104,17 @@ export function threadPaletteItems(
 /**
  * Build the deterministic palette index for a query.
  *
- * Pure in `query`, `recents`, and `disabled`: identical inputs always yield identical
+ * Pure in `query`, `recents`, and `disabledReasons`: identical inputs always yield identical
  * output, in a stable order. When the query is empty, returns the recents group.
  * Disabled items are preserved (not filtered) and carry a reason, so the overlay can
- * still show them without letting the user open them.
+ * still show them without letting the user open them. A disabled id with a missing
+ * or blank reason throws instead of rendering an unlabelled dead item.
  */
 export function buildPaletteItems(
   query: string,
   recents: ReadonlyArray<WorkspacePanelId> = [],
-  disabled: ReadonlySet<string> = new Set(),
+  disabledReasons: ReadonlyMap<string, string> = new Map(),
+  conversations: ReadonlyArray<PaletteConversation> = [],
 ): PaletteItem[] {
   const trimmed = query.trim();
   // Empty or whitespace-only query (including just "/")
@@ -151,7 +161,11 @@ export function buildPaletteItems(
     }
 
     const isCommand = PALETTE_COMMAND_IDS.has(id);
-    const itemDisabled = disabled.has(id);
+    const reason = disabledReasons.get(id) ?? "";
+    const itemDisabled = disabledReasons.has(id);
+    if (itemDisabled && !reason.trim()) {
+      throw new Error(`Missing disabled reason for palette item "${id}"`);
+    }
     entries.push({
       item: {
         id,
@@ -159,7 +173,7 @@ export function buildPaletteItems(
         title: command.label,
         keywords: command.keywords ?? [],
         enabled: !itemDisabled,
-        ...(itemDisabled ? { disabledReason: "This destination is disabled." } : {}),
+        ...(itemDisabled ? { disabledReason: reason } : {}),
         destination: isCommand
           ? { kind: "command", name: command.name }
           : { kind: "panel", panel: id as WorkspacePanelId },
@@ -168,6 +182,50 @@ export function buildPaletteItems(
       index: commandIndex,
     });
   });
+
+  if (trimmed && trimmed !== "/") {
+    const matchedConversations: Array<{
+      item: PaletteItem;
+      score: number;
+      index: number;
+    }> = [];
+
+    conversations.forEach((conv, convIndex) => {
+      const label = conv.title.trim() || "Untitled conversation";
+      const labelLower = label.toLowerCase();
+      let score: number | null = null;
+      if (labelLower === term) {
+        score = 0;
+      } else if (labelLower.startsWith(term)) {
+        score = 1;
+      } else if (labelLower.includes(term)) {
+        score = 2;
+      }
+      if (score === null) {
+        return;
+      }
+
+      matchedConversations.push({
+        item: {
+          id: `conversation:${conv.id}`,
+          group: "Conversations",
+          title: label,
+          keywords: [],
+          enabled: true,
+          destination: { kind: "conversation", id: conv.id },
+        },
+        score,
+        index: convIndex,
+      });
+    });
+
+    matchedConversations.sort(
+      (a, b) => a.score - b.score || a.index - b.index,
+    );
+
+    const cappedConversations = matchedConversations.slice(0, 8);
+    entries.push(...cappedConversations);
+  }
 
   entries.sort(
     (a, b) =>
@@ -181,8 +239,11 @@ export function buildPaletteItems(
 /**
  * The items grouped under their headings, in the one order the overlay renders.
  *
- * The component and the ARIA `aria-activedescendant` builder must agree on the
- * option ids, so both read the order from here instead of grouping again.
+ * Groups appear in the order their best-ranked item sits in the flat sequence,
+ * so flattening the displayed groups reconstructs that exact keyboard order.
+ * Match ranking inside each group is preserved. The component and the ARIA
+ * `aria-activedescendant` builder must agree on the option ids, so both read
+ * the order from here instead of grouping again.
  */
 export function groupPaletteItems(
   items: ReadonlyArray<PaletteItem>,
@@ -193,9 +254,7 @@ export function groupPaletteItems(
     groupItems.push(item);
     groups.set(item.group, groupItems);
   }
-  return Array.from(groups.entries()).sort(
-    ([a], [b]) => groupRank(a) - groupRank(b),
-  );
+  return Array.from(groups.entries());
 }
 
 /** The DOM id of the active option, matching the id `CommandPalette` renders. */

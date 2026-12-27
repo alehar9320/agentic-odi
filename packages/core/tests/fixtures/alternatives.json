@@ -1,0 +1,300 @@
+{
+  "job": "Renewals are manual",
+  "outcome": "Minimize the time to complete a renewal when the contract ends",
+  "steps": [
+    {
+      "case": "add_manual_spreadsheet",
+      "action": {
+        "type": "add",
+        "name": "Renewal spreadsheet",
+        "kind": "manual",
+        "notes": "The rep rebuilds it every week",
+        "source_kind": "customer"
+      },
+      "expected": {
+        "alternatives": [
+          {
+            "name": "Renewal spreadsheet",
+            "kind": "manual",
+            "notes": "The rep rebuilds it every week",
+            "source_kind": "customer"
+          }
+        ],
+        "links": [],
+        "existing_solution": "no_link_at_all"
+      }
+    },
+    {
+      "case": "add_product_portal",
+      "action": {
+        "type": "add",
+        "name": "Legacy portal",
+        "kind": "product",
+        "source_kind": "interview"
+      },
+      "expected": {
+        "alternatives": [
+          {
+            "name": "Renewal spreadsheet",
+            "kind": "manual",
+            "notes": "The rep rebuilds it every week",
+            "source_kind": "customer"
+          },
+          {
+            "name": "Legacy portal",
+            "kind": "product",
+            "notes": null,
+            "source_kind": "interview"
+          }
+        ],
+        "links": [],
+        "existing_solution": "no_link_at_all"
+      }
+    },
+    {
+      "case": "add_nothing_row",
+      "action": {
+        "type": "add",
+        "name": "Nothing today",
+        "kind": "nothing"
+      },
+      "expected": {
+        "alternatives": [
+          {
+            "name": "Renewal spreadsheet",
+            "kind": "manual",
+            "notes": "The rep rebuilds it every week",
+            "source_kind": "customer"
+          },
+          {
+            "name": "Legacy portal",
+            "kind": "product",
+            "notes": null,
+            "source_kind": "interview"
+          },
+          {
+            "name": "Nothing today",
+            "kind": "nothing",
+            "notes": null,
+            "source_kind": "manual"
+          }
+        ],
+        "links": [],
+        "existing_solution": "no_link_at_all"
+      }
+    },
+    {
+      "case": "link_spreadsheet",
+      "action": {
+        "type": "link",
+        "alternative": "Renewal spreadsheet",
+        "adequacy": 3.0,
+        "usage_n": 5,
+        "note": "Painful but familiar"
+      },
+      "expected": {
+        "alternatives": [
+          {
+            "name": "Renewal spreadsheet",
+            "kind": "manual",
+            "notes": "The rep rebuilds it every week",
+            "source_kind": "customer"
+          },
+          {
+            "name": "Legacy portal",
+            "kind": "product",
+            "notes": null,
+            "source_kind": "interview"
+          },
+          {
+            "name": "Nothing today",
+            "kind": "nothing",
+            "notes": null,
+            "source_kind": "manual"
+          }
+        ],
+        "links": [
+          {
+            "alternative": "Renewal spreadsheet",
+            "adequacy": 3.0,
+            "usage_n": 5,
+            "note": "Painful but familiar"
+          }
+        ],
+        "existing_solution": "yes"
+      }
+    },
+    {
+      "case": "link_portal",
+      "action": {
+        "type": "link",
+        "alternative": "Legacy portal",
+        "adequacy": 7.0
+      },
+      "expected": {
+        "alternatives": [
+          {
+            "name": "Renewal spreadsheet",
+            "kind": "manual",
+            "notes": "The rep rebuilds it every week",
+            "source_kind": "customer"
+          },
+          {
+            "name": "Legacy portal",
+            "kind": "product",
+            "notes": null,
+            "source_kind": "interview"
+          },
+          {
+            "name": "Nothing today",
+            "kind": "nothing",
+            "notes": null,
+            "source_kind": "manual"
+          }
+        ],
+        "links": [
+          {
+            "alternative": "Renewal spreadsheet",
+            "adequacy": 3.0,
+            "usage_n": 5,
+            "note": "Painful but familiar"
+          },
+          {
+            "alternative": "Legacy portal",
+            "adequacy": 7.0,
+            "usage_n": null,
+            "note": null
+          }
+        ],
+        "existing_solution": "yes"
+      }
+    },
+    {
+      "case": "link_nothing",
+      "action": {
+        "type": "link",
+        "alternative": "Nothing today",
+        "adequacy": 1.0
+      },
+      "expected": {
+        "alternatives": [
+          {
+            "name": "Renewal spreadsheet",
+            "kind": "manual",
+            "notes": "The rep rebuilds it every week",
+            "source_kind": "customer"
+          },
+          {
+            "name": "Legacy portal",
+            "kind": "product",
+            "notes": null,
+            "source_kind": "interview"
+          },
+          {
+            "name": "Nothing today",
+            "kind": "nothing",
+            "notes": null,
+            "source_kind": "manual"
+          }
+        ],
+        "links": [
+          {
+            "alternative": "Renewal spreadsheet",
+            "adequacy": 3.0,
+            "usage_n": 5,
+            "note": "Painful but familiar"
+          },
+          {
+            "alternative": "Legacy portal",
+            "adequacy": 7.0,
+            "usage_n": null,
+            "note": null
+          },
+          {
+            "alternative": "Nothing today",
+            "adequacy": 1.0,
+            "usage_n": null,
+            "note": null
+          }
+        ],
+        "existing_solution": "yes"
+      }
+    },
+    {
+      "case": "unlink_portal",
+      "action": {
+        "type": "unlink",
+        "alternative": "Legacy portal"
+      },
+      "expected": {
+        "alternatives": [
+          {
+            "name": "Renewal spreadsheet",
+            "kind": "manual",
+            "notes": "The rep rebuilds it every week",
+            "source_kind": "customer"
+          },
+          {
+            "name": "Legacy portal",
+            "kind": "product",
+            "notes": null,
+            "source_kind": "interview"
+          },
+          {
+            "name": "Nothing today",
+            "kind": "nothing",
+            "notes": null,
+            "source_kind": "manual"
+          }
+        ],
+        "links": [
+          {
+            "alternative": "Renewal spreadsheet",
+            "adequacy": 3.0,
+            "usage_n": 5,
+            "note": "Painful but familiar"
+          },
+          {
+            "alternative": "Nothing today",
+            "adequacy": 1.0,
+            "usage_n": null,
+            "note": null
+          }
+        ],
+        "existing_solution": "yes"
+      }
+    },
+    {
+      "case": "delete_spreadsheet",
+      "action": {
+        "type": "delete",
+        "alternative": "Renewal spreadsheet"
+      },
+      "expected": {
+        "alternatives": [
+          {
+            "name": "Legacy portal",
+            "kind": "product",
+            "notes": null,
+            "source_kind": "interview"
+          },
+          {
+            "name": "Nothing today",
+            "kind": "nothing",
+            "notes": null,
+            "source_kind": "manual"
+          }
+        ],
+        "links": [
+          {
+            "alternative": "Nothing today",
+            "adequacy": 1.0,
+            "usage_n": null,
+            "note": null
+          }
+        ],
+        "existing_solution": "no_linked_nothing"
+      }
+    }
+  ]
+}

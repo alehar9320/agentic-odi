@@ -21,19 +21,17 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import ipaddress
 import os
 import secrets
-import socket
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import urlparse
 
 from agentic_odi_core import ODIService
 from agentic_odi_core.models import Evidence
 from agentic_odi_core.repository import Repository
+from agentic_odi_core.sidecar_token import is_loopback_url
 
 from agentic_odi_studio_api.studio.memory import Share, StudioMemory
 
@@ -125,17 +123,7 @@ def is_loopback_base(url: str) -> bool:
     (``127.1``) all name this machine. Anything unparseable is remote --
     the safe direction for a security predicate.
     """
-    host = (urlparse(url).hostname or "").lower().rstrip(".")
-    if host == "localhost" or host.endswith(".localhost"):
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        pass
-    try:
-        return ipaddress.ip_address(socket.inet_aton(host)).is_loopback
-    except (OSError, ValueError):
-        return False
+    return is_loopback_url(url)
 
 
 def public_base_url() -> str:

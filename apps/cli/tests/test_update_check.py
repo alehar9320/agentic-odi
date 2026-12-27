@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 
 import pytest
@@ -85,38 +86,79 @@ def test_the_startup_check_treats_zero_as_updates_enabled(monkeypatch, tmp_path,
     assert caplog.text == ""
 
 
-def test_download_writes_and_verifies(tmp_path):
+def _signing_material():
+    """A throwaway minisign-format keypair: (pubkey blob, ED signer)."""
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    key = Ed25519PrivateKey.generate()
+    pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    key_id = b"testkey!"
+    blob = base64.b64encode(b"Ed" + key_id + pub).decode()
+    pubkey_text = f"untrusted comment: test updater key\n{blob}\n"
+
+    def sign(data: bytes) -> bytes:
+        sig = key.sign(hashlib.blake2b(data, digest_size=64).digest())
+        payload = base64.b64encode(b"ED" + key_id + sig).decode()
+        return f"untrusted comment: signature from test key\n{payload}\n".encode()
+
+    return pubkey_text, sign
+
+
+def test_download_writes_and_verifies(tmp_path, monkeypatch):
     version = "0.2.0"
     asset = update.asset_name(version, *update.current_platform())
     payload = b"fake-archive-bytes"
     digest = hashlib.sha256(payload).hexdigest()
     checksums = f"{digest}  {asset}\n{'0' * 64}  something-else.tar.gz\n"
     requested: list[str] = []
+    pubkey_text, sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
 
     def fetch_bytes(url: str) -> bytes:
         requested.append(url)
-        if url.endswith("checksums.txt"):
-            return checksums.encode("utf-8")
-        return payload
+        if url.endswith("checksums.txt.minisig"):
+            return sign(checksums.encode("utf-8"))
+        return checksums.encode("utf-8")
+
+    def fetch_stream(url: str) -> io.BytesIO:
+        requested.append(url)
+        return io.BytesIO(payload)
 
     dest = tmp_path / "downloads"
-    archive = update.download(version, dest, fetch_bytes=fetch_bytes)
+    archive, expected = update.download(
+        version, dest, fetch_bytes=fetch_bytes, fetch_stream=fetch_stream
+    )
 
     assert archive == dest / asset
     assert archive.read_bytes() == payload
+    assert expected == digest
+    assert list(dest.iterdir()) == [archive]
     assert any(url.endswith("checksums.txt") for url in requested)
     assert any(url.endswith(asset) for url in requested)
 
 
-def test_download_raises_on_checksum_mismatch(tmp_path):
+def test_download_raises_on_checksum_mismatch(tmp_path, monkeypatch):
     version = "0.2.0"
     asset = update.asset_name(version, *update.current_platform())
     checksums = f"{'0' * 64}  {asset}\n"
+    pubkey_text, sign = _signing_material()
+    monkeypatch.setattr(update, "UPDATE_SIGNING_PUBKEY", pubkey_text)
 
     def fetch_bytes(url: str) -> bytes:
-        if url.endswith("checksums.txt"):
-            return checksums.encode("utf-8")
-        return b"fake-archive-bytes"
+        if url.endswith("checksums.txt.minisig"):
+            return sign(checksums.encode("utf-8"))
+        return checksums.encode("utf-8")
 
-    with pytest.raises(update.UpdateError):
-        update.download(version, tmp_path / "downloads", fetch_bytes=fetch_bytes)
+    download_dir = tmp_path / "downloads"
+    with pytest.raises(update.UpdateError, match="checksum mismatch"):
+        update.download(
+            version,
+            download_dir,
+            fetch_bytes=fetch_bytes,
+            fetch_stream=lambda url: io.BytesIO(b"fake-archive-bytes"),
+        )
+    assert not (download_dir / asset).exists()
+    assert list(download_dir.iterdir()) == []
