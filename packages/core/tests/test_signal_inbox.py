@@ -8,6 +8,7 @@ writes that deliberately produce nothing.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 import pytest
 from agentic_odi_core import (
@@ -20,7 +21,9 @@ from agentic_odi_core import (
     SignalKind,
     SignalNotFoundError,
 )
+from agentic_odi_core.repository import Repository
 from agentic_odi_core.services import _opportunity_crossing
+from agentic_odi_core.sqlite_repository import SQLiteRepository
 
 STATEMENT = "Minimize the time it takes to deploy a release during an incident"
 STAGES = list(JobStage)
@@ -406,6 +409,43 @@ def test_a_subject_read_filters_before_the_page_and_by_kind() -> None:
 
     # No subjects is a filter that matches nothing, never the whole feed.
     assert service.list_signals(subject_ids=[]) == []
+
+
+@pytest.mark.parametrize("backend", ["memory", "sqlite"])
+def test_subject_kind_filter_without_subject_ids_matches_across_repositories(
+    backend: str, tmp_path: Path
+) -> None:
+    """Passing subject_kind without subject_ids narrows by kind on both stores."""
+    repo: Repository = (
+        InMemoryRepository() if backend == "memory" else SQLiteRepository(str(tmp_path / "odi.db"))
+    )
+    service = ODIService(repo)
+    service.record_signal(
+        SignalKind.JOB_ADDED,
+        "Job signal",
+        subject_kind="job",
+        subject_id="j-1",
+        discriminator="j-1",
+    )
+    service.record_signal(
+        SignalKind.OUTCOME_SCORED,
+        "Outcome signal",
+        subject_kind="outcome",
+        subject_id="o-1",
+        discriminator="o-1",
+    )
+    service.record_signal(
+        SignalKind.EVIDENCE_INGESTED,
+        "Evidence signal",
+        subject_kind="evidence",
+        subject_id="e-1",
+        discriminator="e-1",
+    )
+
+    assert [s.title for s in service.list_signals(subject_kind="outcome")] == ["Outcome signal"]
+    assert [s.title for s in service.list_signals(subject_kind="evidence")] == ["Evidence signal"]
+    assert len(service.list_signals()) == 3
+    assert service.list_signals(subject_kind="outcome", subject_ids=[]) == []
 
 
 def test_the_feed_is_newest_first_and_honours_the_limit() -> None:

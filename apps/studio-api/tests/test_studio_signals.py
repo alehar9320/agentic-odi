@@ -100,8 +100,36 @@ def test_local_backend_reads_one_subject_history(monkeypatch) -> None:
     filtered = client.get("/api/signals?subject_kind=outcome&subject_ids=o-1")
     assert filtered.status_code == 200
     assert [signal["id"] for signal in filtered.json()] == [wanted.id]
+
+    # Filtering by subject_kind alone omits other subject kinds without requiring subject_ids.
+    service.record_signal(
+        SignalKind.JOB_ADDED,
+        "Job signal",
+        subject_kind="job",
+        subject_id="j-1",
+        discriminator="j-1",
+    )
+    by_kind = client.get("/api/signals?subject_kind=outcome")
+    assert by_kind.status_code == 200
+    assert [signal["title"] for signal in by_kind.json()] == ["Other", "Wanted"]
+
     # The route without a subject still reads the whole feed.
-    assert len(client.get("/api/signals").json()) == 2
+    assert len(client.get("/api/signals").json()) == 3
+
+
+def test_mcp_backend_passes_subject_kind_without_subject_ids(monkeypatch) -> None:
+    calls: list[dict] = []
+
+    async def _call(mcp_url: str, tool: str, arguments: dict) -> str:
+        calls.append(arguments)
+        return json.dumps([])
+
+    monkeypatch.setattr(router_module, "call_mcp_tool", _call)
+    client = _client(backend="mcp")
+
+    listed = client.get("/api/signals?subject_kind=outcome&mcp_url=http://mcp")
+    assert listed.status_code == 200
+    assert calls == [{"unread_only": False, "limit": 50, "subject_kind": "outcome"}]
 
 
 def test_mcp_backend_passes_the_subject_filter(monkeypatch) -> None:

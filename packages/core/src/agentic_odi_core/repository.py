@@ -194,22 +194,23 @@ def signals_about(
     subject_kind: str | None = None,
     subject_ids: list[str] | None = None,
 ) -> list[Signal]:
-    """Signals whose subject is one of ``subject_ids``, and never another one.
+    """Signals matching ``subject_kind`` and/or ``subject_ids``.
 
-    ``None`` means "do not filter": a caller passes ids only when it holds a
-    subject, so an empty list matches nothing rather than quietly reading as the
-    whole feed. ``subject_kind`` narrows the match to one kind, because ids are
-    unique within a kind and not across kinds.
+    ``None`` means "do not filter" on that dimension: omitting both reads the
+    whole feed, passing ``subject_kind`` alone returns every signal for that
+    kind of subject, and passing ``subject_ids=[]`` matches nothing rather than
+    quietly reading as the whole feed. ``subject_kind`` and ``subject_ids``
+    narrow independently because ids are unique within a kind and not across
+    kinds.
     """
-    if subject_ids is None:
+    if subject_kind is None and subject_ids is None:
         return list(signals)
-    allowed = set(subject_ids)
+    allowed = None if subject_ids is None else set(subject_ids)
     return [
         signal
         for signal in signals
-        if signal.subject_id is not None
-        and signal.subject_id in allowed
-        and (subject_kind is None or signal.subject_kind == subject_kind)
+        if (subject_kind is None or signal.subject_kind == subject_kind)
+        and (allowed is None or (signal.subject_id is not None and signal.subject_id in allowed))
     ]
 
 

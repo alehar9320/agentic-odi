@@ -1333,6 +1333,9 @@ export async function fetchSignals(
     subjectIds?: string[];
   } = {},
 ): Promise<Signal[]> {
+  if (options.subjectIds !== undefined && options.subjectIds.length === 0) {
+    return [];
+  }
   const params = new URLSearchParams({ mcp_url: mcpUrl });
   if (options.unreadOnly) {
     params.set("unread_only", "true");

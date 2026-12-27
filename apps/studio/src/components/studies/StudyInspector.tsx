@@ -17,7 +17,7 @@ import { FailurePanel } from "../FailurePanel";
 import { StudyComparison } from "./StudyComparison";
 
 /** The most signals one subject's history read returns; the route's ceiling. */
-const SUBJECT_SIGNAL_LIMIT = 1000;
+export const SUBJECT_SIGNAL_LIMIT = 1000;
 
 /**
  * A read-only inspector for one study wave (#1147).
@@ -140,12 +140,16 @@ function StudyTimeline({
   outcomes,
   evidence,
   signals,
+  loading,
+  truncated,
   error,
 }: {
   study: Study;
   outcomes: Outcome[];
   evidence: Evidence[];
   signals: Signal[];
+  loading: boolean;
+  truncated: boolean;
   error: StudioError | null;
 }) {
   const entries = useMemo(
@@ -158,6 +162,7 @@ function StudyTimeline({
     <section className="study-timeline" aria-label={`Activity timeline for ${study.name}`}>
       <h3 className="study-timeline__title">Activity timeline</h3>
       {error ? <p className="empty-note">Signal history could not be read.</p> : null}
+      {!error && loading ? <p className="empty-note">Loading signal history…</p> : null}
       <ol className="study-timeline__list">
         {entries.map((entry) => (
           <li key={entry.id} className={`study-timeline__item study-timeline__item--${entry.kind}`}>
@@ -169,7 +174,13 @@ function StudyTimeline({
           </li>
         ))}
       </ol>
-      {!error && !hasSignals ? (
+      {!error && !loading && truncated ? (
+        <p className="empty-note" role="status">
+          Signal history may be incomplete — reached the{" "}
+          {SUBJECT_SIGNAL_LIMIT.toLocaleString("en-US")}-signal limit for a subject kind.
+        </p>
+      ) : null}
+      {!error && !loading && !hasSignals ? (
         <p className="empty-note">No signal history recorded for this wave.</p>
       ) : null}
     </section>
@@ -213,6 +224,8 @@ function StudyDetail({
   outcomes,
   evidence,
   signals,
+  signalsLoading,
+  signalsTruncated,
   signalsError,
   usage,
   usageError,
@@ -222,6 +235,8 @@ function StudyDetail({
   outcomes: Outcome[];
   evidence: Evidence[];
   signals: Signal[];
+  signalsLoading: boolean;
+  signalsTruncated: boolean;
   signalsError: StudioError | null;
   usage: StudyUsageReport | null;
   usageError: StudioError | null;
@@ -262,6 +277,8 @@ function StudyDetail({
         outcomes={outcomes}
         evidence={evidence}
         signals={signals}
+        loading={signalsLoading}
+        truncated={signalsTruncated}
         error={signalsError}
       />
       <div className="study-detail__actions">
@@ -345,6 +362,8 @@ export function StudyInspector() {
   const [studiesError, setStudiesError] = useState<StudioError | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [signals, setSignals] = useState<Signal[]>([]);
+  const [signalsFor, setSignalsFor] = useState<string | null>(null);
+  const [signalsTruncated, setSignalsTruncated] = useState(false);
   const [signalsError, setSignalsError] = useState<StudioError | null>(null);
   const [usage, setUsage] = useState<StudyUsageReport | null>(null);
   const [usageFor, setUsageFor] = useState<string | null>(null);
@@ -400,7 +419,24 @@ export function StudyInspector() {
       .map((item) => item.id as string);
   }, [evidence, outcomeIds]);
 
+  const hasSubjects = outcomeIds.length > 0 || evidenceIds.length > 0;
+  const signalScope = useMemo(
+    () =>
+      selectedIdValue && hasSubjects
+        ? `${settings.mcp_url}\0${selectedIdValue}\0${outcomeIds.join("\0")}\0${evidenceIds.join("\0")}`
+        : null,
+    [settings.mcp_url, selectedIdValue, hasSubjects, outcomeIds, evidenceIds],
+  );
+  const signalsLoading = signalScope !== null && signalsFor !== signalScope;
+  const signalsCurrent = signalScope !== null && signalsFor === signalScope;
+  const visibleSignals = signalsCurrent ? signals : [];
+  const visibleSignalsTruncated = signalsCurrent ? signalsTruncated : false;
+  const visibleSignalsError = signalsCurrent ? signalsError : null;
+
   useEffect(() => {
+    if (!signalScope) {
+      return;
+    }
     let cancelled = false;
     // One subject-scoped read per kind. The feed is capped at its newest page,
     // so a wave whose signals are older than that page would otherwise be
@@ -432,18 +468,26 @@ export function StudyInspector() {
           byId.set(signal.id, signal);
         }
         setSignals([...byId.values()]);
+        setSignalsTruncated(
+          outcomeSignals.length >= SUBJECT_SIGNAL_LIMIT ||
+            evidenceSignals.length >= SUBJECT_SIGNAL_LIMIT,
+        );
         setSignalsError(null);
+        setSignalsFor(signalScope);
       })
       .catch((error: unknown) => {
         // A failed signal read is reported on the timeline; it never invents rows.
         if (!cancelled) {
+          setSignals([]);
+          setSignalsTruncated(false);
           setSignalsError(asStudioError(error));
+          setSignalsFor(signalScope);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [settings.mcp_url, outcomeIds, evidenceIds]);
+  }, [settings.mcp_url, outcomeIds, evidenceIds, signalScope]);
 
   useEffect(() => {
     if (!selectedIdValue) {
@@ -526,8 +570,10 @@ export function StudyInspector() {
           study={selected}
           outcomes={outcomes}
           evidence={evidence}
-          signals={signals}
-          signalsError={signalsError}
+          signals={visibleSignals}
+          signalsLoading={signalsLoading}
+          signalsTruncated={visibleSignalsTruncated}
+          signalsError={visibleSignalsError}
           usage={visibleUsage}
           usageError={visibleUsageError}
           onAsk={(study) => ask(`Ask about this study: ${study.name}`, study.id)}

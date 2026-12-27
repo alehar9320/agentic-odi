@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CanvasData, Signal, Study } from "../../types";
-import { StudyInspector } from "./StudyInspector";
+import { SUBJECT_SIGNAL_LIMIT, StudyInspector } from "./StudyInspector";
 
 const api = vi.hoisted(() => ({
   fetchStudies: vi.fn<() => Promise<unknown>>(),
@@ -391,6 +391,104 @@ describe("StudyInspector activity timeline (#1148)", () => {
     expect(
       within(timeline).queryByText("No signal history recorded for this wave."),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows a loading state instead of empty history while switching to another wave", async () => {
+    const second: Study = { ...STUDY, id: "STUDY-2", name: "Follow-up sweep", wave: 2 };
+    api.fetchStudies.mockResolvedValue([STUDY, second]);
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        ...CANVAS,
+        outcomes: [
+          ...CANVAS.outcomes,
+          {
+            id: "O-4",
+            job_id: "JOB-1",
+            study_id: "STUDY-2",
+            statement: "Minimize follow-up delays",
+            importance: 7,
+            satisfaction: 3,
+            opportunity_score: 11,
+          },
+        ],
+      },
+    };
+
+    let resolveWave2!: (value: Signal[]) => void;
+    api.fetchSignals.mockImplementation((_url, options) => {
+      if (options?.subjectIds?.includes("O-4")) {
+        return new Promise<Signal[]>((resolve) => {
+          resolveWave2 = resolve;
+        });
+      }
+      if (options?.subjectKind === "outcome") {
+        return Promise.resolve([
+          signal({
+            id: "S-W1",
+            title: "Wave 1 scored",
+            subject_kind: "outcome",
+            subject_id: "O-1",
+            created_at: "2026-11-02T10:00:00Z",
+          }),
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<StudyInspector />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Wave 1 scored")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Follow-up sweep · Wave 2" }));
+
+    const timeline = screen.getByLabelText("Activity timeline for Follow-up sweep");
+    expect(within(timeline).getByText("Loading signal history…")).toBeInTheDocument();
+    expect(
+      within(timeline).queryByText("No signal history recorded for this wave."),
+    ).not.toBeInTheDocument();
+    expect(within(timeline).queryByText("Wave 1 scored")).not.toBeInTheDocument();
+
+    resolveWave2([
+      signal({
+        id: "S-W2",
+        title: "Wave 2 scored",
+        subject_kind: "outcome",
+        subject_id: "O-4",
+        created_at: "2026-11-08T10:00:00Z",
+      }),
+    ]);
+
+    await waitFor(() =>
+      expect(within(timeline).getByText("Wave 2 scored")).toBeInTheDocument(),
+    );
+    expect(within(timeline).queryByText("Loading signal history…")).not.toBeInTheDocument();
+  });
+
+  it("reports incomplete wave history when a subject read reaches SUBJECT_SIGNAL_LIMIT", async () => {
+    const cappedSignals = Array.from({ length: SUBJECT_SIGNAL_LIMIT }, (_, index) =>
+      signal({
+        id: `S-${index}`,
+        title: `Outcome event ${index}`,
+        subject_kind: "outcome",
+        subject_id: "O-1",
+        created_at: "2026-11-02T10:00:00Z",
+      }),
+    );
+    api.fetchSignals.mockImplementation((_url, options) =>
+      Promise.resolve(options?.subjectKind === "outcome" ? cappedSignals : []),
+    );
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalledTimes(2));
+
+    const timeline = screen.getByLabelText("Activity timeline for Reconciliation sweep");
+    expect(
+      within(timeline).getByText(/Signal history may be incomplete/),
+    ).toBeInTheDocument();
   });
 });
 
