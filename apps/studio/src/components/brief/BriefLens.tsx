@@ -5,7 +5,19 @@ import { briefFilename, briefToMarkdown, downloadMarkdown } from "../../lib/expo
 import { useStudio } from "../../state/StudioContext";
 import { useCanvasState } from "../../state/canvas/CanvasContext";
 import { Markdown } from "../chat/Markdown";
+import { SparkIcon } from "../icons";
 
+/**
+ * The decision brief, previewed as the document it exports to.
+ *
+ * There is deliberately one formatting path: the preview renders the same
+ * Markdown string the download writes, so what a person approves is what lands
+ * in the file. The optional objection is the only editing the sheet allows — it
+ * adds a source the studio could not know, it does not rewrite the ones it has.
+ *
+ * Printing is the browser's: the body carries `brief-printing` while the print
+ * dialog is open, and `print.css` keeps only the document on the page.
+ */
 export function BriefLens() {
   const { brief, theses, presets } = useStudio();
   const { canvas, canvasCached } = useCanvasState();
@@ -14,6 +26,15 @@ export function BriefLens() {
   const [settled, setSettled] = useState(false);
   const objectionId = useId();
   const downloadRef = useRef<HTMLButtonElement>(null);
+  const sealRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const el = sealRef.current;
+    if (!el || !settled) return;
+    const clear = () => setSettled(false);
+    el.addEventListener("animationend", clear);
+    return () => el.removeEventListener("animationend", clear);
+  }, [settled]);
 
   const decisionBrief = useMemo(
     () =>
@@ -32,6 +53,7 @@ export function BriefLens() {
 
   const seal = useMemo(() => briefSeal(decisionBrief), [decisionBrief]);
 
+  // The primary action is the reason the sheet is open, so it starts there.
   useEffect(() => {
     downloadRef.current?.focus();
   }, []);
@@ -65,6 +87,8 @@ export function BriefLens() {
         .join(", ");
       setNotice(counts ? `Brief copied — ${counts}.` : "Brief copied.");
     } catch {
+      // The document is on screen either way; a clipboard that refuses is not
+      // worth a dialog, and Download is the fallback.
       setNotice("Could not copy the brief. Download .md instead.");
     }
   }
@@ -78,14 +102,14 @@ export function BriefLens() {
     <div className="brief">
       <div className="brief__bar">
         <span
+          ref={sealRef}
           className="brief__seal"
           data-sealed={seal.state === "sealed" ? "true" : "false"}
           data-settled={settled ? "true" : undefined}
-          onAnimationEnd={() => setSettled(false)}
         >
           {seal.state === "sealed" ? (
             <>
-              <span aria-hidden="true">✦</span>
+              <SparkIcon size={13} aria-hidden="true" />
               {"Backed by " + seal.parts.join(" · ")}
             </>
           ) : (

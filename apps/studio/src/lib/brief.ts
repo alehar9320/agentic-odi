@@ -338,18 +338,23 @@ export function briefSeal(brief: DecisionBrief): BriefSeal {
         : `${brief.opportunities.length} scored outcomes`,
     );
   }
-  const sourceCount = new Set(brief.evidence.map((e) => e.source_name)).size;
+  const sourceCount = new Set(
+    brief.evidence.map((e) => e.source_name?.trim()).filter(Boolean),
+  ).size;
   if (brief.evidence.length > 0) {
     parts.push(
-      `${brief.evidence.length} quote${brief.evidence.length === 1 ? "" : "s"} from ${sourceCount} source${sourceCount === 1 ? "" : "s"}`,
-    );
-  }
-  if (brief.dissent.length > 0) {
-    parts.push(
-      `${brief.dissent.length} dissent entr${brief.dissent.length === 1 ? "y" : "ies"}`,
+      sourceCount > 0
+        ? `${brief.evidence.length} quote${brief.evidence.length === 1 ? "" : "s"} from ${sourceCount} source${sourceCount === 1 ? "" : "s"}`
+        : `${brief.evidence.length} quote${brief.evidence.length === 1 ? "" : "s"}`,
     );
   }
   const objections = brief.dissent.filter((d) => d.source === "author").length;
+  const otherDissent = brief.dissent.length - objections;
+  if (otherDissent > 0) {
+    parts.push(
+      `${otherDissent} dissent entr${otherDissent === 1 ? "y" : "ies"}`,
+    );
+  }
   if (objections > 0) {
     parts.push(
       objections === 1 ? "1 author objection" : `${objections} author objections`,
