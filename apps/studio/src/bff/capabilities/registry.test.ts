@@ -233,7 +233,10 @@ describe("CapabilityRegistry", () => {
           });
         }
         if (url.includes("/api/connectors")) {
-          return new Response("", { status: 200 });
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
         }
         return new Response("", { status: 404 });
       }),
@@ -286,7 +289,10 @@ describe("CapabilityRegistry", () => {
           });
         }
         if (url.includes("/api/connectors")) {
-          return new Response("", { status: 200 });
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
         }
         return new Response("", { status: 404 });
       }),
@@ -304,6 +310,37 @@ describe("CapabilityRegistry", () => {
     expect(byId["sidecar-mcp"].status).toBe("available");
     expect(byId["sidecar-import"].status).toBe("available");
     localStorage.removeItem("studio.token");
+  });
+
+  it("marks sidecar-connectors unavailable when /api/connectors returns 200 text/html (static SPA fallback)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/connectors")) {
+          return new Response("<!doctype html><html><body>SPA</body></html>", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+          });
+        }
+        return new Response("<!doctype html><html></html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        });
+      }),
+    );
+    const statuses = await capabilityRegistry.statuses({
+      base_url: "",
+      api_key: "",
+      model_name: "",
+      mcp_url: "",
+      theme: "dark",
+    });
+    const byId = Object.fromEntries(statuses.map((c) => [c.id, c]));
+    expect(byId["sidecar-connectors"].status).toBe("unavailable");
+    expect(byId["sidecar-llm"].status).toBe("unavailable");
+    expect(byId["sidecar-mcp"].status).toBe("unavailable");
+    expect(byId["sidecar-import"].status).toBe("unavailable");
   });
 
   it("returns all capability ids", async () => {

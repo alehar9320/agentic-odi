@@ -62,6 +62,7 @@ import { createSseParser, type RawSseEvent } from "./sse";
 import { recordStudioError } from "../diagnostics/bundle";
 import { BffError } from "../bff/errors";
 import { applyPendingWrites } from "../bff/pending";
+import { currentDataPort, hasSyncTarget, recordWriteDestination, type DataPort } from "./dataPort";
 
 /** A failure the sidecar reported, kept whole so the UI can show it. */
 export class StudioApiError extends Error {
@@ -327,6 +328,11 @@ async function withLocal<T>(
   sidecar: () => Promise<T>,
   local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<T>,
 ): Promise<T> {
+  // The port is chosen once per runtime, so a hosted page with no sidecar never
+  // pays for a doomed `/api` call before falling back.
+  if (currentDataPort() === "local") {
+    return local(await getStudioBff());
+  }
   try {
     return await sidecar();
   } catch (error) {
@@ -346,16 +352,24 @@ async function withLocal<T>(
  *
  * The returned record carries `pending: true` when the write was queued rather
  * than acknowledged, so the caller can show a receipt that says where the change
- * lives. A sidecar that answers with an application error (400/401/409) is a real
- * failure and is rethrown untouched — the fallback is for a sidecar that is not
- * there, not for one that refused.
+ * lives. When the selected port is `local` there is nothing to sync to, so the
+ * write is stored directly and returns `pending: false`. A sidecar that answers
+ * with an application error (400/401/409) is a real failure and is rethrown
+ * untouched — the fallback is for a sidecar that is not there, not for one that
+ * refused.
  */
 async function queuedWrite<T>(
   sidecar: () => Promise<T>,
   local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<T>,
 ): Promise<T> {
+  // Nothing will sync when the browser is primary, so the write is not queued
+  // and the receipt must not promise a sync that can never happen.
+  if (currentDataPort() === "local") {
+    const record = await local(await getStudioBff());
+    return recordWriteDestination({ ...record, pending: false } as T, "local");
+  }
   try {
-    return await sidecar();
+    return recordWriteDestination(await sidecar(), "sidecar");
   } catch (error) {
     if (!isTransportFailure(error)) {
       throw error;
@@ -364,12 +378,19 @@ async function queuedWrite<T>(
     const record = await local(bff);
     // `pending` rides along on the record so the caller's receipt can say where
     // the change lives; it is not part of the entity the sidecar returns.
-    return { ...record, pending: true } as T;
+    const destination: DataPort = hasSyncTarget() ? "sidecar" : "local";
+    return recordWriteDestination({ ...record, pending: destination === "sidecar" } as T, destination);
   }
 }
 
 /** Overlay the writes still queued on this device onto a canvas read. */
 async function overlayPending(canvas: CanvasData): Promise<CanvasData> {
+  // When there is no sync target, the local store already holds the
+  // authoritative canvas; overlaying retained outbox rows from an earlier
+  // sidecar session would resurrect locally deleted records.
+  if (!hasSyncTarget()) {
+    return canvas;
+  }
   const bff = await getStudioBff();
   return applyPendingWrites(canvas, await bff.listOutbox());
 }
@@ -1039,7 +1060,7 @@ export async function streamChat(
   onEvent: ChatEventHandler,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (workerHasNoSidecar && !request.base_url.trim()) {
+  if (currentDataPort() === "local" || (workerHasNoSidecar && !request.base_url.trim())) {
     const bff = await getStudioBff();
     await bff.chat.stream(request, onEvent, signal);
     return;

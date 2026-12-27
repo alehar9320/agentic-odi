@@ -90,6 +90,8 @@ import { createTurnQueue, queuedUserMessage } from "../assistant/queue";
 import { textWithQuote, type ComposerQuote } from "../assistant/quote";
 import { getStudioBff } from "../bff";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
+import { currentDataPort, latchDataPort, writeDestination } from "../api/dataPort";
+import { runtimeFacts } from "../bridge/runtime";
 import { newId } from "../bff/id";
 import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReason";
 import { deriveDeviceStatus, type DeviceStatus } from "./deviceStatus";
@@ -376,7 +378,18 @@ export function writeReceipt(
   sessionOnly = false,
 ): string {
   const pending = (record as { pending?: boolean } | null | undefined)?.pending === true;
-  const base = pending ? "Saved on this device · will sync" : acknowledged;
+  const destination = writeDestination(record) ?? currentDataPort();
+  const local = destination === "local";
+  let base = pending && !local ? "Saved on this device · will sync" : acknowledged;
+  if (local) {
+    // The board's own note already names the browser; rewrite it once instead
+    // of appending a second "on this device" clause. A pending record from an
+    // earlier sidecar session also has no sync target now, so it must not
+    // promise one.
+    base = acknowledged.endsWith(LOCAL_BOARD_NOTE)
+      ? `${acknowledged.slice(0, -LOCAL_BOARD_NOTE.length)}Saved on this device.`
+      : `${acknowledged} · saved on this device`;
+  }
   // A memory-backed store keeps the write for this tab only (#519); the
   // receipt is where a person is told, every time, while acting is the habit.
   return sessionOnly ? `${base} (This session only — export before closing.)` : base;
@@ -1254,16 +1267,43 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [serverSignals],
   );
 
+  const signalRefreshSeqRef = useRef(0);
+
   const refreshSignals = useCallback(async () => {
+    const seq = ++signalRefreshSeqRef.current;
+    // A local-primary browser has no server-side inbox to read. Skipping the
+    // request keeps a canvas refresh from firing a doomed `/api/signals` call.
+    if (currentDataPort() === "local") {
+      setServerSignals([]);
+      setUnreadSignalCount(0);
+      setSignalsError(null);
+      return;
+    }
     try {
       const [feed, unread] = await Promise.all([
         fetchSignals(settings.mcp_url, { limit: 50 }),
         fetchUnreadSignalCount(settings.mcp_url),
       ]);
+      if (seq !== signalRefreshSeqRef.current || currentDataPort() === "local") {
+        if (currentDataPort() === "local") {
+          setServerSignals([]);
+          setUnreadSignalCount(0);
+          setSignalsError(null);
+        }
+        return;
+      }
       setServerSignals(feed);
       setUnreadSignalCount(unread);
       setSignalsError(null);
     } catch (error) {
+      if (seq !== signalRefreshSeqRef.current || currentDataPort() === "local") {
+        if (currentDataPort() === "local") {
+          setServerSignals([]);
+          setUnreadSignalCount(0);
+          setSignalsError(null);
+        }
+        return;
+      }
       // Keep the last feed on screen: a failed read is not an empty inbox.
       setSignalsError(asStudioError(error));
     }
@@ -1539,7 +1579,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // probe below can tell a kept store from a session-only one. A store
       // that never opens leaves the static answers standing.
       await getStudioBff().catch(() => undefined);
-      setCapabilities(await capabilityRegistry.statuses(settings));
+      const next = await capabilityRegistry.statuses(settings);
+      // Latch the data path once per runtime from the first probe that resolves.
+      // Until then, the default keeps today's sidecar-first behaviour.
+      latchDataPort(runtimeFacts(), next);
+      setCapabilities(next);
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
       /* Capability probes are advisory (#516): a failed probe keeps the last

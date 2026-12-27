@@ -5,6 +5,7 @@ import "fake-indexeddb/auto";
 
 import { CONVERSATION_KEY, SESSION_KEY, SESSION_SCHEMA_VERSION } from "../lib/session";
 import { queuedUserMessage } from "../assistant/queue";
+import { currentDataPort, recordWriteDestination, setDataPort } from "../api/dataPort";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
 import { getStudioBff } from "../bff/index";
 import {
@@ -2081,7 +2082,209 @@ describe("StudioContext writes with no sidecar (#523)", () => {
 
   afterEach(() => {
     writeFails = false;
+    setDataPort("sidecar");
     vi.unstubAllGlobals();
+  });
+
+  it("saves through the local store with no API data calls or outbox row when the local port is chosen", async () => {
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(
+      (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+        id,
+        label: id,
+        description: id,
+        status: "unavailable" as const,
+      })),
+    );
+    try {
+      const { result } = renderHook(
+        () => {
+          const studio = useStudio();
+          const toasts = useToasts();
+          return { ...studio, toasts };
+        },
+        { wrapper: StudioProvider },
+      );
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+      await act(async () => {
+        await result.current.refreshCanvas();
+      });
+      expect(result.current.boardStoredLocally).toBe(true);
+
+      vi.mocked(fetch).mockClear();
+      await act(async () => {
+        await result.current.createJob({ name: "Local first" });
+      });
+
+      expect(result.current.toasts.map((toast) => toast.message)).toContain(
+        "Job created: Local first. Saved on this device.",
+      );
+      const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+      expect(
+        urls.some(
+          (url) =>
+            url.startsWith("/api/jobs") ||
+            url.startsWith("/api/canvas") ||
+            url.startsWith("/api/signals") ||
+            url.startsWith("/api/segments") ||
+            url.startsWith("/api/strategy"),
+        ),
+      ).toBe(false);
+      const bff = await getStudioBff();
+      expect(await bff.listOutbox()).toHaveLength(0);
+    } finally {
+      statuses.mockRestore();
+      setDataPort("sidecar");
+    }
+  });
+
+  it("derives segments and reads strategy from the local store with no /api calls when the local port is chosen", async () => {
+    const bff = await getStudioBff();
+    const job = await bff.data.createJob({ name: "Renew customer contracts" });
+    const step = await bff.data.addStep({ job_id: job.id, name: "Complete renewal", order: 1 });
+    await bff.data.addOutcome({
+      job_id: job.id,
+      step_id: step.id,
+      statement: "Minimize time to complete renewal at contract end",
+      importance: 9,
+      satisfaction: 2,
+    });
+    await bff.data.addOutcome({
+      job_id: job.id,
+      step_id: step.id,
+      statement: "Minimize time to complete renewal while team is remote",
+      importance: 6,
+      satisfaction: 5,
+    });
+    await bff.data.proposeStrategy(job.id);
+
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(
+      (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+        id,
+        label: id,
+        description: id,
+        status: "unavailable" as const,
+      })),
+    );
+    try {
+      const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+
+      vi.mocked(fetch).mockClear();
+      await act(async () => {
+        await result.current.refreshSegments();
+      });
+
+      expect(result.current.segments.length).toBeGreaterThan(0);
+      expect(result.current.strategy).not.toBeNull();
+      const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+      expect(urls.some((url) => url.startsWith("/api/segments") || url.startsWith("/api/strategy"))).toBe(
+        false,
+      );
+    } finally {
+      statuses.mockRestore();
+      setDataPort("sidecar");
+    }
+  });
+
+  it("keeps the latched local data port stable across later capability refreshes without stranding local jobs", async () => {
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(
+      (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+        id,
+        label: id,
+        description: id,
+        status: "unavailable" as const,
+      })),
+    );
+    try {
+      const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+
+      await act(async () => {
+        await result.current.createJob({ name: "Saved locally" });
+      });
+
+      statuses.mockResolvedValue(
+        (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+          id,
+          label: id,
+          description: id,
+          status: "available" as const,
+        })),
+      );
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+
+      await act(async () => {
+        await result.current.refreshCanvas();
+      });
+      expect(result.current.canvas?.jobs.map((job) => job.name)).toContain("Saved locally");
+    } finally {
+      statuses.mockRestore();
+      setDataPort("sidecar");
+    }
+  });
+
+  it("discards in-flight refreshSignals results that settle after the port becomes local", async () => {
+    let resolveSignals!: (value: Response) => void;
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/signals?")) {
+          return new Promise<Response>((resolve) => {
+            resolveSignals = resolve;
+          });
+        }
+        return baseFetch(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    let pendingRefresh!: Promise<void>;
+    await act(async () => {
+      pendingRefresh = result.current.refreshSignals();
+    });
+
+    setDataPort("local");
+    await act(async () => {
+      resolveSignals(
+        new Response(
+          JSON.stringify([
+            {
+              id: "sig-late",
+              kind: "outcome_scored",
+              title: "Stale sidecar signal",
+              summary: "Should be discarded",
+              created_at: "2026-01-01T00:00:00Z",
+              read: false,
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      await pendingRefresh;
+    });
+
+    expect(result.current.signals).toEqual([]);
+    expect(result.current.unreadSignalCount).toBe(0);
+    expect(result.current.signalsError).toBeNull();
   });
 
   it("saves an outcome on this device and says where it lives, never 'Error'", async () => {
@@ -4487,6 +4690,10 @@ describe("StudioContext scoring", () => {
 });
 
 describe("writeReceipt (#519)", () => {
+  afterEach(() => {
+    setDataPort("sidecar");
+  });
+
   it("repeats the session-only warning on an acknowledged write", () => {
     expect(writeReceipt({ id: "j-1" }, "Job created: X", true)).toBe(
       "Job created: X (This session only — export before closing.)",
@@ -4504,6 +4711,24 @@ describe("writeReceipt (#519)", () => {
     expect(writeReceipt({ pending: true }, "Job created: X")).toBe(
       "Saved on this device · will sync",
     );
+  });
+
+  it("names the local store when the local data port saved the write", () => {
+    setDataPort("local");
+    expect(writeReceipt({ id: "j-1" }, "Job created: X")).toBe(
+      "Job created: X · saved on this device",
+    );
+    expect(writeReceipt({ id: "j-1" }, `Job created: X. ${LOCAL_BOARD_NOTE}`)).toBe(
+      "Job created: X. Saved on this device.",
+    );
+    expect(writeReceipt({ id: "j-1" }, "Job created: X", true)).toBe(
+      "Job created: X · saved on this device (This session only — export before closing.)",
+    );
+    expect(writeReceipt({ pending: true }, "Job created: X")).toBe(
+      "Job created: X · saved on this device",
+    );
+    const sidecarWrite = recordWriteDestination({ id: "j-sidecar" }, "sidecar");
+    expect(writeReceipt(sidecarWrite, "Job created: X")).toBe("Job created: X");
   });
 });
 
