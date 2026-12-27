@@ -1917,4 +1917,40 @@ describe("OpportunityLandscape store-backed narrowing (#680)", () => {
       ),
     );
   });
+
+  it("shows an inline clear button while searching and returns focus to the input", () => {
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        jobs: [{ id: "JOB-1", name: "Deploy Service" }],
+        steps: [],
+        outcomes: [
+          {
+            id: "O-101",
+            job_id: "JOB-1",
+            step_id: null,
+            statement: "Minimize time to diagnose rollout regressions",
+            importance: 9,
+            satisfaction: 2,
+            opportunity_score: 16,
+          },
+        ],
+        source: "browser",
+      },
+    } as unknown as CanvasState;
+
+    render(<OpportunityLandscape />);
+
+    const input = screen.getByLabelText("Search outcomes");
+    expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "regressions" } });
+    const clearButton = screen.getByRole("button", { name: "Clear search" });
+    expect(clearButton).toBeInTheDocument();
+
+    fireEvent.click(clearButton);
+    expect(input).toHaveValue("");
+    expect(input).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+  });
 });

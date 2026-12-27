@@ -279,13 +279,12 @@ export function confidenceClass(outcome: SampleMetadata): ConfidenceClass {
   if (method === "estimate") {
     return "none";
   }
-  const counts = [outcome.importance_n, outcome.satisfaction_n].filter(
-    (value): value is number => value != null,
-  );
-  if (!counts.length) {
+  // An unknown dimension is weaker than any known count: a pair with one
+  // side unrecorded cannot borrow the other side's sample size.
+  if (outcome.importance_n == null || outcome.satisfaction_n == null) {
     return "none";
   }
-  return Math.min(...counts) >= 30 ? "measured" : "thin";
+  return Math.min(outcome.importance_n, outcome.satisfaction_n) >= 30 ? "measured" : "thin";
 }
 
 /**

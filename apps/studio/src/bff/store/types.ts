@@ -450,3 +450,18 @@ export interface StoredNotice {
 
 export const MAX_NOTICES = 200;
 export const DEDUPE_WINDOW_MS = 60_000;
+
+/**
+ * One secret held in the browser's own store (#1285). The value is ciphertext:
+ * the wrapping key is a non-extractable `CryptoKey` in `meta`, so the plaintext
+ * never appears in IndexedDB, an export, or `localStorage`.
+ */
+export interface SecretRecord {
+  name: string;
+  /** AES-GCM ciphertext of the secret value. */
+  ciphertext: ArrayBuffer;
+  /** Per-write 12-byte initialisation vector. */
+  iv: Uint8Array;
+  /** When the secret was last written, as an ISO string. */
+  set_at: string;
+}

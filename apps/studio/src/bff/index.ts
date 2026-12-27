@@ -12,6 +12,7 @@ import { ChatOrchestrator } from "./chat/orchestrator";
 import { CapabilityRegistry, capabilityRegistry } from "./capabilities/registry";
 import { BffError } from "./errors";
 import { storageFacts } from "./storageFacts";
+import { hasSyncTarget } from "../api/dataPort";
 
 /** One queued write, as the caller describes it before the store assigns an id. */
 interface QueuedWriteInput {
@@ -102,7 +103,36 @@ export class StudioBff {
     };
   }
 
-  private async enqueue(input: QueuedWriteInput): Promise<OutboxRecord> {
+  private async pruneDeletedFromOutbox(entity: OutboxEntity, localId: string): Promise<void> {
+    const records = await this.store.listOutbox();
+    for (const record of records) {
+      const directMatch = record.entity === entity && record.local_id === localId;
+      const payload = (record.payload ?? {}) as { job_id?: unknown; step_id?: unknown };
+      const childOfJob =
+        entity === "job" &&
+        (record.entity === "step" || record.entity === "outcome" || record.entity === "evidence") &&
+        payload.job_id === localId;
+      const childOfStep =
+        entity === "step" &&
+        (record.entity === "outcome" || record.entity === "evidence") &&
+        payload.step_id === localId;
+      if (directMatch || childOfJob || childOfStep) {
+        await this.store.deleteOutbox(record.id);
+      }
+    }
+  }
+
+  private async enqueue(input: QueuedWriteInput): Promise<OutboxRecord | null> {
+    // A browser-only session has nowhere to sync, so an outbox row would only
+    // read as "pending" forever. Skip it and let the caller report the write as
+    // saved on this device. Also drop retained outbox records for any deleted
+    // entity so earlier creates cannot restore it.
+    if (!hasSyncTarget()) {
+      if (input.kind === "delete" && input.local_id) {
+        await this.pruneDeletedFromOutbox(input.entity, input.local_id);
+      }
+      return null;
+    }
     const record = this.buildOutboxRecord(input);
     await this.store.enqueueOutbox(record);
     return record;
@@ -271,6 +301,11 @@ export class StudioBff {
     },
   ): Promise<{ ok: boolean; result: Job | Outcome }> {
     return this.data.promoteEvidence(evidenceId, payload, async (tx, change) => {
+      // A browser-only session has nowhere to sync, so skip outbox rows here
+      // too just like enqueue() does.
+      if (!hasSyncTarget()) {
+        return;
+      }
       if (change.target === "job") {
         await tx.enqueueOutbox(
           this.buildOutboxRecord({

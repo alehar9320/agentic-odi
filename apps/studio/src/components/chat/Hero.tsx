@@ -55,12 +55,7 @@ export function Hero() {
   return (
     <div className="hero">
       {brief?.product_name ? <p className="hero__eyebrow">{brief.product_name}</p> : null}
-      <h1 className="hero__line">{current?.text ?? "What do you want to win?"}</h1>
-      <p className="hero__sub">
-        {brief?.target_user
-          ? `For ${brief.target_user}. Tell me where they get stuck.`
-          : "One sentence is enough. I'll help you test whether it's worth chasing."}
-      </p>
+      <h1 className="hero__line">{current?.text ?? "Find what's worth building."}</h1>
       {showStarters ? (
         <div className="hero__starters">
           <p className="hero__starters-lead">Or borrow a problem space to start from.</p>

@@ -19,6 +19,7 @@ const MOBILE_QUERY = "(max-width: 1023px)";
 const LENS_WIDTH_KEY = "studio.lensWidth";
 const LENS_WIDTH_MIN = 360;
 const LENS_WIDTH_MAX = 760;
+const DEFAULT_LENS_WIDTH = 480;
 
 function readLensWidth(): number | null {
   try {
@@ -63,6 +64,7 @@ interface LensChromeProps {
   onExpand: () => void;
   onPromote: () => void;
   expanded: boolean;
+  isMobile?: boolean;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   bodyRef: React.RefObject<HTMLDivElement | null>;
   onScroll: () => void;
@@ -83,10 +85,20 @@ function LensChrome({
   onExpand,
   onPromote,
   expanded,
+  isMobile = false,
   headingRef,
   bodyRef,
   onScroll,
 }: LensChromeProps) {
+  const activeViewRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const el = activeViewRef.current;
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ inline: "center", block: "nearest", behavior: "auto" });
+    }
+  }, [panel.id]);
+
   return (
     <>
       <header className="lens__head">
@@ -111,17 +123,33 @@ function LensChrome({
           </div>
         </div>
         <nav className="lens__siblings" aria-label="Other views">
-          {WORKSPACE_PANELS.filter((item) => item.id !== panel.id).map((item) => {
+          {WORKSPACE_PANELS.map((item) => {
             const count = siblingCounts[item.id];
             const label = typeof count === "number" ? `${item.label} (${count})` : item.label;
+            const current = item.id === panel.id;
             return (
               <button
                 key={item.id}
+                ref={current ? activeViewRef : undefined}
                 type="button"
-                className="lens__sibling"
-                onClick={() => onOpenPanel(item.id)}
+                className={current ? "lens__sibling is-current" : "lens__sibling"}
+                aria-current={current ? "page" : undefined}
+                aria-label={label}
+                onClick={() => {
+                  if (!current) {
+                    onOpenPanel(item.id);
+                  }
+                }}
               >
-                {label}
+                <span className="lens__view-icon" aria-hidden="true">
+                  {item.icon}
+                </span>
+                <span>{item.label}</span>
+                {typeof count === "number" ? (
+                  <span className="lens__view-count">
+                    {count}
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -136,16 +164,18 @@ function LensChrome({
           >
             <ArrowLeftIcon size={16} />
           </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={expanded ? "Restore workspace view" : "Expand workspace view"}
-            aria-pressed={expanded}
-            title={expanded ? "Restore" : "Expand"}
-            onClick={onExpand}
-          >
-            <ExpandIcon size={16} />
-          </button>
+          {!isMobile && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={expanded ? "Restore workspace view" : "Expand workspace view"}
+              aria-pressed={expanded}
+              title={expanded ? "Restore" : "Expand"}
+              onClick={onExpand}
+            >
+              <ExpandIcon size={16} />
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"
@@ -259,9 +289,15 @@ function EmptyDetailsChrome({
  * On a wide screen it docks to the right as the second panel of the split, so
  * the separator resizes the lens and the thread together. On a narrow screen
  * there is no room for both, so it becomes a sheet over the thread. Both shells
- * come from the copied `resizable`/`sheet` primitives: focus trapping, Escape
- * handling, and sibling hiding are the primitive's job, not a bespoke DOM walk
- * (#407).
+ * come from the copied `resizable`/`sheet` primitives (#407).
+ *
+ * The mobile sheet is deliberately non-modal: the persistent `MobileBottomNav`
+ * sits outside the sheet, and a modal sheet would disable its pointer events,
+ * hide it from assistive technology, and trap focus inside the lens, leaving
+ * a visible bar that cannot switch destinations. Non-modal keeps the bar
+ * operable while a lens is open; this component still moves focus to the
+ * heading on lens changes, handles Escape itself below, and returns focus to
+ * the opener on close.
  */
 export function WorkspacePanel({
   open = false,
@@ -302,8 +338,9 @@ export function WorkspacePanel({
   // chosen width can be restored on mount.
   const panelRef = useRef<PanelImperativeHandle | null>(null);
   const [expanded, setExpanded] = useState(false);
-  // The width to open at: the person's last choice, read once.
-  const [chosenWidth] = useState(() => readLensWidth() ?? 480);
+  // The width to open at: the person's last choice, kept in sync with resizes
+  // and resets so closing and reopening the panel restores the current width.
+  const [chosenWidth, setChosenWidth] = useState(() => readLensWidth() ?? DEFAULT_LENS_WIDTH);
   // The width the person was on before Expand, so Restore returns there rather
   // than to the ceiling Expand itself just wrote.
   const preExpandWidthRef = useRef<number | null>(null);
@@ -340,6 +377,47 @@ export function WorkspacePanel({
     return () => document.removeEventListener("click", rememberOpener, true);
   }, []);
 
+  // ⌘[ / ⌘] workspace lens cycling when panel is open
+  useEffect(() => {
+    if (!panel) {
+      return;
+    }
+    const currentPanelId = panel.id;
+    const isWorkspacePanel = WORKSPACE_PANELS.some((p) => p.id === currentPanelId);
+    if (!isWorkspacePanel && currentPanelId !== "settings") {
+      return;
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
+        return;
+      }
+      if (event.key !== "[" && event.key !== "]") {
+        return;
+      }
+      if (isEditableTarget(event.target) || document.querySelector('[role="dialog"]:not(#studio-right-drawer)')) {
+        return;
+      }
+      const currentIndex = WORKSPACE_PANELS.findIndex((p) => p.id === currentPanelId);
+      let next: PanelDefinition;
+      if (currentIndex < 0) {
+        if (currentPanelId !== "settings" || WORKSPACE_PANELS.length === 0) {
+          return;
+        }
+        next =
+          event.key === "]"
+            ? WORKSPACE_PANELS[0]
+            : WORKSPACE_PANELS[WORKSPACE_PANELS.length - 1];
+      } else {
+        const delta = event.key === "]" ? 1 : -1;
+        next = WORKSPACE_PANELS[(currentIndex + delta + WORKSPACE_PANELS.length) % WORKSPACE_PANELS.length];
+      }
+      event.preventDefault();
+      openDetail(next.id);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [panel, openDetail]);
+
   // The header says where you are: the conversation this lens belongs to, and
   // the sibling lenses with the count each one holds (#324).
   const conversationTitle = useMemo(() => {
@@ -367,9 +445,10 @@ export function WorkspacePanel({
   // heading and comes back to the control that opened it. The composer is
   // autofocused, so recording "whatever held focus" would pull the caret out
   // of the lens and into the thread on Escape; only a lens with no distinct
-  // opener falls back to the previously focused element. The mobile sheet
-  // keeps its own trap and return path; when transitioning between lenses inside
-  // the already-open mobile sheet, move focus to the new heading (#696).
+  // opener falls back to the previously focused element. The mobile sheet is
+  // non-modal (see the component doc), so this effect is also its return
+  // path; when transitioning between lenses inside the already-open mobile
+  // sheet, move focus to the new heading (#696).
   useEffect(() => {
     if (!activeKey) {
       const target = returnFocusRef.current;
@@ -449,6 +528,7 @@ export function WorkspacePanel({
     // Expand writes the ceiling into the same store, so only a resize the
     // person made while not expanded is remembered as their chosen width.
     if (!expanded) {
+      setChosenWidth(Math.round(size.inPixels));
       writeLensWidth(size.inPixels);
     }
   }
@@ -465,6 +545,14 @@ export function WorkspacePanel({
       handle.resize(LENS_WIDTH_MAX);
     }
     setExpanded((value) => !value);
+  }
+
+  function resetWidth() {
+    panelRef.current?.resize(DEFAULT_LENS_WIDTH);
+    setExpanded(false);
+    preExpandWidthRef.current = null;
+    setChosenWidth(DEFAULT_LENS_WIDTH);
+    writeLensWidth(DEFAULT_LENS_WIDTH);
   }
 
   function rememberScroll() {
@@ -496,6 +584,7 @@ export function WorkspacePanel({
       onExpand={toggleExpand}
       onPromote={promoteDetailToStage}
       expanded={expanded}
+      isMobile={isMobile}
       headingRef={headingRef}
       bodyRef={bodyRef}
       onScroll={rememberScroll}
@@ -508,13 +597,15 @@ export function WorkspacePanel({
     />
   ) : null;
 
-  // The sheet stays mounted while the lens is closed so the copied primitive
-  // owns its own open/close transition and returns focus to the trigger. Keeping
-  // SheetContent mounted across panel transitions (keying only the inner
-  // content shell) preserves the live focus trap and aria-hidden boundaries.
+  // The Sheet root stays mounted while the lens is closed so the copied
+  // primitive owns its own open/close transition. Keeping SheetContent
+  // mounted across panel transitions (keying only the inner content shell)
+  // keeps the one sheet live while its lens changes underneath it.
+  // `modal={false}` is load-bearing, not a styling choice: see the component
+  // doc above — the mobile tab bar outside this sheet must stay operable.
   if (isMobile) {
     return (
-      <Sheet open={isOpen} onOpenChange={(next) => !next && handleClose()}>
+      <Sheet modal={false} open={isOpen} onOpenChange={(next) => !next && handleClose()}>
         {isOpen ? (
           <SheetContent
             id="studio-right-drawer"
@@ -522,6 +613,11 @@ export function WorkspacePanel({
             side="right"
             showCloseButton={false}
             aria-label={panel ? panel.title : "Details"}
+            onFocusOutside={(event) => {
+              // Allow keyboard focus to move between the non-modal sheet and
+              // persistent shell chrome (like MobileBottomNav) without auto-closing.
+              event.preventDefault();
+            }}
             onCloseAutoFocus={(event) => {
               const opener = mobileOpenerRef.current;
               mobileOpenerRef.current = null;
@@ -549,7 +645,7 @@ export function WorkspacePanel({
 
   return (
     <>
-      <ResizableHandle withHandle />
+      <ResizableHandle withHandle onDoubleClick={resetWidth} title="Drag to resize · Double-click to reset" />
       <ResizablePanel
         className="lens-panel"
         defaultSize={chosenWidth}

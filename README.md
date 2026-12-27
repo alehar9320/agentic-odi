@@ -58,7 +58,7 @@ The project card, rendered from the committed source by
 |---|---|
 | **A brain for customer needs.** Jobs, desired outcomes, evidence, and opportunity scores in one store — queryable by any MCP client. | [The method →](docs/method.md) |
 | **The other half of ODI.** Stage 5 clusters the scored outcomes into segments — a group of people plus a functional job, never a demographic — and Stage 6 recommends the one innovation path those segments support, with every path it rejected and why. | [The method →](docs/method.md) |
-| **A conversation, not a form.** The Living Studio opens on one question — **What do you want to win?** — with the composer focused. When you ask for context, the agent speaks first, and the answers come back as a brief you can edit line by line. Every claim in a reply names the record behind it, or says it is a hypothesis. | [The Living Studio →](docs/living-studio.md) |
+| **A conversation, not a form.** The Living Studio opens on a quiet anchor — **Find what's worth building.** — with the composer focused. When you ask for context, the agent speaks first, and the answers come back as a brief you can edit line by line. Every claim in a reply names the record behind it, or says it is a hypothesis. | [The Living Studio →](docs/living-studio.md) |
 | **One palette for the whole studio.** `Cmd/Ctrl`+`K` opens the same command palette from the thread, a lens, Settings, and Customize: filter the slash commands and panel destinations, move with the arrow keys, open with `Enter`, and `Escape` returns focus without touching your draft. It never sends a message to the model. | [The Living Studio →](docs/living-studio.md) |
 | **A document when the conversation needs one.** `/brief` writes the decision brief from the canvas — the ranked bets, the records behind each, what argues against them, and the next evidence to collect — as Markdown a review can read with or without the Studio. Provenance travels with it: demo rows are excluded from every count and labelled. | [The Living Studio →](docs/living-studio.md) |
 | **Evidence becomes outcomes.** An ingested record is mined into a scored, approvable outcome proposal — statement, direction, importance, satisfaction, and a stated confidence, with its rationale and the quote it came from. The mining is deterministic and offline. | [The method →](docs/method.md) |
@@ -66,7 +66,7 @@ The project card, rendered from the committed source by
 | **A catch-up that means something.** Writes emit signals — an outcome re-scored, evidence promoted, a job map completed — stored in the same event log and read by the CLI, any MCP client, and the Studio's bell. Nothing is invented, and the feed is deduped and budgeted. | [CLI reference →](docs/cli.md) |
 | **Connectors, without storing a credential.** Register MCP or REST connectors (Notion, PostHog, Exa, Linear, GitHub) from a trusted vendor marketplace, conversationally, or from the CLI. A listing that needs a token names the environment variable to set. | [External Connectors →](docs/connectors.md) |
 | **Accepted bets written to delivery tools.** Approved outcomes and strategy bets push to Linear, GitHub, Jira, and other delivery trackers via MCP connectors — closing the loop from evidence to execution. | [External Connectors →](docs/connectors.md) |
-| **Browser-first, local-second.** The Studio opens in any browser and is fully usable with no account, no server, and no sidecar: jobs, outcomes, memory, and the assistant all run locally on your device. The desktop app (any OS) and the sidecar elevate your capabilities — local LLM proxy, connectors, MCP passthrough, updates — when you choose to add them. Start on web or mobile, then graduate to the CLI or local app as you get deeper. | [Local LLM Backend →](docs/local-llm.md) |
+| **Browser-first, local-second.** The Studio opens in any browser and is fully usable with no account, no server, and no sidecar: jobs, outcomes, memory, and the assistant all run locally on your device. When no sidecar is reachable the browser store is the primary path — edits save instantly with no failed `/api` calls and the receipt says "saved on this device". The desktop app (any OS) and the sidecar elevate your capabilities — local LLM proxy, connectors, MCP passthrough, updates — when you choose to add them. Start on web or mobile, then graduate to the CLI or local app as you get deeper. | [Local LLM Backend →](docs/local-llm.md) |
 | **Candidates and delivery write-back.** Candidate solutions link to the underserved outcomes they serve, with opportunity scores that rank the bets worth taking; accepted candidates are written to delivery tools such as Linear so the roadmap moves from the evidence that justifies it. | [The method →](docs/method.md) |
 
 **How you start.** Open the Studio on the web (desktop or mobile) or connect any
@@ -344,12 +344,22 @@ odi summary demo-job-1 --top 3       # the landscape
 
 ## Connect your agent
 
-The server speaks the Model Context Protocol. Any MCP client can reach it:
+The server speaks the Model Context Protocol over HTTP and gates every request
+with the per-install bearer token issued on first boot to
+`~/.config/agentic-odi/studio-token` (or `$XDG_CONFIG_HOME/agentic-odi/studio-token`
+when `XDG_CONFIG_HOME` is set; override the file path with
+`AGENTIC_ODI_STUDIO_TOKEN`). Any MCP client can reach it with that token in the
+`Authorization` header:
 
 ```json
 {
   "mcpServers": {
-    "agentic-odi": { "url": "http://localhost:8000/mcp" }
+    "agentic-odi": {
+      "url": "http://localhost:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer <token-from-studio-token-file>"
+      }
+    }
   }
 }
 ```
@@ -448,12 +458,12 @@ Before proposing features or architectural changes, read [`VISION.md`](VISION.md
 (long-term product direction) and [`CONSTITUTION.md`](CONSTITUTION.md)
 (non-negotiable principles and boundaries).
 
-Open a pull request against the **default** tier in
-[`.agents/workflows/test.md`](.agents/workflows/test.md) — that is the bar.
-The fast tier (pytest on the changed packages, `uv run ruff check .`) is a
-quick answer on the changed slice; the full tier (the studio build and the
-browser e2e suite) is CI's job and is not asked of anyone before they open a
-pull request.
+Open a pull request against the `--changed` (fast) tier in
+[`.agents/workflows/test.md`](.agents/workflows/test.md) — that is the bar;
+run `--default` before asking for merge review (adds repo-wide `mypy`, Studio
+units/build/bundle budget, and the site build). The `--full` tier (and
+CI-only e2e/Tauri/audit jobs) is CI's job and is not asked of anyone before
+they open a pull request.
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
