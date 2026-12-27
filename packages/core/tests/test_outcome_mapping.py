@@ -450,6 +450,8 @@ def test_scores_stay_within_their_public_bounds(content: str):
         _evidence(content=content)
     )
 
+    assert importance is not None
+    assert satisfaction is not None
     assert 1.0 <= importance <= 10.0
     assert 1.0 <= satisfaction <= 10.0
     assert 0.1 <= confidence <= 0.95
