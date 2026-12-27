@@ -3432,6 +3432,8 @@ export interface components {
              * @default false
              */
             is_recommended: boolean;
+            /** Missing Env Vars */
+            missing_env_vars?: string[];
             /** Name */
             name: string;
             /**

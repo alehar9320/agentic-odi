@@ -2433,6 +2433,13 @@
             "title": "Is Recommended",
             "type": "boolean"
           },
+          "missing_env_vars": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Env Vars",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from enum import Enum
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
@@ -592,6 +593,9 @@ class MarketplaceListingOut(BaseModel):
     repository: str | None = None
     docs: str | None = None
     env_vars: list[str] = Field(default_factory=list)
+    #: Env vars from `env_vars` that are not set in the sidecar process
+    #: environment, so the studio never offers an action that cannot connect.
+    missing_env_vars: list[str] = Field(default_factory=list)
     headers: dict[str, str] = Field(default_factory=dict)
     auth: str = "none"
     installable: bool = False
@@ -605,7 +609,12 @@ class MarketplaceListingOut(BaseModel):
 
     @classmethod
     def from_listing(cls, listing: MarketplaceListing) -> MarketplaceListingOut:
-        return cls(**listing.model_dump(), connector_name=listing.connector_name)
+        missing = [name for name in listing.env_vars if not os.environ.get(name)]
+        return cls(
+            **listing.model_dump(),
+            connector_name=listing.connector_name,
+            missing_env_vars=missing,
+        )
 
 
 class MarketplaceSearchResponse(BaseModel):

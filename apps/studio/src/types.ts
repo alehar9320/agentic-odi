@@ -1059,6 +1059,9 @@ export interface MarketplaceListing {
   repository: string | null;
   docs: string | null;
   env_vars: string[];
+  //: Env vars from `env_vars` not set where the local service runs, so the
+  //: studio never offers an action that cannot connect.
+  missing_env_vars: string[];
   headers: Record<string, string>;
   auth: "none" | "oauth";
   installable: boolean;
