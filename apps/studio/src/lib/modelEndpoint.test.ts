@@ -4,6 +4,8 @@ import {
   endpointReachability,
   isEndpointConfigured,
   isEndpointConfiguredForSettings,
+  isHttpsOrLoopbackUrl,
+  isLoopbackHost,
   isPrivateHost,
 } from "./modelEndpoint";
 
@@ -149,5 +151,24 @@ describe("endpoint reachability", () => {
   it("exports isPrivateHost", () => {
     expect(isPrivateHost("localhost")).toBe(true);
     expect(isPrivateHost("model.example.com")).toBe(false);
+  });
+});
+
+describe("browser secret transport guard", () => {
+  it("allows https URLs and loopback http URLs", () => {
+    expect(isHttpsOrLoopbackUrl("https://api.openai.com/v1")).toBe(true);
+    expect(isHttpsOrLoopbackUrl("http://localhost:11434/v1")).toBe(true);
+    expect(isHttpsOrLoopbackUrl("http://lmstudio.localhost:1234/v1")).toBe(true);
+    expect(isHttpsOrLoopbackUrl("http://127.0.0.1:11434/v1")).toBe(true);
+    expect(isHttpsOrLoopbackUrl("http://[::1]:11434/v1")).toBe(true);
+  });
+
+  it("refuses cleartext non-loopback http URLs and non-http schemes", () => {
+    expect(isHttpsOrLoopbackUrl("http://api.example.com/v1")).toBe(false);
+    expect(isHttpsOrLoopbackUrl("http://192.168.1.40:11434/v1")).toBe(false);
+    expect(isHttpsOrLoopbackUrl("http://10.0.0.5:11434/v1")).toBe(false);
+    expect(isHttpsOrLoopbackUrl("ftp://api.example.com/v1")).toBe(false);
+    expect(isHttpsOrLoopbackUrl("not-a-url")).toBe(false);
+    expect(isLoopbackHost("192.168.1.40")).toBe(false);
   });
 });

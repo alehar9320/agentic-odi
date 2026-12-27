@@ -34,6 +34,7 @@ export const APP_STORAGE_KEYS: readonly string[] = [
   "agentic-odi.evidence-order",
   "studio.apiKey",
   "studio.brief",
+  "studio.connectorSuggestionsDismissed",
   "studio.conversationId",
   "studio.canvas",
   "studio.composerDrafts.v1",

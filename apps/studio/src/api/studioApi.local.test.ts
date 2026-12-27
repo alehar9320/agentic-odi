@@ -40,6 +40,7 @@ import {
 } from "./studioApi";
 import { pathToHead } from "../state/StudioContext";
 import type { OutboxRecord } from "../bff/store/types";
+import { setDataPort, writeDestination } from "./dataPort";
 
 const outbox: OutboxRecord[] = [];
 
@@ -177,6 +178,110 @@ describe("active conversation preference fallback", () => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  setDataPort("sidecar");
+});
+
+describe("local-primary data port", () => {
+  it("calls the local BFF without touching /api and reports the write as saved", async () => {
+    setDataPort("local");
+    vi.mocked(bff.data.fetchCanvas).mockResolvedValueOnce({
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      source: "browser",
+    });
+    vi.mocked(bff.createJob).mockResolvedValueOnce({ id: "j-1", name: "Retention" });
+
+    const canvas = await fetchCanvas("http://mcp");
+    expect(canvas.source).toBe("browser");
+
+    const job = await createJob({ name: "Retention", mcp_url: "http://mcp" });
+    expect(job.pending).toBe(false);
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("streams chat through the local BFF without touching /api/chat", async () => {
+    setDataPort("local");
+    vi.mocked(bff.chat.stream).mockResolvedValueOnce(undefined);
+
+    await streamChat(
+      { base_url: "https://example.test/v1", api_key: "", model: "m", mcp_url: "", messages: [] },
+      () => {},
+    );
+
+    expect(bff.chat.stream).toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("ignores retained outbox creates on the local port so deleted records stay deleted, while keeping sidecar overlay", async () => {
+    outbox.push({
+      id: "ob-1",
+      kind: "create",
+      entity: "job",
+      local_id: "j-deleted",
+      server_id: null,
+      payload: { name: "Zombie job", description: "" },
+      depends_on: [],
+      state: "pending",
+      attempts: 0,
+      last_error: null,
+      created_at: "2026-01-01T00:00:00Z",
+      acknowledged_at: null,
+    });
+    try {
+      setDataPort("local");
+      vi.mocked(bff.data.fetchCanvas).mockResolvedValueOnce({
+        jobs: [],
+        steps: [],
+        outcomes: [],
+        source: "browser",
+      });
+
+      const localCanvas = await fetchCanvas("http://mcp");
+      expect(localCanvas.jobs).toEqual([]);
+
+      setDataPort("sidecar");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          new Response(
+            JSON.stringify({ jobs: [], steps: [], outcomes: [] }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        ),
+      );
+      const sidecarCanvas = await fetchCanvas("http://mcp");
+      expect(sidecarCanvas.jobs.map((job) => job.id)).toEqual(["j-deleted"]);
+    } finally {
+      outbox.length = 0;
+    }
+  });
+
+  it("records sidecar as write destination even if the port flips to local while the write is in flight", async () => {
+    let resolveFetch!: (response: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveFetch = resolve;
+          }),
+      ),
+    );
+
+    const pending = createJob({ name: "In-flight sidecar job", mcp_url: "http://mcp" });
+    setDataPort("local");
+    resolveFetch(
+      new Response(JSON.stringify({ id: "j-server", name: "In-flight sidecar job" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const created = await pending;
+    expect(writeDestination(created)).toBe("sidecar");
+  });
 });
 
 describe("isTransportFailure", () => {

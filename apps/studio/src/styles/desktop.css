@@ -10,12 +10,12 @@
   gap: 8px;
   height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--muted);
+  background: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.75rem;
-  font-family: var(--font);
+  font-family: var(--font-sans);
   cursor: pointer;
   transition: background var(--motion-fast) var(--ease-out),
               border-color var(--motion-fast) var(--ease-out),
@@ -23,9 +23,9 @@
 }
 
 .bar__palette-trigger:hover {
-  background: var(--surface-hover);
-  border-color: var(--line-strong);
-  color: var(--text);
+  background: var(--accent);
+  border-color: var(--border-strong);
+  color: var(--foreground);
 }
 
 .bar__palette-label {
@@ -36,12 +36,12 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 4px;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 0.65rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--faint);
+  background: var(--background);
+  color: var(--muted-foreground);
 }
 
 /* 2. Sidebar thread filter input */
@@ -52,15 +52,15 @@
   position: relative;
   padding: 6px 10px;
   margin: 8px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg-raised);
-  color: var(--faint);
+  background: var(--card);
+  color: var(--muted-foreground);
   transition: border-color var(--motion-fast) var(--ease-out);
 }
 
 .drawer__search:focus-within {
-  border-color: var(--line-strong);
+  border-color: var(--border-strong);
 }
 
 .drawer__search-input {
@@ -68,14 +68,14 @@
   min-width: 0;
   border: none;
   background: transparent;
-  color: var(--text);
+  color: var(--foreground);
   font-size: 0.8rem;
-  font-family: var(--font);
+  font-family: var(--font-sans);
   outline: none;
 }
 
 .drawer__search-input::placeholder {
-  color: var(--faint);
+  color: var(--muted-foreground);
 }
 
 .drawer__search-clear {
@@ -88,13 +88,13 @@
   border: none;
   border-radius: var(--radius-pill);
   background: transparent;
-  color: var(--faint);
+  color: var(--muted-foreground);
   cursor: pointer;
 }
 
 .drawer__search-clear:hover {
-  background: var(--surface-hover);
-  color: var(--text);
+  background: var(--accent);
+  color: var(--foreground);
 }
 
 /* 3. Keyboard shortcuts modal table */
@@ -105,7 +105,7 @@
   max-height: 60vh;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .shortcuts-modal__group {
@@ -120,7 +120,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--faint);
+  color: var(--muted-foreground);
 }
 
 .shortcuts-modal__list {
@@ -142,11 +142,11 @@
 }
 
 .shortcuts-modal__row:hover {
-  background: var(--surface-hover);
+  background: var(--accent);
 }
 
 .shortcuts-modal__label {
-  color: var(--text);
+  color: var(--foreground);
   font-size: 0.85rem;
 }
 
@@ -163,13 +163,13 @@
   min-width: 20px;
   height: 20px;
   padding: 0 5px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
-  font-family: var(--mono);
+  background: var(--muted);
+  color: var(--foreground);
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  box-shadow: 0 1px 0 var(--line);
+  box-shadow: 0 1px 0 var(--border);
 }
 
 /* 4. Desktop subtle scrollbars and glassmorphic elevation polish */
@@ -177,12 +177,12 @@
 .lens__body,
 .chat__viewport {
   scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .chat__latest {
   backdrop-filter: blur(8px);
-  background: color-mix(in srgb, var(--bg-raised) 85%, transparent);
+  background: color-mix(in srgb, var(--card) 85%, transparent);
 }
 
 /* 5. Composer drag-and-drop overlay */
@@ -199,10 +199,10 @@
   pointer-events: none;
   opacity: 0;
   border-radius: var(--radius-lg);
-  border: 1.5px dashed var(--accent);
-  background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
+  border: 1.5px dashed var(--primary);
+  background: color-mix(in srgb, var(--card) 88%, transparent);
   backdrop-filter: blur(6px);
-  color: var(--text);
+  color: var(--foreground);
   font-size: var(--text-sm);
   font-weight: 600;
   z-index: 20;
@@ -220,7 +220,7 @@
 
 [data-slot="resizable-handle"]:hover,
 [data-slot="resizable-handle"][data-panel-group-resize-handle-active] {
-  background-color: var(--accent);
+  background-color: var(--primary);
 }
 
 /* 7. Calm, editorial hover-revealed turn action bar polish on desktop fine-pointer devices */

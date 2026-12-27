@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -178,6 +178,15 @@ def present_variable_names(prefix: str = "AGENTIC_ODI_") -> list[str]:
     so a value can never be logged by accident.
     """
     return sorted(name for name in os.environ if name.startswith(prefix))
+
+
+def missing_env_vars(names: Iterable[str]) -> list[str]:
+    """Return environment variable names that are unset or empty.
+
+    Only the names are returned, so secret values never leave the settings
+    module.
+    """
+    return [name for name in names if not os.environ.get(name)]
 
 
 class MCPConnectionSettings(BaseModel):
