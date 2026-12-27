@@ -25,22 +25,22 @@
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--bg-raised);
-  color: var(--muted);
+  background: var(--card);
+  color: var(--muted-foreground);
   font-size: var(--text-sm);
   line-height: 1.3;
 }
 
 .brief__seal[data-sealed="true"] {
-  border-color: var(--line-strong);
-  color: var(--text);
+  border-color: var(--input);
+  color: var(--foreground);
 }
 
 .brief__seal[data-sealed="true"] svg {
   flex: none;
-  color: var(--accent);
+  color: var(--primary);
 }
 
 .brief__seal[data-settled="true"] svg {
