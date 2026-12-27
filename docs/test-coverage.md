@@ -617,6 +617,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_audit_ignore.py` | `scripts/audit_ignore.py` |
 | `tests/scripts/test_blind_excepts.py` | — no direct source pair |
 | `tests/scripts/test_bundle_budget.py` | — no direct source pair |
+| `tests/scripts/test_chromatic_workflow.py` | — no direct source pair |
 | `tests/scripts/test_ci_label.py` | `scripts/ci_label.py`<br>`scripts/pr_labels.py` |
 | `tests/scripts/test_ci_release.py` | `scripts/ci_release.py` |
 | `tests/scripts/test_cli_docs.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
