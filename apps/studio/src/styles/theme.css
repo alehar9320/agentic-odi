@@ -12688,3 +12688,35 @@ html.theme-light .landscape__view[aria-pressed="true"] {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+
+/* Mobile empty-stage touch targets.
+ *
+ * The first mobile block declares these, but later base rules for the composer
+ * toolbar and the views trigger carry equal specificity and would win on source
+ * order. Repeat the target sizes here, last, so a phone keeps 44px controls
+ * (48px for send) without changing desktop rules. */
+@media (max-width: 640px) {
+  .composer__attach,
+  .composer__mic {
+    width: 44px;
+    height: 44px;
+  }
+
+  .composer__send {
+    width: 48px;
+    height: 48px;
+  }
+
+  .views-menu__trigger {
+    height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
+  }
+
+  /* The mobile palette block fades the rail's right edge; the stacked layout
+   * has no horizontal scroll to fade. */
+  .composer__starters {
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+}

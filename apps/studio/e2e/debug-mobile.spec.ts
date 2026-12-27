@@ -23,7 +23,7 @@ test("debug small controls", async ({ page }) => {
         }
         for (const rule of Array.from(rules)) {
           if (rule instanceof CSSStyleRule && el.matches(rule.selectorText)) {
-            out.push(`${rule.parentRule?.conditionText ?? ""} {${rule.style.cssText}}`);
+            out.push(`${(rule.parentRule as CSSConditionRule | null)?.conditionText ?? ""} {${rule.style.cssText}}`);
           } else if (rule instanceof CSSMediaRule) {
             for (const inner of Array.from(rule.cssRules)) {
               if (inner instanceof CSSStyleRule && el.matches(inner.selectorText)) {

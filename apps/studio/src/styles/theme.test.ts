@@ -437,6 +437,17 @@ describe("mobile first-impression layout", () => {
     );
   });
 
+  it("repeats the composer toolbar targets after the later base rules", () => {
+    const matches = Array.from(themeCss.matchAll(/@media \(max-width: 640px\) \{/g));
+    expect(matches.length).toBeGreaterThan(0);
+    const finalBlock = themeCss.slice(matches[matches.length - 1].index ?? 0);
+    expect(finalBlock).toContain(".composer__attach");
+    expect(finalBlock).toContain("width: 44px");
+    expect(readBlockIn(finalBlock, ".composer__send {")).toContain("width: 48px");
+    expect(readBlockIn(finalBlock, ".views-menu__trigger {")).toContain("height: 44px");
+    expect(readBlockIn(finalBlock, ".composer__starters {")).toContain("mask-image: none");
+  });
+
   it("does not force suggestion--pill to full width inside @media (max-width: 390px)", () => {
     const start390 = themeCss.indexOf("@media (max-width: 390px) {\n  /* Mobile palette sheet");
     const legacyBlock = themeCss.match(/@media \(max-width: 390px\) \{[\s\S]*?\.suggestion\s*\{[^}]*width:\s*100%/);
