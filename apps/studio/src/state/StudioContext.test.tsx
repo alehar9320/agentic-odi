@@ -1992,6 +1992,59 @@ describe("StudioContext writes with no sidecar (#523)", () => {
     }
   });
 
+  it("derives segments and reads strategy from the local store with no /api calls when the local port is chosen", async () => {
+    const bff = await getStudioBff();
+    const job = await bff.data.createJob({ name: "Renew customer contracts" });
+    const step = await bff.data.addStep({ job_id: job.id, name: "Complete renewal", order: 1 });
+    await bff.data.addOutcome({
+      job_id: job.id,
+      step_id: step.id,
+      statement: "Minimize time to complete renewal at contract end",
+      importance: 9,
+      satisfaction: 2,
+    });
+    await bff.data.addOutcome({
+      job_id: job.id,
+      step_id: step.id,
+      statement: "Minimize time to complete renewal while team is remote",
+      importance: 6,
+      satisfaction: 5,
+    });
+    await bff.data.proposeStrategy(job.id);
+
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(
+      (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+        id,
+        label: id,
+        description: id,
+        status: "unavailable" as const,
+      })),
+    );
+    try {
+      const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+
+      vi.mocked(fetch).mockClear();
+      await act(async () => {
+        await result.current.refreshSegments();
+      });
+
+      expect(result.current.segments.length).toBeGreaterThan(0);
+      expect(result.current.strategy).not.toBeNull();
+      const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+      expect(urls.some((url) => url.startsWith("/api/segments") || url.startsWith("/api/strategy"))).toBe(
+        false,
+      );
+    } finally {
+      statuses.mockRestore();
+      setDataPort("sidecar");
+    }
+  });
+
   it("saves an outcome on this device and says where it lives, never 'Error'", async () => {
     const { result } = renderHook(
       () => {

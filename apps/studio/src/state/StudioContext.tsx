@@ -1281,14 +1281,6 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
    * board, which would read as "the evidence says nothing".
    */
   const refreshSegments = useCallback(async () => {
-    // Segments and strategy live on the sidecar; a local-primary browser has no
-    // server to read, so skip the request instead of failing it on every sync.
-    if (currentDataPort() === "local") {
-      setSegments([]);
-      setStrategy(null);
-      setSegmentsError(null);
-      return;
-    }
     try {
       const [nextSegments, nextStrategy] = await Promise.all([
         fetchSegments(settings.mcp_url),
