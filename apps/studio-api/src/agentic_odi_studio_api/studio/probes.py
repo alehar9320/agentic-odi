@@ -146,16 +146,13 @@ def save_profile(updates: dict[str, str]) -> dict[str, Any]:
     """Merge ``updates`` into the stored profile and return the merged mapping.
 
     Empty values are skipped so a caller that omits a field does not blank it.
-    The write goes to a sibling temp file and is renamed into place, so a reader
-    never observes a half-written profile.
+    The write goes through core's private atomic JSON writer (unique temp,
+    owner-only, renamed into place), so a reader never observes a
+    half-written profile and the stored key is never world-readable.
     """
     merged = {**_load_profile_fallback(), **{k: v for k, v in updates.items() if v}}
     profile_file = _profile_file()
-    profile_file.parent.mkdir(parents=True, exist_ok=True)
-    tmp = profile_file.with_name(profile_file.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(merged, f)
-    os.replace(tmp, profile_file)
+    settings.write_private_json(profile_file, merged)
     return merged
 
 
@@ -243,7 +240,7 @@ async def list_models(base_url: str, api_key: str) -> tuple[list[str], str | Non
     so the sidecar asks on the user's behalf and never raises: a failed probe
     is a message the picker can show, not a 500.
     """
-    if not is_endpoint_reachable(base_url, timeout=0.4):
+    if not await asyncio.to_thread(is_endpoint_reachable, base_url, timeout=0.4):
         return [], OFFLINE_MESSAGE
 
     try:
@@ -265,7 +262,7 @@ async def list_models(base_url: str, api_key: str) -> tuple[list[str], str | Non
 async def _probe_llm_health(base_url: str, api_key: str, model_name: str) -> tuple[bool, str]:
     """The actual network probe: socket pre-check, then model list."""
 
-    if not is_endpoint_reachable(base_url, timeout=0.3):
+    if not await asyncio.to_thread(is_endpoint_reachable, base_url, timeout=0.3):
         return False, OFFLINE_MESSAGE
 
     try:
@@ -305,7 +302,7 @@ async def probe_llm_health(
     by TTL eviction and a size cap.
     """
 
-    key_hash = credential_fingerprint(api_key)
+    key_hash = await asyncio.to_thread(credential_fingerprint, api_key)
     key = (base_url, model_name, key_hash)
     t = now()
 

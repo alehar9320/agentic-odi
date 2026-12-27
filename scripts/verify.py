@@ -12,13 +12,17 @@ this file and `.github/workflows/ci.yml` disagree about which jobs exist.
 
 A diff that selects no check is a failure. The gate used to print PASSED after
 running nothing for a studio-only or website-only diff, which made it report on
-work it had never looked at.
+work it had never looked at. An unresolvable ref or a failed diff is a failure
+too, and every command runs under the per-command ceiling with its process tree
+stopped on timeout.
 """
 
 from __future__ import annotations
 
 import argparse
-import subprocess
+import os
+import signal
+import subprocess  # nosec B404 - fixed argv, no shell (see B603 notes)
 import sys
 import time
 from dataclasses import dataclass
@@ -43,7 +47,10 @@ _RELEASE_SURFACE_FILES = frozenset(
     {"release-please-config.json", ".release-please-manifest.json", "wrangler.jsonc"}
 )
 
-BUDGET_CEILING_SECONDS = 300  # per command ceiling
+BUDGET_CEILING_SECONDS = 300  # per-command ceiling for --changed/--default
+#: The full tier runs the whole local matrix; CI's own per-job budgets for
+#: the same steps are 5-20 minutes, so its ceiling is the documented maximum.
+FULL_BUDGET_CEILING_SECONDS = 1200
 TOTAL_BUDGET_MINUTES = 30  # total including cold uv sync
 
 TIERS = ("changed", "default", "full")
@@ -70,6 +77,8 @@ CI_JOB_COVERAGE: dict[str, tuple[str, ...]] = {
     "tauri-build": (),
     "e2e": (),
     "e2e-smoke": (),
+    "visual": (),
+    "e2e-no-sidecar": (),
 }
 
 CI_ONLY_REASONS: dict[str, str] = {
@@ -98,14 +107,22 @@ CI_ONLY_REASONS: dict[str, str] = {
         "drives Chromium against a built Studio and both services; a real boot, and the "
         "one browser lane that blocks a merge, so CI owns it"
     ),
+    "visual": (
+        "drives Chromium against a built Studio and committed pixel baselines; a browser "
+        "lane, so CI owns it"
+    ),
+    "e2e-no-sidecar": (
+        "drives Chromium against a built Studio with the sidecar and API down; a real boot "
+        "of the degraded mode, so CI owns the lane"
+    ),
 }
 
 TIER_NOTES = {
     "changed": ("Not run: mypy, studio unit tests, website build, e2e, tauri, dependency audit."),
     "default": "Not run: e2e (owned by the e2e lane), tauri, dependency audit.",
     "full": (
-        "Not run: e2e and e2e-smoke (owned by the e2e lane), tauri-check, tauri-build, "
-        "dependency audit."
+        "Not run: e2e, e2e-smoke, visual and e2e-no-sidecar (owned by the browser "
+        "lanes), tauri-check, tauri-build, dependency audit."
     ),
 }
 
@@ -126,48 +143,202 @@ class Step:
         return " ".join(self.argv)
 
 
-def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, float]:
+def _terminate_process_tree(proc: subprocess.Popen) -> None:
+    """Stop a timed-out command and the descendants it started.
+
+    Commands run in their own process group so an npm/uv child cannot keep
+    writing shared build output after the tier moves on.
+    """
+    if os.name == "nt":
+        try:
+            taskkill = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                capture_output=True,
+                check=False,
+                timeout=5,
+            )
+            killed = taskkill.returncode == 0
+        except (subprocess.SubprocessError, OSError):
+            killed = False
+        if not killed:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                print(
+                    f"    warning: process {proc.pid} did not exit after kill",
+                    file=sys.stderr,
+                )
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        proc.wait()
+        return
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
+
+
+def run_cmd(
+    cmd: list[str],
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
+) -> tuple[int, float]:
+    # Resolved here, not as a default argument: the ceiling is monkeypatched
+    # in tests and read from the module at call time.
+    if timeout is None:
+        timeout = BUDGET_CEILING_SECONDS
     start = time.time()
     print(f"  $ {' '.join(cmd)}")
     try:
-        result = subprocess.run(cmd, env=env)
-        elapsed = time.time() - start
-        print(f"    elapsed: {elapsed:.1f}s")
-        return result.returncode, elapsed
+        if os.name == "nt":
+            proc = subprocess.Popen(  # nosec B603 - fixed argv, no shell
+                cmd,
+                env=env,
+                creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+            )
+        else:
+            proc = subprocess.Popen(  # nosec B603 - fixed argv, no shell
+                cmd, env=env, start_new_session=True
+            )
     except (subprocess.SubprocessError, OSError, ValueError) as e:
         elapsed = time.time() - start
         print(f"    elapsed: {elapsed:.1f}s (error: {e})")
         return 127, elapsed
+    try:
+        returncode = proc.wait(timeout=timeout)
+    except KeyboardInterrupt:
+        _terminate_process_tree(proc)
+        raise
+    except subprocess.TimeoutExpired:
+        _terminate_process_tree(proc)
+        elapsed = time.time() - start
+        print(
+            f"    elapsed: {elapsed:.1f}s (error: timed out after "
+            f"{timeout:.0f}s per-command ceiling; process tree stopped)"
+        )
+        return 124, elapsed
+    except (subprocess.SubprocessError, OSError, ValueError) as e:
+        _terminate_process_tree(proc)
+        elapsed = time.time() - start
+        print(f"    elapsed: {elapsed:.1f}s (error: {e})")
+        return 127, elapsed
+    elapsed = time.time() - start
+    print(f"    elapsed: {elapsed:.1f}s")
+    return returncode, elapsed
+
+
+def _git_nul_paths(argv: list[str], error_prefix: str) -> list[str]:
+    """Run a NUL-delimited git file listing and decode paths without mangling bytes.
+
+    Using ``text=False`` avoids universal-newline translation of ``\\r`` into
+    ``\\n``, and ``os.fsdecode`` after splitting on ``b"\\0"`` preserves non-ASCII
+    and whitespace-bearing filenames verbatim.
+    """
+    try:
+        result = subprocess.run(  # nosec B603 - fixed argv, no shell
+            argv,
+            capture_output=True,
+            text=False,
+            check=False,
+            timeout=BUDGET_CEILING_SECONDS,
+        )
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise ValueError(f"{error_prefix}: {exc}") from exc
+    if result.returncode != 0:
+        raw_err = result.stderr or result.stdout
+        detail = raw_err.decode("utf-8", errors="replace").strip().splitlines()
+        suffix = f": {detail[0]}" if detail else ""
+        raise ValueError(f"{error_prefix}{suffix}")
+    parts = result.stdout.split(b"\0")
+    if parts and not parts[-1]:
+        parts.pop()
+    return [os.fsdecode(part) for part in parts if part]
+
+
+def _untracked_files() -> list[str]:
+    """Files git has never been told about.
+
+    `git diff` cannot see them, so a brand-new file its author has not
+    `git add`ed yet would select no checks at all. Listing them keeps the
+    selection honest for exactly the state an agent is most likely in.
+
+    NUL-delimited raw bytes keep non-ASCII names and carriage returns intact.
+    A failed listing raises rather than looking like a clean untracked set.
+    """
+    return _git_nul_paths(
+        ["git", "ls-files", "--others", "--exclude-standard", "-z"],
+        "cannot list untracked files",
+    )
+
+
+def _tracked_worktree_changes() -> list[str]:
+    """Tracked files with uncommitted changes relative to HEAD.
+
+    The gate compares committed refs. If that comparison is empty but a tracked
+    file is also modified, an untracked file must not turn the run into a pass
+    that never saw the pending tracked edit; refuse instead.
+    """
+    return _git_nul_paths(
+        ["git", "diff", "--name-only", "-z", "HEAD"],
+        "cannot list pending tracked changes",
+    )
 
 
 def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str]:
-    try:
-        result = subprocess.run(
-            ["git", "diff", "--name-only", f"{base}...{head}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode != 0:
-            # try without merge-base
-            result = subprocess.run(
-                ["git", "diff", "--name-only", base, head],
+    """Files changed between ``base`` and ``head`` (three-dot/merge-base diff),
+    plus non-ignored untracked files.
+
+    Fails loud: an unresolvable ref or a failed diff raises ``ValueError``
+    naming the ref. There is no fallback file set — silently verifying
+    unstaged working-tree changes instead of the branch diff would turn
+    unverified work into a pass (see module docstring). When the committed
+    diff is empty, pending edits to tracked files also refuse the run so an
+    untracked file cannot turn an incomplete selection into a pass.
+    """
+    for ref in (base, head):
+        try:
+            resolved = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
+                ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
                 capture_output=True,
                 text=True,
                 check=False,
+                timeout=BUDGET_CEILING_SECONDS,
             )
-        if result.returncode != 0:
-            # try just HEAD vs working tree
-            result = subprocess.run(
-                ["git", "diff", "--name-only", "HEAD"],
-                capture_output=True,
-                text=True,
-                check=False,
+        except (subprocess.SubprocessError, OSError) as exc:
+            raise ValueError(f"cannot resolve ref {ref!r}: {exc}") from exc
+        if resolved.returncode != 0:
+            detail = (resolved.stderr or resolved.stdout).strip().splitlines()
+            suffix = f": {detail[0]}" if detail else ""
+            raise ValueError(f"cannot resolve ref {ref!r}{suffix}")
+    files = _git_nul_paths(
+        ["git", "diff", "--name-only", "-z", f"{base}...{head}"],
+        f"cannot diff {base!r}...{head!r}",
+    )
+    if not files:
+        pending = _tracked_worktree_changes()
+        if pending:
+            raise ValueError(
+                "working tree has tracked changes outside the committed diff: " + ", ".join(pending)
             )
-        files = [f.strip() for f in result.stdout.splitlines() if f.strip()]
-        return files
-    except (subprocess.SubprocessError, OSError):
-        return []
+    return sorted(set(files) | set(_untracked_files()))
 
 
 def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
@@ -232,6 +403,12 @@ def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
             # local test runner executes it, so an edit selects the root suite
             # instead of failing the gate as unmapped (the release workflow is
             # where a bad spec actually shows up).
+            targets["tests_root"] = True
+            mapped = True
+            continue
+        if path == ".pre-commit-config.yaml":
+            # The hook rev is pinned against pyproject's ruff by the root
+            # suite's version-parity test, so an edit selects that suite.
             targets["tests_root"] = True
             mapped = True
             continue
@@ -350,11 +527,25 @@ def plan_changed(files: list[str], base: str = "origin/main", head: str = "HEAD"
     )
 
     # `security`: bandit only understands Python, so it is selected by path.
-    if _paths_under(python_files, "apps/") or _paths_under(python_files, "packages/"):
+    if (
+        _paths_under(python_files, "apps/")
+        or _paths_under(python_files, "packages/")
+        or _paths_under(python_files, "scripts/")
+    ):
         steps.append(
             Step(
-                "bandit (apps + packages)",
-                ("uv", "run", "bandit", "-c", "pyproject.toml", "-r", "apps", "packages"),
+                "bandit (apps + packages + scripts)",
+                (
+                    "uv",
+                    "run",
+                    "bandit",
+                    "-c",
+                    "pyproject.toml",
+                    "-r",
+                    "apps",
+                    "packages",
+                    "scripts",
+                ),
             )
         )
     if _paths_under(python_files, "website/"):
@@ -418,7 +609,9 @@ def plan_default(files: list[str], base: str = "origin/main", head: str = "HEAD"
 
     # `typecheck`: CI runs the whole workspace, not only the touched packages, so
     # a cross-package type change cannot hide behind a narrow mypy invocation.
-    steps.append(Step("mypy (workspace)", ("uv", "run", "mypy", "apps", "brand", "packages")))
+    steps.append(
+        Step("mypy (workspace)", ("uv", "run", "mypy", "apps", "brand", "packages", "scripts"))
+    )
     if targets["website"]:
         steps.append(
             Step(
@@ -469,16 +662,21 @@ def plan_full() -> list[Step]:
             ("uv", "run", "python", "-m", "agentic_odi_studio_api.openapi", "--check"),
         ),
         Step(
-            "bandit (apps + packages)",
-            ("uv", "run", "bandit", "-c", "pyproject.toml", "-r", "apps", "packages"),
+            "bandit (apps + packages + scripts)",
+            ("uv", "run", "bandit", "-c", "pyproject.toml", "-r", "apps", "packages", "scripts"),
         ),
         Step(
             "bandit (website)",
             ("uv", "run", "bandit", "-c", "pyproject.toml", "-r", "website/"),
         ),
-        Step("mypy (workspace)", ("uv", "run", "mypy", "apps", "brand", "packages")),
+        Step(
+            "mypy (workspace)",
+            ("uv", "run", "mypy", "apps", "brand", "packages", "scripts"),
+        ),
         Step("mypy (website)", ("uv", "run", "--directory", WEBSITE_DIR, "mypy", ".")),
-        Step("pytest (all)", ("uv", "run", "pytest")),
+        # Parallel like CI's `pytest -n auto`: the serial suite takes ~277s on a
+        # 4-core machine, which the 300s per-command ceiling would kill.
+        Step("pytest (all)", ("uv", "run", "pytest", "-n", "auto")),
         Step("website pytest", ("uv", "run", "--directory", WEBSITE_DIR, "pytest", "tests/")),
         Step(
             "website build",
@@ -521,9 +719,10 @@ def _run_steps(tier: str, steps: list[Step], files: list[str] | None) -> int:
 
     failed = False
     total = len(steps)
+    ceiling = FULL_BUDGET_CEILING_SECONDS if tier == "full" else BUDGET_CEILING_SECONDS
     for index, step in enumerate(steps, start=1):
         print(f"[{index}/{total}] {step.name}")
-        code, _ = run_cmd(list(step.argv))
+        code, _ = run_cmd(list(step.argv), timeout=ceiling)
         if code != 0:
             failed = True
         print()
@@ -546,7 +745,13 @@ def verify_changed(base: str = "origin/main", head: str = "HEAD") -> int:
         f"{TOTAL_BUDGET_MINUTES} min including cold uv sync"
     )
     print()
-    files = get_changed_files(base, head)
+    try:
+        files = get_changed_files(base, head)
+    except ValueError as exc:
+        print(f"ERROR: {exc}")
+        print("Fetch the base ref (e.g. `git fetch origin main`) or pass an explicit --base.")
+        print("Selection must never turn an unverifiable diff into a passing report.")
+        return 1
     print(f"Changed files: {len(files)}")
     for f in files:
         print(f"  - {f}")
@@ -570,7 +775,13 @@ def verify_default(base: str = "origin/main", head: str = "HEAD") -> int:
         f"per-command ceiling {BUDGET_CEILING_SECONDS}s"
     )
     print()
-    files = get_changed_files(base, head)
+    try:
+        files = get_changed_files(base, head)
+    except ValueError as exc:
+        print(f"ERROR: {exc}")
+        print("Fetch the base ref (e.g. `git fetch origin main`) or pass an explicit --base.")
+        print("Selection must never turn an unverifiable diff into a passing report.")
+        return 1
     print(f"Changed files: {len(files)}")
     for f in files:
         print(f"  - {f}")
@@ -586,34 +797,40 @@ def verify_default(base: str = "origin/main", head: str = "HEAD") -> int:
 
 def verify_full() -> int:
     print("Tier: --full (everything CI runs on one Linux machine)")
-    print("Budget: the local matrix; per-job budgets in CI are 5-20 min")
+    print(
+        f"Budget: per-command ceiling {FULL_BUDGET_CEILING_SECONDS}s; "
+        "per-job budgets in CI are 5-20 min"
+    )
     print()
     return _run_steps("full", plan_full(), None)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Focused verification gate")
-    parser.add_argument("--changed", action="store_true", help="Fast gate on changed files")
-    parser.add_argument(
+    tiers = parser.add_mutually_exclusive_group()
+    tiers.add_argument("--changed", action="store_true", help="Fast gate on changed files")
+    tiers.add_argument(
         "--default",
         action="store_true",
         help="Adds type checks, studio units/build, and site build",
     )
-    parser.add_argument("--full", action="store_true", help="Full local matrix (CI's job)")
+    tiers.add_argument("--full", action="store_true", help="Full local matrix (CI's job)")
     parser.add_argument("--base", default="origin/main", help="Base ref for diff")
     parser.add_argument("--head", default="HEAD", help="Head ref for diff")
     args = parser.parse_args(argv)
 
-    if args.changed and not args.default and not args.full:
-        return verify_changed(args.base, args.head)
-    elif args.default and not args.changed and not args.full:
-        return verify_default(args.base, args.head)
-    elif args.full and not args.changed and not args.default:
-        return verify_full()
-    elif args.changed:
-        return verify_changed(args.base, args.head)
+    if args.changed:
+        try:
+            return verify_changed(args.base, args.head)
+        except ValueError as exc:
+            print(f"ERROR: {exc}")
+            return 1
     elif args.default:
-        return verify_default(args.base, args.head)
+        try:
+            return verify_default(args.base, args.head)
+        except ValueError as exc:
+            print(f"ERROR: {exc}")
+            return 1
     elif args.full:
         return verify_full()
     else:

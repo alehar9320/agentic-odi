@@ -23,6 +23,7 @@ export type CapabilityId =
   | "browser-model"
   | "endpoint-model"
   | "sidecar-llm"
+  | "chat-resume"
   | "sidecar-connectors"
   | "sidecar-mcp"
   | "sidecar-import";
@@ -39,6 +40,58 @@ export interface Capability {
   description: string;
   status: CapabilityStatus;
   reason?: string;
+}
+
+export type CapabilityGroup = "device" | "model" | "sidecar";
+
+export const CAPABILITY_GROUPS: Record<CapabilityGroup, string> = {
+  device: "On this device",
+  model: "Needs a model",
+  sidecar: "Needs the sidecar",
+};
+
+/** The sentence a probe composes when the endpoint is reachable only from this
+ * machine. Exported so the row that passes it through matches the producer
+ * instead of restating its prose. */
+export const DEVICE_ONLY_REASON = "This endpoint is on your machine.";
+
+/** The one grouping every surface reads (#517): local-only capabilities,
+ * model-dependent ones, and sidecar-dependent ones. Keyed by every id, so a
+ * new capability cannot ship ungrouped — it fails to compile first. */
+const CAPABILITY_GROUP_BY_ID: Record<CapabilityId, CapabilityGroup> = {
+  "local-data": "device",
+  "local-memory": "device",
+  "deterministic-assistant": "device",
+  "browser-model": "model",
+  "endpoint-model": "model",
+  "sidecar-llm": "sidecar",
+  "chat-resume": "sidecar",
+  "sidecar-connectors": "sidecar",
+  "sidecar-mcp": "sidecar",
+  "sidecar-import": "sidecar",
+};
+
+export function capabilityGroup(id: CapabilityId): CapabilityGroup {
+  return CAPABILITY_GROUP_BY_ID[id];
+}
+
+export interface CapabilityGroupEntry {
+  id: CapabilityGroup;
+  label: string;
+  items: Capability[];
+}
+
+/** Snapshot rows grouped in registry order (#517). A group with no rows is
+ * dropped, so a heading never stands over an empty list. */
+export function groupCapabilities(capabilities: Capability[]): CapabilityGroupEntry[] {
+  const order: CapabilityGroup[] = ["device", "model", "sidecar"];
+  return order
+    .map((id) => ({
+      id,
+      label: CAPABILITY_GROUPS[id],
+      items: capabilities.filter((capability) => capabilityGroup(capability.id) === id),
+    }))
+    .filter((entry) => entry.items.length > 0);
 }
 
 export interface CapabilityProbe {
@@ -96,6 +149,12 @@ const localStatuses: Record<CapabilityId, Capability> = {
     description: "Streams model responses through the local Python sidecar.",
     status: "unavailable",
   },
+  "chat-resume": {
+    id: "chat-resume",
+    label: "Resume a dropped reply",
+    description: "Rejoins a dropped reply from the last event it received.",
+    status: "unavailable",
+  },
   "sidecar-connectors": {
     id: "sidecar-connectors",
     label: "Sidecar connectors",
@@ -124,7 +183,7 @@ import { browserLlmRouter } from "../chat/localRouter";
  * manifest and the probe only succeeds if that capability is advertised
  * as available. This keeps the Worker's local-only manifest (which marks
  * sidecar capabilities unavailable) from being mistaken for a real sidecar. */
-async function probeSidecar(path: string, capabilityId?: CapabilityId): Promise<boolean> {
+async function probeSidecar(path: string, capabilityId: CapabilityId): Promise<boolean> {
   try {
     const response = await fetch(apiUrl(path), {
       headers: authHeaders(),
@@ -133,13 +192,47 @@ async function probeSidecar(path: string, capabilityId?: CapabilityId): Promise<
     if (!response.ok) {
       return false;
     }
-    if (!capabilityId) {
-      return true;
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    if (contentType && !contentType.includes("json")) {
+      return false;
     }
     const body = (await response.json()) as { capabilities?: Array<{ id: string; available?: boolean }> };
     return body.capabilities?.some(
       (capability) => capability.id === capabilityId && capability.available === true,
     ) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `/api/connectors` returns a JSON array of configured connectors (`[]` when
+ * none are added). Validate the JSON content-type and array shape so a static
+ * SPA host answering `200 text/html` cannot be mistaken for a live sidecar.
+ */
+async function probeConnectors(): Promise<boolean> {
+  try {
+    const response = await fetch(apiUrl("/api/connectors"), {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) {
+      return false;
+    }
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    if (contentType && !contentType.includes("json")) {
+      return false;
+    }
+    const body: unknown = await response.json();
+    return (
+      Array.isArray(body) &&
+      body.every(
+        (item) =>
+          typeof item === "object" &&
+          item !== null &&
+          typeof (item as { name?: unknown }).name === "string",
+      )
+    );
   } catch {
     return false;
   }
@@ -246,7 +339,8 @@ export class CapabilityRegistry {
           return {
             ok: false,
             reason:
-              "This endpoint is on your machine. A hosted page cannot reach it; use the desktop app or open the Studio on this device.",
+              DEVICE_ONLY_REASON +
+              " A hosted page cannot reach it; use the desktop app or open the Studio on this device.",
           };
         }
         let hostname: string;
@@ -271,10 +365,16 @@ export class CapabilityRegistry {
       check: async () => ({ ok: await probeSidecar("/api/capabilities", "sidecar-llm") }),
     },
     {
+      id: "chat-resume",
+      label: localStatuses["chat-resume"].label,
+      description: localStatuses["chat-resume"].description,
+      check: async () => ({ ok: await probeSidecar("/api/capabilities", "chat-resume") }),
+    },
+    {
       id: "sidecar-connectors",
       label: localStatuses["sidecar-connectors"].label,
       description: localStatuses["sidecar-connectors"].description,
-      check: async () => ({ ok: await probeSidecar("/api/connectors") }),
+      check: async () => ({ ok: await probeConnectors() }),
     },
     {
       id: "sidecar-mcp",

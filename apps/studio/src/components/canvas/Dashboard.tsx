@@ -10,6 +10,7 @@ import {
 } from "../../lib/dashboard";
 import { formatMemberMean, scoredAverage } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import type { Signal, StudioError, Study } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 
@@ -54,7 +55,7 @@ function TrendChart({ buckets }: { buckets: Array<{ label: string; count: number
       <polyline
         points={points.join(" ")}
         fill="none"
-        stroke="var(--accent)"
+        stroke="var(--primary)"
         strokeWidth="1.6"
         strokeLinejoin="round"
         strokeLinecap="round"
@@ -69,7 +70,8 @@ function TrendChart({ buckets }: { buckets: Array<{ label: string; count: number
  * with no records reads as `0` or "Not scored", never as an invented value.
  */
 export function Dashboard() {
-  const { signals, unreadSignalCount, canvas, strategy, settings } = useStudio();
+  const { signals, unreadSignalCount, strategy, settings } = useStudio();
+  const { canvas } = useCanvasState();
   const [range, setRange] = useState<DashboardRange>("week");
   const [studies, setStudies] = useState<Study[]>([]);
   const [studiesError, setStudiesError] = useState<StudioError | null>(null);

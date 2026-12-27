@@ -7,14 +7,21 @@ import type {
   Outcome,
 } from "../../types";
 import { asStudioError } from "../../api/studioApi";
+import {
+  JOB_STATEMENT_EXAMPLE,
+  JOB_STATEMENT_FORMAT,
+  toJobStatement,
+} from "../../lib/jobStatement";
 import { isEndpointConfigured } from "../../lib/modelEndpoint";
 import { opportunityScore } from "../../lib/odi";
 import { BffError, notFound } from "../errors";
+import { newId } from "../id";
 import type { LocalStore } from "../store/types";
 import { LocalDataService } from "../data/localDataService";
 import { LocalMemoryService } from "../memory/localMemoryService";
 import { createSseParser, type RawSseEvent } from "../../api/sse";
 import { detectBrowserModel } from "./browserModel";
+import { needsConsent } from "./consent";
 import {
   browserLlmRouter,
   type BrowserLlmRouter,
@@ -46,11 +53,17 @@ const TOOLS = [
   },
   {
     name: "create_job",
-    description: "Create a new job on the canvas.",
+    description:
+      "Create a new Job-to-be-Done on the canvas. Write the name in the form " +
+      `${JOB_STATEMENT_FORMAT}, e.g. "${JOB_STATEMENT_EXAMPLE}"; massage what the user said ` +
+      "into that form instead of copying their sentence.",
     parameters: {
       type: "object",
       properties: {
-        name: { type: "string", description: "Job name." },
+        name: {
+          type: "string",
+          description: `Job-to-be-Done statement: ${JOB_STATEMENT_FORMAT}.`,
+        },
         description: { type: "string", description: "Optional job description." },
       },
       required: ["name"],
@@ -215,22 +228,24 @@ const TOOLS = [
   },
 ] as const;
 
-/**
- * Tools that change stored data. Mirrors the sidecar's mutating set
- * (`studio/chat.py:is_mutating_tool`): every canvas writer, excluding the
- * deliberately ungated `remember`/`render_ui` and the read tools.
- */
-const MUTATING_TOOLS: ReadonlySet<string> = new Set([
-  "create_job",
-  "update_job",
-  "delete_job",
-  "add_step",
-  "update_step",
-  "delete_step",
-  "add_outcome",
-  "update_outcome",
-  "delete_outcome",
-]);
+const TOOL_VERBS: Readonly<Record<string, string>> = {
+  create: "create",
+  add: "add",
+  update: "change",
+  delete: "delete",
+};
+
+/** One line the approval card can show, derived from the tool's own name. */
+function describeConsequence(toolName: string): string {
+  const [verb, ...rest] = toolName.split("_");
+  const noun = rest.join(" ") || "canvas";
+  return `${TOOL_VERBS[verb] ?? "change"} the ${noun}`;
+}
+
+interface ApprovalDecision {
+  approved: boolean;
+  reason: string;
+}
 
 function emit(event: RawSseEvent, onEvent: (event: RawSseEvent) => void): void {
   onEvent(event);
@@ -255,6 +270,12 @@ interface ToolCall {
 }
 
 export class ChatOrchestrator {
+  private readonly pendingApprovals = new Map<
+    string,
+    (decision: ApprovalDecision) => void
+  >();
+  private approvalSeq = 0;
+
   constructor(
     private readonly store: LocalStore,
     private readonly data: LocalDataService,
@@ -262,16 +283,64 @@ export class ChatOrchestrator {
     private readonly router: BrowserLlmRouter = browserLlmRouter,
   ) {}
 
+  /**
+   * Answer a paused acting call. Resolves the gate the stream is awaiting, so
+   * the turn continues where it stopped. An id that is not waiting (already
+   * answered, or from a reload that dropped the gate) reports `ok: false`
+   * rather than pretending it landed.
+   */
+  resolveApproval(
+    approvalId: string,
+    approved: boolean,
+    reason = "",
+  ): { ok: boolean; id: string } {
+    const settle = this.pendingApprovals.get(approvalId);
+    if (!settle) {
+      return { ok: false, id: approvalId };
+    }
+    this.pendingApprovals.delete(approvalId);
+    settle({ approved, reason });
+    return { ok: true, id: approvalId };
+  }
+
+  /** Wait for one decision. An aborted turn declines, so nothing runs after it. */
+  private awaitApproval(
+    approvalId: string,
+    signal?: AbortSignal,
+  ): Promise<ApprovalDecision> {
+    return new Promise<ApprovalDecision>((resolve) => {
+      const settle = (decision: ApprovalDecision): void => {
+        signal?.removeEventListener("abort", onAbort);
+        this.pendingApprovals.delete(approvalId);
+        resolve(decision);
+      };
+      const onAbort = (): void => settle({ approved: false, reason: "Turn stopped." });
+      if (signal?.aborted) {
+        settle({ approved: false, reason: "Turn stopped." });
+        return;
+      }
+      signal?.addEventListener("abort", onAbort);
+      this.pendingApprovals.set(approvalId, settle);
+    });
+  }
+
   async stream(
     request: ChatStreamRequest,
     onEvent: (event: RawSseEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const lastMessage = request.messages[request.messages.length - 1];
+    // The key is resolved before the provider is chosen: a web-only user's key
+    // lives in this browser (#1285), and a turn that still carries the shipped
+    // placeholder must not be mistaken for a keyless one until that is checked.
+    const turn: ChatStreamRequest = {
+      ...request,
+      api_key: await this.apiKey(request),
+    };
+    const lastMessage = turn.messages[turn.messages.length - 1];
     const userMessage =
       lastMessage && lastMessage.role === "user" ? lastMessage : undefined;
     const isCmd = userMessage ? isDeterministicCommand(userMessage.content) : false;
-    const hasEndpoint = isEndpointConfigured(request);
+    const hasEndpoint = isEndpointConfigured(turn);
 
     // If Chrome Built-in AI is available directly, keep router in sync even when
     // probeIdle() was not called first (e.g. in unit tests).
@@ -283,7 +352,7 @@ export class ChatOrchestrator {
 
     const route: ResolvedRoute = this.router.resolveForTurn({
       hasEndpoint,
-      endpointModel: request.model,
+      endpointModel: turn.model,
       isDeterministicCmd: isCmd,
     });
 
@@ -293,7 +362,6 @@ export class ChatOrchestrator {
         : route.tier === "deterministic"
           ? "deterministic"
           : "browser";
-
     // "offline" is the sidecar's own word for an answer no model produced, so a
     // browser-only turn and a local turn are labeled the same way in the transcript.
     emit(
@@ -330,14 +398,33 @@ export class ChatOrchestrator {
     }
 
     if (provider === "endpoint") {
-      await this.streamEndpoint(request, conversation, onEvent, signal);
+      await this.streamEndpoint(turn, conversation, onEvent, signal);
     } else if (provider === "browser") {
-      await this.streamBrowserModel(request, route, userMessage, conversation.id, onEvent, signal);
+      await this.streamBrowserModel(turn, route, userMessage, conversation.id, onEvent, signal);
     } else {
       if (!isCmd && !hasEndpoint) {
         this.router.notifyUserPromptIntent();
       }
-      await this.streamDeterministic(userMessage, onEvent);
+      await this.streamDeterministic(
+        userMessage,
+        onEvent,
+        conversation.id,
+        request.assistant_id ?? newId(),
+        userMessage?.id ?? null,
+      );
+    }
+  }
+
+  /** The key this turn sends: the browser's own when the request carries none. */
+  private async apiKey(request: ChatStreamRequest): Promise<string> {
+    try {
+      // Loaded only when a turn asks for one, so the store and `idb` stay off
+      // the cold-start path the way the settings field already keeps them.
+      const { modelKeyFor } = await import("../secrets");
+      return await modelKeyFor(request);
+    } catch {
+      // No usable browser storage: answer locally rather than fail the turn.
+      return request.api_key;
     }
   }
 
@@ -365,10 +452,7 @@ export class ChatOrchestrator {
     onEvent: (event: RawSseEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const historyLines = request.messages
-      .filter((m) => m.role !== "notice" && m.content.trim())
-      .map((m) => `${m.role === "assistant" ? "Assistant" : "User"}: ${m.content}`);
-    const prompt = historyLines.length > 0 ? historyLines.join("\n\n") : (userMessage?.content ?? "");
+    const prompt = userMessage?.content ?? "";
     const canvas = await this.data.fetchCanvas();
     const workspaceSummary = [
       `Jobs (${canvas.jobs.length}): ${canvas.jobs.map((j) => j.name).join(", ") || "none"}.`,
@@ -385,7 +469,7 @@ export class ChatOrchestrator {
     const systemPrompt = [
       "You are the Agentic ODI assistant running locally in the user's browser.",
       "Follow Outcome-Driven Innovation (ODI): anchor on Jobs-to-be-Done, measurable Desired Outcomes, and Opportunity Scores (Importance + max(Importance - Satisfaction, 0)).",
-      "You cannot mutate the canvas directly; if the user wants to add a job or outcome, tell them to use “add job <name>” or “add outcome <statement> importance N satisfaction N”.",
+      `You cannot mutate the canvas directly; if the user wants to add a job or outcome, tell them to use “add job <Job-to-be-Done>” or “add outcome <statement> importance N satisfaction N”. A Job-to-be-Done is written ${JOB_STATEMENT_FORMAT} — e.g. “${JOB_STATEMENT_EXAMPLE}” — so massage what the user said into that form instead of copying it.`,
       "Never fabricate customer quotes, scores, or outcomes. Only cite records present in the workspace:",
       workspaceSummary,
     ].join("\n");
@@ -413,7 +497,13 @@ export class ChatOrchestrator {
       });
       if (!reply) {
         emit({ event: "status", data: { phase: "offline" } }, onEvent);
-        await this.streamDeterministic(userMessage, onEvent);
+        await this.streamDeterministic(
+          userMessage,
+          onEvent,
+          conversationId,
+          request.assistant_id ?? newId(),
+          userMessage?.id ?? null,
+        );
         return;
       }
       const assistantId = request.assistant_id ?? crypto.randomUUID();
@@ -432,7 +522,13 @@ export class ChatOrchestrator {
       }
       if (!emittedAny) {
         emit({ event: "status", data: { phase: "offline" } }, onEvent);
-        await this.streamDeterministic(userMessage, onEvent);
+        await this.streamDeterministic(
+          userMessage,
+          onEvent,
+          conversationId,
+          request.assistant_id ?? newId(),
+          userMessage?.id ?? null,
+        );
         return;
       }
       emit({ event: "error", data: { error: asStudioError(error) } }, onEvent);
@@ -442,80 +538,68 @@ export class ChatOrchestrator {
   private async streamDeterministic(
     userMessage: ChatMessage | undefined,
     onEvent: (event: RawSseEvent) => void,
+    conversationId: string,
+    assistantMessageId: string,
+    userMessageId: string | null,
   ): Promise<void> {
     const message = userMessage ? userMessage.content : "";
     const canvas = await this.data.fetchCanvas();
     emit(toolEvent("get_canvas", "running"), onEvent);
-    await this.executeDeterministicCommand(message, canvas, onEvent);
+    const reply = await this.executeDeterministicCommand(message, canvas, onEvent);
     emit(toolEvent("get_canvas", "ok"), onEvent);
+    if (reply) {
+      await this.memory.appendTurn(
+        conversationId,
+        "assistant",
+        reply,
+        assistantMessageId,
+        userMessageId,
+      );
+      emit({ event: "message", data: { content: reply } }, onEvent);
+    }
   }
 
   private async executeDeterministicCommand(
     message: string,
     canvas: CanvasData,
     onEvent: (event: RawSseEvent) => void,
-  ): Promise<void> {
+  ): Promise<string> {
     const trimmed = message.trim();
     const lower = trimmed.toLowerCase();
 
     if (lower.startsWith("add job")) {
-      const name = trimmed.replace(/^add job\s+/i, "").trim().replace(/^["“]|["”]$/g, "");
+      const stated = trimmed.replace(/^add job\s+/i, "").trim().replace(/^["“]|["”]$/g, "");
+      const name = toJobStatement(stated);
       if (!name) {
-        emit({ event: "delta", data: { text: "Please tell me the job name." } }, onEvent);
-        emit({ event: "message", data: { content: "Please tell me the job name." } }, onEvent);
-        return;
+        const reply = "Please tell me the job name.";
+        emit({ event: "delta", data: { text: reply } }, onEvent);
+        return reply;
       }
       const job = await this.data.createJob({ name });
       emit(toolEvent("create_job", "running", name), onEvent);
       emit(toolEvent("create_job", "ok", JSON.stringify(job)), onEvent);
       emit({ event: "canvas_dirty", data: {} }, onEvent);
-      emit({ event: "delta", data: { text: `Job “${job.name}” created.` } }, onEvent);
-      emit({ event: "message", data: { content: `Job “${job.name}” created.` } }, onEvent);
-      return;
+      const reply = `Job “${job.name}” created.`;
+      emit({ event: "delta", data: { text: reply } }, onEvent);
+      return reply;
     }
 
     if (lower.startsWith("add outcome")) {
       const rest = trimmed.replace(/^add outcome\s+/i, "").trim();
       const match = rest.match(/^(.+?)(?:\s+importance\s+(\d+(?:\.\d+)?))?(?:\s+satisfaction\s+(\d+(?:\.\d+)?))?$/);
       if (!match) {
-        emit(
-          {
-            event: "delta",
-            data: {
-              text: "Say “add outcome <statement> importance N satisfaction N”.",
-            },
-          },
-          onEvent,
-        );
-        emit(
-          {
-            event: "message",
-            data: { content: "Say “add outcome <statement> importance N satisfaction N”." },
-          },
-          onEvent,
-        );
-        return;
+        const reply = "Say “add outcome <statement> importance N satisfaction N”.";
+        emit({ event: "delta", data: { text: reply } }, onEvent);
+        return reply;
       }
       const statement = match[1].trim().replace(/^["“]|["”]$/g, "");
       const importance = match[2] ? Number(match[2]) : 5;
       const satisfaction = match[3] ? Number(match[3]) : 5;
       const job = canvas.jobs[0];
       if (!job) {
-        emit(
-          {
-            event: "delta",
-            data: { text: "Add a job first, then I can capture an outcome." },
-          },
-          onEvent,
-        );
-        emit(
-          {
-            event: "message",
-            data: { content: "Add a job first, then I can capture an outcome." },
-          },
-          onEvent,
-        );
-        return;
+        const reply = "Add a job first, then I can capture an outcome.";
+        emit({ event: "delta", data: { text: reply } }, onEvent);
+        return reply;
       }
       const outcome = await this.data.addOutcome({
         job_id: job.id,
@@ -526,39 +610,17 @@ export class ChatOrchestrator {
       emit(toolEvent("add_outcome", "running", statement), onEvent);
       emit(toolEvent("add_outcome", "ok", JSON.stringify(outcome)), onEvent);
       emit({ event: "canvas_dirty", data: {} }, onEvent);
-      emit(
-        {
-          event: "delta",
-          data: {
-            text: `Outcome captured: “${outcome.statement}” (opportunity ${outcome.opportunity_score ?? 0}).`,
-          },
-        },
-        onEvent,
-      );
-      emit(
-        {
-          event: "message",
-          data: {
-            content: `Outcome captured: “${outcome.statement}” (opportunity ${outcome.opportunity_score ?? 0}).`,
-          },
-        },
-        onEvent,
-      );
-      return;
+      const reply = `Outcome captured: “${outcome.statement}” (opportunity ${outcome.opportunity_score ?? 0}).`;
+      emit({ event: "delta", data: { text: reply } }, onEvent);
+      return reply;
     }
 
     if (lower.startsWith("remember")) {
       const text = trimmed.replace(/^remember\b\s*/i, "").trim();
       if (!text) {
-        emit(
-          { event: "delta", data: { text: "What would you like me to remember?" } },
-          onEvent,
-        );
-        emit(
-          { event: "message", data: { content: "What would you like me to remember?" } },
-          onEvent,
-        );
-        return;
+        const reply = "What would you like me to remember?";
+        emit({ event: "delta", data: { text: reply } }, onEvent);
+        return reply;
       }
       const observation = await this.memory.addObservation({
         kind: "other",
@@ -567,34 +629,17 @@ export class ChatOrchestrator {
       emit(toolEvent("remember", "running", text.slice(0, 60)), onEvent);
       emit(toolEvent("remember", "ok", JSON.stringify(observation)), onEvent);
       emit({ event: "memory", data: { observation } }, onEvent);
-      emit({ event: "delta", data: { text: "Noted. Confirm it if I got it right." } }, onEvent);
-      emit(
-        { event: "message", data: { content: "Noted. Confirm it if I got it right." } },
-        onEvent,
-      );
-      return;
+      const reply = "Noted. Confirm it if I got it right.";
+      emit({ event: "delta", data: { text: reply } }, onEvent);
+      return reply;
     }
 
     if (lower.includes("render") || lower.includes("board") || lower.includes("show")) {
       const outcomes = canvas.outcomes.slice(0, 12);
       if (!outcomes.length) {
-        emit(
-          {
-            event: "delta",
-            data: { text: "Add an outcome first, then I can render the opportunity board." },
-          },
-          onEvent,
-        );
-        emit(
-          {
-            event: "message",
-            data: {
-              content: "Add an outcome first, then I can render the opportunity board.",
-            },
-          },
-          onEvent,
-        );
-        return;
+        const reply = "Add an outcome first, then I can render the opportunity board.";
+        emit({ event: "delta", data: { text: reply } }, onEvent);
+        return reply;
       }
       emit(toolEvent("render_ui", "running", "opportunity-board"), onEvent);
       const board = this.renderOpportunityBoard(outcomes);
@@ -606,25 +651,9 @@ export class ChatOrchestrator {
         onEvent,
       );
       emit(toolEvent("render_ui", "ok", "opportunity-board"), onEvent);
-      emit(
-        {
-          event: "delta",
-          data: {
-            text: "Here is your opportunity board, ranked by ODI opportunity score.",
-          },
-        },
-        onEvent,
-      );
-      emit(
-        {
-          event: "message",
-          data: {
-            content: "Here is your opportunity board, ranked by ODI opportunity score.",
-          },
-        },
-        onEvent,
-      );
-      return;
+      const reply = "Here is your opportunity board, ranked by ODI opportunity score.";
+      emit({ event: "delta", data: { text: reply } }, onEvent);
+      return reply;
     }
 
     const jobs = canvas.jobs.length;
@@ -651,7 +680,7 @@ export class ChatOrchestrator {
     );
     const content = lines.join("\n");
     emit({ event: "delta", data: { text: content } }, onEvent);
-    emit({ event: "message", data: { content } }, onEvent);
+    return content;
   }
 
   private renderOpportunityBoard(outcomes: Outcome[]): Record<string, unknown> {
@@ -720,7 +749,12 @@ export class ChatOrchestrator {
         signal,
       );
       if (first.toolCalls.length) {
-        await this.executeToolCalls(first.toolCalls, watched, request.approvals === true);
+        await this.executeToolCalls(
+          first.toolCalls,
+          watched,
+          request.approvals === true,
+          signal,
+        );
         const second = await this.callOpenAI(
           request,
           [
@@ -762,9 +796,14 @@ export class ChatOrchestrator {
       // answer, and the local responder has one.
       emit({ event: "status", data: { phase: "offline" } }, onEvent);
       const lastMessage = request.messages[request.messages.length - 1];
+      const userMessage =
+        lastMessage && lastMessage.role === "user" ? lastMessage : undefined;
       await this.streamDeterministic(
-        lastMessage && lastMessage.role === "user" ? lastMessage : undefined,
+        userMessage,
         onEvent,
+        conversation.id,
+        request.assistant_id ?? newId(),
+        userMessage?.id ?? null,
       );
       return;
     }
@@ -843,6 +882,45 @@ export class ChatOrchestrator {
     let finished = false;
     const parser = createSseParser();
 
+    const processProviderEvent = (event: RawSseEvent): void => {
+      const chunk = event.data as Record<string, unknown>;
+      const choices = chunk.choices as Array<Record<string, unknown>> | undefined;
+      const choice = choices?.[0];
+      const delta = choice?.delta as Record<string, unknown> | undefined;
+      if (delta && typeof delta.content === "string" && stream) {
+        content.push(delta.content);
+        emit({ event: "delta", data: { text: delta.content } }, onEvent);
+      }
+      const calls = delta?.tool_calls as
+        | Array<Record<string, unknown>>
+        | undefined;
+      if (calls) {
+        for (const call of calls) {
+          const index = Number(call.index);
+          let existing = toolCalls.get(index);
+          if (!existing) {
+            existing = {
+              id: String(call.id ?? ""),
+              type: String(call.type ?? "function"),
+              name: String(
+                (call.function as Record<string, unknown> | undefined)?.name ?? "",
+              ),
+              arguments: "",
+              argumentsObj: {},
+            };
+            toolCalls.set(index, existing);
+          }
+          const args = String(
+            (call.function as Record<string, unknown> | undefined)?.arguments ?? "",
+          );
+          existing.arguments += args;
+        }
+      }
+      if (choice?.finish_reason) {
+        finished = true;
+      }
+    };
+
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     for (;;) {
@@ -854,41 +932,18 @@ export class ChatOrchestrator {
         break;
       }
       for (const event of parser.push(decoder.decode(value, { stream: true }))) {
-        const chunk = event.data as Record<string, unknown>;
-        const choices = chunk.choices as Array<Record<string, unknown>> | undefined;
-        const choice = choices?.[0];
-        const delta = choice?.delta as Record<string, unknown> | undefined;
-        if (delta && typeof delta.content === "string" && stream) {
-          content.push(delta.content);
-          emit({ event: "delta", data: { text: delta.content } }, onEvent);
+        processProviderEvent(event);
+        if (finished) {
+          break;
         }
-        const calls = delta?.tool_calls as
-          | Array<Record<string, unknown>>
-          | undefined;
-        if (calls) {
-          for (const call of calls) {
-            const index = Number(call.index);
-            let existing = toolCalls.get(index);
-            if (!existing) {
-              existing = {
-                id: String(call.id ?? ""),
-                type: String(call.type ?? "function"),
-                name: String(
-                  (call.function as Record<string, unknown> | undefined)?.name ?? "",
-                ),
-                arguments: "",
-                argumentsObj: {},
-              };
-              toolCalls.set(index, existing);
-            }
-            const args = String(
-              (call.function as Record<string, unknown> | undefined)?.arguments ?? "",
-            );
-            existing.arguments += args;
-          }
-        }
-        if (choice?.finish_reason) {
-          finished = true;
+      }
+    }
+    if (!finished && !(signal && signal.aborted)) {
+      // The provider closed without a final blank line: flush the decoder
+      // and the parser so the last chunk is not lost.
+      for (const event of [...parser.push(decoder.decode()), ...parser.end()]) {
+        processProviderEvent(event);
+        if (finished) {
           break;
         }
       }
@@ -919,6 +974,7 @@ export class ChatOrchestrator {
     calls: ToolCall[],
     onEvent: (event: RawSseEvent) => void,
     approvals = false,
+    signal?: AbortSignal,
   ): Promise<void> {
     for (const call of calls) {
       // A malformed call never executes -- not even with the empty arguments
@@ -931,19 +987,37 @@ export class ChatOrchestrator {
         emit(toolResultEvent(call.name, call.output), onEvent);
         continue;
       }
-      // Fail closed when the turn opted into approvals: the sidecar gates
-      // mutating calls behind a person, and local chat has no channel to
-      // collect that answer (an approval event here would POST to a sidecar
-      // registry that holds no such gate). Decline like the sidecar's
-      // expired gate: nothing changes, the model is told, the turn goes on.
-      if (approvals && MUTATING_TOOLS.has(call.name)) {
-        const denial =
-          `Approval required for ${call.name}: local chat cannot collect approvals, ` +
-          "so nothing was changed. Reconnect the sidecar to approve writes.";
-        call.output = { error: denial };
-        emit(toolEvent(call.name, "declined", denial), onEvent);
-        emit(toolResultEvent(call.name, call.output), onEvent);
-        continue;
+      // Fail closed when the turn opted into approvals: an acting tool waits
+      // for a person. The gate is announced before it is awaited -- a client
+      // cannot answer a question it was never sent -- and the turn resumes on
+      // the stream it came from.
+      if (approvals && needsConsent(call.name)) {
+        const approvalId = `ap-${++this.approvalSeq}`;
+        const consequence = describeConsequence(call.name);
+        emit(
+          {
+            event: "approval",
+            data: {
+              id: approvalId,
+              tool_call_id: call.id,
+              name: call.name,
+              arguments: call.argumentsObj,
+              prompt: `Allow the assistant to ${consequence}?`,
+              consequence,
+            },
+          },
+          onEvent,
+        );
+        const decision = await this.awaitApproval(approvalId, signal);
+        if (!decision.approved) {
+          const denial =
+            `Approval declined for ${call.name}: nothing was changed.` +
+            (decision.reason ? ` ${decision.reason}` : "");
+          call.output = { error: denial };
+          emit(toolEvent(call.name, "declined", denial), onEvent);
+          emit(toolResultEvent(call.name, call.output), onEvent);
+          continue;
+        }
       }
       emit(toolEvent(call.name, "running"), onEvent);
       let output: unknown;
@@ -963,7 +1037,7 @@ export class ChatOrchestrator {
           }
           case "create_job": {
             const job = await this.data.createJob({
-              name: String(call.argumentsObj.name ?? ""),
+              name: toJobStatement(String(call.argumentsObj.name ?? "")),
               description: String(call.argumentsObj.description ?? ""),
             });
             output = job;

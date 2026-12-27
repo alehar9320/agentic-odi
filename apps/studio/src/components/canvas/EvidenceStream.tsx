@@ -4,6 +4,7 @@ import { asStudioError } from "../../api/studioApi";
 import { focusLastClaimChip } from "../../assistant/claims";
 import { keptByBrowserCaption, savedCopyCaption } from "../../lib/canvasProvenance";
 import { formatOpportunityScore, opportunityPill } from "../../lib/odi";
+import { isSafeHref } from "../../lib/safeHref";
 import { useStudio } from "../../state/StudioContext";
 import type { Evidence, StudioError } from "../../types";
 import { FailurePanel } from "../FailurePanel";
@@ -33,7 +34,9 @@ export function EvidenceStream() {
   const {
     canvasCached,
     canvasState,
-    closePanel,
+    detail,
+    closeDetail,
+    closeStageView,
     focusedEvidenceId,
     openPanel,
     promoteEvidence,
@@ -295,8 +298,21 @@ export function EvidenceStream() {
               aria-roledescription="sortable evidence record"
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
-                  // Close the lens and hand focus back to the chip that asked.
-                  closePanel();
+                  // One owner for region dismissal, in the shell's order: a
+                  // detail in the right region closes before the stage that
+                  // holds this stream, and the shell already owns that case
+                  // (#735). Only handle Escape when this stream is the thing
+                  // that closes, so one key press never closes two regions.
+                  if (detail && detail.panel !== "evidence") {
+                    return;
+                  }
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (detail?.panel === "evidence") {
+                    closeDetail();
+                  } else {
+                    closeStageView();
+                  }
                   focusLastClaimChip();
                   return;
                 }
@@ -314,19 +330,27 @@ export function EvidenceStream() {
               <figcaption>
                 {label}
                 {/* The record itself stays in the tool that owns it; this is the way back. */}
-                {item.url && (
-                  <>
-                    {" "}
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="quiet-action"
-                    >
-                      Open in {item.source_name || "source"} ↗
-                    </a>
-                  </>
-                )}
+                {item.url &&
+                  (isSafeHref(item.url) ? (
+                    <>
+                      {" "}
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="quiet-action"
+                      >
+                        Open in {item.source_name || "source"} ↗
+                      </a>
+                    </>
+                  ) : (
+                    <>
+                      {" "}
+                      <span className="quiet-action">
+                        Open in {item.source_name || "source"} ↗
+                      </span>
+                    </>
+                  ))}
               </figcaption>
               <blockquote>{item.content || "No text captured."}</blockquote>
               <span className="evidence__meta">

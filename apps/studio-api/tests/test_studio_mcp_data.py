@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -532,3 +533,98 @@ def test_sidecar_token_is_sent_to_loopback_mcp_origins(
     asyncio.run(mcp_data.call_mcp_tool(url, "get_jobs", {}))
 
     assert seen[0].headers == {"Authorization": "Bearer shared-token"}
+
+
+def test_mcp_client_preserves_sse_transport_and_scopes_token_to_loopback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastmcp.client.transports import SSETransport, StreamableHttpTransport
+
+    monkeypatch.setattr(mcp_data, "load_token", lambda: "shared-token")
+
+    local_sse = mcp_data._client("http://127.0.0.1:8000/sse").transport
+    remote_sse = mcp_data._client("https://remote.example/sse").transport
+    local_http = mcp_data._client("http://127.0.0.1:8000/mcp").transport
+
+    assert isinstance(local_sse, SSETransport)
+    assert local_sse.headers == {"Authorization": "Bearer shared-token"}
+    assert isinstance(remote_sse, SSETransport)
+    assert "Authorization" not in remote_sse.headers
+    assert isinstance(local_http, StreamableHttpTransport)
+    assert local_http.headers == {"Authorization": "Bearer shared-token"}
+
+
+def test_fetch_canvas_fetches_jobs_concurrently_and_parses_scheduled_work(monkeypatch) -> None:
+    main_thread = threading.get_ident()
+    reachable_threads: list[int] = []
+
+    def _reachable(url: str, timeout: float) -> bool:
+        reachable_threads.append(threading.get_ident())
+        return True
+
+    in_flight = 0
+    max_in_flight = 0
+
+    class _ConcurrentClient(_FakeClient):
+        async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+            nonlocal in_flight, max_in_flight
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            try:
+                if name in ("get_job_map", "get_outcomes"):
+                    await asyncio.sleep(0.02)
+                return await super().call_tool(name, arguments)
+            finally:
+                in_flight -= 1
+
+    _FakeClient.calls = []
+    _FakeClient.error = None
+    _FakeClient.payloads = {
+        "get_jobs": json.dumps([{"id": "j1"}, {"id": "j2"}]),
+        "get_job_map": json.dumps([{"id": "s1"}]),
+        "get_outcomes": json.dumps([{"id": "o1"}]),
+        "list_scheduled_work": json.dumps([{"id": "w1"}]),
+        "list_evidence": "[]",
+    }
+    monkeypatch.setattr(mcp_data, "is_endpoint_reachable", _reachable)
+    monkeypatch.setattr(mcp_data, "McpClient", _ConcurrentClient)
+
+    payload = asyncio.run(mcp_data.fetch_canvas("http://mcp"))
+
+    assert payload["scheduled_work"] == [{"id": "w1"}]
+    assert len(payload["steps"]) == 2
+    assert len(payload["outcomes"]) == 2
+    assert max_in_flight > 1
+    assert reachable_threads
+    assert all(t != main_thread for t in reachable_threads)
+
+
+def test_fetch_canvas_skips_non_object_job_entries(monkeypatch) -> None:
+    _FakeClient.calls = []
+    _FakeClient.error = None
+    _FakeClient.payloads = {
+        "get_jobs": json.dumps([{"id": "j1"}, None, "bad", {"id": ""}]),
+        "get_job_map": json.dumps([{"id": "s1"}]),
+        "get_outcomes": json.dumps([{"id": "o1"}]),
+        "list_scheduled_work": "[]",
+        "list_evidence": "[]",
+    }
+    monkeypatch.setattr(mcp_data, "is_endpoint_reachable", lambda url, timeout: True)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeClient)
+
+    payload = asyncio.run(mcp_data.fetch_canvas("http://mcp"))
+
+    assert payload["provenance"]["kind"] == "live"
+    assert [s["id"] for s in payload["steps"]] == ["s1"]
+    assert [o["id"] for o in payload["outcomes"]] == ["o1"]
+    assert not any("MCP hydration error" in w for w in payload["warnings"])
+
+
+def test_mcp_client_skips_token_read_for_remote_urls(monkeypatch) -> None:
+    def _boom() -> str:
+        raise OSError("unreadable local token")
+
+    monkeypatch.setattr(mcp_data, "load_token", _boom)
+
+    client = mcp_data._client("https://remote.example/mcp")
+    assert client.transport.headers == {}

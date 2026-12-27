@@ -1,6 +1,7 @@
 import * as Toast from "@radix-ui/react-toast";
 
 import type { Banner, BannerActionId } from "./types";
+import { CheckIcon } from "../components/icons";
 
 /** Critical and warning interrupt; info and success wait their turn. */
 function isUrgent(banner: Banner): boolean {
@@ -42,6 +43,11 @@ export function BannerRow({
         }
       }}
     >
+      {banner.severity === "success" ? (
+        <span className="banner__mark" aria-hidden="true">
+          <CheckIcon size={12} />
+        </span>
+      ) : null}
       <div className="banner__text">
         {banner.title ? (
           <Toast.Title className="banner__title">{banner.title}</Toast.Title>
