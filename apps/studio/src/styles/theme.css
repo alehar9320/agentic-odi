@@ -263,15 +263,6 @@ html.theme-light {
   --destructive-foreground: #ffffff;
   --success: #137a3a;
   --warning: #9a4a06;
-  --text: var(--foreground);
-  --studio-muted: var(--muted-foreground);
-  --amber: var(--warning);
-  --line: var(--border);
-  --line-strong: var(--border-strong);
-  --bg-raised: var(--card);
-  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  --surface: rgba(15, 23, 42, 0.035);
-  --surface-hover: rgba(15, 23, 42, 0.07);
   --border: rgba(10, 10, 10, 0.12);
   --border-strong: rgba(10, 10, 10, 0.22);
   --input: #828282;
@@ -1809,6 +1800,13 @@ html.theme-light .composer__shell[data-state="offline"] {
   outline-offset: 3px;
 }
 
+.composer__input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
 .composer__input {
   flex: 1;
   min-width: 0;
@@ -1827,9 +1825,46 @@ html.theme-light .composer__shell[data-state="offline"] {
   color: var(--muted-foreground);
 }
 
+.composer__ghost {
+  position: absolute;
+  inset: 0;
+  padding: 8px 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.composer__ghost-prefix {
+  color: transparent;
+}
+
+.composer__ghost-suffix {
+  color: var(--muted-foreground);
+}
+
+.composer__ghost-tab {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+  color: var(--muted-foreground);
+  vertical-align: baseline;
+}
+
+@media (pointer: coarse) {
+  .composer__ghost-tab {
+    display: none;
+  }
+}
+
 /* iOS zooms into a field under 16px; the composer should never lurch. */
 @media (max-width: 640px) {
-  .composer__input {
+  .composer__input,
+  .composer__ghost {
     font-size: 16px;
   }
 }
@@ -2104,7 +2139,7 @@ html.theme-light .composer__shell[data-state="offline"] {
   flex: none;
   border-radius: 7px;
   object-fit: cover;
-  background: color-mix(in srgb, var(--shadow-color) 30%, transparent);
+  background: var(--muted);
 }
 
 .attach__thumb--file {
@@ -2327,7 +2362,7 @@ html.theme-light .composer__shell[data-state="offline"] {
   padding: 3px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: var(--muted);
+  background: var(--popover);
   box-shadow: 0 6px 18px color-mix(in srgb, var(--shadow-color) 18%, transparent);
 }
 
@@ -2342,10 +2377,14 @@ html.theme-light .composer__shell[data-state="offline"] {
   cursor: pointer;
 }
 
-.quote-toolbar__action:hover,
+.quote-toolbar__action:hover {
+  background: var(--accent);
+}
+
 .quote-toolbar__action:focus-visible {
-  background: var(--muted);
-  outline: none;
+  background: var(--accent);
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .composer__attach {
@@ -3012,7 +3051,7 @@ html.theme-light .composer__shell[data-state="offline"] {
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--shadow-color) 35%, transparent);
+  background: var(--muted);
   overflow-x: auto;
   font-size: 0.82rem;
   line-height: 1.5;
@@ -3527,7 +3566,7 @@ html.theme-light .composer__shell[data-state="offline"] {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--shadow-color) 25%, transparent);
+  background: var(--muted);
   color: var(--foreground);
   font-size: 0.84rem;
 }
@@ -5160,7 +5199,7 @@ html.theme-fading *::after {
   margin: 0;
   padding: 10px 12px;
   border-left: 2px solid color-mix(in srgb, var(--primary) 50%, transparent);
-  background: color-mix(in srgb, var(--primary) 50%, transparent);
+  background: var(--muted);
   border-radius: 0 8px 8px 0;
   font-size: 0.84rem;
   color: var(--foreground);
@@ -5262,7 +5301,7 @@ html.theme-fading *::after {
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--primary) 50%, transparent);
+  background: var(--muted);
   min-width: 0;
 }
 
@@ -5976,7 +6015,7 @@ html.theme-fading *::after {
 .changelog-modal__footer {
   padding: 16px 24px;
   border-top: 1px solid var(--border);
-  background: color-mix(in srgb, var(--shadow-color) 20%, transparent);
+  background: var(--muted);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6367,7 +6406,7 @@ details[open] summary {
 }
 
 .status-dot.is-unknown {
-  background: var(--popover);
+  background: var(--muted-foreground);
   box-shadow: none;
 }
 
@@ -6525,56 +6564,90 @@ details[open] summary {
 }
 
 .lens__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px 12px;
   flex: none;
-  padding: 16px 18px 14px;
+  padding: 14px 18px 12px;
   border-bottom: 1px solid var(--border);
 }
 
+/* Where you are: the thread, then the lens. Both are quiet — the heading below
+   carries the weight, and the crumb only answers "which conversation". */
+.lens__crumb {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.7rem;
+  color: var(--muted-foreground);
+}
+
+.lens__crumb-thread {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lens__crumb-sep {
+  flex: none;
+  opacity: 0.6;
+}
+
+.lens__crumb-view {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
 .lens__heading {
+  grid-column: 1;
+  grid-row: 2;
   display: flex;
   align-items: flex-start;
   flex-wrap: wrap;
   gap: 11px;
   min-width: 0;
-  flex: 1;
 }
 
-.lens__where {
-  flex: 1 1 100%;
-  margin: 0;
-  color: var(--muted-foreground);
-  font-size: 0.72rem;
-  line-height: 1.3;
-}
-
-.lens__siblings {
+/* Siblings of the open lens, each with the count the rail shows. It is a `nav`
+   of locations, not a tablist: picking one is going somewhere, not switching a
+   tab in place. */
+.lens__views {
+  grid-column: 1 / -1;
+  grid-row: 3;
   display: flex;
-  flex-wrap: wrap;
   gap: 6px;
-  flex: 1 1 100%;
-  margin-top: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.lens__sibling {
+.lens__views::-webkit-scrollbar {
+  display: none;
+}
+
+.lens__view {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 4px 9px;
   border: 1px solid var(--border);
-  background: var(--muted);
-  color: var(--muted-foreground);
   border-radius: 999px;
-  padding: 3px 9px;
+  background: transparent;
+  color: var(--muted-foreground);
   font: inherit;
   font-size: 0.72rem;
-  line-height: 1.2;
   cursor: pointer;
 }
 
-.lens__sibling:hover,
-.lens__sibling:focus-visible {
+.lens__view:hover {
   color: var(--foreground);
-  border-color: color-mix(in srgb, var(--border) 60%, var(--foreground));
+  border-color: var(--border-strong);
 }
 
 .lens__view:focus-visible {
@@ -9543,6 +9616,49 @@ textarea,
   box-shadow: 0 18px 40px color-mix(in srgb, var(--shadow-color) 35%, transparent);
 }
 
+.update-indicator__trigger {
+  position: relative;
+}
+
+.update-indicator__dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 0 0 2px var(--background);
+}
+
+.update-indicator__dot.is-error {
+  background: var(--warning);
+}
+
+.update-indicator__content {
+  min-width: 240px;
+}
+
+.update-indicator__header {
+  padding: 6px 8px 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
+.update-indicator__title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.update-indicator__detail {
+  margin: 2px 0 0;
+  font-size: 0.72rem;
+  color: var(--muted-foreground);
+  line-height: 1.35;
+}
+
 .views-menu__item {
   display: flex;
   align-items: center;
@@ -12217,7 +12333,7 @@ html.theme-light .landscape__view[aria-pressed="true"] {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--success) 18%, transparent);
+  background: color-mix(in srgb, var(--success) 10%, transparent);
   color: var(--success);
   animation: banner-mark-pop var(--motion-base) var(--ease-spring);
 }

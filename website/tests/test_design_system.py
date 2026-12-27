@@ -102,3 +102,12 @@ def test_content_is_visible_without_javascript():
 
 def _tokens_css() -> str:
     return _built_root("assets/tokens.css").read_text(encoding="utf-8")
+
+
+def test_surface_and_destructive_aliases_do_not_collide_with_text_or_brand_tokens():
+    tokens_css = _tokens_css()
+    assert "--red: var(--destructive);" in tokens_css
+    assert "--surface: var(--muted);" not in tokens_css
+    assert "--surface-hover: var(--accent);" not in tokens_css
+    assert "--surface: #1f1f1f;" in tokens_css
+    assert "--surface-hover: #262626;" in tokens_css

@@ -163,6 +163,16 @@ describe("contrastWalker", () => {
     expect(findings[0]).toMatchObject({ reason: "indeterminate", background: null, ratio: null });
   });
 
+  it("keeps partially parsed gradients indeterminate when any stop cannot be parsed", () => {
+    const element = paragraph({
+      color: "rgb(255, 255, 255)",
+      backgroundImage: "linear-gradient(90deg, color(srgb 0 0 0), color(display-p3 1 1 1))",
+    });
+    const findings = contrastWalker(element, "fixture", "dark");
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ reason: "indeterminate", background: null, ratio: null });
+  });
+
   it("ignores hidden and zero-size text", () => {
     paragraph({ color: "rgb(0, 0, 0)", background: "rgb(0, 0, 0)", visibility: "hidden" });
     paragraph({ color: "rgb(0, 0, 0)", background: "rgb(0, 0, 0)", display: "none" });

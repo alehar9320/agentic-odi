@@ -472,3 +472,33 @@ describe("the mobile breakpoint contract (#578)", () => {
   });
 });
 
+describe("component surface and focus invariants", () => {
+  it("gives the quote toolbar a visible focus ring and distinct hover surface", () => {
+    const toolbar = readBlock(".quote-toolbar {");
+    const hover = readBlock(".quote-toolbar__action:hover {");
+    const focus = readBlock(".quote-toolbar__action:focus-visible {");
+    expect(toolbar).toContain("background: var(--popover)");
+    expect(hover).toContain("background: var(--accent)");
+    expect(focus).toMatch(/outline:\s*2px solid var\(--primary\)/);
+  });
+
+  it("keeps ui-stat and ui-card__evidence on the neutral --muted well", () => {
+    expect(readBlock(".ui-stat {")).toContain("background: var(--muted)");
+    expect(readBlock(".ui-card__evidence {")).toContain("background: var(--muted)");
+  });
+
+  it("gives the unknown status dot a contrasting ink token visible in light mode", () => {
+    expect(readBlock(".status-dot.is-unknown {")).toContain("background: var(--muted-foreground)");
+  });
+
+  it("lays out lens__head as a two-column grid with a dedicated sibling nav row and transparent view pills", () => {
+    const head = readBlock("\n.lens__head {");
+    const views = readBlock(".lens__views {");
+    const view = readBlock(".lens__view {");
+    expect(head).toContain("display: grid");
+    expect(views).toContain("grid-row: 3");
+    expect(views).toContain("grid-column: 1 / -1");
+    expect(view).toContain("background: transparent");
+    expect(view).toContain("color: var(--muted-foreground)");
+  });
+});

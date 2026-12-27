@@ -119,11 +119,12 @@ export function contrastWalker(
       return [color];
     }
     if (/^(linear|radial|conic)-gradient\(/.test(image.trim())) {
-      const stops = (image.match(/(?:rgba?|color)\([^)]*\)/g) ?? [])
-        .map((token) => parseColor(token))
-        .filter((stop): stop is Channels => stop !== null);
-      if (stops.length > 0) {
-        return stops.map((stop) => composite(stop, color));
+      const tokens = image.match(/(?:rgba?|color)\([^)]*\)/g) ?? [];
+      if (tokens.length > 0) {
+        const stops = tokens.map((token) => parseColor(token));
+        if (stops.every((stop): stop is Channels => stop !== null)) {
+          return stops.map((stop) => composite(stop, color));
+        }
       }
     }
     return [color, UNREADABLE];
