@@ -38,11 +38,15 @@ test.describe("mobile first-impression layout", () => {
       const cards = page.locator(".composer__starters .suggestion--card");
       await expect(cards).toHaveCount(3);
       for (let i = 0; i < 3; i += 1) {
-        const cardBox = await cards.nth(i).boundingBox();
+        const card = cards.nth(i);
+        await expect(card).toBeVisible();
+        const cardBox = await card.boundingBox();
         expect(cardBox).not.toBeNull();
         expect(cardBox!.height).toBeGreaterThanOrEqual(44);
         expect(cardBox!.x).toBeGreaterThanOrEqual(0);
         expect(cardBox!.x + cardBox!.width).toBeLessThanOrEqual(viewport.width + 1);
+        // The descriptions stay in the layout instead of being clipped away.
+        await expect(card.locator(".suggestion__description")).toBeVisible();
       }
 
       const innerOverflow = await page.locator(".composer__starters").evaluate(

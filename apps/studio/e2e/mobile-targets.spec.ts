@@ -1,5 +1,21 @@
 import { expect, test } from "./fixtures";
-import { openStudio } from "./helpers";
+import { waitForStudioReady } from "./helpers";
+import type { Page } from "@playwright/test";
+
+/**
+ * openStudio pins `guidedTour:off`, which hides the Quick tour menu item and
+ * would fail this spec at the tour step. Leave the feature enabled and dismiss
+ * it through storage instead, so the tour starts only when it is opened.
+ */
+async function openStudioForTour(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.localStorage.setItem("studio.setupDismissed", "1");
+    window.localStorage.setItem("studio.layout.leftDrawerOpen", "true");
+    window.localStorage.setItem("studio.guidedTour.v1", "dismissed");
+  });
+  await page.goto("/?flags=firstRunWizard:off");
+  await waitForStudioReady(page);
+}
 
 const VIEWPORTS = [
   { width: 375, height: 667 },
@@ -12,7 +28,7 @@ for (const viewport of VIEWPORTS) {
     page,
   }) => {
     await page.setViewportSize(viewport);
-    await openStudio(page);
+    await openStudioForTour(page);
 
     const small = await page.evaluate(() => {
       const out: string[] = [];
@@ -46,11 +62,14 @@ for (const viewport of VIEWPORTS) {
     const starters = page.locator(".suggestion--card");
     await expect(starters).toHaveCount(3);
     for (let i = 0; i < 3; i += 1) {
-      const box = await starters.nth(i).boundingBox();
+      const card = starters.nth(i);
+      await expect(card).toBeVisible();
+      const box = await card.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.height).toBeGreaterThanOrEqual(44);
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 1);
+      await expect(card.locator(".suggestion__description")).toBeVisible();
     }
     const innerOverflow = await page
       .locator(".composer__starters")
