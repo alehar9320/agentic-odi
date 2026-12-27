@@ -337,6 +337,19 @@ const CANVAS_KEY = "studio.canvas";
 const DISPLAY_NAME_KEY = "studio.displayName";
 const BRIEF_KEY = "studio.brief";
 const THESES_KEY = "studio.theses";
+const DISMISSED_CONNECTOR_SUGGESTIONS_KEY = "studio.connectorSuggestionsDismissed";
+
+function loadDismissedConnectorSuggestions(): string[] {
+  try {
+    const raw = localStorage.getItem(DISMISSED_CONNECTOR_SUGGESTIONS_KEY);
+    if (raw) {
+      return JSON.parse(raw) as string[];
+    }
+  } catch {
+    /* ignore malformed cache */
+  }
+  return [];
+}
 
 
 /** How often a focused window re-reads the signal inbox from the store. */
@@ -704,7 +717,6 @@ export interface StudioContextValue {
   installFromMarketplace: (listing: MarketplaceListing) => Promise<boolean>;
   /** The one connector the studio suggests next, or null when nothing applies. */
   connectorSuggestion: ConnectorSuggestion | null;
-  dismissConnectorModal: () => void;
   /** Scored outcomes saved as shareable opportunity theses. */
   theses: Thesis[];
   saveThesis: (thesis: Omit<Thesis, "id" | "created_at">) => void;
@@ -1030,6 +1042,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     capabilityRegistry.hostPolicyOrigin(),
   );
   const [connectorSuggestions, setConnectorSuggestions] = useState<string[]>([]);
+  const [dismissedConnectorSuggestions, setDismissedConnectorSuggestions] = useState<string[]>(
+    loadDismissedConnectorSuggestions,
+  );
   const [serverSignals, setServerSignals] = useState<Signal[]>([]);
   const [unreadSignalCount, setUnreadSignalCount] = useState(0);
   const [signalsError, setSignalsError] = useState<StudioError | null>(null);
@@ -1082,7 +1097,6 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const marketplaceSeq = useRef(0);
   const [featured, setFeatured] = useState<MarketplaceListing[]>([]);
   const [featuredError, setFeaturedError] = useState<StudioError | null>(null);
-  const [connectorModalDismissed, setConnectorModalDismissed] = useState(false);
   const [theses, setTheses] = useState<Thesis[]>(loadTheses);
   const abortRef = useRef<AbortController | null>(null);
   const openRequestIdRef = useRef(0);
@@ -1281,21 +1295,21 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
    * is the other way users learn connectors exist.
    */
   const connectorSuggestion = useMemo<ConnectorSuggestion | null>(() => {
-    if (connectorModalDismissed || customizeOpen) {
+    if (customizeOpen) {
       return null;
     }
     const suggested = connectorSuggestions[0];
+    if (suggested && dismissedConnectorSuggestions.includes(suggested)) {
+      return null;
+    }
     if (suggested) {
       const match = featured.find(
         (item) => item.name === suggested || item.title === suggested || item.id === suggested,
       );
       return { id: suggested, listing: match ?? null, reason: "agent" };
     }
-    if (connectors.length === 0 && featured.length > 0) {
-      return { id: featured[0].id, listing: featured[0], reason: "empty" };
-    }
     return null;
-  }, [connectorModalDismissed, connectorSuggestions, connectors, customizeOpen, featured]);
+  }, [connectorSuggestions, dismissedConnectorSuggestions, customizeOpen, featured]);
 
   const markSignalAsRead = useCallback(
     (id: string) => {
@@ -1479,6 +1493,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const dismissConnectorSuggestion = useCallback((preset: string) => {
     setConnectorSuggestions((prev) => prev.filter((s) => s !== preset));
+    setDismissedConnectorSuggestions((prev) => {
+      const next = [...new Set([...prev, preset])];
+      try {
+        localStorage.setItem(DISMISSED_CONNECTOR_SUGGESTIONS_KEY, JSON.stringify(next));
+      } catch {
+        /* storage unavailable */
+      }
+      return next;
+    });
   }, []);
 
   const refreshConnectors = useCallback(async () => {
@@ -1625,6 +1648,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const openCustomize = useCallback((target?: CustomizeTarget) => {
     setCustomizeTarget(target ?? null);
     setCustomizeOpen(true);
+    setDismissedConnectorSuggestions([]);
+    try {
+      localStorage.removeItem(DISMISSED_CONNECTOR_SUGGESTIONS_KEY);
+    } catch {
+      /* storage unavailable */
+    }
     regions.closeStageView();
   }, [regions.closeStageView]);
 
@@ -1638,7 +1667,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       try {
         const response = await apiAddConnector({ marketplace_id: listing.id });
         if (response.ok) {
-          pushToast("success", `Added connector ${response.name}`);
+          if (listing.missing_env_vars.length > 0) {
+            pushToast(
+              "success",
+              `Added connector ${response.name}. Set ${listing.missing_env_vars.join(", ")} in the environment where the Studio's local service runs before it can connect.`,
+            );
+          } else {
+            pushToast("success", `Added connector ${response.name}`);
+          }
         }
         await refreshConnectors();
         return true;
@@ -1649,8 +1685,6 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     },
     [pushToast, refreshConnectors],
   );
-
-  const dismissConnectorModal = useCallback(() => setConnectorModalDismissed(true), []);
 
   const saveThesis = useCallback((thesis: Omit<Thesis, "id" | "created_at">) => {
     const saved: Thesis = {
@@ -4230,7 +4264,6 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       refreshFeatured,
       installFromMarketplace,
       connectorSuggestion,
-      dismissConnectorModal,
       theses,
       saveThesis,
       deleteThesis,
@@ -4389,7 +4422,6 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       refreshFeatured,
       installFromMarketplace,
       connectorSuggestion,
-      dismissConnectorModal,
       theses,
       saveThesis,
       deleteThesis,

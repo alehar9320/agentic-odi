@@ -24,6 +24,7 @@ function listing(overrides: Partial<MarketplaceListing> = {}): MarketplaceListin
     repository: "https://github.com/acme/notion",
     docs: "https://docs.example/notion",
     env_vars: ["NOTION_TOKEN"],
+    missing_env_vars: ["NOTION_TOKEN"],
     headers: {},
     auth: "oauth",
     installable: true,
@@ -187,11 +188,18 @@ describe("CustomizePage", () => {
   });
 
   it("states the environment variable a listing needs", () => {
-    vi.mocked(useStudio).mockReturnValue(stubContext());
+    // Clear featured so the marketplace notion card is not deduped away.
+    vi.mocked(useStudio).mockReturnValue(stubContext({ featured: [] }));
 
     render(<CustomizePage />);
 
-    expect(screen.getByText("NOTION_TOKEN")).toBeInTheDocument();
+    const creds = screen.getByText((_content, element) =>
+      element!.classList.contains("connector-card__creds"),
+    );
+    expect(creds.textContent).toBe(
+      "Needs NOTION_TOKEN in the environment where the Studio's local service runs.",
+    );
+    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
   });
 
   it("offers an unavailable connection type as disabled, with the reason", () => {
