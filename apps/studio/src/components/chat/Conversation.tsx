@@ -49,6 +49,7 @@ import { InlineMarkdown } from "./Markdown";
 import { MENTION_DIRECTIVE_FORMATTER } from "../../assistant/mentions";
 import { formatDayHeading, formatTurnTime, startsNewDay } from "../../lib/relativeTime";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import { DEFAULT_USER_PROFILE } from "../../lib/profile";
 import { UserAvatar } from "../profile/UserAvatar";
 import type { ChatMessage, StudioError } from "../../types";
@@ -383,7 +384,7 @@ const UserMentionText = lazy(async () => {
 
 /** Every record id the active canvas holds, so `@nothing` stays plain text. */
 function useCanvasRecordIds(): string[] {
-  const { canvas } = useStudio();
+  const { canvas } = useCanvasState();
   return useMemo(
     () =>
       [

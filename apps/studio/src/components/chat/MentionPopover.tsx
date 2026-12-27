@@ -1,10 +1,10 @@
 import { useCanvasMentionAdapter } from "../../assistant/mentions";
-import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import { ComposerTriggerPopover } from "../../vendor/components/assistant/composer-trigger-popover";
 
 /** The `@` record picker, loaded with the popover only once the composer has text. */
 export function MentionPopover() {
-  const { canvas } = useStudio();
+  const { canvas } = useCanvasState();
   const mention = useCanvasMentionAdapter(canvas);
   return (
     <ComposerTriggerPopover

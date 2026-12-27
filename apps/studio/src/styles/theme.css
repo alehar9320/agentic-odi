@@ -1451,10 +1451,10 @@ a {
   max-height: min(320px, 46vh);
   overflow-y: auto;
   padding: 6px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 14px;
-  background: var(--bg-raised);
-  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.42);
+  background: var(--card);
+  box-shadow: 0 24px 50px color-mix(in srgb, var(--shadow-color) 42%, transparent);
 }
 
 .aui-trigger-items,
@@ -1474,14 +1474,14 @@ a {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--text);
+  color: var(--foreground);
   text-align: left;
   cursor: pointer;
 }
 
 .aui-trigger-item:hover,
 .aui-trigger-item[data-highlighted] {
-  background: var(--surface-hover);
+  background: var(--accent);
   outline: none;
 }
 
@@ -1503,7 +1503,7 @@ a {
 .aui-trigger-item__id {
   margin-left: auto;
   color: var(--faint);
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 0.72rem;
 }
 
@@ -1526,8 +1526,8 @@ a {
   gap: 4px;
   padding: 1px 7px;
   border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  background: var(--card);
   color: var(--accent);
   font-size: 0.78em;
   font-weight: 500;
