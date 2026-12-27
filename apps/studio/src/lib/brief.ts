@@ -322,3 +322,44 @@ function buildNextEvidence(
     needs_connection: matches.length === 0,
   };
 }
+
+export interface BriefSeal {
+  state: "sealed" | "draft";
+  parts: string[];
+}
+
+export function briefSeal(brief: DecisionBrief): BriefSeal {
+  const state: BriefSeal["state"] = brief.opportunities.length > 0 ? "sealed" : "draft";
+  const parts: string[] = [];
+  if (brief.opportunities.length > 0) {
+    parts.push(
+      brief.opportunities.length === 1
+        ? "1 scored outcome"
+        : `${brief.opportunities.length} scored outcomes`,
+    );
+  }
+  const sourceCount = new Set(brief.evidence.map((e) => e.source_name)).size;
+  if (brief.evidence.length > 0) {
+    parts.push(
+      `${brief.evidence.length} quote${brief.evidence.length === 1 ? "" : "s"} from ${sourceCount} source${sourceCount === 1 ? "" : "s"}`,
+    );
+  }
+  if (brief.dissent.length > 0) {
+    parts.push(
+      `${brief.dissent.length} dissent entr${brief.dissent.length === 1 ? "y" : "ies"}`,
+    );
+  }
+  const objections = brief.dissent.filter((d) => d.source === "author").length;
+  if (objections > 0) {
+    parts.push(
+      objections === 1 ? "1 author objection" : `${objections} author objections`,
+    );
+  }
+  if (
+    brief.provenance.excluded_sample_rows.outcomes > 0 ||
+    brief.provenance.excluded_sample_rows.evidence > 0
+  ) {
+    parts.push("Sample rows excluded");
+  }
+  return { state, parts };
+}

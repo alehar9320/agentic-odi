@@ -816,6 +816,7 @@ the sheet for the objection the studio could not know, which prints labelled
 connector from the preset catalog that could fill it, or says plainly that no
 matching source exists to connect. On an empty canvas the export action is
 disabled and says why: nothing to brief yet.
+The brief bar carries a small seal chip built only from the counts the brief already holds — scored outcomes, quotes from sources, dissent entries, author objections, and excluded sample rows — showing "Backed by ..." when at least one scored opportunity exists, and "Draft — no scored outcomes yet." otherwise; it settles once on a successful download or copy.
 
 Print is the brief's own contract. While the print dialog is open the body
 carries `brief-printing`, and the sheet's controls, the objection field, the

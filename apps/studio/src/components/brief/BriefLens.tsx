@@ -1,46 +1,37 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
-import { buildDecisionBrief } from "../../lib/brief";
+import { buildDecisionBrief, briefSeal } from "../../lib/brief";
 import { briefFilename, briefToMarkdown, downloadMarkdown } from "../../lib/export";
 import { useStudio } from "../../state/StudioContext";
 import { useCanvasState } from "../../state/canvas/CanvasContext";
 import { Markdown } from "../chat/Markdown";
 
-/**
- * The decision brief, previewed as the document it exports to.
- *
- * There is deliberately one formatting path: the preview renders the same
- * Markdown string the download writes, so what a person approves is what lands
- * in the file. The optional objection is the only editing the sheet allows — it
- * adds a source the studio could not know, it does not rewrite the ones it has.
- *
- * Printing is the browser's: the body carries `brief-printing` while the print
- * dialog is open, and `print.css` keeps only the document on the page.
- */
 export function BriefLens() {
   const { brief, theses, presets } = useStudio();
   const { canvas, canvasCached } = useCanvasState();
   const [objection, setObjection] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [settled, setSettled] = useState(false);
   const objectionId = useId();
   const downloadRef = useRef<HTMLButtonElement>(null);
 
-  const markdown = useMemo(
+  const decisionBrief = useMemo(
     () =>
-      briefToMarkdown(
-        buildDecisionBrief({
-          canvas,
-          brief,
-          theses,
-          presets,
-          canvasCached,
-          authorObjection: objection,
-        }),
-      ),
+      buildDecisionBrief({
+        canvas,
+        brief,
+        theses,
+        presets,
+        canvasCached,
+        authorObjection: objection,
+      }),
     [canvas, brief, theses, presets, canvasCached, objection],
   );
 
-  // The primary action is the reason the sheet is open, so it starts there.
+  const markdown = useMemo(() => briefToMarkdown(decisionBrief), [decisionBrief]);
+
+  const seal = useMemo(() => briefSeal(decisionBrief), [decisionBrief]);
+
   useEffect(() => {
     downloadRef.current?.focus();
   }, []);
@@ -58,16 +49,22 @@ export function BriefLens() {
 
   function download() {
     downloadMarkdown(markdown, briefFilename());
-    setNotice(`Saved as ${briefFilename()}.`);
+    if (seal.state === "sealed") setSettled(true);
+    const counts = seal.parts
+      .filter((p) => /scored outcome|quote/.test(p))
+      .join(", ");
+    setNotice(counts ? `Saved as ${briefFilename()} — ${counts}.` : `Saved as ${briefFilename()}.`);
   }
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(markdown);
-      setNotice("Brief copied.");
+      if (seal.state === "sealed") setSettled(true);
+      const counts = seal.parts
+        .filter((p) => /scored outcome|quote/.test(p))
+        .join(", ");
+      setNotice(counts ? `Brief copied — ${counts}.` : "Brief copied.");
     } catch {
-      // The document is on screen either way; a clipboard that refuses is not
-      // worth a dialog, and Download is the fallback.
       setNotice("Could not copy the brief. Download .md instead.");
     }
   }
@@ -80,6 +77,21 @@ export function BriefLens() {
   return (
     <div className="brief">
       <div className="brief__bar">
+        <span
+          className="brief__seal"
+          data-sealed={seal.state === "sealed" ? "true" : "false"}
+          data-settled={settled ? "true" : undefined}
+          onAnimationEnd={() => setSettled(false)}
+        >
+          {seal.state === "sealed" ? (
+            <>
+              <span aria-hidden="true">✦</span>
+              {"Backed by " + seal.parts.join(" · ")}
+            </>
+          ) : (
+            "Draft — no scored outcomes yet."
+          )}
+        </span>
         <button
           type="button"
           ref={downloadRef}
