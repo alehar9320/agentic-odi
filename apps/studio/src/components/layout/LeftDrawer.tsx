@@ -33,6 +33,7 @@ import { useUpdateSnapshot } from "../../updater";
 import {
   BellIcon,
   CloseIcon,
+  CompassIcon,
   FileIcon,
   MoonIcon,
   MoreIcon,
@@ -565,6 +566,16 @@ export function LeftDrawer({
           <span className="drawer__item-label">
             {brief ? "Edit context" : "Start with you and your team"}
           </span>
+        </button>
+
+        <button
+          type="button"
+          className="drawer__item"
+          title="Browse problem spaces"
+          onClick={() => runNavAction(() => openSetup())}
+        >
+          <CompassIcon size={16} />
+          <span className="drawer__item-label">Browse problem spaces</span>
         </button>
       </div>
 
