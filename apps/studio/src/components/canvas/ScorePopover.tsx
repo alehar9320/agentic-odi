@@ -8,6 +8,7 @@ import {
   formatOpportunityScore,
   importanceForThreshold,
   isUnderserved,
+  crossedThreshold,
   opportunityScore,
   satisfactionAtThreshold,
   scoreMismatch,
@@ -98,6 +99,7 @@ export function ScorePopover({
   // Bumped on each landed save so the stored value replays its confirmation
   // pop even when the same score is saved twice in one session.
   const [savedCount, setSavedCount] = useState(0);
+  const [crossed, setCrossed] = useState(false);
 
   const explanation = useMemo(
     () => explainOpportunityScore(importance, satisfaction),
@@ -137,12 +139,14 @@ export function ScorePopover({
         setSaveError("Could not save scores");
         return;
       }
+      const wasUnderserved = isUnderserved(stored.score);
       setStored({
         importance,
         satisfaction,
         score: result.opportunity_score ?? null,
       });
       setSavedCount((count) => count + 1);
+      setCrossed(crossedThreshold(stored.score, result.opportunity_score ?? null));
     } catch (error) {
       setSaveError((error as Error).message || "Could not save scores");
     } finally {
@@ -266,14 +270,21 @@ export function ScorePopover({
             </>
           )}
         </p>
-        <p className={`score-popover__verdict${displayUnderserved ? " is-underserved" : ""}`}>
+        <p className={`score-popover__verdict${displayUnderserved ? " is-underserved" : ""}`} data-crossed={crossed && !readOnly ? "true" : undefined}>
           {displayUnderserved ? <SparkIcon size={12} className="score-popover__spark" /> : null}
           <span>
-            {displayUnderserved
-              ? `Underserved — above ${displayExplanation.threshold}`
-              : `Served — ${displayExplanation.threshold} or below`}
+            {crossed && !readOnly
+              ? "Crossed 10 — underserved"
+              : displayUnderserved
+                ? `Underserved — above ${displayExplanation.threshold}`
+                : `Served — ${displayExplanation.threshold} or below`}
           </span>
         </p>
+        {crossed && !readOnly && (
+          <p className="score-popover__crossed" role="status">
+            This outcome now scores above 10 on the importance and satisfaction you recorded.
+          </p>
+        )}
 
         <p className="score-popover__stored">
           Stored score{" "}

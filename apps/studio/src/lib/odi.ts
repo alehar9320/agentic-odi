@@ -114,6 +114,15 @@ export function isUnderserved(score: number | null | undefined): boolean {
   return score != null && score > UNDERSERVED_THRESHOLD;
 }
 
+/** True when a saved score moves from unscored or served (<= 10) to underserved (> 10).
+ * Reuses `isUnderserved` for the threshold comparison; never re-implements it. */
+export function crossedThreshold(
+  before: number | null | undefined,
+  after: number | null | undefined,
+): boolean {
+  return !isUnderserved(before) && isUnderserved(after);
+}
+
 /** True only when the store actually holds a numeric score for this outcome.
  * A real score of `0` is scored; `null`, `undefined`, and non-finite values are not. */
 export function hasScore(value: unknown): value is number {
