@@ -180,6 +180,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/bff/data/alternatives.test.ts` | `apps/studio/src/bff/data/localAlternativesService.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/data/conformance.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/data/localDataService.test.ts` | `apps/studio/src/bff/auth/session.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
+| `apps/studio/src/bff/data/localSignalService.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/data/localSignalService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/data/promote.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/id.ts`<br>`apps/studio/src/bff/store/indexedDbStore.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
 | `apps/studio/src/bff/data/segments.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |

@@ -18,6 +18,7 @@ import {
   type StoredJob,
   type StoredOutcome,
   type StoredScoreSnapshot,
+  type StoredSignal,
   type StoredStep,
   type StoredTurn,
   type WorkspaceSnapshot,
@@ -32,6 +33,7 @@ export class MemoryLocalStore implements LocalStore {
   private readonly steps = new Map<string, StoredStep>();
   private readonly outcomes = new Map<string, StoredOutcome>();
   private readonly scoreSnapshots = new Map<string, StoredScoreSnapshot>();
+  private readonly signals = new Map<string, StoredSignal>();
   private readonly alternatives = new Map<string, StoredAlternative>();
   private readonly alternativeLinks = new Map<string, StoredAlternativeLink>();
   private readonly evidence = new Map<string, StoredEvidence>();
@@ -167,6 +169,23 @@ export class MemoryLocalStore implements LocalStore {
         }
       }
     });
+  }
+
+  async putSignal(signal: StoredSignal): Promise<void> {
+    this.signals.set(signal.id, signal);
+  }
+
+  async listSignals(
+    options: { unreadOnly?: boolean; limit?: number } = {},
+  ): Promise<StoredSignal[]> {
+    const rows = [...this.signals.values()]
+      .filter((signal) => !options.unreadOnly || signal.read_at == null)
+      .sort((left, right) => left.seq - right.seq);
+    return options.limit === undefined ? rows : rows.slice(0, options.limit);
+  }
+
+  async getSignal(id: string): Promise<StoredSignal | undefined> {
+    return this.signals.get(id);
   }
 
   async listAlternatives(jobId?: string): Promise<StoredAlternative[]> {
@@ -524,6 +543,7 @@ export class MemoryLocalStore implements LocalStore {
       score_snapshots: [...this.scoreSnapshots.values()].sort(
         (left, right) => left.seq - right.seq,
       ),
+      signals: [...this.signals.values()].sort((left, right) => left.seq - right.seq),
       alternatives: [...this.alternatives.values()].sort(bySeq),
       alternative_links: [...this.alternativeLinks.values()].sort(bySeq),
     };
@@ -551,6 +571,7 @@ export class MemoryLocalStore implements LocalStore {
       const scoreSnapshots = new Map(
         (snapshot.score_snapshots ?? []).map((scoreSnapshot) => [scoreSnapshot.id, scoreSnapshot]),
       );
+      const signals = new Map((snapshot.signals ?? []).map((signal) => [signal.id, signal]));
       const alternatives = new Map(
         (snapshot.alternatives ?? []).map((alternative) => [alternative.id, alternative]),
       );
@@ -567,6 +588,7 @@ export class MemoryLocalStore implements LocalStore {
         ...snapshot.outcomes.map((outcome) => outcome.seq),
         ...(snapshot.evidence ?? []).map((record) => record.seq),
         ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) => scoreSnapshot.seq),
+        ...(snapshot.signals ?? []).map((signal) => signal.seq),
         ...(snapshot.alternatives ?? []).map((alternative) => alternative.seq),
         ...(snapshot.alternative_links ?? []).map((link) => link.seq),
       );
@@ -589,6 +611,8 @@ export class MemoryLocalStore implements LocalStore {
       this.turns.push(...turns);
       this.scoreSnapshots.clear();
       for (const [id, scoreSnapshot] of scoreSnapshots) this.scoreSnapshots.set(id, scoreSnapshot);
+      this.signals.clear();
+      for (const [id, signal] of signals) this.signals.set(id, signal);
       this.alternatives.clear();
       for (const [id, alternative] of alternatives) this.alternatives.set(id, alternative);
       this.alternativeLinks.clear();
@@ -658,6 +682,7 @@ export class MemoryLocalStore implements LocalStore {
       this.steps.clear();
       this.outcomes.clear();
       this.scoreSnapshots.clear();
+      this.signals.clear();
       this.alternatives.clear();
       this.alternativeLinks.clear();
       this.evidence.clear();

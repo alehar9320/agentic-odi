@@ -8,6 +8,7 @@ import type {
   Observation,
   Outcome,
   ScoreSnapshot,
+  Signal,
   Step,
 } from "../../types";
 
@@ -75,6 +76,15 @@ export interface StoredEvidence extends Evidence, OwnedRecord {
  * is the domain shape; `seq` is storage ordering only.
  */
 export interface StoredScoreSnapshot extends ScoreSnapshot {
+  seq: number;
+}
+
+/**
+ * One recorded fact in the local inbox. `seq` is storage ordering only, so two
+ * signals written in the same millisecond keep the order they were recorded in;
+ * the domain `created_at` stays what the feed shows.
+ */
+export interface StoredSignal extends Signal {
   seq: number;
 }
 
@@ -181,6 +191,8 @@ export interface WorkspaceSnapshot {
   turns: StoredTurn[];
   /** Accepted score snapshots, oldest first. Optional so older exports import. */
   score_snapshots?: StoredScoreSnapshot[];
+  /** The catch-up inbox, oldest first. Optional so older exports import. */
+  signals?: StoredSignal[];
   /** Alternatives and their adequacy links. Optional so older exports import. */
   alternatives?: StoredAlternative[];
   alternative_links?: StoredAlternativeLink[];
@@ -200,6 +212,7 @@ const OPTIONAL_SNAPSHOT_ARRAYS = [
   "score_snapshots",
   "alternatives",
   "alternative_links",
+  "signals",
 ] as const;
 
 /** Collections whose records carry the storage `seq` the restore derives counters from. */
@@ -211,6 +224,7 @@ const SEQ_SNAPSHOT_ARRAYS = [
   "score_snapshots",
   "alternatives",
   "alternative_links",
+  "signals",
 ] as const;
 
 function isSnapshotRecord(value: unknown): value is Record<string, unknown> {
@@ -220,8 +234,8 @@ function isSnapshotRecord(value: unknown): value is Record<string, unknown> {
 /**
  * Fail loudly unless ``snapshot`` has the shape `restore` consumes: every
  * required collection present as an array (evidence, score_snapshots,
- * alternatives, and alternative_links may be absent for historical exports,
- * but when present must be arrays), every record an object carrying its
+ * alternatives, alternative_links, and signals may be absent for historical
+ * exports, but when present must be arrays), every record an object carrying its
  * keyPath id (numeric ids allowed only for turns, whose IndexedDB key is
  * numeric/auto-increment; alternative_links carries compound
  * `[outcome_id, alternative_id]`), and a finite `seq` on seq-bearing records.
@@ -333,6 +347,11 @@ export interface LocalStore {
   listScoreSnapshots(outcomeId?: string): Promise<ScoreSnapshot[]>;
   /** Drop every snapshot for an outcome, matching the outcome delete cascade. */
   deleteScoreSnapshots(outcomeId: string): Promise<void>;
+  /** Record one signal by id; fingerprint dedupe happens in the service. */
+  putSignal(signal: StoredSignal): Promise<void>;
+  /** The inbox, oldest first, optionally only unread and capped at `limit`. */
+  listSignals(options?: { unreadOnly?: boolean; limit?: number }): Promise<StoredSignal[]>;
+  getSignal(id: string): Promise<StoredSignal | undefined>;
   listAlternatives(jobId?: string): Promise<StoredAlternative[]>;
   getAlternative(id: string): Promise<StoredAlternative | undefined>;
   putAlternative(alternative: StoredAlternative): Promise<void>;

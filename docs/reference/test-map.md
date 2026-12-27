@@ -235,6 +235,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/data/alternatives.test.ts` | Replays the Python-generated alternatives fixture through the local service. |
 | `apps/studio/src/bff/data/conformance.test.ts` | The local write path is a second production implementation, not a mock |
 | `apps/studio/src/bff/data/localDataService.test.ts` | — |
+| `apps/studio/src/bff/data/localSignalService.test.ts` | The local catch-up inbox (#1290): with no sidecar the browser records the same |
 | `apps/studio/src/bff/data/promote.test.ts` | Replays the Python-generated promote fixture through the local service. |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | — |
 | `apps/studio/src/bff/data/segments.test.ts` | The local-primary path for segments and the strategy (#1291). |

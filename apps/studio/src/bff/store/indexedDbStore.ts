@@ -26,6 +26,7 @@ import {
   type StoredEvidence,
   type StoredJob,
   type StoredOutcome,
+  type StoredSignal,
   type StoredStep,
   type StoredTurn,
   type WorkspaceSnapshot,
@@ -251,6 +252,23 @@ export class IndexedDbLocalStore implements LocalStore {
     });
   }
 
+  async putSignal(signal: StoredSignal): Promise<void> {
+    await this.db.put("signals", signal);
+  }
+
+  async listSignals(
+    options: { unreadOnly?: boolean; limit?: number } = {},
+  ): Promise<StoredSignal[]> {
+    const rows = (await this.db.getAll("signals")).sort(bySeq);
+    const filtered = options.unreadOnly
+      ? rows.filter((signal) => signal.read_at == null)
+      : rows;
+    return options.limit === undefined ? filtered : filtered.slice(0, options.limit);
+  }
+
+  async getSignal(id: string): Promise<StoredSignal | undefined> {
+    return this.db.get("signals", id);
+  }
   async listAlternatives(jobId?: string): Promise<StoredAlternative[]> {
     const rows = jobId
       ? await this.db.getAllFromIndex("alternatives", "by-job", jobId)
@@ -627,6 +645,7 @@ export class IndexedDbLocalStore implements LocalStore {
       observations,
       conversations,
       scoreSnapshots,
+      signals,
       alternatives,
       alternativeLinks,
     ] = await Promise.all([
@@ -637,6 +656,7 @@ export class IndexedDbLocalStore implements LocalStore {
       this.listObservations(),
       this.listConversations(),
       this.db.getAll("score_snapshots"),
+      this.db.getAll("signals"),
       this.db.getAll("alternatives"),
       this.db.getAll("alternative_links"),
     ]);
@@ -654,6 +674,7 @@ export class IndexedDbLocalStore implements LocalStore {
       conversations,
       turns,
       score_snapshots: scoreSnapshots.sort((left, right) => left.seq - right.seq),
+      signals: signals.sort(bySeq),
       alternatives: alternatives.sort(bySeq),
       alternative_links: alternativeLinks.sort(bySeq),
     };
@@ -704,6 +725,7 @@ export class IndexedDbLocalStore implements LocalStore {
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "signals",
           "alternatives",
           "alternative_links",
         ],
@@ -865,6 +887,7 @@ export class IndexedDbLocalStore implements LocalStore {
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "signals",
           "secrets",
           "alternatives",
           "alternative_links",
@@ -883,6 +906,7 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("turns").clear(),
         tx.objectStore("interview_drafts").clear(),
         tx.objectStore("score_snapshots").clear(),
+        tx.objectStore("signals").clear(),
         // `meta` held the wrapping key for these, so ciphertext left behind
         // here could never be decrypted again (#1285).
         tx.objectStore("secrets").clear(),
