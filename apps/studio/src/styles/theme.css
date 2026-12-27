@@ -4775,21 +4775,40 @@ button.message__tag:hover {
   }
 
   .composer__attach,
+  .composer__mic {
+    width: 44px;
+    height: 44px;
+  }
+
   .composer__send {
-    width: 40px;
-    height: 40px;
+    width: 48px;
+    height: 48px;
+  }
+
+  .quiet-action {
+    min-height: 44px;
+  }
+
+  .composer__starter--link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 
   .composer__starters {
     display: flex;
+    flex-direction: column;
     flex-wrap: nowrap;
     justify-content: flex-start;
     gap: var(--space-2);
-    margin: 10px calc(var(--space-4) * -1) 0;
+    height: auto;
+    max-height: none;
+    margin: 10px 0 0;
     padding: 2px var(--space-4) 4px;
-    overflow-x: auto;
+    padding-bottom: 0;
+    overflow: visible;
     overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
+    scroll-snap-type: none;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
   }
@@ -4800,28 +4819,31 @@ button.message__tag:hover {
 
   .composer__starters > li {
     flex: 0 0 auto;
-    scroll-snap-align: start;
+    width: 100%;
   }
 
-  /* On a phone the rail stays one compact row; the artifact preview returns
-   * with the wider grid, where there is room for it. */
+  /* On a phone the starters stack as full-width cards; the artifact preview
+   * returns with the wider grid, where there is room for it. */
   .suggestion--card {
-    width: auto;
-    min-height: 36px;
+    width: 100%;
+    min-height: 44px;
+    height: auto;
     align-items: center;
     padding: 7px 13px;
-    white-space: nowrap;
+    flex: none;
+    white-space: normal;
   }
 
   .suggestion--card .suggestion__description {
-    display: none;
+    display: block;
+    overflow: visible;
   }
 
   .suggestion--card .suggestion__title {
     display: inline;
     -webkit-line-clamp: unset;
     overflow: visible;
-    white-space: nowrap;
+    white-space: normal;
   }
 
   .suggestion--pill {
@@ -4847,13 +4869,14 @@ button.message__tag:hover {
   }
 
   .bar--minimal .icon-button {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
   }
 
   .views-menu__trigger {
-    height: 36px;
-    padding: 0 10px;
+    height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
   }
 }
 
