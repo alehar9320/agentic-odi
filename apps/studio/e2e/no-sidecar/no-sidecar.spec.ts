@@ -190,11 +190,12 @@ test("captures a job and an outcome, then keeps them across a reload", async ({ 
   const panel = openLens(page);
   await expect(panel).toBeVisible();
 
-  const writeRequests: string[] = [];
+  const allowedApiPaths = new Set(["/api/capabilities", "/api/build", "/api/deploy"]);
+  const unexpectedApiRequests: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
-    if (path.startsWith("/api/jobs") || path.startsWith("/api/outcomes")) {
-      writeRequests.push(path);
+    if (path.startsWith("/api/") && !allowedApiPaths.has(path)) {
+      unexpectedApiRequests.push(path);
     }
   });
 
@@ -213,7 +214,7 @@ test("captures a job and an outcome, then keeps them across a reload", async ({ 
   await expect.poll(async () => await stored(page, "jobs", "name")).toContain(JOB);
   await expect.poll(async () => await stored(page, "outcomes", "statement")).toContain(STATEMENT);
   await expect.poll(async () => await outboxCount(page)).toBe(0);
-  expect(writeRequests).toEqual([]);
+  expect(unexpectedApiRequests).toEqual([]);
   await expect(banners(page).filter({ hasText: "That write was rejected" })).toHaveCount(0);
 
   await page.reload();

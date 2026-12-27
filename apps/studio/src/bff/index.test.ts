@@ -40,6 +40,39 @@ describe("StudioBff queued writes (#523)", () => {
     expect(await bff.listOutbox()).toHaveLength(1);
   });
 
+  it("prunes retained outbox creates when deleting jobs, steps, outcomes, or evidence in local mode", async () => {
+    const bff = makeBff();
+    setDataPort("sidecar");
+    const job = await bff.createJob({ name: "Earlier job" });
+    const step = await bff.addStep({ job_id: job.id, name: "Earlier step", order: 1 });
+    const outcome = await bff.addOutcome({
+      job_id: job.id,
+      step_id: step.id ?? null,
+      statement: "Earlier outcome",
+      importance: 8,
+      satisfaction: 3,
+    });
+    const evidence = await bff.addEvidence({
+      name: "Earlier evidence",
+      content: "Quote",
+      job_id: job.id,
+    });
+    expect(await bff.listOutbox()).toHaveLength(4);
+
+    setDataPort("local");
+    await bff.deleteEvidence(evidence.id!);
+    expect((await bff.listOutbox()).map((r) => r.entity).sort()).toEqual(["job", "outcome", "step"]);
+
+    await bff.deleteOutcome(outcome.id!);
+    expect((await bff.listOutbox()).map((r) => r.entity).sort()).toEqual(["job", "step"]);
+
+    await bff.deleteStep(step.id!);
+    expect((await bff.listOutbox()).map((r) => r.entity)).toEqual(["job"]);
+
+    await bff.deleteJob(job.id);
+    expect(await bff.listOutbox()).toEqual([]);
+  });
+
   it("applies a job, step, and outcome locally and enqueues one record each", async () => {
     const bff = makeBff();
 

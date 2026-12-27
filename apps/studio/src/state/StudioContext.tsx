@@ -90,7 +90,7 @@ import { createTurnQueue, queuedUserMessage } from "../assistant/queue";
 import { textWithQuote, type ComposerQuote } from "../assistant/quote";
 import { getStudioBff } from "../bff";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
-import { currentDataPort, selectDataPort, setDataPort } from "../api/dataPort";
+import { currentDataPort, latchDataPort, writeDestination } from "../api/dataPort";
 import { runtimeFacts } from "../bridge/runtime";
 import { newId } from "../bff/id";
 import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReason";
@@ -378,7 +378,8 @@ export function writeReceipt(
   sessionOnly = false,
 ): string {
   const pending = (record as { pending?: boolean } | null | undefined)?.pending === true;
-  const local = currentDataPort() === "local";
+  const destination = writeDestination(record) ?? currentDataPort();
+  const local = destination === "local";
   let base = pending && !local ? "Saved on this device · will sync" : acknowledged;
   if (local) {
     // The board's own note already names the browser; rewrite it once instead
@@ -1266,7 +1267,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [serverSignals],
   );
 
+  const signalRefreshSeqRef = useRef(0);
+
   const refreshSignals = useCallback(async () => {
+    const seq = ++signalRefreshSeqRef.current;
     // A local-primary browser has no server-side inbox to read. Skipping the
     // request keeps a canvas refresh from firing a doomed `/api/signals` call.
     if (currentDataPort() === "local") {
@@ -1280,10 +1284,26 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         fetchSignals(settings.mcp_url, { limit: 50 }),
         fetchUnreadSignalCount(settings.mcp_url),
       ]);
+      if (seq !== signalRefreshSeqRef.current || currentDataPort() === "local") {
+        if (currentDataPort() === "local") {
+          setServerSignals([]);
+          setUnreadSignalCount(0);
+          setSignalsError(null);
+        }
+        return;
+      }
       setServerSignals(feed);
       setUnreadSignalCount(unread);
       setSignalsError(null);
     } catch (error) {
+      if (seq !== signalRefreshSeqRef.current || currentDataPort() === "local") {
+        if (currentDataPort() === "local") {
+          setServerSignals([]);
+          setUnreadSignalCount(0);
+          setSignalsError(null);
+        }
+        return;
+      }
       // Keep the last feed on screen: a failed read is not an empty inbox.
       setSignalsError(asStudioError(error));
     }
@@ -1560,9 +1580,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // that never opens leaves the static answers standing.
       await getStudioBff().catch(() => undefined);
       const next = await capabilityRegistry.statuses(settings);
-      // Choose the data path once per runtime, from the probe that just ran.
-      // Until this answers, the default keeps today's sidecar-first behaviour.
-      setDataPort(selectDataPort(runtimeFacts(), next));
+      // Latch the data path once per runtime from the first probe that resolves.
+      // Until then, the default keeps today's sidecar-first behaviour.
+      latchDataPort(runtimeFacts(), next);
       setCapabilities(next);
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {

@@ -35,16 +35,75 @@ export function selectDataPort(
   return "local";
 }
 
+export function isDataPortResolved(
+  facts: RuntimeFacts,
+  capabilities: readonly Capability[],
+): boolean {
+  if (facts.host === "desktop") {
+    return true;
+  }
+  const sidecar = capabilities.filter((capability) => capability.id.startsWith("sidecar-"));
+  if (sidecar.length === 0) {
+    return false;
+  }
+  if (sidecar.some((capability) => capability.status === "available")) {
+    return true;
+  }
+  return !sidecar.some((capability) => capability.status === "unknown");
+}
+
 let activePort: DataPort = "sidecar";
+let portLatched = false;
+const writeDestinations = new WeakMap<object, DataPort>();
 
 /** The port chosen by the last capability probe. Defaults to the sidecar. */
 export function currentDataPort(): DataPort {
   return activePort;
 }
 
-/** Record the port the capability subscriber resolved. */
+/**
+ * Record the port explicitly (and reset the runtime latch for tests).
+ */
 export function setDataPort(port: DataPort): void {
   activePort = port;
+  portLatched = false;
+}
+
+/**
+ * Latch the data port once per runtime from the first resolved capability
+ * probe. Subsequent capability refreshes keep the latched port so local writes
+ * (which have no outbox rows) cannot be hidden mid-session and sidecar fallback
+ * writes keep syncing.
+ */
+export function latchDataPort(
+  facts: RuntimeFacts,
+  capabilities: readonly Capability[],
+): DataPort {
+  if (portLatched) {
+    return activePort;
+  }
+  if (!isDataPortResolved(facts, capabilities)) {
+    return activePort;
+  }
+  activePort = selectDataPort(facts, capabilities);
+  portLatched = true;
+  return activePort;
+}
+
+/** Record which store actually completed a write result. */
+export function recordWriteDestination<T>(record: T, port: DataPort): T {
+  if (record !== null && typeof record === "object") {
+    writeDestinations.set(record, port);
+  }
+  return record;
+}
+
+/** The store a completed write landed in, if recorded by `queuedWrite`. */
+export function writeDestination(record: unknown): DataPort | undefined {
+  if (record !== null && typeof record === "object") {
+    return writeDestinations.get(record);
+  }
+  return undefined;
 }
 
 /**

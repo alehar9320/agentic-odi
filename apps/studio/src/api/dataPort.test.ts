@@ -2,7 +2,15 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { RuntimeFacts } from "../bridge/runtime";
 import type { Capability, CapabilityId, CapabilityStatus } from "../bff/capabilities/registry";
-import { currentDataPort, hasSyncTarget, selectDataPort, setDataPort } from "./dataPort";
+import {
+  currentDataPort,
+  hasSyncTarget,
+  latchDataPort,
+  recordWriteDestination,
+  selectDataPort,
+  setDataPort,
+  writeDestination,
+} from "./dataPort";
 
 afterEach(() => {
   setDataPort("sidecar");
@@ -90,5 +98,52 @@ describe("hasSyncTarget", () => {
     expect(hasSyncTarget()).toBe(false);
     setDataPort("sidecar");
     expect(hasSyncTarget()).toBe(true);
+  });
+});
+
+describe("latchDataPort", () => {
+  it("waits until sidecar probes resolve before latching, then keeps the latched port", () => {
+    const unresolved = [
+      capability("sidecar-llm", "unavailable"),
+      capability("sidecar-connectors", "unknown"),
+      capability("sidecar-mcp", "unavailable"),
+      capability("sidecar-import", "unavailable"),
+    ];
+    expect(latchDataPort(facts("browser"), unresolved)).toBe("sidecar");
+
+    const allUnavailable = sidecarCapabilities.map((id) => capability(id, "unavailable"));
+    expect(latchDataPort(facts("browser"), allUnavailable)).toBe("local");
+
+    const laterAvailable = [
+      capability("sidecar-llm", "available"),
+      capability("sidecar-connectors", "available"),
+      capability("sidecar-mcp", "available"),
+      capability("sidecar-import", "available"),
+    ];
+    expect(latchDataPort(facts("browser"), laterAvailable)).toBe("local");
+    expect(currentDataPort()).toBe("local");
+  });
+
+  it("keeps sidecar latched once resolved as sidecar", () => {
+    const available = [
+      capability("sidecar-llm", "available"),
+      capability("sidecar-connectors", "unavailable"),
+      capability("sidecar-mcp", "unavailable"),
+      capability("sidecar-import", "unavailable"),
+    ];
+    expect(latchDataPort(facts("browser"), available)).toBe("sidecar");
+
+    const allUnavailable = sidecarCapabilities.map((id) => capability(id, "unavailable"));
+    expect(latchDataPort(facts("browser"), allUnavailable)).toBe("sidecar");
+  });
+});
+
+describe("writeDestination", () => {
+  it("records and returns the write destination without adding enumerable properties", () => {
+    const record = { id: "j-1", name: "Job" };
+    expect(writeDestination(record)).toBeUndefined();
+    expect(recordWriteDestination(record, "sidecar")).toBe(record);
+    expect(writeDestination(record)).toBe("sidecar");
+    expect(Object.keys(record)).toEqual(["id", "name"]);
   });
 });

@@ -62,7 +62,7 @@ import { createSseParser, type RawSseEvent } from "./sse";
 import { recordStudioError } from "../diagnostics/bundle";
 import { BffError } from "../bff/errors";
 import { applyPendingWrites } from "../bff/pending";
-import { currentDataPort, hasSyncTarget } from "./dataPort";
+import { currentDataPort, hasSyncTarget, recordWriteDestination, type DataPort } from "./dataPort";
 
 /** A failure the sidecar reported, kept whole so the UI can show it. */
 export class StudioApiError extends Error {
@@ -366,10 +366,10 @@ async function queuedWrite<T>(
   // and the receipt must not promise a sync that can never happen.
   if (currentDataPort() === "local") {
     const record = await local(await getStudioBff());
-    return { ...record, pending: false } as T;
+    return recordWriteDestination({ ...record, pending: false } as T, "local");
   }
   try {
-    return await sidecar();
+    return recordWriteDestination(await sidecar(), "sidecar");
   } catch (error) {
     if (!isTransportFailure(error)) {
       throw error;
@@ -378,12 +378,19 @@ async function queuedWrite<T>(
     const record = await local(bff);
     // `pending` rides along on the record so the caller's receipt can say where
     // the change lives; it is not part of the entity the sidecar returns.
-    return { ...record, pending: hasSyncTarget() } as T;
+    const destination: DataPort = hasSyncTarget() ? "sidecar" : "local";
+    return recordWriteDestination({ ...record, pending: destination === "sidecar" } as T, destination);
   }
 }
 
 /** Overlay the writes still queued on this device onto a canvas read. */
 async function overlayPending(canvas: CanvasData): Promise<CanvasData> {
+  // When there is no sync target, the local store already holds the
+  // authoritative canvas; overlaying retained outbox rows from an earlier
+  // sidecar session would resurrect locally deleted records.
+  if (!hasSyncTarget()) {
+    return canvas;
+  }
   const bff = await getStudioBff();
   return applyPendingWrites(canvas, await bff.listOutbox());
 }

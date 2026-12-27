@@ -183,7 +183,7 @@ import { browserLlmRouter } from "../chat/localRouter";
  * manifest and the probe only succeeds if that capability is advertised
  * as available. This keeps the Worker's local-only manifest (which marks
  * sidecar capabilities unavailable) from being mistaken for a real sidecar. */
-async function probeSidecar(path: string, capabilityId?: CapabilityId): Promise<boolean> {
+async function probeSidecar(path: string, capabilityId: CapabilityId): Promise<boolean> {
   try {
     const response = await fetch(apiUrl(path), {
       headers: authHeaders(),
@@ -192,13 +192,47 @@ async function probeSidecar(path: string, capabilityId?: CapabilityId): Promise<
     if (!response.ok) {
       return false;
     }
-    if (!capabilityId) {
-      return true;
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    if (contentType && !contentType.includes("json")) {
+      return false;
     }
     const body = (await response.json()) as { capabilities?: Array<{ id: string; available?: boolean }> };
     return body.capabilities?.some(
       (capability) => capability.id === capabilityId && capability.available === true,
     ) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `/api/connectors` returns a JSON array of configured connectors (`[]` when
+ * none are added). Validate the JSON content-type and array shape so a static
+ * SPA host answering `200 text/html` cannot be mistaken for a live sidecar.
+ */
+async function probeConnectors(): Promise<boolean> {
+  try {
+    const response = await fetch(apiUrl("/api/connectors"), {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) {
+      return false;
+    }
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    if (contentType && !contentType.includes("json")) {
+      return false;
+    }
+    const body: unknown = await response.json();
+    return (
+      Array.isArray(body) &&
+      body.every(
+        (item) =>
+          typeof item === "object" &&
+          item !== null &&
+          typeof (item as { name?: unknown }).name === "string",
+      )
+    );
   } catch {
     return false;
   }
@@ -340,7 +374,7 @@ export class CapabilityRegistry {
       id: "sidecar-connectors",
       label: localStatuses["sidecar-connectors"].label,
       description: localStatuses["sidecar-connectors"].description,
-      check: async () => ({ ok: await probeSidecar("/api/connectors") }),
+      check: async () => ({ ok: await probeConnectors() }),
     },
     {
       id: "sidecar-mcp",

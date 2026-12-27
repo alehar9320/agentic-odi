@@ -5,7 +5,7 @@ import "fake-indexeddb/auto";
 
 import { CONVERSATION_KEY, SESSION_KEY, SESSION_SCHEMA_VERSION } from "../lib/session";
 import { queuedUserMessage } from "../assistant/queue";
-import { currentDataPort, setDataPort } from "../api/dataPort";
+import { currentDataPort, recordWriteDestination, setDataPort } from "../api/dataPort";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
 import { getStudioBff } from "../bff/index";
 import {
@@ -2192,6 +2192,99 @@ describe("StudioContext writes with no sidecar (#523)", () => {
       statuses.mockRestore();
       setDataPort("sidecar");
     }
+  });
+
+  it("keeps the latched local data port stable across later capability refreshes without stranding local jobs", async () => {
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(
+      (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+        id,
+        label: id,
+        description: id,
+        status: "unavailable" as const,
+      })),
+    );
+    try {
+      const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+
+      await act(async () => {
+        await result.current.createJob({ name: "Saved locally" });
+      });
+
+      statuses.mockResolvedValue(
+        (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+          id,
+          label: id,
+          description: id,
+          status: "available" as const,
+        })),
+      );
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+
+      await act(async () => {
+        await result.current.refreshCanvas();
+      });
+      expect(result.current.canvas?.jobs.map((job) => job.name)).toContain("Saved locally");
+    } finally {
+      statuses.mockRestore();
+      setDataPort("sidecar");
+    }
+  });
+
+  it("discards in-flight refreshSignals results that settle after the port becomes local", async () => {
+    let resolveSignals!: (value: Response) => void;
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/signals?")) {
+          return new Promise<Response>((resolve) => {
+            resolveSignals = resolve;
+          });
+        }
+        return baseFetch(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    let pendingRefresh!: Promise<void>;
+    await act(async () => {
+      pendingRefresh = result.current.refreshSignals();
+    });
+
+    setDataPort("local");
+    await act(async () => {
+      resolveSignals(
+        new Response(
+          JSON.stringify([
+            {
+              id: "sig-late",
+              kind: "outcome_scored",
+              title: "Stale sidecar signal",
+              summary: "Should be discarded",
+              created_at: "2026-01-01T00:00:00Z",
+              read: false,
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      await pendingRefresh;
+    });
+
+    expect(result.current.signals).toEqual([]);
+    expect(result.current.unreadSignalCount).toBe(0);
+    expect(result.current.signalsError).toBeNull();
   });
 
   it("saves an outcome on this device and says where it lives, never 'Error'", async () => {
@@ -4634,6 +4727,8 @@ describe("writeReceipt (#519)", () => {
     expect(writeReceipt({ pending: true }, "Job created: X")).toBe(
       "Job created: X · saved on this device",
     );
+    const sidecarWrite = recordWriteDestination({ id: "j-sidecar" }, "sidecar");
+    expect(writeReceipt(sidecarWrite, "Job created: X")).toBe("Job created: X");
   });
 });
 
