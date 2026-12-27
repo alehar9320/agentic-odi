@@ -31,7 +31,7 @@
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
     "@ui-sdk/core": "^0.1.0-beta.24",
-    "@ui-sdk/react": "^0.1.0-beta.24",
+    "@ui-sdk/react": "^0.1.0-beta.26",
     "driver.js": "1.14.0",
     "idb": "^8.0.4",
     "lucide-react": "^1.96.0",
