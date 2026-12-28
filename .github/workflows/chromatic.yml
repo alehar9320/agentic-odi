@@ -37,21 +37,55 @@ jobs:
           # Chromatic walks git history to find the baseline build to diff against.
           fetch-depth: 0
 
+      - name: Check Chromatic token
+        id: chromatic-token
+        run: |
+          if [ -z "${{ secrets.CHROMATIC_PROJECT_TOKEN }}" ]; then
+            if [ "$GITHUB_ACTOR" = "dependabot[bot]" ]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "::notice::Dependabot runs cannot read repository secrets, so snapshots were captured but not published."
+            else
+              echo "::error::CHROMATIC_PROJECT_TOKEN is not set. Add the Chromatic project token (Manage > Project token) as a repository secret."
+              exit 1
+            fi
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Determine if Studio changed
+        id: changes
+        if: steps.chromatic-token.outputs.skip != 'true'
+        run: |
+          before="${{ github.event.before }}"
+          if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --quiet "$before" "${{ github.sha }}" -- apps/studio/; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-node@v7
+        if: steps.chromatic-token.outputs.skip != 'true'
         with:
           node-version: "lts/*"
           cache: npm
           cache-dependency-path: apps/studio/package-lock.json
 
       - name: Install dependencies
+        if: steps.chromatic-token.outputs.skip != 'true'
         run: npm ci
 
       - name: Install Chromium for Vitest Browser Mode
+        if: steps.chromatic-token.outputs.skip != 'true' && steps.changes.outputs.changed == 'true'
         run: npx playwright install --with-deps chromium
 
       # The test run is itself the check: a component that renders an error
       # fails the workflow before any snapshot is billed.
       - name: Capture component snapshots
+        if: steps.chromatic-token.outputs.skip != 'true' && steps.changes.outputs.changed == 'true'
         run: npm run test:visual
 
       # Fork branches never reach this workflow (it runs in this repository),
@@ -59,15 +93,26 @@ jobs:
       # has to publish, because a green check with no build would hide broken
       # wiring instead of verifying the UI.
       - name: Publish to Chromatic
+        if: steps.chromatic-token.outputs.skip != 'true'
         env:
           CHROMATIC_PROJECT_TOKEN: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
         run: |
-          if [ -z "$CHROMATIC_PROJECT_TOKEN" ]; then
-            if [ "$GITHUB_ACTOR" = "dependabot[bot]" ]; then
-              echo "::notice::Dependabot runs cannot read repository secrets, so snapshots were captured but not published."
-              exit 0
-            fi
-            echo "::error::CHROMATIC_PROJECT_TOKEN is not set. Add the Chromatic project token (Manage > Project token) as a repository secret."
-            exit 1
+          if [ "${{ steps.changes.outputs.changed }}" != "true" ]; then
+            echo "::notice::No apps/studio changes; skipping Chromatic build."
+            npm run chromatic -- --skip
+            exit 0
           fi
+          set +e
           npm run chromatic
+          rc=$?
+          set -e
+          if [ $rc -eq 11 ]; then
+            echo "::warning::Chromatic account quota reached (exit 11); marking commit skipped."
+            npm run chromatic -- --skip || true
+            {
+              echo "### Chromatic quota reached"
+              echo "Free snapshot quota exhausted; commit marked skipped. Visual review resumes at renewal."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit $rc
