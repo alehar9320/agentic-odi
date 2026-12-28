@@ -317,6 +317,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | — |
 | `apps/studio/src/components/interview/answered.test.ts` | The answered record's pure mapping (issue #400). |
 | `apps/studio/src/components/layout/LeftDrawer.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
+| `apps/studio/src/components/layout/OdiHomeButton.test.tsx` | — |
 | `apps/studio/src/components/layout/ShellBar.test.tsx` | Responsive ShellBar chrome: the left toggle is mobile-only (desktop uses the |
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | The build table would otherwise name this `StudioBar.visual` after the file; |
 | `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | — |
@@ -385,6 +386,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/jobStatement.test.ts` | The fixture is the contract between the Python service and the TypeScript |
 | `apps/studio/src/lib/modelEndpoint.test.ts` | Every shape a person may write it in, including the one docs/local-llm.md |
 | `apps/studio/src/lib/odi.test.ts` | The fixture is the contract between the Python service and the TypeScript |
+| `apps/studio/src/lib/odiReactions.test.ts` | — |
 | `apps/studio/src/lib/offlinePage.test.ts` | #546: the offline shell is a page, not a React route, so the only way to keep |
 | `apps/studio/src/lib/onlineStatus.test.tsx` | jsdom's `navigator.onLine` is a plain property; redefine it per test and put |
 | `apps/studio/src/lib/palette.test.ts` | — |

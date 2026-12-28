@@ -4,6 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ScorePopover } from "./ScorePopover";
 import { opportunityScore } from "../../lib/odi";
 
+const emitOdiReaction = vi.hoisted(() => vi.fn());
+
+vi.mock("../../lib/odiReactions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/odiReactions")>();
+  return { ...actual, emitOdiReaction };
+});
+
 const harness = vi.hoisted(() => ({
   state: {
     updateOutcome: vi.fn(),
@@ -16,6 +23,7 @@ vi.mock("../../state/StudioContext", () => ({
 
 beforeEach(() => {
   harness.state.updateOutcome.mockReset();
+  emitOdiReaction.mockReset();
   harness.state.updateOutcome.mockImplementation(serverRecompute);
 });
 
@@ -83,6 +91,34 @@ describe("ScorePopover arithmetic", () => {
     expect(formula()).not.toHaveClass("is-underserved");
     expect(verdict()).not.toHaveClass("is-underserved");
     expect(document.querySelector(".score-popover__spark")).toBeNull();
+  });
+
+  it("plays the mascot hop when a save crosses above 10", async () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "7.1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+
+    await waitFor(() => expect(emitOdiReaction).toHaveBeenCalledWith("hop"));
+  });
+
+  it("stays quiet when a save does not cross above 10", async () => {
+    render(
+      <ScorePopover
+        outcome={{ ...outcome, importance: 5, satisfaction: 4, opportunity_score: 6 }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Importance slider"), {
+      target: { value: "6" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+
+    await waitFor(() => expect(harness.state.updateOutcome).toHaveBeenCalledTimes(1));
+    expect(emitOdiReaction).not.toHaveBeenCalled();
   });
 
   it("clamps both inputs to the 1–10 range", () => {
