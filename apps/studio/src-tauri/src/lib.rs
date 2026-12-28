@@ -309,7 +309,9 @@ mod tests {
         .expect("home path");
         assert_eq!(
             path,
-            home.join(".config").join("agentic-odi").join("studio-token")
+            home.join(".config")
+                .join("agentic-odi")
+                .join("studio-token")
         );
     }
 }
