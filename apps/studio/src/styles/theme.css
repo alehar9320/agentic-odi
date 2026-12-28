@@ -5115,6 +5115,88 @@ html.theme-fading *::after {
   font-size: 0.8rem;
 }
 
+/* Proof trail (issue #1705): four derived beats, one next move. It adds no
+   stored state; only the marker gets a one-shot pop when it flips to done
+   while the lens is mounted. check-pop is the shared finite pop. */
+.proof-trail {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--primary) 4%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.proof-trail__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.proof-trail__eyebrow {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground);
+}
+
+.proof-trail__chip {
+  padding: 1px 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted-foreground);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.proof-trail__chip:empty {
+  display: none;
+}
+
+.proof-trail__count {
+  font-size: 0.78rem;
+  color: var(--foreground);
+}
+
+.proof-trail__toggle {
+  margin-left: auto;
+  min-width: 28px;
+  min-height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.proof-trail__beats {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.proof-beat__marker {
+  margin-right: 6px;
+}
+
+.proof-beat__marker[data-just-completed="true"] {
+  animation: check-pop var(--motion-base) var(--ease-spring);
+}
+
+.proof-beat__label {
+  font-size: 0.8rem;
+  color: var(--foreground);
+}
+
+.proof-trail__next {
+  margin-top: 8px;
+  width: 100%;
+}
+
 /* Custom scrollbar for data density tables */
 ::-webkit-scrollbar {
   width: 8px;

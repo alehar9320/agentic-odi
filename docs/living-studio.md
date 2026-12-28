@@ -471,6 +471,18 @@ line — so the region a point sits in and `isUnderserved` never disagree. The
 pill follows suit: a score the store never computed reads **Not scored**, never
 **Served**.
 
+The Universal Job Map opens with a **proof trail**: four beats derived from the
+records the job actually holds — *Customer words* (an evidence record linked to
+one of its outcomes), *Outcomes* (at least one outcome), *Scored* (at least one
+outcome with a stored opportunity score), and *Brief* (a decision brief with a
+scored, non-sample opportunity). It is recomputed on every render and stored
+nowhere; the count reads *N of 4 beats have records*, and the first incomplete
+beat offers one next action that opens the panel owning it. A sample canvas shows
+a **Sample** chip and counts none of its rows as the person's progress. The
+derivation is `apps/studio/src/lib/proofTrail.ts` and the component is
+`apps/studio/src/components/canvas/ProofTrail.tsx`; a beat that completes while
+the map is mounted gets one shared pop, and nothing animates on a fresh mount.
+
 The score is edited where it is read. **Adjust scores** on the card opens a
 score panel (`ScorePopover`) that holds the two assumptions — importance and
 satisfaction — as a slider and a number each, prints the arithmetic live as

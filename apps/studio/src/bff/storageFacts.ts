@@ -47,6 +47,7 @@ export const APP_STORAGE_KEYS: readonly string[] = [
   "studio.onboarding",
   "studio.palette.recents",
   "studio.profile",
+  "studio.proofTrail.collapsed",
   "studio.resume.dismissed",
   "studio.session",
   "studio.settings",
