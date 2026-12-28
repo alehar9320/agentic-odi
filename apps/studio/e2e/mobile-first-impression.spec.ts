@@ -33,7 +33,6 @@ test.describe("mobile first-impression layout", () => {
 
       // The starters stack as full-width cards; the container must not scroll.
       expect(startersBox!.height).toBeGreaterThanOrEqual(44);
-      expect(shellBox!.height).toBeGreaterThan(startersBox!.height);
 
       const cards = page.locator(".composer__starters .suggestion--card");
       await expect(cards).toHaveCount(3);

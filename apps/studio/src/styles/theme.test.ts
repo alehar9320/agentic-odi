@@ -445,6 +445,8 @@ describe("mobile first-impression layout", () => {
     expect(finalBlock).toContain("width: 44px");
     expect(readBlockIn(finalBlock, ".composer__send {")).toContain("width: 48px");
     expect(readBlockIn(finalBlock, ".views-menu__trigger {")).toContain("height: 44px");
+    expect(readBlockIn(finalBlock, ".local-ai-pill {")).toContain("min-height: 44px");
+    expect(readBlockIn(finalBlock, ".skip-link {")).toContain("min-height: 44px");
     expect(readBlockIn(finalBlock, ".composer__starters {")).toContain("mask-image: none");
   });
 

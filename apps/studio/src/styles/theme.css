@@ -12692,9 +12692,9 @@ html.theme-light .landscape__view[aria-pressed="true"] {
 /* Mobile empty-stage touch targets.
  *
  * The first mobile block declares these, but later base rules for the composer
- * toolbar and the views trigger carry equal specificity and would win on source
- * order. Repeat the target sizes here, last, so a phone keeps 44px controls
- * (48px for send) without changing desktop rules. */
+ * toolbar, the views trigger and the model picker carry equal specificity and
+ * would win on source order. Repeat the target sizes here, last, so a phone
+ * keeps 44px controls (48px for send) without changing desktop rules. */
 @media (max-width: 640px) {
   .composer__attach,
   .composer__mic {
@@ -12711,6 +12711,20 @@ html.theme-light .landscape__view[aria-pressed="true"] {
     height: 44px;
     min-width: 44px;
     padding: 0 12px;
+  }
+
+  /* The model picker and the Local guidance pill share the composer toolbar and
+   * the keyboard skip link is the first tab stop, so all three are reached by
+   * the empty-stage touch scan and need a 44px target on a phone. */
+  .model-picker__trigger,
+  .local-ai-pill {
+    min-height: 44px;
+  }
+
+  .skip-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 
   /* The mobile palette block fades the rail's right edge; the stacked layout
