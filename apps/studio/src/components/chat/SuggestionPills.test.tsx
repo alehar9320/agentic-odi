@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NOTES_PROMPT, StudioRuntimeProvider } from "../../assistant/StudioRuntime";
+import { NOTES_PROMPT, StudioRuntimeProvider, suggestionsFor } from "../../assistant/StudioRuntime";
 import type { StudioContextValue } from "../../state/StudioContext";
 import { SuggestionPills } from "./composerParts";
 
@@ -130,5 +130,23 @@ describe("SuggestionPills starters", () => {
     const card = screen.getByRole("button", { name: new RegExp(FIRST_STARTER) });
     expect(card).toHaveAccessibleName(/Sort through customer notes/);
     expect(card).toHaveAccessibleName(/Example: Key patterns/);
+  });
+
+  it("keeps the empty-stage starter cards in order inside the list", () => {
+    renderPills();
+
+    const list = screen.getByRole("list");
+    const titles = Array.from(list.querySelectorAll(".suggestion__title")).map(
+      (node) => node.textContent,
+    );
+    expect(titles).toEqual(
+      suggestionsFor({ jobCount: 0, outcomeCount: 0 }).map((suggestion) => suggestion.title),
+    );
+    expect(screen.getByRole("button", { name: /review the opportunity landscape/i })).not.toBe(
+      null,
+    );
+    expect(list.contains(screen.getByRole("button", { name: /review the opportunity landscape/i }))).toBe(
+      false,
+    );
   });
 });

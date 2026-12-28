@@ -226,6 +226,19 @@ describe("LeftDrawer", () => {
     expect(conversations.compareDocumentPosition(studioMenu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("offers Browse problem spaces after Start with you and your team", () => {
+    const openSetup = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(stubContext({ openSetup }) as never);
+    renderDrawer();
+
+    const start = screen.getByRole("button", { name: /start with you and your team/i });
+    const browse = screen.getByRole("button", { name: "Browse problem spaces" });
+    expect(start.compareDocumentPosition(browse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(browse);
+    expect(openSetup).toHaveBeenCalledWith();
+  });
+
   it("labels the model health control with its state and message", () => {
     vi.mocked(useStudio).mockReturnValue(
       stubContext({

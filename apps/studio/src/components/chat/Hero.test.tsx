@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const studio = vi.hoisted(() => ({
@@ -6,7 +6,6 @@ const studio = vi.hoisted(() => ({
   canvas: null as { jobs: unknown[]; outcomes: unknown[] } | null,
   llmHealth: { healthy: true as boolean | null, message: "ok" },
   brief: null as Record<string, unknown> | null,
-  openSetup: vi.fn(),
 }));
 
 // The canvas slice hooks (#1089) read the same mocked studio, so a component
@@ -33,53 +32,40 @@ vi.mock("../../state/StudioContext", () => ({
   useStudio: () => studio,
 }));
 
-import { featuredStarterReferences } from "../../lib/starterReferences";
 import { Hero } from "./Hero";
 
-describe("Hero starter references (#1392)", () => {
+describe("Hero empty stage (#1697)", () => {
   beforeEach(() => {
     studio.displayName = "";
     studio.canvas = null;
     studio.brief = null;
-    studio.openSetup.mockClear();
   });
 
-  it("shows the three featured references on a first run", () => {
+  it("renders the quiet anchor line and nothing else", () => {
     render(<Hero />);
 
-    for (const reference of featuredStarterReferences()) {
-      expect(screen.getByText(reference.title)).toBeTruthy();
-    }
-    expect(screen.getByRole("button", { name: /start with my own context/i })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Find what's worth building.",
+    );
+    expect(document.querySelector(".hero__starters")).toBeNull();
   });
 
-  it("routes a chosen reference into setup", () => {
+  it("does not borrow a problem space on the hero", () => {
     render(<Hero />);
 
-    fireEvent.click(screen.getByText(featuredStarterReferences()[0].title));
-
-    expect(studio.openSetup).toHaveBeenCalledWith(featuredStarterReferences()[0].id);
+    expect(screen.queryByText(/or borrow a problem space to start from/i)).toBeNull();
+    expect(screen.queryByText(/show 3 more alternatives/i)).toBeNull();
+    expect(screen.queryByText(/start with my own context/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /start with my own context/i })).toBeNull();
   });
 
-  it("routes the own-context action into setup with no reference", () => {
-    render(<Hero />);
-
-    fireEvent.click(screen.getByRole("button", { name: /start with my own context/i }));
-
-    expect(studio.openSetup).toHaveBeenCalledWith();
-  });
-
-  it("hides the strip once a brief exists", () => {
+  it("keeps the brief eyebrow above the line", () => {
     studio.brief = { product_name: "Deploy tool" };
     render(<Hero />);
 
-    expect(screen.queryByText(featuredStarterReferences()[0].title)).toBeNull();
-  });
-
-  it("hides the strip once the canvas holds a job", () => {
-    studio.canvas = { jobs: [{ id: "JOB-1" }], outcomes: [] };
-    render(<Hero />);
-
-    expect(screen.queryByText(featuredStarterReferences()[0].title)).toBeNull();
+    expect(screen.getByText("Deploy tool")).toHaveClass("hero__eyebrow");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Find what's worth building.",
+    );
   });
 });
