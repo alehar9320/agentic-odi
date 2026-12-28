@@ -523,6 +523,10 @@ export interface StudioContextValue {
   threadRestoring: boolean;
   /** Set when reopening the stored thread threw; home says so once, quietly. */
   restoreFailed: boolean;
+  /** True when the sidecar answered 401: this browser has no usable token. */
+  sidecarAuthRefused: boolean;
+  /** Re-probe with the sidecar after the desktop shell seeds a token. */
+  retrySidecarAuth: () => Promise<void>;
   streaming: boolean;
   /** The assistant message id currently streaming (including an earlier resumed turn). */
   activeTurnId: string | null;
@@ -1009,6 +1013,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [threadRestoring, setThreadRestoring] = useState(true);
   /** Set when reopening the stored thread threw; home says so once, quietly. */
   const [restoreFailed, setRestoreFailed] = useState(false);
+  /** True when a probe answered 401: the webview has no usable sidecar token. */
+  const [sidecarAuthRefused, setSidecarAuthRefused] = useState(false);
+  /** Record a 401 from any probe without disturbing the restore state. */
+  const noteAuthFailure = useCallback((failure: unknown) => {
+    if (failure && asStudioError(failure).code === "unauthorized") {
+      setSidecarAuthRefused(true);
+    }
+  }, []);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [memory, setMemory] = useState<Observation[]>([]);
   const [memoryLoading, setMemoryLoading] = useState(false);
@@ -2000,6 +2012,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     ): Promise<ConnectionReport | null> => {
       const settled = await probeBreakerRef.current!.run(async () => {
         const { report, failure } = await measureConnections(override);
+        noteAuthFailure(failure);
         applyReport(report, mode);
         return {
           outcome: (report.llmHealthy
@@ -2014,7 +2027,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // the breaker refused, so nothing was measured and nothing is reported.
       return settled?.value ?? null;
     },
-    [measureConnections, applyReport, publishProbeRetry],
+    [measureConnections, applyReport, publishProbeRetry, noteAuthFailure],
   );
 
   const checkConnections = useCallback(
@@ -2039,6 +2052,23 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const recheckConnections = useCallback(async () => {
     await checkConnections();
   }, [checkConnections]);
+
+  /**
+   * Re-probe after the desktop shell seeds a token (#1711). Clearing the 401
+   * flag first lets the probe be allowed to run; if it is still refused, the
+   * probe records it again and the notice stays up.
+   */
+  const retrySidecarAuth = useCallback(async () => {
+    setSidecarAuthRefused(false);
+    setRestoreFailed(false);
+    try {
+      await checkConnections({}, "evidence");
+    } catch (error) {
+      noteAuthFailure(error);
+    } finally {
+      void refreshConnectors();
+    }
+  }, [checkConnections, noteAuthFailure, refreshConnectors]);
 
   /**
    * One scheduled probe: it records what it finds, and it reports back whether
@@ -3878,13 +3908,23 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       window.clearTimeout(restoreTimer);
       setThreadRestoring(false);
     };
-    void loadLocalData().catch(() => {
+    void loadLocalData().catch((error) => {
       // A restore that fails still paints home; the flag must settle either way.
       window.clearTimeout(restoreTimer);
-      if (!cancelled && !restoreAbandoned.current) {
-        setRestoreFailed(true);
-        setThreadRestoring(false);
+      if (cancelled || restoreAbandoned.current) {
+        return;
       }
+      const problem = asStudioError(error);
+      if (problem.code === "unauthorized") {
+        // The sidecar is running but this browser has no token. Say that, not
+        // "your thread could not be reopened", so Retry has an obvious meaning.
+        setSidecarAuthRefused(true);
+        setRestoreFailed(false);
+        setThreadRestoring(false);
+        return;
+      }
+      setRestoreFailed(true);
+      setThreadRestoring(false);
     });
 
     // Configuration is a convenience, not a gate. It may fill defaults for a
@@ -3908,6 +3948,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         if (cancelled) {
           return;
         }
+        noteAuthFailure(error);
         const problem = asStudioError(error);
         if (problem.code === "store_corrupt") {
           setBootError(problem);
@@ -4237,6 +4278,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       messages,
       threadRestoring,
       restoreFailed,
+      sidecarAuthRefused,
+      retrySidecarAuth,
       streaming,
       activeTurnId,
       thinkingPhase,
@@ -4382,6 +4425,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       messages,
       threadRestoring,
       restoreFailed,
+      sidecarAuthRefused,
+      retrySidecarAuth,
       streaming,
       activeTurnId,
       thinkingPhase,

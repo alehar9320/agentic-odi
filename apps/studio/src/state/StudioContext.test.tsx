@@ -142,6 +142,7 @@ let llmTransportFails = false;
 let signalFetches = 0;
 let configHangs = false;
 let configAborts = 0;
+let configUnauthorized = false;
 /** A write-only-store write the sidecar refuses, as an unreachable or unwritable
  *  sidecar would. The migration must keep the browser copy when this is set. */
 let modelKeySaveFails = false;
@@ -332,6 +333,14 @@ function route(
           },
         }),
         { status: 503, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (configUnauthorized) {
+      return new Response(
+        JSON.stringify({
+          error: { code: "unauthorized", message: "Bad token.", retryable: false },
+        }),
+        { status: 401, headers: { "Content-Type": "application/json" } },
       );
     }
     if (configFails) {
@@ -1655,6 +1664,7 @@ describe("StudioContext first run in a browser with no server", () => {
   beforeEach(() => {
     configFails = true;
     configHangs = false;
+    configUnauthorized = false;
     llmUnhealthy = false;
     localStorage.clear();
     chatBody = null;
@@ -1679,6 +1689,7 @@ describe("StudioContext first run in a browser with no server", () => {
 
   afterEach(() => {
     configHangs = false;
+    configUnauthorized = false;
     llmUnhealthy = false;
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -1740,6 +1751,35 @@ describe("StudioContext first run in a browser with no server", () => {
     expect(typeof result.current.sendMessage).toBe("function");
     expect(result.current.settings).toBeDefined();
     expect(result.current.sidecarReachable).toBeNull();
+  });
+
+  it("recovers from a 401 with a token seed and shows the refused state first", async () => {
+    // #1711: a 401 means the browser has no usable sidecar token. The shell
+    // must say so (not "restore failed") and Retry must re-probe after the
+    // desktop shell seeds the token.
+    configUnauthorized = true;
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+
+    await waitFor(() => expect(result.current.sidecarAuthRefused).toBe(true));
+    expect(result.current.restoreFailed).toBe(false);
+
+    // The desktop shell has now seeded the token; the same probe succeeds.
+    configUnauthorized = false;
+    const beforeConnectors = connectorFetches;
+    await act(async () => {
+      await result.current.retrySidecarAuth();
+    });
+
+    expect(result.current.sidecarAuthRefused).toBe(false);
+    expect(result.current.restoreFailed).toBe(false);
+    expect(connectorFetches).toBeGreaterThan(beforeConnectors);
   });
 
   it("answers the first message instead of refusing it", async () => {

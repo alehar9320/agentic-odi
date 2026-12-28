@@ -10,6 +10,8 @@ const harness = vi.hoisted(() => ({
     messages: [] as unknown[],
     threadRestoring: false,
     restoreFailed: false,
+    sidecarAuthRefused: false,
+    retrySidecarAuth: vi.fn(),
     streaming: false,
     thinkingPhase: null as string | null,
     toolActivity: [] as unknown[],
@@ -105,6 +107,8 @@ describe("ChatStage", () => {
     harness.state.messages = [];
     harness.state.threadRestoring = false;
     harness.state.restoreFailed = false;
+    harness.state.sidecarAuthRefused = false;
+    vi.mocked(harness.state.retrySidecarAuth).mockClear();
     harness.state.streaming = false;
     harness.state.brief = null;
     harness.state.canvas = null;
@@ -168,6 +172,28 @@ describe("ChatStage", () => {
     ).toBeInTheDocument();
     const note = container.querySelector(".chat__restore-note");
     expect(note).toHaveTextContent("could not be reopened");
+  });
+
+  it("shows the 401 retry notice instead of the reopen note and retries", () => {
+    // #1711: a refused sidecar is a token problem, not a failed restore. The
+    // Retry button re-probes; the reopen note stays hidden until a non-401
+    // restore failure is the real reason.
+    harness.state.sidecarAuthRefused = true;
+    harness.state.restoreFailed = true;
+
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    const note = screen.getByRole("alert");
+    expect(note).toHaveTextContent("refused this browser");
+    expect(note).toHaveTextContent("no valid access token");
+    expect(screen.queryByText(/could not be reopened/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(harness.state.retrySidecarAuth).toHaveBeenCalledTimes(1);
   });
 
   it("shows no restore note when the restore was clean (#695 D17)", () => {

@@ -151,6 +151,57 @@ fn shutdown(children: &mut Vec<Child>) {
     children.clear();
 }
 
+/// The per-install token file, resolved with the same rules as the sidecar's
+/// `sidecar_token_path()`: the env override wins, then `XDG_CONFIG_HOME`, then
+/// `~/.config/agentic-odi` (or `%USERPROFILE%\.config\agentic-odi` on Windows).
+/// Kept pure so the path rules can be tested without mutating the process
+/// environment.
+fn token_path_from<F>(env: F) -> Option<PathBuf>
+where
+    F: Fn(&str) -> Option<std::ffi::OsString>,
+{
+    if let Some(configured) = env("AGENTIC_ODI_STUDIO_TOKEN") {
+        return Some(PathBuf::from(configured));
+    }
+    let config_dir = if let Some(xdg) = env("XDG_CONFIG_HOME") {
+        PathBuf::from(xdg).join("agentic-odi")
+    } else {
+        let home = if cfg!(windows) {
+            env("USERPROFILE")?
+        } else {
+            env("HOME")?
+        };
+        PathBuf::from(home).join(".config").join("agentic-odi")
+    };
+    Some(config_dir.join("studio-token"))
+}
+
+/// The token file the desktop shell seeds the webview from. `None` when neither
+/// the override nor a home directory is available.
+fn token_path() -> Option<PathBuf> {
+    token_path_from(|key| std::env::var_os(key))
+}
+
+/// Read the sidecar token, waiting for the sidecar to publish it.
+///
+/// The sidecars are spawned before the webview loads, but a slow disk or a
+/// first-run issuance can leave the file missing for a moment. Poll for up to
+/// ten seconds and return `None` rather than guessing. The token is never
+/// logged.
+fn studio_token() -> Option<String> {
+    let path = token_path()?;
+    for _ in 0..50 {
+        if let Ok(token) = std::fs::read_to_string(&path) {
+            let token = token.trim();
+            if !token.is_empty() {
+                return Some(token.to_string());
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    None
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -171,6 +222,7 @@ pub fn run() {
                 .build(),
         )
         .manage(Sidecars(Mutex::new(Vec::new())))
+        .invoke_handler(tauri::generate_handler![studio_token])
         .setup(|app| {
             let state = app.state::<Sidecars>();
             let mut children = state.0.lock().expect("sidecar mutex poisoned");
@@ -212,4 +264,51 @@ pub fn run() {
                 shutdown(&mut children);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("agentic-odi-token-test-{name}"));
+        let _ = std::fs::remove_dir_all(&path);
+        path
+    }
+
+    #[test]
+    fn token_path_prefers_the_env_override() {
+        let path = token_path_from(|key| match key {
+            "AGENTIC_ODI_STUDIO_TOKEN" => Some("/tmp/studio-token".into()),
+            _ => None,
+        })
+        .expect("override path");
+        assert_eq!(path, PathBuf::from("/tmp/studio-token"));
+    }
+
+    #[test]
+    fn token_path_uses_xdg_config_home() {
+        let root = temp_dir("xdg");
+        let path = token_path_from(|key| match key {
+            "XDG_CONFIG_HOME" => Some(root.clone().into()),
+            _ => None,
+        })
+        .expect("xdg path");
+        assert_eq!(path, root.join("agentic-odi").join("studio-token"));
+    }
+
+    #[test]
+    fn token_path_falls_back_to_home_config() {
+        let home = temp_dir("home");
+        let path = token_path_from(|key| match key {
+            "HOME" => Some(home.clone().into()),
+            "USERPROFILE" => Some(home.clone().into()),
+            _ => None,
+        })
+        .expect("home path");
+        assert_eq!(
+            path,
+            home.join(".config").join("agentic-odi").join("studio-token")
+        );
+    }
 }
