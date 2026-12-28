@@ -84,10 +84,18 @@ def test_all_four_platforms_are_ordered_deb_appimage_dmg_exe() -> None:
     assert result["missing_note"] is None
 
 
-def test_msi_is_ignored_when_an_exe_exists() -> None:
+@pytest.mark.parametrize(
+    "windows_assets",
+    [
+        ["app_0.16.0_x64.msi", "app_0.16.0_x64-setup.exe"],
+        ["app_0.16.0_aarch64.msi", "app_0.16.0_x64-setup.exe"],
+    ],
+    ids=["exe-before-msi", "msi-before-exe"],
+)
+def test_msi_is_ignored_when_an_exe_exists(windows_assets: list[str]) -> None:
     result = desktop_downloads.select_desktop_downloads(
         "0.16.0",
-        ["app_0.16.0_x64.msi", "app_0.16.0_x64-setup.exe", "app_0.16.0_amd64.deb"],
+        [*windows_assets, "app_0.16.0_amd64.deb"],
     )
 
     windows = [entry for entry in result["entries"] if entry["platform"] == "Windows"]
@@ -145,6 +153,30 @@ def test_check_snapshot_reports_a_missing_file_instead_of_raising(
     assert "desktop_downloads.json" in problems[0]
 
 
+@pytest.mark.parametrize(
+    "manifest_body",
+    [
+        None,
+        "{not json",
+        json.dumps(["0.16.0"]),
+        json.dumps({"other": "0.16.0"}),
+        json.dumps({".": ""}),
+    ],
+    ids=["missing", "invalid-json", "non-object", "missing-dot-key", "empty-version"],
+)
+def test_check_snapshot_reports_unusable_manifest_instead_of_skipping(
+    tmp_path: Path, manifest_body: str | None
+) -> None:
+    _write_snapshot(tmp_path, "0.16.0", [DEB, APPIMAGE])
+    if manifest_body is not None:
+        (tmp_path / ".release-please-manifest.json").write_text(manifest_body, encoding="utf-8")
+
+    problems = desktop_downloads.check_snapshot(tmp_path)
+
+    assert problems
+    assert any(".release-please-manifest.json" in problem for problem in problems)
+
+
 def test_load_snapshot_exits_with_a_message_when_invalid(tmp_path: Path) -> None:
     _write_snapshot(tmp_path, 16, [DEB])
 
@@ -187,6 +219,65 @@ def test_readme_check_flags_a_dead_desktop_badge(tmp_path: Path) -> None:
     problems = desktop_downloads.check_readme(tmp_path)
 
     assert any(".dmg" in problem for problem in problems)
+
+
+def test_readme_check_allows_snapshot_listed_dmg_and_rejects_unlisted_dmg(
+    tmp_path: Path,
+) -> None:
+    dmg = "Living.Studio_0.16.0_aarch64.dmg"
+    _write_snapshot(tmp_path, "0.16.0", [DEB, dmg])
+    _write_manifest(tmp_path, "0.16.0")
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        f"{desktop_downloads.README_BEGIN}\nstale\n{desktop_downloads.README_END}\n",
+        encoding="utf-8",
+    )
+
+    desktop_downloads.write_readme(tmp_path)
+    assert desktop_downloads.check_snapshot(tmp_path) == []
+    assert desktop_downloads.check_readme(tmp_path) == []
+
+    # Adding an unlisted .exe or latest/download link outside the block still fails.
+    readme.write_text(
+        readme.read_text(encoding="utf-8")
+        + "[Windows](https://github.com/alehar9320/agentic-odi/releases/download/v0.16.0/"
+        "Living.Studio_0.16.0_x64-setup.exe)\n",
+        encoding="utf-8",
+    )
+    problems = desktop_downloads.check_readme(tmp_path)
+    assert any("x64-setup.exe" in problem for problem in problems)
+
+
+def test_prepare_snapshot_advances_bumped_release_without_unpublished_assets(
+    tmp_path: Path,
+) -> None:
+    _write_snapshot(tmp_path, "0.16.0", [DEB, APPIMAGE])
+    _write_manifest(tmp_path, "0.17.0")
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        f"{desktop_downloads.README_BEGIN}\nstale\n{desktop_downloads.README_END}\n",
+        encoding="utf-8",
+    )
+
+    assert desktop_downloads.check_snapshot(tmp_path) != []
+    assert desktop_downloads.prepare_snapshot(tmp_path) is True
+    assert desktop_downloads.check_snapshot(tmp_path) == []
+    assert desktop_downloads.check_readme(tmp_path) == []
+
+    snapshot = json.loads(
+        (tmp_path / "website" / "content" / "desktop_downloads.json").read_text(encoding="utf-8")
+    )
+    assert snapshot == {"version": "0.17.0", "assets": []}
+    assert "No desktop builds are published for v0.17.0 yet." in readme.read_text(encoding="utf-8")
+
+    # Running prepare again when version already matches preserves committed assets.
+    _write_snapshot(tmp_path, "0.17.0", ["Living.Studio_0.17.0_amd64.deb"])
+    desktop_downloads.write_readme(tmp_path)
+    assert desktop_downloads.prepare_snapshot(tmp_path) is False
+    preserved = json.loads(
+        (tmp_path / "website" / "content" / "desktop_downloads.json").read_text(encoding="utf-8")
+    )
+    assert preserved["assets"] == ["Living.Studio_0.17.0_amd64.deb"]
 
 
 def test_write_readme_is_idempotent(tmp_path: Path) -> None:

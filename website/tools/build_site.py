@@ -41,7 +41,7 @@ SCRIPTS_DIR = ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from desktop_downloads import select_desktop_downloads  # noqa: E402
+from desktop_downloads import load_snapshot  # noqa: E402
 
 SITE = ROOT / "website"
 TEMPLATES = SITE / "templates"
@@ -255,10 +255,7 @@ def _with_desktop_downloads(landing: dict[str, Any]) -> dict[str, Any]:
     so its downloads come from ``website/content/desktop_downloads.json`` and not
     from the hand-written content file.
     """
-    snapshot = _load_json("desktop_downloads.json")
-    version = snapshot.get("version", "")
-    assets = snapshot.get("assets", [])
-    selected = select_desktop_downloads(version, assets)
+    selected = load_snapshot(ROOT)
     run = dict(landing.get("run") or {})
     run["desktop_downloads"] = selected["entries"]
     run["desktop_missing_note"] = selected["missing_note"]

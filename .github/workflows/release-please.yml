@@ -118,14 +118,16 @@ jobs:
           ref: ${{ steps.resolve-pr.outputs.branch }}
           token: ${{ steps.app-token.outputs.token || github.token }}
 
-      # Plain `python3` on purpose: scripts/docs_index.py is stdlib-only, and
-      # this job installs no project dependencies. The push uses the token
-      # above, so the App-authored commit re-triggers CI on the release PR.
+      # Plain `python3` on purpose: scripts/docs_index.py and
+      # scripts/desktop_downloads.py are stdlib-only, and this job installs no
+      # project dependencies. The push uses the token above, so the
+      # App-authored commit re-triggers CI on the release PR.
       - name: Regenerate the versioned docs on the release PR
         if: steps.resolve-pr.outputs.branch != ''
         run: |
           set -euo pipefail
           python3 scripts/docs_index.py --write
+          python3 scripts/desktop_downloads.py --prepare
           if git diff --quiet; then
             echo "Generated blocks already match the release version."
             exit 0
