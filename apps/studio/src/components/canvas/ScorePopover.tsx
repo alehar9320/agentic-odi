@@ -11,6 +11,8 @@ import {
   opportunityScore,
   satisfactionAtThreshold,
   scoreMismatch,
+  crossedThreshold,
+  UNDERSERVED_THRESHOLD,
 } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
 import type { Outcome } from "../../types";
@@ -98,6 +100,9 @@ export function ScorePopover({
   // Bumped on each landed save so the stored value replays its confirmation
   // pop even when the same score is saved twice in one session.
   const [savedCount, setSavedCount] = useState(0);
+  // True only for the save that first carries the score into the underserved
+  // region; cleared on the next save so the moment is shown once per crossing.
+  const [crossed, setCrossed] = useState(false);
 
   const explanation = useMemo(
     () => explainOpportunityScore(importance, satisfaction),
@@ -143,6 +148,9 @@ export function ScorePopover({
         score: result.opportunity_score ?? null,
       });
       setSavedCount((count) => count + 1);
+      // One acknowledgement per crossing: unscored → above 10 counts too, and
+      // saving again without a new crossing shows the ordinary verdict again.
+      setCrossed(crossedThreshold(stored.score, result.opportunity_score));
     } catch (error) {
       setSaveError((error as Error).message || "Could not save scores");
     } finally {
@@ -266,14 +274,24 @@ export function ScorePopover({
             </>
           )}
         </p>
-        <p className={`score-popover__verdict${displayUnderserved ? " is-underserved" : ""}`}>
+        <p
+          className={`score-popover__verdict${displayUnderserved ? " is-underserved" : ""}`}
+          data-crossed={crossed ? "true" : undefined}
+        >
           {displayUnderserved ? <SparkIcon size={12} className="score-popover__spark" /> : null}
           <span>
-            {displayUnderserved
-              ? `Underserved — above ${displayExplanation.threshold}`
-              : `Served — ${displayExplanation.threshold} or below`}
+            {crossed
+              ? `Crossed 10 — underserved`
+              : displayUnderserved
+                ? `Underserved — above ${displayExplanation.threshold}`
+                : `Served — ${displayExplanation.threshold} or below`}
           </span>
         </p>
+        {crossed && (
+          <p className="score-popover__crossed" role="status" aria-live="polite">
+            This outcome now scores above {UNDERSERVED_THRESHOLD} on the importance and satisfaction you recorded.
+          </p>
+        )}
 
         <p className="score-popover__stored">
           Stored score{" "}

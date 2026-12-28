@@ -114,6 +114,19 @@ export function isUnderserved(score: number | null | undefined): boolean {
   return score != null && score > UNDERSERVED_THRESHOLD;
 }
 
+/** True when a save moves a score into the underserved region: it was not
+ * underserved before — never scored, or at or below the line — and the value
+ * the store handed back is above it. Strict `>`: a score of exactly 10 is not
+ * a crossing, and the comparison is `isUnderserved`'s, never re-implemented.
+ * An unscored before-state (`null`/`undefined`) counts as not underserved, so
+ * the first stored score above 10 is a crossing too. */
+export function crossedThreshold(
+  before: number | null | undefined,
+  after: number | null | undefined,
+): boolean {
+  return !isUnderserved(before) && isUnderserved(after);
+}
+
 /** True only when the store actually holds a numeric score for this outcome.
  * A real score of `0` is scored; `null`, `undefined`, and non-finite values are not. */
 export function hasScore(value: unknown): value is number {

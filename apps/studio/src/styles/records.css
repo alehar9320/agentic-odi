@@ -345,10 +345,25 @@
   color: var(--muted-foreground);
 }
 
-.score-popover__verdict.is-underserved {
+/* The underserved pulse plays on every underserved render, but the crossing
+   acknowledgement plays only on the save that carried the score over the line,
+   so the two animations never run at the same time. */
+.score-popover__verdict.is-underserved:not([data-crossed="true"]) {
   color: var(--warning);
   font-weight: 600;
   animation: score-verdict-pop var(--motion-base) var(--ease-spring);
+}
+
+.score-popover__verdict[data-crossed="true"] {
+  color: var(--warning);
+  font-weight: 600;
+  animation: threshold-cross-pop var(--motion-base) var(--ease-spring);
+}
+
+.score-popover__crossed {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
 }
 
 .score-popover__spark {
@@ -411,4 +426,10 @@
   0% { transform: scale(0.86); color: var(--success); }
   45% { transform: scale(1.18); color: var(--success); }
   100% { transform: scale(1); color: var(--muted-foreground); }
+}
+
+/* One finite lift for the crossing acknowledgement: no layout, no loop. */
+@keyframes threshold-cross-pop {
+  0% { transform: translateY(3px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
 }

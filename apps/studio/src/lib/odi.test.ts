@@ -13,6 +13,7 @@ import {
   formatBand,
   formatBandProvenance,
   confidencePill,
+  crossedThreshold,
   formatMemberMean,
   formatOpportunityScore,
   formatSample,
@@ -830,5 +831,29 @@ describe("explainOpportunityScore mirrors the core algebra (#499)", () => {
     const explained = explainOpportunityScore(7.50001, 5);
     expect(explained.score).toBe(10);
     expect(explained.underserved).toBe(true);
+  });
+});
+
+describe("crossedThreshold", () => {
+  it("is true when an unscored outcome is saved above the line", () => {
+    expect(crossedThreshold(null, 11)).toBe(true);
+    expect(crossedThreshold(undefined, 12)).toBe(true);
+  });
+
+  it("is true when a served score crosses above 10", () => {
+    expect(crossedThreshold(10, 11)).toBe(true);
+    expect(crossedThreshold(9.9, 10.1)).toBe(true);
+  });
+
+  it("is false exactly at the line", () => {
+    expect(crossedThreshold(10, 10)).toBe(false);
+    expect(crossedThreshold(9, 10)).toBe(false);
+  });
+
+  it("is false when already underserved, when it falls back, or when nothing changes", () => {
+    expect(crossedThreshold(11, 12)).toBe(false);
+    expect(crossedThreshold(11, 10)).toBe(false);
+    expect(crossedThreshold(11, 9)).toBe(false);
+    expect(crossedThreshold(8, 8)).toBe(false);
   });
 });

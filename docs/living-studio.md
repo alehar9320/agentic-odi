@@ -477,7 +477,10 @@ satisfaction — as a slider and a number each, prints the arithmetic live as
 `importance + gap = opportunity` with the underserved verdict, and saves both in
 one `updateOutcome`. The stored score is shown beside the draft, and when it no
 longer matches the inputs it was made from the panel says so and offers
-**Recompute**; it never repairs the record on its own.
+**Recompute**; it never repairs the record on its own. When a save carries
+the score from at or below the line to above it, the verdict settles once
+into “Crossed 10 — underserved” with a one-line acknowledgement; the next
+save without a new crossing shows the ordinary verdict again.
 
 A score that was computed also says how well it is backed. The card and the
 landscape's **Backed by** column read one derived helper, `scoreConfidence`, over

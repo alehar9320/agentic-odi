@@ -300,3 +300,73 @@ describe("ScorePopover read-only (#499 explain path)", () => {
     expect(screen.getByText(/cannot cross 10/i)).toBeInTheDocument();
   });
 });
+
+describe("ScorePopover threshold crossing", () => {
+  it("acknowledges once when a save carries the score above 10", async () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "7.1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/Crossed 10 — underserved/)).toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This outcome now scores above 10 on the importance and satisfaction you recorded.",
+      ),
+    );
+    // The stored-value confirmation pop still runs alongside it.
+    await waitFor(() =>
+      expect(document.querySelector(".score-popover__stored b.is-fresh")?.textContent).toBe(
+        "10.1",
+      ),
+    );
+  });
+
+  it("shows the ordinary verdict again on a save that crosses nothing new", async () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "7.1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+    await waitFor(() =>
+      expect(screen.getByText(/Crossed 10 — underserved/)).toBeInTheDocument(),
+    );
+
+    // Re-saving while still underserved is not a new crossing: the
+    // acknowledgement does not replay, only the ordinary verdict remains.
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "6.9" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+    await waitFor(() =>
+      expect(screen.getByText(/Underserved — above 10/)).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/Crossed 10 — underserved/)).toBeNull();
+  });
+
+  it("never acknowledges in read-only mode", () => {
+    render(<ScorePopover outcome={outcome} readOnly onClose={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Save scores" })).toBeNull();
+    expect(screen.queryByText(/Crossed 10 — underserved/)).toBeNull();
+  });
+
+  it("counts the first stored score above 10 as a crossing", async () => {
+    const unscored = { ...outcome, opportunity_score: null, importance: 9, satisfaction: 2 };
+    render(<ScorePopover outcome={unscored} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "1" },
+    });
+    // 9 + max(9 − 1, 0) = 17
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/Crossed 10 — underserved/)).toBeInTheDocument(),
+    );
+  });
+});

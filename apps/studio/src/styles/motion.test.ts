@@ -157,6 +157,7 @@ describe("micro-delight motion", () => {
       "score-formula-cross",
       "score-verdict-pop",
       "score-saved-pop",
+      "threshold-cross-pop",
     ]) {
       expect(recordsCss, `missing @keyframes ${name}`).toContain(`@keyframes ${name}`);
     }
