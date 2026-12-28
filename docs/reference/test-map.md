@@ -604,6 +604,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_cli_docs.py` | Assert that docs/cli.md stays synchronized with registered Typer CLI commands. |
 | `tests/scripts/test_coverage_floor.py` | Unit tests for scripts/coverage_floor.py (issue #88). |
 | `tests/scripts/test_coverage_map.py` | Unit tests for scripts/coverage_map.py (issue #88). |
+| `tests/scripts/test_desktop_downloads.py` | Tests for scripts/desktop_downloads.py. |
 | `tests/scripts/test_dev.py` | — |
 | `tests/scripts/test_dev_main.py` | Tests for the launcher lifecycle: start, poll, and shut down both services. |
 | `tests/scripts/test_doc_check.py` | Unit tests for scripts/doc_check.py (issue #97). |
@@ -684,6 +685,7 @@ isolation, and coverage rules stay in
 | `website/tests/test_design_system.py` | The design system: tokens come from the Studio, and nothing hardcodes colour. |
 | `website/tests/test_docs_render.py` | The markdown pipeline: the repository's guides must render faithfully. |
 | `website/tests/test_generated.py` | The build must be deterministic, and generated output must never be tracked. |
+| `website/tests/test_landing_downloads.py` | The landing page's desktop downloads are the ones a release published. |
 | `website/tests/test_make_og.py` | — |
 | `website/tests/test_og_pages.py` | Every page of the site gets its own social card. |
 | `website/tests/test_pages_deploy.py` | Deployment contract for the GitHub Pages site. |

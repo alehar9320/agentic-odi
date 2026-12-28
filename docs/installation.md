@@ -70,6 +70,16 @@ The desktop app is a separate download from the CLI archives: a Tauri bundle
 attached to each [release](https://github.com/alehar9320/agentic-odi/releases/latest),
 self-updating in place via the signed updater manifest.
 
+**Desktop app downloads.** The desktop downloads the current release actually
+publishes are listed in the README section "Download a prebuilt archive", which is
+generated from `website/content/desktop_downloads.json` — the single source of
+truth for these links, kept true by `scripts/desktop_downloads.py --check`. macOS
+and Windows desktop builds are not published yet (tracked in #89 and #573), so
+`.dmg` and `.msi` bundles are not offered for the current release. After a
+release, copy the new release's desktop asset filenames and version into that
+snapshot, run `python3 scripts/desktop_downloads.py --write`, then run
+`python3 scripts/desktop_downloads.py --check`.
+
 On macOS, download the `.dmg` that matches your Mac (Apple Silicon or Intel)
 from the latest release, open it, and drag **Living Studio** to Applications.
 The app bundles its Python sidecars, so it runs standalone on your device with
