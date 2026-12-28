@@ -3513,6 +3513,40 @@ html.theme-light .composer__shell[data-state="offline"] {
   outline-offset: 1px;
 }
 
+/* The confidence badge carries a three-step ladder: the current level is
+   filled, earlier rungs solid, later rungs hollow. A rise plays one finite
+   pop; reduced motion collapses it through the existing token layer. */
+.confidence-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.confidence-pip {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.confidence-pip.is-filled {
+  background: currentColor;
+  box-shadow: none;
+}
+
+.confidence-badge__button[data-rising="true"] .confidence-pip.is-current {
+  animation: check-pop var(--motion-base) var(--ease-spring);
+}
+
+.confidence-next {
+  margin: -2px 0 4px;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
+
 /* Job map */
 .phases {
   display: flex;

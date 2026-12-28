@@ -469,6 +469,10 @@ export interface ScoreConfidence {
   quotes: number;
   /** The distinct, non-empty source names those quotes came from. */
   sources: string[];
+  /** How many of the asked questions were answered, skipped, and asked in all. */
+  asked: number;
+  answered: number;
+  skipped: number;
 }
 
 /**
@@ -511,7 +515,16 @@ export function scoreConfidence(
   const label =
     level === "verified" ? "Verified" : level === "partial" ? "Partly verified" : "Hypothesis";
 
-  return { level, label, basis: confidenceBasis(level, check, asked.length, answers.length, skips.length, quotes, sources), quotes, sources };
+  return {
+    level,
+    label,
+    basis: confidenceBasis(level, check, asked.length, answers.length, skips.length, quotes, sources),
+    quotes,
+    sources,
+    asked: asked.length,
+    answered: answers.length,
+    skipped: skips.length,
+  };
 }
 
 function confidenceBasis(
@@ -556,5 +569,29 @@ export function confidencePill(confidence: ScoreConfidence): PillDescriptor {
     return { label: confidence.label, variant: "amber" };
   }
   return { label: confidence.label, variant: "blue" };
+}
+
+/**
+ * The three-step evidence ladder behind a confidence level: how many rungs are
+ * filled and the one line that names the next rung. The counts come from the
+ * same records as the badge, so the copy cannot drift from it.
+ */
+export function confidenceLadder(confidence: ScoreConfidence): {
+  steps: 3;
+  filled: 1 | 2 | 3;
+  nextStep: string | null;
+} {
+  const filled: 1 | 2 | 3 =
+    confidence.level === "verified" ? 3 : confidence.level === "partial" ? 2 : 1;
+
+  let nextStep: string | null = null;
+  if (confidence.level === "hypothesis") {
+    nextStep = "No customer answers are recorded yet — this score is a hypothesis.";
+  } else if (confidence.level === "partial") {
+    const skipped = confidence.skipped > 0 ? ` · ${confidence.skipped} skipped` : "";
+    nextStep = `${confidence.answered} of ${confidence.asked} answered${skipped}. Answer the rest and verify to reach Verified.`;
+  }
+
+  return { steps: 3, filled, nextStep };
 }
 
