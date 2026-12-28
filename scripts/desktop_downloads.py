@@ -92,10 +92,7 @@ def select_desktop_downloads(version: str, asset_names: Iterable[str]) -> dict[s
             "key": key,
             "platform": platform,
             "asset": name,
-            "url": (
-                f"https://github.com/{REPO}/releases/download/"
-                f"v{version}/{quote(name)}"
-            ),
+            "url": (f"https://github.com/{REPO}/releases/download/v{version}/{quote(name)}"),
             "label": label,
         }
     entries = [chosen[key] for key in sorted(chosen, key=lambda k: _KEY_ORDER[k])]
@@ -178,22 +175,16 @@ def check_snapshot(root: Path = ROOT) -> list[str]:
         )
     for name in assets:
         if f"_{version}_" not in name:
-            problems.append(
-                f"{SNAPSHOT_PATH.name} lists {name}, which is not a {version} asset"
-            )
+            problems.append(f"{SNAPSHOT_PATH.name} lists {name}, which is not a {version} asset")
         elif _desktop_suffix(name) is None:
-            problems.append(
-                f"{SNAPSHOT_PATH.name} lists {name}, which is not a desktop asset"
-            )
+            problems.append(f"{SNAPSHOT_PATH.name} lists {name}, which is not a desktop asset")
     return problems
 
 
 def render_readme_block(result: dict[str, Any], version: str) -> str:
     """The text between the README markers."""
     if result["entries"]:
-        links = " · ".join(
-            f"[{entry['label']}]({entry['url']})" for entry in result["entries"]
-        )
+        links = " · ".join(f"[{entry['label']}]({entry['url']})" for entry in result["entries"])
         lines = [f"Desktop builds for v{version}: {links}"]
     else:
         lines = [f"No desktop builds are published for v{version} yet."]
@@ -234,18 +225,14 @@ def check_readme(root: Path = ROOT) -> list[str]:
         version, assets = _read_snapshot(root)
     except ValueError as error:
         return [str(error)]
-    expected = render_readme_block(
-        select_desktop_downloads(version, assets), version
-    ).strip()
+    expected = render_readme_block(select_desktop_downloads(version, assets), version).strip()
     if inner != expected:
         problems.append(
             f"{path.name}'s desktop block is stale; run "
             "`python3 scripts/desktop_downloads.py --write`"
         )
     for match in _DEAD_DESKTOP_LINK_RE.findall(text):
-        problems.append(
-            f"{path.name} links {match}, which no release publishes; remove it"
-        )
+        problems.append(f"{path.name} links {match}, which no release publishes; remove it")
     return problems
 
 
@@ -256,8 +243,7 @@ def write_readme(root: Path = ROOT) -> None:
     bounds = _marker_bounds(text)
     if bounds is None:
         raise SystemExit(
-            f"{path.name} has no {README_BEGIN} / {README_END} markers; "
-            "add them by hand first"
+            f"{path.name} has no {README_BEGIN} / {README_END} markers; add them by hand first"
         )
     start, end = bounds
     version, assets = _read_snapshot(root)

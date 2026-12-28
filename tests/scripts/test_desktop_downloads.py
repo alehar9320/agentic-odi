@@ -31,9 +31,7 @@ CLI_ASSETS = [
 def _write_snapshot(root: Path, version: object, assets: object) -> None:
     path = root / "website" / "content" / "desktop_downloads.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"version": version, "assets": assets}), encoding="utf-8"
-    )
+    path.write_text(json.dumps({"version": version, "assets": assets}), encoding="utf-8")
 
 
 def _write_manifest(root: Path, version: str) -> None:
@@ -132,9 +130,7 @@ def test_zero_desktop_assets_reports_every_platform_missing() -> None:
 
     assert result["entries"] == []
     assert result["missing_platforms"] == ["Linux", "macOS", "Windows"]
-    assert result["missing_note"] == (
-        "Desktop builds are not published for v0.16.0 yet."
-    )
+    assert result["missing_note"] == ("Desktop builds are not published for v0.16.0 yet.")
     assert "No desktop builds are published for v0.16.0 yet." in (
         desktop_downloads.render_readme_block(result, "0.16.0")
     )
@@ -171,9 +167,7 @@ def test_readme_block_is_exactly_the_rendered_block() -> None:
     start = readme.index(desktop_downloads.README_BEGIN)
     end = readme.index(desktop_downloads.README_END)
 
-    assert readme[start + len(desktop_downloads.README_BEGIN) : end].strip() == (
-        expected.strip()
-    )
+    assert readme[start + len(desktop_downloads.README_BEGIN) : end].strip() == (expected.strip())
 
 
 def test_readme_check_flags_a_dead_desktop_badge(tmp_path: Path) -> None:

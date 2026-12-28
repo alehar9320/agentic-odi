@@ -23,18 +23,12 @@ LANDING = read_page("index.html")
 
 def test_landing_page_links_the_published_linux_builds() -> None:
     for asset in ("Living.Studio_0.16.0_amd64.deb", "Living.Studio_0.16.0_amd64.AppImage"):
-        url = (
-            "https://github.com/alehar9320/agentic-odi/releases/download/"
-            f"v{VERSION}/{asset}"
-        )
+        url = f"https://github.com/alehar9320/agentic-odi/releases/download/v{VERSION}/{asset}"
         assert url in LANDING
 
 
 def test_landing_page_says_which_platforms_are_missing() -> None:
-    assert (
-        f"macOS and Windows desktop builds are not published for v{VERSION} yet."
-        in LANDING
-    )
+    assert f"macOS and Windows desktop builds are not published for v{VERSION} yet." in LANDING
 
 
 def test_landing_page_has_no_dead_desktop_link() -> None:
