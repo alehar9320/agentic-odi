@@ -1,15 +1,27 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderHook } from "@testing-library/react";
 
 import {
   detectFirstWin,
+  FIRST_WIN_LINES,
   FIRST_WINS_STORAGE_KEY,
   FIRST_WINS_VERSION,
   readSeenFirsts,
+  useFirstWinNote,
   type FirstWinEvent,
   type FirstWinStorage,
   writeSeenFirsts,
 } from "./firstWins";
 import type { CanvasData, Evidence } from "../types";
+
+const toasts = vi.hoisted(() => [] as string[]);
+vi.mock("../state/notices/NoticesContext", () => ({
+  useNoticesActions: () => ({
+    pushToast: (_kind: string, line: string) => {
+      toasts.push(line);
+    },
+  }),
+}));
 
 const STAGE_IDS = ["define", "locate", "prepare", "confirm", "execute", "monitor", "modify", "conclude"];
 
@@ -235,5 +247,47 @@ describe("seen-firsts storage", () => {
   it("does not throw when storage is denied", () => {
     expect(() => readSeenFirsts(null)).not.toThrow();
     expect(() => writeSeenFirsts(["first-score"], null)).not.toThrow();
+  });
+});
+
+describe("useFirstWinNote", () => {
+  beforeEach(() => {
+    toasts.length = 0;
+    window.localStorage.clear();
+  });
+
+  const emptyCanvas = () => canvas();
+  const scoredCanvas = () =>
+    canvas({ jobs: [job("J-1")], outcomes: [outcome({ opportunity_score: 12 })] });
+
+  it("stays quiet for work that was already on screen when the shell mounted", () => {
+    renderHook(({ next }: { next: CanvasData }) => useFirstWinNote(next, 0), {
+      initialProps: { next: scoredCanvas() },
+    });
+
+    expect(toasts).toEqual([]);
+  });
+
+  it("acknowledges a win that lands while the person is here", () => {
+    const { rerender } = renderHook(
+      ({ next }: { next: CanvasData }) => useFirstWinNote(next, 0),
+      { initialProps: { next: emptyCanvas() } },
+    );
+
+    rerender({ next: scoredCanvas() });
+
+    expect(toasts).toEqual([FIRST_WIN_LINES["first-score"]]);
+  });
+
+  it("does not acknowledge a win this workspace already saw", () => {
+    writeSeenFirsts(["first-score"]);
+    const { rerender } = renderHook(
+      ({ next }: { next: CanvasData }) => useFirstWinNote(next, 0),
+      { initialProps: { next: emptyCanvas() } },
+    );
+
+    rerender({ next: scoredCanvas() });
+
+    expect(toasts).toEqual([]);
   });
 });

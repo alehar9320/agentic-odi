@@ -236,6 +236,7 @@ export function useFirstWinNote(
   const { pushToast } = useNoticesActions();
   const previousCanvas = useRef<CanvasData | null>(null);
   const previousBriefCount = useRef(0);
+  const baselined = useRef(false);
   const seen = useRef<Set<FirstWinId> | null>(null);
 
   if (seen.current === null) {
@@ -256,6 +257,18 @@ export function useFirstWinNote(
   );
 
   useEffect(() => {
+    if (canvas === null) {
+      return;
+    }
+    // The canvas already on screen when the shell mounts is not a win: the
+    // person did that work before this session, so acknowledging it would be
+    // retroactive. Only changes that land while they are here are announced.
+    if (!baselined.current) {
+      baselined.current = true;
+      previousCanvas.current = canvas;
+      previousBriefCount.current = briefSavedCount;
+      return;
+    }
     const win = detectFirstWin(previousCanvas.current, canvas, {
       briefSavedCount,
       previousBriefSavedCount: previousBriefCount.current,
