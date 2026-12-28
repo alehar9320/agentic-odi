@@ -188,6 +188,7 @@ fn token_path() -> Option<PathBuf> {
 /// first-run issuance can leave the file missing for a moment. Poll for up to
 /// ten seconds and return `None` rather than guessing. The token is never
 /// logged.
+#[tauri::command]
 fn studio_token() -> Option<String> {
     let path = token_path()?;
     for _ in 0..50 {
