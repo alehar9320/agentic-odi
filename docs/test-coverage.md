@@ -224,6 +224,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/canvas/OutcomeCardBand.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/components/canvas/OutcomeCard.tsx` |
 | `apps/studio/src/components/canvas/OutcomeCardNote.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/components/canvas/OutcomeCard.tsx` |
 | `apps/studio/src/components/canvas/OutcomeCardSample.test.tsx` | `apps/studio/src/components/canvas/OutcomeCard.tsx` |
+| `apps/studio/src/components/canvas/ProofTrail.test.tsx` | `apps/studio/src/components/canvas/ProofTrail.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/canvas/SchedulePanel.test.tsx` | `apps/studio/src/components/canvas/SchedulePanel.tsx`<br>`apps/studio/src/lib/relativeTime.ts` |
 | `apps/studio/src/components/canvas/ScorePopover.test.tsx` | `apps/studio/src/components/canvas/ScorePopover.tsx`<br>`apps/studio/src/lib/odi.ts` |
 | `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | `apps/studio/src/components/canvas/SegmentBoard.tsx`<br>`apps/studio/src/lib/odi.ts`<br>`apps/studio/src/types.ts` |
@@ -333,6 +334,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/palette.test.ts` | `apps/studio/src/lib/commands.ts`<br>`apps/studio/src/lib/palette.ts` |
 | `apps/studio/src/lib/paletteRecents.test.ts` | `apps/studio/src/lib/paletteRecents.ts` |
 | `apps/studio/src/lib/profile.test.ts` | `apps/studio/src/lib/profile.ts` |
+| `apps/studio/src/lib/proofTrail.test.ts` | `apps/studio/src/lib/proofTrail.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/records.test.ts` | `apps/studio/src/lib/odi.ts`<br>`apps/studio/src/lib/records.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/relativeTime.test.ts` | `apps/studio/src/lib/relativeTime.ts` |
 | `apps/studio/src/lib/resume.test.ts` | `apps/studio/src/lib/resume.ts`<br>`apps/studio/src/types.ts` |
