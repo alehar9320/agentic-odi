@@ -10,6 +10,7 @@ import {
   confidenceClass,
   confidenceLadder,
   confidenceWeightedInputs,
+  crossedThreshold,
   existingSolutionLabel,
   formatBand,
   formatBandProvenance,
@@ -190,6 +191,26 @@ describe("isUnderserved", () => {
     expect(UNDERSERVED_THRESHOLD).toBe(10);
     expect(isUnderserved(UNDERSERVED_THRESHOLD)).toBe(false);
     expect(isUnderserved(UNDERSERVED_THRESHOLD + 0.1)).toBe(true);
+  });
+});
+
+describe("crossedThreshold", () => {
+  it("is true when a save moves a stored score from not-underserved to above 10", () => {
+    expect(crossedThreshold(10, 10.8)).toBe(true);
+    expect(crossedThreshold(9, 11)).toBe(true);
+    expect(crossedThreshold(null, 12)).toBe(true);
+    expect(crossedThreshold(undefined, 15.3)).toBe(true);
+    expect(crossedThreshold(8.9, 10.1)).toBe(true);
+  });
+
+  it("is false when nothing crosses: at, above, or below the line", () => {
+    expect(crossedThreshold(10, 10)).toBe(false);
+    expect(crossedThreshold(9, 10)).toBe(false); // exactly 10 is not underserved
+    expect(crossedThreshold(12, 15)).toBe(false); // already underserved before
+    expect(crossedThreshold(15, 9)).toBe(false); // a downward move is not a crossing
+    expect(crossedThreshold(null, null)).toBe(false);
+    expect(crossedThreshold(8, 8)).toBe(false);
+    expect(crossedThreshold(undefined, undefined)).toBe(false);
   });
 });
 

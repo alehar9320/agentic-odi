@@ -4,6 +4,7 @@ import { SparkIcon } from "../icons";
 
 import {
   confidenceClass,
+  crossedThreshold,
   explainOpportunityScore,
   formatOpportunityScore,
   importanceForThreshold,
@@ -98,6 +99,10 @@ export function ScorePopover({
   // Bumped on each landed save so the stored value replays its confirmation
   // pop even when the same score is saved twice in one session.
   const [savedCount, setSavedCount] = useState(0);
+  // Flipped once when a save carries the stored score across the underserved
+  // line, and held for the rest of this dialog's open time. A save that does
+  // not cross never sets it, so the moment is not replayed.
+  const [crossed, setCrossed] = useState(false);
 
   const explanation = useMemo(
     () => explainOpportunityScore(importance, satisfaction),
@@ -119,6 +124,10 @@ export function ScorePopover({
   const displayUnderserved = readOnly
     ? isUnderserved(stored.score)
     : displayExplanation.underserved;
+  // The crossed verdict and sentence are alive while a crossing has landed and
+  // the panel is still showing an underserved score; lowering back below the
+  // line falls through to the plain served verdict with no motion.
+  const showingCrossed = crossed && displayUnderserved;
 
   const outcomeId = outcome.id ?? "";
   const changed = importance !== stored.importance || satisfaction !== stored.satisfaction;
@@ -136,6 +145,11 @@ export function ScorePopover({
         // The panel stays open with what was typed; the message is the reason.
         setSaveError("Could not save scores");
         return;
+      }
+      // Capture the crossing before the store is overwritten: the stored score
+      // is the "before", the server's result is the "after".
+      if (crossedThreshold(stored.score, result.opportunity_score ?? null)) {
+        setCrossed(true);
       }
       setStored({
         importance,
@@ -266,14 +280,24 @@ export function ScorePopover({
             </>
           )}
         </p>
-        <p className={`score-popover__verdict${displayUnderserved ? " is-underserved" : ""}`}>
+        <p
+          className={`score-popover__verdict${displayUnderserved ? " is-underserved" : ""}${showingCrossed ? " is-crossed" : ""}`}
+          data-crossed={showingCrossed ? "true" : undefined}
+        >
           {displayUnderserved ? <SparkIcon size={12} className="score-popover__spark" /> : null}
           <span>
-            {displayUnderserved
-              ? `Underserved — above ${displayExplanation.threshold}`
-              : `Served — ${displayExplanation.threshold} or below`}
+            {showingCrossed
+              ? "Crossed 10 — underserved"
+              : displayUnderserved
+                ? `Underserved — above ${displayExplanation.threshold}`
+                : `Served — ${displayExplanation.threshold} or below`}
           </span>
         </p>
+        {showingCrossed && (
+          <p role="status" className="score-popover__crossed-sentence">
+            This outcome now scores above 10 on the importance and satisfaction you recorded.
+          </p>
+        )}
 
         <p className="score-popover__stored">
           Stored score{" "}

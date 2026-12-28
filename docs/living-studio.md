@@ -491,6 +491,14 @@ one `updateOutcome`. The stored score is shown beside the draft, and when it no
 longer matches the inputs it was made from the panel says so and offers
 **Recompute**; it never repairs the record on its own.
 
+When a save carries the stored score from `10` or below to above `10`, the
+panel marks the moment once: the verdict settles into "**Crossed 10 —
+underserved**" beside the score with a one-shot spring pop, and a factual
+sentence — "This outcome now scores above 10 on the importance and satisfaction
+you recorded." — stays for the rest of the dialog's open time. A save that does
+not cross never replays it, a downward move shows no motion and no negative
+copy, and read-only explain panels never show the crossing state.
+
 A score that was computed also says how well it is backed. The card and the
 landscape's **Backed by** column read one derived helper, `scoreConfidence`, over
 the `claim_check` behind the score and the evidence records linked to it, and
