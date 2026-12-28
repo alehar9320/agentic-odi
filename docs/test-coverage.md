@@ -116,6 +116,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/e2e/chat.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/first-paint.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/first-run.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
+| `apps/studio/e2e/guided-tour.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/landscape.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/mcp-backend.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/mobile-first-impression.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
