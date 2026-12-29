@@ -445,6 +445,10 @@ export interface StudioContextValue {
   openSettingsSection: (sectionId: string) => void;
   brief: StudioBrief | null;
   saveBrief: (brief: StudioBrief) => void;
+  /** How many decision briefs the person has downloaded or copied this session. */
+  briefSavedCount: number;
+  /** Records a successful brief download or copy (used for first-win acknowledgement). */
+  recordBriefSaved: () => void;
   /** True while the first-run context conversation is open. Never a modal. */
   setupOpen: boolean;
   /** Open the context conversation, optionally from a chosen starter reference. */
@@ -927,6 +931,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     nonce: number;
   } | null>(null);
   const [brief, setBrief] = useState<StudioBrief | null>(loadBrief);
+  const [briefSavedCount, setBriefSavedCount] = useState(0);
+  const recordBriefSaved = useCallback(() => setBriefSavedCount((count) => count + 1), []);
 
   useEffect(() => {
     applyDensity(userProfile.density);
@@ -4250,6 +4256,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       openSettingsSection,
       brief,
       saveBrief,
+      briefSavedCount,
+      recordBriefSaved,
       setupOpen,
       openSetup,
       closeSetup,
@@ -4398,6 +4406,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       openSettingsSection,
       brief,
       saveBrief,
+      briefSavedCount,
+      recordBriefSaved,
       setupOpen,
       openSetup,
       closeSetup,
