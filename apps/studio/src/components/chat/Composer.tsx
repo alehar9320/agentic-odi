@@ -64,6 +64,15 @@ export function Composer({
     const query = value.trim().replace(/^\//, "").toLowerCase();
     return buildPaletteItems(query, recents);
   }, [value, recents]);
+  // Clearing the draft clears the dismissal, so retyping the same command
+  // reopens the palette instead of staying closed for that exact text.
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    if (value === "") {
+      setDismissedFor(null);
+    }
+  }
   const paletteOpen = isCommandDraft(value) && dismissedFor !== value;
 
   // Grow with the draft, then scroll once it gets tall.
@@ -183,6 +192,10 @@ export function Composer({
         activeIndex={activeIndex}
         onHover={setHighlight}
         onChoose={choose}
+        onClose={() => {
+          setDismissedFor(value);
+          inputRef.current?.focus();
+        }}
       />
       <ConnectorChips />
       <form
@@ -215,7 +228,7 @@ export function Composer({
             placeholder ??
             (offline
               ? "Model offline — type / for commands, or capture what you know…"
-              : "Start with what's on your mind…")
+              : "Ask anything, or paste notes from a customer…")
           }
           aria-haspopup="listbox"
           aria-controls={paletteOpen ? paletteId : undefined}

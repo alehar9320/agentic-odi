@@ -57,8 +57,16 @@ analysis is the job, not the product you already sell.
 ### What good looks like
 
 A job statement that survives being handed to a colleague who cannot tell which
-product you build. Outcomes at this stage are about scope and intent: the customer's
-own metrics for choosing what to work on, phrased as an outcome rather than a task.
+product you build, written as `[Verb] + [Object] + [Contextual Clarifier]` — for
+example, "Pass on life lessons to children". When you describe the job
+conversationally, the assistant aims to rewrite it into that format while
+keeping your own words in the description; the storage cleanup itself is
+conservative (stripping common first-person and filler framing, tidying
+punctuation, and fitting the 64-character bound without inventing a verb,
+object, or clarifier), so inputs outside those patterns pass through unchanged
+and you should review or rewrite the stored statement when needed. Outcomes at
+this stage are about scope and intent: the customer's own metrics for choosing
+what to work on, phrased as an outcome rather than a task.
 
 Example: `Minimize the time it takes to choose which accounts to reconcile before the
 close opens` — a direction, a unit of measure, an object of control, and a context.
@@ -89,7 +97,7 @@ agentic-odi desired-outcomes update $OUTCOME_ID --step-id $STEP_ID
 agentic-odi desired-outcomes add --job-id $JOB_ID --step-id $STEP_ID --statement "Minimize the number of accounts left out when scoping the month-end close" --importance 6 --satisfaction 5 --json
 ```
 
-In the Studio, `/jobmap` opens the same map as a lens beside the conversation, and
+In the Studio, `/jobmap` opens the same map in the center stage, and
 `/capture` produces the card this command writes
 ([The Living Studio](living-studio.md)).
 

@@ -21,10 +21,17 @@ On Windows (PowerShell):
 iex (Invoke-WebRequest -Uri https://github.com/alehar9320/agentic-odi/releases/latest/download/install.ps1 -UseBasicParsing)
 ```
 
-Both installers verify the download against `checksums.txt`. The installer places
-the binary under `~/.local/share/agentic-odi/versions/<version>/`, creates a
-`current` symlink, and symlinks `odi`, `odipm`, `odi-cli`, and `agentic-odi` into
-`~/.local/bin/`.
+Both installers verify the download against `checksums.txt`. `install.sh`
+also verifies `checksums.txt.minisig` against the pinned updater pubkey
+(the minisign key from `tauri.conf.json`) whenever a signature is published:
+a bad or malformed signature, an unreachable signature file, or a missing
+`minisign` binary fails the install closed. Releases published before signing
+existed (no signature file: HTTP 404/410) install with a warning, unless
+`AGENTIC_ODI_REQUIRE_SIGNATURE=1` demands a signature. Set
+`AGENTIC_ODI_MINISIGN` to use a `minisign` binary outside `PATH`. (`install.ps1`
+does not verify signatures yet.) The installer places the binary under
+`~/.local/share/agentic-odi/versions/<version>/`, creates a `current` symlink,
+and symlinks `odi`, `odipm`, `odi-cli`, and `agentic-odi` into `~/.local/bin/`.
 
 If `~/.local/bin` is not on your PATH, add it (e.g.,
 `export PATH="$HOME/.local/bin:$PATH"`). On Windows, the PowerShell installer
@@ -34,7 +41,11 @@ uses `~\AppData\Local\agentic-odi\` and copies `.exe` files to
 ## Prebuilt archives
 
 Prefer a direct archive? Pick the build for your machine and expand it. Every
-release carries each of these with a SHA-256 checksum in `checksums.txt`:
+release carries each of these with a SHA-256 checksum in `checksums.txt`. Each
+tarball expands into a single `odi/` directory holding the binary and its
+bundled files, so extraction never litters your current directory. Archives
+published before that change — and the Windows `.zip` — stay flat; `install.sh`
+accepts either layout, so pinning an older version still works:
 
 **Direct download buttons:**
 
@@ -57,6 +68,51 @@ Or grab one directly — each link goes to `releases/latest/download/<asset>`:
 [Download macOS Intel](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_macos_x86_64.tar.gz)
 [Download Windows](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.14.0_windows_x86_64.zip)
 
+## Living Studio desktop app
+
+The desktop app is a separate download from the CLI archives: a Tauri bundle
+attached to each [release](https://github.com/alehar9320/agentic-odi/releases/latest),
+self-updating in place via the signed updater manifest.
+
+**Desktop app downloads.** The desktop downloads the current release actually
+publishes are listed in the README section
+[Living Studio (Desktop App)](../README.md#living-studio-desktop-app), which is
+generated from `website/content/desktop_downloads.json` — the single source of
+truth for these links, kept true by `scripts/desktop_downloads.py --check`. macOS
+and Windows desktop builds are not published yet (tracked in #89 and #573), so
+`.dmg` and `.msi` bundles are not offered for the current release. When
+`release-please` opens a release PR, `.github/workflows/release-please.yml` runs
+`python3 scripts/desktop_downloads.py --prepare` to advance the snapshot to the
+new version with an empty `assets` list so the release PR does not require
+unpublished assets. After a release is published, copy the new release's desktop
+asset filenames and version into that snapshot, run
+`python3 scripts/desktop_downloads.py --write`, then run
+`python3 scripts/desktop_downloads.py --check`.
+
+On macOS, download the `.dmg` that matches your Mac (Apple Silicon or Intel)
+from the latest release, open it, and drag **Living Studio** to Applications.
+The app bundles its Python sidecars, so it runs standalone on your device with
+no server, account, Python, or repo checkout needed (see the desktop section
+of [The Living Studio](living-studio.md)).
+
+The macOS build is **ad-hoc signed but not notarized** — this project has no
+Apple Developer ID certificate, so Gatekeeper cannot verify it and a
+downloaded copy cannot open on the first double-click:
+
+1. **On macOS Sequoia (15+)**: try opening **Living Studio** once, then open
+   **System Settings → Privacy & Security**, scroll to the blocked message for
+   Living Studio, and choose **Open Anyway** (Finder Control-click → Open no
+   longer overrides Gatekeeper for non-notarized apps on Sequoia); or
+2. **On earlier macOS versions**: in Finder, **right-click** (or
+   Control-click) **Living Studio** in Applications and choose **Open**, then
+   confirm **Open** in the dialog; or
+3. remove the quarantine flag yourself:
+   `xattr -d -r com.apple.quarantine '/Applications/Living Studio.app'`
+
+A build that fails `codesign --verify` ("damaged") is a different fault from
+the not-yet-notarized prompt above — report it as a release bug rather than
+working around it.
+
 ## Update
 
 By default, `odi` auto-checks for updates once every 24 hours and applies the
@@ -65,10 +121,20 @@ with:
 
 - `odi update` — explicit check and update
 - `--no-update` flag — skip auto-update for this run
-- `AGENTIC_ODI_NO_UPDATE=1` — disable auto-update globally
+- `AGENTIC_ODI_NO_UPDATE=1` — disable auto-update globally. It accepts
+  `1`/`true`/`yes`/`on` and `0`/`false`/`no`/`off`, so a bare `=0` leaves
+  updates on; any other value is reported once and never read as "updates off".
 
 When running from a non-frozen source install, auto-update is suppressed
 automatically.
+
+An update is installed only when the release's `checksums.txt` carries a
+valid minisign signature from the project updater key (the same key the
+desktop updater trusts, pinned in `apps/studio/src-tauri/tauri.conf.json`).
+The CLI verifies that signature before trusting any checksum in the
+manifest, and verifies the archive against the manifest entry — never
+against a hash of the archive itself. An unsigned or badly signed release
+is refused by name; auto-update simply skips it.
 
 The store records the schema version it was written with. A database newer than
 the installed build is refused on open — the message names the stored version,
@@ -96,12 +162,34 @@ Environment variables: `AGENTIC_ODI_INSTALL_DIR` (override install root),
 `XDG_DATA_HOME`, `XDG_BIN_HOME`. The default backend is `local`
 (`--backend local`); no MCP server is required.
 
+## Bundled desktop sidecars
+
+The downloaded desktop bundles (`.dmg`, `.deb`, `.AppImage`, `.msi`) ship both
+Python sidecars frozen with PyInstaller under
+`Contents/Resources/sidecars/<target-triple>/` (or the install dir on Linux and
+Windows). The shell launches them in this order:
+
+1. the bundled `agentic-odi-studio-api` and `agentic-odi-mcp-server` executables;
+2. otherwise `AGENTIC_ODI_REPO_ROOT`, run with `uv`;
+3. otherwise a repository checkout found by walking up from the cwd;
+4. otherwise standalone (browser-first) mode, with the missing sidecar logged.
+
+Bundled mode sets `AGENTIC_ODI_DB` and `AGENTIC_ODI_STUDIO_DB` to the OS
+app-data directory, so an installed app never writes a cwd-relative store. If
+only one bundled binary is present, the shell logs which one is missing and
+falls back rather than running a half-set. Build them with
+`TARGET=<triple> scripts/build_sidecars.sh`; the release workflow proves the
+result with `scripts/verify_bundled_sidecar.sh`.
+
 ## Unsigned binaries
 
-macOS may quarantine downloaded binaries:
-`xattr -d com.apple.quarantine ~/.local/bin/odi` (if needed). Windows SmartScreen
-may show a warning for unsigned binaries; choose "More info → Run anyway" if you
-trust the release.
+macOS bundles are ad-hoc signed (`codesign -s -`) at build time, because Apple
+Silicon refuses to start an unsigned Mach-O binary. `install.sh` also clears the
+Gatekeeper quarantine flag on the installed bundle. If you extracted a tarball
+by hand instead, run
+`xattr -dr com.apple.quarantine odi/` (if needed). Windows SmartScreen may show a
+warning for unsigned binaries; choose "More info → Run anyway" if you trust the
+release.
 
 ## Release automation
 
@@ -154,7 +242,10 @@ reports the tag to build and whether that release is actually missing assets.
 A run that finds the release complete does nothing instead of rebuilding every
 platform. Because the check is "what is missing", re-running also repairs a
 release that lost assets — the next push to `main`, or a manual run, fills the
-gap.
+gap. A platform whose runner never arrives cannot take the whole manifest with
+it: the `checksums` job runs whenever the build job ran, so it publishes
+`checksums.txt` for the archives that did attach and records in the run
+summary which archives are covered.
 
 **Manual self-heal.** To repair a specific release:
 

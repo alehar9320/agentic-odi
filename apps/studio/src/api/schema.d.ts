@@ -301,6 +301,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat/streams/{assistant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Chat Stream
+         * @description Replay a turn's missed frames, then tail it to its terminal frame.
+         */
+        get: operations["get_chat_stream_api_chat_streams__assistant_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/streams/{assistant_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Chat Stream
+         * @description Cancel a running turn when the user deliberately chooses Stop.
+         */
+        post: operations["cancel_chat_stream_api_chat_streams__assistant_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/compare": {
         parameters: {
             query?: never;
@@ -753,7 +793,11 @@ export interface paths {
         delete: operations["delete_evidence_api_evidence__evidence_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Patch Evidence
+         * @description Update an evidence record's links (e.g. ``outcome_id`` after offline promotion).
+         */
+        patch: operations["patch_evidence_api_evidence__evidence_id__patch"];
         trace?: never;
     };
     "/api/evidence/{evidence_id}/promote": {
@@ -1023,6 +1067,46 @@ export interface paths {
          * @description The model ids this backend serves, for the composer's model picker.
          */
         post: operations["post_models_api_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Models Catalog
+         * @description Return curated providers, local availability, and the active Auto/manual resolution.
+         */
+        get: operations["get_models_catalog_api_models_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Models Preferences
+         * @description Update model selection, provider priority order, or custom endpoint atomically with optional key.
+         */
+        put: operations["put_models_preferences_api_models_preferences_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1492,6 +1576,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/providers/{provider_id}/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Provider Key
+         * @description Store a write-only API key for a named provider.
+         */
+        put: operations["put_provider_key_api_providers__provider_id__key_put"];
+        post?: never;
+        /**
+         * Delete Provider Key Route
+         * @description Remove a stored API key and revert active selection to Auto if it targeted this provider.
+         */
+        delete: operations["delete_provider_key_route_api_providers__provider_id__key_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/roadmap": {
         parameters: {
             query?: never;
@@ -1850,6 +1958,10 @@ export interface paths {
         /**
          * Get Signals
          * @description The signal feed, newest first. Same facts under both backends.
+         *
+         *     ``subject_kind``/``subject_ids`` read one subject's history instead of the
+         *     whole feed: the filter applies before the page, so a subject whose signals
+         *     are older than the newest page still has its own complete read.
          */
         get: operations["get_signals_api_signals_get"];
         put?: never;
@@ -2073,6 +2185,29 @@ export interface paths {
          *     pass over a job, never typed into the canvas.
          */
         get: operations["get_studies_api_studies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/studies/{study_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Study Usage
+         * @description The recorded model runs for one wave, and their totals.
+         *
+         *     Same records under both backends. A run the provider did not report usage
+         *     for is absent, so a missing total means "not recorded" — never zero.
+         */
+        get: operations["get_study_usage_api_studies__study_id__usage_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2533,6 +2668,60 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** CatalogModelItem */
+        CatalogModelItem: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Full Id */
+            full_id: string;
+            /** Id */
+            id: string;
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /** Name */
+            name: string;
+        };
+        /** CatalogProviderItem */
+        CatalogProviderItem: {
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /** Configured */
+            configured: boolean;
+            /** Error */
+            error?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Is Custom
+             * @default false
+             */
+            is_custom: boolean;
+            /**
+             * Is Local
+             * @default false
+             */
+            is_local: boolean;
+            /**
+             * Key Configured
+             * @default false
+             */
+            key_configured: boolean;
+            /** Label */
+            label: string;
+            /** Models */
+            models?: components["schemas"]["CatalogModelItem"][];
+            /** Set At */
+            set_at?: string | null;
+        };
         /** ChatMessage */
         ChatMessage: {
             /**
@@ -2578,12 +2767,28 @@ export interface components {
             messages?: components["schemas"]["ChatMessage"][];
             /** Model */
             model: string;
+            /** Model Selection */
+            model_selection?: string | null;
             /**
              * Routing Mode
              * @default auto
              */
             routing_mode: string;
+            /** Study Id */
+            study_id?: string | null;
             ui_catalog?: components["schemas"]["UiCatalogRequest"] | null;
+        };
+        /** ChatStreamCancelResponse */
+        ChatStreamCancelResponse: {
+            /** Assistant Id */
+            assistant_id: string;
+            /** Cancelled */
+            cancelled: boolean;
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
         };
         /**
          * ChooseStrategyRequest
@@ -2788,6 +2993,24 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** CustomProviderConfig */
+        CustomProviderConfig: {
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /**
+             * Label
+             * @default Custom
+             */
+            label: string;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+        };
         /** CustomerValue */
         CustomerValue: {
             /** Contextual Clarifier */
@@ -2846,6 +3069,101 @@ export interface components {
          * @enum {string}
          */
         Direction: "minimize" | "maximize";
+        /**
+         * Evidence
+         * @description A captured research record linked (optionally) to ODI artifacts.
+         */
+        Evidence: {
+            /**
+             * Confidence
+             * @description Whether the record was confirmed by the person (verified) or asserted without confirmation (claimed)
+             * @default claimed
+             * @enum {string}
+             */
+            confidence: "verified" | "claimed";
+            /**
+             * Content
+             * @description Normalized text content of the record
+             */
+            content: string;
+            /** Id */
+            id?: string;
+            /**
+             * Impact
+             * @description How much this evidence moves the outcome score; mirrors JPD's insights impact rating
+             * @default medium
+             * @enum {string}
+             */
+            impact: "high" | "medium" | "low";
+            /**
+             * Item Type
+             * @description Normalized record kind produced by the connector
+             * @default manual
+             * @enum {string}
+             */
+            item_type: "catalog" | "resource" | "tool_result" | "manual" | "note";
+            /**
+             * Job Id
+             * @description Job this evidence supports
+             */
+            job_id?: string | null;
+            /**
+             * Name
+             * @description Short human-readable label for the record
+             */
+            name: string;
+            /**
+             * Origin
+             * @description Where this row came from
+             * @default user
+             * @enum {string}
+             */
+            origin: "user" | "demo" | "sample" | "imported";
+            /**
+             * Outcome Id
+             * @description Desired Outcome this evidence supports
+             */
+            outcome_id?: string | null;
+            /**
+             * Raw
+             * @description Original record payload
+             */
+            raw?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Source Kind
+             * @description Connector kind, e.g. mcp, rest, webhook, manual — or demo for a fixture
+             */
+            source_kind: string;
+            /**
+             * Source Name
+             * @description Connector or person that produced the record
+             */
+            source_name: string;
+            /**
+             * Step Id
+             * @description Job-map Step this evidence supports
+             */
+            step_id?: string | null;
+            /**
+             * Url
+             * @description External URL/link to the signal/evidence in the source system
+             */
+            url?: string | null;
+        };
+        /**
+         * EvidenceUpdateResponse
+         * @description Typed response for ``PATCH /api/evidence/{evidence_id}``.
+         */
+        EvidenceUpdateResponse: {
+            /**
+             * Ok
+             * @default true
+             */
+            ok: boolean;
+            result: components["schemas"]["Evidence"];
+        };
         /**
          * FocusRef
          * @description Which record the person is looking at, as a pointer and nothing more.
@@ -3118,6 +3436,8 @@ export interface components {
              * @default false
              */
             is_recommended: boolean;
+            /** Missing Env Vars */
+            missing_env_vars?: string[];
             /** Name */
             name: string;
             /**
@@ -3192,6 +3512,19 @@ export interface components {
             /** Ttl Days */
             ttl_days?: number | null;
         };
+        /** ModelCatalogResponse */
+        ModelCatalogResponse: {
+            /** Active */
+            active: {
+                [key: string]: unknown;
+            };
+            /** Priority Order */
+            priority_order: string[];
+            /** Providers */
+            providers: components["schemas"]["CatalogProviderItem"][];
+            /** Selection */
+            selection: string;
+        };
         /**
          * ModelKeyRequest
          * @description A model key on its way to the sidecar's write-only store.
@@ -3216,6 +3549,16 @@ export interface components {
             api_key: string;
             /** Base Url */
             base_url: string;
+        };
+        /** ModelPreferencesUpdateRequest */
+        ModelPreferencesUpdateRequest: {
+            /** Custom Api Key */
+            custom_api_key?: string | null;
+            custom_provider?: components["schemas"]["CustomProviderConfig"] | null;
+            /** Provider Priority */
+            provider_priority?: string[] | null;
+            /** Selection */
+            selection?: string | null;
         };
         /** ObservationCreateRequest */
         ObservationCreateRequest: {
@@ -3372,6 +3715,23 @@ export interface components {
              * @default
              */
             mcp_url: string;
+        };
+        /** ProviderKeyStatusResponse */
+        ProviderKeyStatusResponse: {
+            /** Configured */
+            configured: boolean;
+            /** Provider Id */
+            provider_id: string;
+            /** Set At */
+            set_at?: string | null;
+        };
+        /**
+         * ProviderKeyUpdateRequest
+         * @description Write-only API key update for a named provider.
+         */
+        ProviderKeyUpdateRequest: {
+            /** Value */
+            value: string;
         };
         /**
          * RecordBetRequest
@@ -3822,6 +4182,87 @@ export interface components {
             v2mom?: components["schemas"]["V2MOM"] | null;
         };
         /**
+         * StudyUsage
+         * @description One completed model run recorded against a study wave.
+         *
+         *     Every field the provider did not report stays ``None`` and renders as
+         *     "Not recorded": nothing is inferred and no cost is computed. Usage is
+         *     append-only, and a turn carries one record per ``turn_id`` so a retry of
+         *     the same stream cannot double-count it.
+         */
+        StudyUsage: {
+            /**
+             * Created At
+             * Format: date-time
+             * @description When the record was written
+             */
+            created_at?: string;
+            /**
+             * Duration Ms
+             * @description Measured wall-clock time for the run, in milliseconds
+             */
+            duration_ms?: number | null;
+            /** Id */
+            id?: string;
+            /**
+             * Input Tokens
+             * @description Prompt tokens the provider reported, if any
+             */
+            input_tokens?: number | null;
+            /**
+             * Model
+             * @description The model identifier the provider reported
+             */
+            model: string;
+            /**
+             * Output Tokens
+             * @description Completion tokens the provider reported, if any
+             */
+            output_tokens?: number | null;
+            /**
+             * Provider
+             * @description The endpoint family the run used; never guessed from a key
+             * @default unknown
+             */
+            provider: string;
+            /**
+             * Study Id
+             * @description The wave this run measured
+             */
+            study_id: string;
+            /**
+             * Turn Id
+             * @description The assistant turn this run belongs to; one record per turn
+             */
+            turn_id?: string | null;
+        };
+        /**
+         * StudyUsageReportResponse
+         * @description A wave's recorded model runs, and the totals over them.
+         */
+        StudyUsageReportResponse: {
+            /** Records */
+            records: components["schemas"]["StudyUsage"][];
+            totals: components["schemas"]["StudyUsageTotalsResponse"];
+        };
+        /**
+         * StudyUsageTotalsResponse
+         * @description Totals across a wave's runs.
+         *
+         *     ``None`` for a token half means not recorded, never zero: a total is only
+         *     reported when every recorded run carries that half.
+         */
+        StudyUsageTotalsResponse: {
+            /** Complete */
+            complete: boolean;
+            /** Input Tokens */
+            input_tokens?: number | null;
+            /** Output Tokens */
+            output_tokens?: number | null;
+            /** Runs */
+            runs: number;
+        };
+        /**
          * Theme
          * @description A named branch of the outcome library — one level of a shallow tree.
          *
@@ -4027,6 +4468,23 @@ export interface components {
              * @default
              */
             mcp_url: string;
+            /** Step Id */
+            step_id?: string | null;
+        };
+        /**
+         * UpdateEvidenceRequest
+         * @description Update an evidence record's links (e.g. outcome_id after offline promotion).
+         */
+        UpdateEvidenceRequest: {
+            /** Job Id */
+            job_id?: string | null;
+            /**
+             * Mcp Url
+             * @default
+             */
+            mcp_url: string;
+            /** Outcome Id */
+            outcome_id?: string | null;
             /** Step Id */
             step_id?: string | null;
         };
@@ -4785,6 +5243,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_chat_stream_api_chat_streams__assistant_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assistant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_chat_stream_api_chat_streams__assistant_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assistant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatStreamCancelResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5754,6 +6274,41 @@ export interface operations {
             };
         };
     };
+    patch_evidence_api_evidence__evidence_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                evidence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateEvidenceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceUpdateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     promote_evidence_api_evidence__evidence_id__promote_post: {
         parameters: {
             query?: never;
@@ -6378,6 +6933,59 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_models_catalog_api_models_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelCatalogResponse"];
+                };
+            };
+        };
+    };
+    put_models_preferences_api_models_preferences_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelPreferencesUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelCatalogResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7339,6 +7947,72 @@ export interface operations {
             };
         };
     };
+    put_provider_key_api_providers__provider_id__key_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderKeyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKeyStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_provider_key_route_api_providers__provider_id__key_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKeyStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_roadmap_api_roadmap_get: {
         parameters: {
             query: {
@@ -8080,6 +8754,8 @@ export interface operations {
             query?: {
                 unread_only?: boolean;
                 limit?: number;
+                subject_kind?: string | null;
+                subject_ids?: string[] | null;
                 mcp_url?: string | null;
             };
             header?: never;
@@ -8525,6 +9201,39 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_study_usage_api_studies__study_id__usage_get: {
+        parameters: {
+            query?: {
+                mcp_url?: string | null;
+            };
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyUsageReportResponse"];
                 };
             };
             /** @description Validation Error */

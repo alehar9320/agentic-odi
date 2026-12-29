@@ -3,6 +3,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -51,6 +52,25 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [dismissedSidecarNotice, setDismissedSidecarNoticeState] = useState<boolean>(loadSidecarNoticeDismissed());
   const toastId = useRef(0);
+  /** Pending auto-dismiss timers, so an unmount cannot leave one to fire into a
+   *  torn-down window (and dismiss a toast on a provider that no longer exists). */
+  const dismissTimers = useRef(new Map<number, number>());
+
+  useEffect(() => {
+    const timers = dismissTimers.current;
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+
+  const clearDismissTimer = useCallback((id: number) => {
+    const timer = dismissTimers.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      dismissTimers.current.delete(id);
+    }
+  }, []);
 
   const pushToast = useCallback(
     (
@@ -69,17 +89,25 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
           ...(options?.durationMs ? { durationMs: options.durationMs } : {}),
         },
       ]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((toast) => toast.id !== id));
-      }, options?.durationMs ?? 6000);
+      dismissTimers.current.set(
+        id,
+        window.setTimeout(() => {
+          dismissTimers.current.delete(id);
+          setToasts((prev) => prev.filter((toast) => toast.id !== id));
+        }, options?.durationMs ?? 6000),
+      );
       return id;
     },
     [],
   );
 
-  const dismissToast = useCallback((id: number) => {
-    setToasts((prev) => prev.filter((toast) => toast.id !== id));
-  }, []);
+  const dismissToast = useCallback(
+    (id: number) => {
+      clearDismissTimer(id);
+      setToasts((prev) => prev.filter((toast) => toast.id !== id));
+    },
+    [clearDismissTimer],
+  );
 
   const setDismissedSidecarNotice = useCallback((dismissed: boolean) => {
     setDismissedSidecarNoticeState(dismissed);

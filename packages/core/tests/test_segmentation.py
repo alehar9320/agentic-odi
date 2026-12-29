@@ -237,6 +237,7 @@ def test_segmentation_reads_no_demographic_attribute() -> None:
         "job_statement",
         "outcome_ids",
         "verdict",
+        "basis",
         "rationale",
         "confidence",
         "computed_at_event_id",

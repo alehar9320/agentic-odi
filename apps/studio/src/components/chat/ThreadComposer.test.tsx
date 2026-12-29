@@ -12,6 +12,26 @@ import { ThreadComposer } from "./ThreadComposer";
 
 vi.mock("../../state/StudioContext", () => ({ useStudio: vi.fn() }));
 
+// The canvas slice hooks (#1089) read the same mocked studio, so a component
+// that migrated to `useCanvasState` sees the canvas its test already sets up.
+vi.mock("../../state/canvas/CanvasContext", async () => {
+  const { useStudio } = await import("../../state/StudioContext");
+  const useCanvasState = () => {
+    const studio = useStudio() as unknown as Record<string, unknown>;
+    const canvasState = studio.canvasState as { data?: unknown } | undefined;
+    const canvas = studio.canvas ?? canvasState?.data ?? null;
+    return {
+      canvas,
+      canvasLoading: studio.canvasLoading === true,
+      canvasCached: studio.canvasCached === true,
+      canvasState: canvasState ?? { kind: "ready", data: canvas },
+      canvasError: studio.canvasError ?? null,
+    };
+  };
+  const useCanvasActions = () => useStudio();
+  return { useCanvasState, useCanvasActions };
+});
+
 import { useStudio } from "../../state/StudioContext";
 
 function context(messages: ChatMessage[], overrides: Record<string, unknown> = {}) {
@@ -220,6 +240,19 @@ describe("ThreadComposer during IME composition", () => {
 
     fireEvent.keyDown(input, { key: "Escape" });
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("reopens the palette when the same command is retyped after clearing a dismissed draft", () => {
+    const input = renderComposer();
+
+    fireEvent.change(input, { target: { value: "/" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.change(input, { target: { value: "/" } });
+
+    expect(screen.getByRole("listbox", { name: "Commands" })).toBeInTheDocument();
   });
 
   it("keeps Shift+Enter a newline and still sends a plain Enter", () => {
@@ -558,6 +591,116 @@ describe("ThreadComposer oversized attachments", () => {
   });
 });
 
+describe("ThreadComposer @ mentions (#426)", () => {
+  const sampleCanvas = {
+    jobs: [{ id: "JOB-1", name: "Provision API credentials" }],
+    steps: [{ id: "STEP-1", job_id: "JOB-1", name: "Locate token drawer" }],
+    outcomes: [
+      {
+        id: "OUT-1",
+        job_id: "JOB-1",
+        statement: "Minimize time to rotate expired secrets",
+        opportunity_score: 14.5,
+      },
+    ],
+    evidence: [],
+    source: "mcp" as const,
+  };
+
+  it("opens on word-boundary @ and stays closed mid-word", () => {
+    const input = renderComposer({ canvas: sampleCanvas });
+
+    fireEvent.change(input, { target: { value: "alice@example" } });
+    expect(screen.queryByRole("listbox", { name: "Mention a studio record" })).toBeNull();
+
+    fireEvent.change(input, { target: { value: "Check @" } });
+    const listbox = screen.getByRole("listbox", { name: "Mention a studio record" });
+    expect(listbox).toBeInTheDocument();
+    expect(input).toHaveAttribute("aria-controls", listbox.id);
+    expect(input).toHaveAttribute(
+      "aria-activedescendant",
+      screen.getByRole("option", { name: /JOB-1/ }).id,
+    );
+    expect(screen.getByRole("option", { name: /OUT-1/ })).toBeInTheDocument();
+  });
+
+  it("moves highlight with ArrowDown and inserts @<id> with trailing space on Enter without sending", () => {
+    const sendMessage = vi.fn(async () => {});
+    const input = renderComposer({ canvas: sampleCanvas, sendMessage });
+
+    fireEvent.change(input, { target: { value: "Review @" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input).toHaveAttribute(
+      "aria-activedescendant",
+      screen.getByRole("option", { name: /STEP-1/ }).id,
+    );
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(input.value).toBe("Review @STEP-1 ");
+    expect(screen.queryByRole("listbox", { name: "Mention a studio record" })).toBeNull();
+  });
+
+  it("inserts @<id> on Tab and keeps focus inside the composer", () => {
+    const input = renderComposer({ canvas: sampleCanvas });
+    input.focus();
+
+    fireEvent.change(input, { target: { value: "@" } });
+    fireEvent.keyDown(input, { key: "Tab" });
+
+    expect(input.value).toBe("@JOB-1 ");
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("closes on Escape without sending", () => {
+    const sendMessage = vi.fn(async () => {});
+    const input = renderComposer({ canvas: sampleCanvas, sendMessage });
+
+    fireEvent.change(input, { target: { value: "Check @" } });
+    expect(screen.getByRole("listbox", { name: "Mention a studio record" })).toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("listbox", { name: "Mention a studio record" })).toBeNull();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("ignores composing Enter and keyCode 229 when mention popover is open", () => {
+    const sendMessage = vi.fn(async () => {});
+    const input = renderComposer({ canvas: sampleCanvas, sendMessage });
+
+    fireEvent.change(input, { target: { value: "Check @" } });
+    composingKeyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+
+    expect(input.value).toBe("Check @");
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(screen.getByRole("listbox", { name: "Mention a studio record" })).toBeInTheDocument();
+  });
+
+  it("sends unknown @id verbatim when Enter is pressed without fabrication", () => {
+    const sendMessage = vi.fn(async () => {});
+    const input = renderComposer({ canvas: sampleCanvas, sendMessage });
+
+    fireEvent.change(input, { target: { value: "Check @MISSING-99" } });
+    expect(screen.getByText("No matching records")).toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(sendMessage).toHaveBeenCalledWith("Check @MISSING-99", expect.anything());
+  });
+
+  it("opens mid-string on @ at caret and inserts @<id> without clobbering trailing text", () => {
+    const input = renderComposer({ canvas: sampleCanvas });
+
+    fireEvent.change(input, { target: { value: "Review  now" } });
+    fireEvent.change(input, { target: { value: "Review @ now", selectionStart: 8 } });
+
+    expect(screen.getByRole("listbox", { name: "Mention a studio record" })).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(input.value).toBe("Review @JOB-1 now");
+    expect(screen.queryByRole("listbox", { name: "Mention a studio record" })).toBeNull();
+  });
+});
 describe("ThreadComposer autocomplete", () => {
   const emptyCanvas = { source: "mcp" as const, jobs: [], steps: [], outcomes: [] };
   const jobCanvas = {
@@ -569,10 +712,10 @@ describe("ThreadComposer autocomplete", () => {
 
   it("shows the no_job hint as placeholder on empty draft and inserts it on Tab", () => {
     const input = renderComposer({ canvas: emptyCanvas });
-    expect(input.placeholder).toBe("Help me name the job my customers are trying to get done.");
+    expect(input.placeholder).toBe("Let's figure out what our customers are struggling with.");
 
     fireEvent.keyDown(input, { key: "Tab" });
-    expect(input.value).toBe("Help me name the job my customers are trying to get done.");
+    expect(input.value).toBe("Let's figure out what our customers are struggling with.");
   });
 
   it("shows ghost suffix while typing and completes on Tab", () => {
@@ -631,7 +774,7 @@ describe("ThreadComposer autocomplete", () => {
 
   it("keeps default placeholder when canvas is null", () => {
     const input = renderComposer({ canvas: null });
-    expect(input.placeholder).toBe("What do you want to make happen?");
+    expect(input.placeholder).toBe("Ask anything, or paste notes from a customer…");
   });
 
   it("still provides local autocomplete when model is offline", () => {
@@ -701,4 +844,67 @@ describe("ThreadComposer visual state", () => {
     expect(document.querySelector(".composer__shell")?.getAttribute("data-state")).toBe("approval");
   });
 });
+
+describe("ThreadComposer drop overlay", () => {
+  it("renders .composer__drop-overlay with 'Drop files to attach' inside the drop surface", () => {
+    const { root } = composerWithFiles();
+    const overlay = root.querySelector(".composer__drop-overlay");
+    expect(overlay).toBeInTheDocument();
+    expect(overlay).toHaveTextContent("Drop files to attach");
+  });
+});
+
+describe("ThreadComposer Element shell", () => {
+  it("renders the composer shell and actions from the vendored Element", () => {
+    renderComposer();
+
+    const shell = document.querySelector("[data-slot='composer-bar']");
+    expect(shell).not.toBeNull();
+    expect(shell).toHaveClass("composer__shell");
+    expect(shell).toHaveAttribute("data-tour", "composer");
+
+    const actions = document.querySelector("[data-slot='composer-actions']");
+    expect(actions).not.toBeNull();
+    expect(actions).toHaveClass("composer__actions");
+    expect(actions?.querySelector('button[aria-label="Send message"]')).not.toBeNull();
+  });
+
+  it("keeps the visual state on the Element shell", () => {
+    renderComposer();
+    expect(document.querySelector("[data-slot='composer-bar']")).toHaveAttribute(
+      "data-state",
+      "idle",
+    );
+  });
+
+  it("returns focus to the owning textarea when dismissing the mobile command palette even with another composer mounted", () => {
+    vi.mocked(useStudio).mockReturnValue(context(history));
+    render(
+      <>
+        <StudioRuntimeProvider>
+          <ThreadComposer onCommand={() => {}} />
+        </StudioRuntimeProvider>
+        <StudioRuntimeProvider>
+          <ThreadComposer onCommand={() => {}} />
+        </StudioRuntimeProvider>
+      </>,
+    );
+
+    const textboxes = screen.getAllByRole("textbox", { name: "Message the studio" });
+    expect(textboxes).toHaveLength(2);
+
+    fireEvent.change(textboxes[1], { target: { value: "/" } });
+    const closeBtn = screen.getByRole("button", { name: "Close commands" });
+    closeBtn.focus();
+    expect(closeBtn).toHaveFocus();
+
+    fireEvent.click(closeBtn);
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(textboxes[1]).toHaveFocus();
+    expect(textboxes[0]).not.toHaveFocus();
+    expect((textboxes[1] as HTMLTextAreaElement).value).toBe("/");
+  });
+});
+
 

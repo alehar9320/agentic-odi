@@ -7,6 +7,12 @@ from collections.abc import Iterator
 
 import pytest
 from agentic_odi_core.errors import SchemaVersionError
+from agentic_odi_studio_api.studio.claims import (
+    EVIDENCE_NO_LONGER_STORED,
+    EvidenceIndex,
+    EvidenceSnapshot,
+    split_claims,
+)
 from agentic_odi_studio_api.studio.memory import (
     OBSERVATION_KINDS,
     STUDIO_MIGRATIONS,
@@ -230,6 +236,26 @@ def test_clear_memory_removes_conversations_and_observations(memory: StudioMemor
         memory.list_turns(conversation.id)
 
 
+def test_clear_memory_also_forgets_brief_and_shares(memory: StudioMemory) -> None:
+    conversation = memory.create_conversation()
+    memory.set_preference("active_conversation_id", conversation.id)
+    memory.save_brief({"product_name": "SecretProduct"})
+    share = memory.create_share(
+        token_hash="hash123",
+        artifact_kind="brief",
+        artifact_id="brief",
+        expires_at="2999-01-01T00:00:00Z",
+    )
+
+    memory.clear_memory()
+
+    assert memory.get_brief() is None
+    assert memory.list_shares() == []
+    assert memory.get_share_by_token_hash("hash123") is None
+    assert memory.get_share(share.id) is None
+    assert memory.get_preference("active_conversation_id") is None
+
+
 def test_default_db_path_prefers_environment(tmp_path, monkeypatch) -> None:
     target = tmp_path / "studio.db"
     monkeypatch.setenv("AGENTIC_ODI_STUDIO_DB", str(target))
@@ -422,3 +448,63 @@ def test_a_file_backed_store_is_configured_for_concurrent_writers(tmp_path) -> N
         assert connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     finally:
         store.close()
+
+
+def _store_a_cited_turn(store: StudioMemory) -> tuple[str, int]:
+    conversation = store.create_conversation()
+    index = EvidenceIndex()
+    index.remember(EvidenceSnapshot("E-1", "Call with Acme", "Gong"))
+    content = "Three accounts stalled. [[ev:E-1]]"
+    turn_id = store.append_turn(conversation.id, "assistant", content, "m-1", None)
+    store.add_citations(turn_id, split_claims(content, index))
+    return conversation.id, turn_id
+
+
+def test_a_cited_turn_reads_cited_while_its_evidence_exists(memory: StudioMemory) -> None:
+    _, turn_id = _store_a_cited_turn(memory)
+
+    [citation] = memory.citations_for_turn(turn_id, resolve=lambda _eid: object())
+
+    assert citation.status == "cited"
+    assert citation.reason is None
+
+
+def test_a_cited_turn_reads_unavailable_when_its_evidence_is_gone(
+    memory: StudioMemory,
+) -> None:
+    _, turn_id = _store_a_cited_turn(memory)
+
+    [citation] = memory.citations_for_turn(turn_id, resolve=lambda _eid: None)
+
+    assert citation.status == "unavailable"
+    assert citation.reason == EVIDENCE_NO_LONGER_STORED
+    # The snapshot is kept for forensics even though the record is gone.
+    assert [snapshot.id for snapshot in citation.evidence] == ["E-1"]
+
+
+def test_without_a_resolver_a_cited_turn_keeps_its_stored_status(
+    memory: StudioMemory,
+) -> None:
+    _, turn_id = _store_a_cited_turn(memory)
+
+    [citation] = memory.citations_for_turn(turn_id)
+
+    assert citation.status == "cited"
+
+
+def test_reclassifying_on_read_never_rewrites_the_stored_row(tmp_path) -> None:
+    path = tmp_path / "studio.db"
+    store = StudioMemory(str(path))
+    try:
+        _, turn_id = _store_a_cited_turn(store)
+        store.citations_for_turn(turn_id, resolve=lambda _eid: None)
+        store.citations_for_turn(turn_id, resolve=lambda _eid: None)
+        with sqlite3.connect(path) as connection:
+            row = connection.execute(
+                "SELECT status, reason FROM turn_citations WHERE turn_id = ?",
+                (turn_id,),
+            ).fetchone()
+    finally:
+        store.close()
+
+    assert row == ("cited", None)

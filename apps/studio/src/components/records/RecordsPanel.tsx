@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { canvasStatus } from "../../lib/canvasProvenance";
 import { downloadFile } from "../../lib/download";
 import { buildRecords, recordTitle, toCsv } from "../../lib/records";
-import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import { RecordDetail } from "./RecordDetail";
 import { RecordsTable } from "./RecordsTable";
 
@@ -16,7 +16,7 @@ import { RecordsTable } from "./RecordsTable";
  * you pressed and the record it belongs to.
  */
 export function RecordsPanel() {
-  const { canvas } = useStudio();
+  const { canvas } = useCanvasState();
   const rows = buildRecords(canvas);
   const status = canvasStatus(canvas);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);

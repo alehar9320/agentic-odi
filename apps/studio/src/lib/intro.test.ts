@@ -168,6 +168,57 @@ describe("draft storage", () => {
       }),
     ).toBe(SUMMARY_INDEX);
   });
+
+  it("persists starter_reference across saveIntroDraft/loadIntroDraft and drops it on clear", () => {
+    const starter_reference = {
+      id: "REF-yc-rfs-hourly-expert",
+      title: "The $15-an-Hour Expert",
+      source_label: "YC Requests for Startups",
+      source_url: "https://www.ycombinator.com/rfs",
+      batch: "Winter 2027",
+    };
+
+    saveIntroDraft({
+      turn: 1,
+      answers: { role: "PM" },
+      quotes: { role: "PM" },
+      starter_reference,
+    });
+
+    expect(loadIntroDraft()).toEqual({
+      turn: 1,
+      answers: { role: "PM" },
+      quotes: { role: "PM" },
+      starter_reference,
+    });
+
+    clearIntroDraft();
+    expect(loadIntroDraft()).toEqual({ turn: 0, answers: {}, quotes: {} });
+  });
+
+  it("ignores malformed starter_reference payloads when loading a draft", () => {
+    window.localStorage.setItem(
+      INTRO_DRAFT_KEY,
+      JSON.stringify({
+        turn: 1,
+        answers: { role: "PM" },
+        quotes: { role: "PM" },
+        starter_reference: {
+          id: "",
+          title: "Missing id",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      }),
+    );
+
+    expect(loadIntroDraft()).toEqual({
+      turn: 1,
+      answers: { role: "PM" },
+      quotes: { role: "PM" },
+    });
+  });
 });
 
 describe("migration from the five-field draft", () => {
