@@ -226,7 +226,8 @@ main() {
   # layouts install identically and a pinned older version keeps working.
   # (Blindly stripping one path component would silently drop the binary from a
   # flat archive, leaving `current/odi` dangling.)
-  unpack="$(mktemp -d "${INSTALL_ROOT}/versions/.${version}.unpack.XXXXXX")"
+  unpack="${tmpdir}/unpack"
+  mkdir -p "$unpack"
   tar -xzf "${tmpdir}/${archive_name}" -C "$unpack"
   bundle="$unpack"
   if [[ -d "${unpack}/odi" ]] && [[ "$(ls -A "${unpack}" | wc -l | tr -d ' ')" -eq 1 ]]; then
