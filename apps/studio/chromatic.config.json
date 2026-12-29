@@ -2,5 +2,10 @@
   "vitest": true,
   "autoAcceptChanges": "main",
   "exitZeroOnChanges": "!(main)",
-  "skipUpdateCheck": true
+  "skipUpdateCheck": true,
+  "onlyChanged": true,
+  "externals": [
+    "apps/studio/public/**",
+    "apps/studio/vitest.visual.config.ts"
+  ]
 }

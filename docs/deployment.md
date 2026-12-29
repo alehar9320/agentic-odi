@@ -168,8 +168,8 @@ choices keep this project far below that ceiling:
 | One Chromium instance, one viewport | same file | No browser or viewport matrix multiplying each test. |
 | Animations paused at their end frame | same file (`pauseAnimationAtEnd`) | Shimmer and fade-in components do not diff on capture timing. |
 
-Today that is **2 snapshots per build**, one build per branch push, so the
-monthly allowance would cover ~2,500 builds. A component added to visual review
+Today that is **22 snapshots per build**, one build per branch push, so the
+monthly allowance covers ~227 full builds. TurboSnap and the non-Studio push gate reduce this further. A component added to visual review
 costs one snapshot per state per build, so keep new files focused on the states
 that matter rather than every prop permutation.
 
