@@ -5,11 +5,11 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
 } from "react";
 
 import {
   ThreadListItemByIndexProvider,
-  ThreadListItemPrimitive,
   ThreadListPrimitive,
   useAuiState,
 } from "@assistant-ui/react";
@@ -17,7 +17,8 @@ import {
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { LOCAL_MODE_LABEL, PRODUCT_NAME, versionLabel } from "../../lib/brand";
+import { ThreadListSidebarItem } from "../../vendor/components/assistant/threadlist-sidebar";
+import { LOCAL_MODE_LABEL, versionLabel } from "../../lib/brand";
 import { conversationToMarkdown, downloadMarkdown, exportFilename } from "../../lib/export";
 import { isEndpointConfiguredForSettings, endpointReachability, isPrivateHost } from "../../lib/modelEndpoint";
 import { formatRelativeTime, groupByDay } from "../../lib/relativeTime";
@@ -31,6 +32,8 @@ import { useGuidedTour } from "../../onboarding/guidedTour";
 import { useUpdateSnapshot } from "../../updater";
 import {
   BellIcon,
+  CloseIcon,
+  CompassIcon,
   FileIcon,
   MoonIcon,
   MoreIcon,
@@ -38,15 +41,17 @@ import {
   PencilIcon,
   PlugIcon,
   PlusIcon,
+  SearchIcon,
   SettingsIcon,
   SparkIcon,
   SunIcon,
   TrashIcon,
-  HomeIcon,
 } from "../icons";
+import { OdiHomeButton } from "./OdiHomeButton";
 import { ProfileMenu } from "../profile/ProfileMenu";
 import { StatusDot } from "../status/StatusDot";
 import { WorkbenchRail } from "../workspace/WorkbenchRail";
+import { shortcutHint } from "../../lib/shortcuts";
 
 export interface LeftDrawerProps {
   open: boolean;
@@ -56,6 +61,11 @@ export interface LeftDrawerProps {
   onNew: (options?: { stop?: boolean }) => void;
   onThreadSwitch?: () => void;
   onChangelog: () => void;
+  onShortcuts?: () => void;
+  /** Expands the collapsed desktop rail. */
+  onOpen?: () => void;
+  /** The rail's expand toggle; the shell returns focus here after collapsing. */
+  toggleRef?: RefObject<HTMLButtonElement | null>;
 }
 
 const DEFAULT_PROBE_RETRY = { state: "closed" as const, retryInMs: 0 };
@@ -76,6 +86,9 @@ export function LeftDrawer({
   onNew,
   onThreadSwitch,
   onChangelog,
+  onShortcuts,
+  onOpen,
+  toggleRef,
 }: LeftDrawerProps) {
   const {
     conversationId,
@@ -120,6 +133,7 @@ export function LeftDrawer({
   // after the rename and an index would point at the wrong row.
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [threadFilter, setThreadFilter] = useState("");
   // Escape cancels and Enter commits, and either unmounts the input — which can
   // fire one last blur. Two refs settle the row exactly once: `abandoned` when
   // Escape threw the draft away, `settled` once a commit has been sent.
@@ -129,6 +143,7 @@ export function LeftDrawer({
   const reduceMotion = useReducedMotion();
   const [askOpen, setAskOpen] = useState(false);
   const askRef = useRef<HTMLDivElement>(null);
+  const homeRef = useRef<HTMLButtonElement>(null);
   const keepWritingRef = useRef<HTMLButtonElement>(null);
   const activeHistoryRef = useRef<HTMLButtonElement>(null);
   const newThreadRef = useRef<HTMLButtonElement>(null);
@@ -140,7 +155,7 @@ export function LeftDrawer({
   const [prevScope, setPrevScope] = useState({ open, streaming });
   if (prevScope.open !== open || prevScope.streaming !== streaming) {
     setPrevScope({ open, streaming });
-    if ((!open || !streaming) && askOpen) {
+    if ((prevScope.open !== open || !streaming) && askOpen) {
       setAskOpen(false);
     }
     if (!open && prevScope.open) {
@@ -148,6 +163,7 @@ export function LeftDrawer({
       setDeletingId(null);
       setRenamingId(null);
       setRenameDraft("");
+      setThreadFilter("");
     }
   }
 
@@ -156,6 +172,16 @@ export function LeftDrawer({
     () => new Map(runtimeThreadIds.map((id, index) => [id, index])),
     [runtimeThreadIds],
   );
+
+  const filteredConversations = useMemo(() => {
+    if (!threadFilter.trim()) {
+      return conversations;
+    }
+    const query = threadFilter.trim().toLowerCase();
+    return conversations.filter((c) =>
+      (c.title.trim() || "New conversation").toLowerCase().includes(query),
+    );
+  }, [conversations, threadFilter]);
 
   // An empty transcript is only nothing to lose when nothing is on screen to
   // leave: the plus is the documented way out of the first-run setup, and a
@@ -246,7 +272,7 @@ export function LeftDrawer({
     // ask is not the same as cancelling the reply still streaming behind it.
     event.stopPropagation();
     setAskOpen(false);
-    newThreadRef.current?.focus();
+    (open ? newThreadRef : homeRef).current?.focus();
   }
 
   function beginDelete(id: string) {
@@ -407,29 +433,58 @@ export function LeftDrawer({
       ? `v${update.currentVersion}`
       : null;
 
+  const askDialog = askOpen ? (
+    <div className="bar__new-ask" role="dialog" aria-label="Stop the reply and start a new thread?">
+      <p>A reply is still coming. Stop it and start a new thread?</p>
+      <button
+        type="button"
+        ref={keepWritingRef}
+        className="bar__new-choice"
+        onClick={() => {
+          setAskOpen(false);
+          (open ? newThreadRef : homeRef).current?.focus();
+        }}
+      >
+        Keep writing
+      </button>
+      <button
+        type="button"
+        className="bar__new-choice bar__new-choice--stop"
+        onClick={() => {
+          setAskOpen(false);
+          onNew({ stop: true });
+          onHome();
+          onThreadSwitch?.();
+          if (isMobile) {
+            onClose();
+          }
+        }}
+      >
+        Stop and start
+      </button>
+    </div>
+  ) : null;
+
+  const homeButton = (
+    <OdiHomeButton
+      onClick={goHome}
+      isOnHome={isOnHome}
+      ariaHasPopup={streaming ? "dialog" : undefined}
+      ariaExpanded={streaming ? askOpen : undefined}
+      inputRef={homeRef}
+    />
+  );
+
   const drawerContent = (
     <>
       <div className="drawer__head">
-        <button
-          type="button"
-          className={`brand brand--home${isOnHome ? " is-active" : ""}`}
-          onClick={goHome}
-          aria-label={`${PRODUCT_NAME}, go to home`}
-          aria-current={isOnHome ? "page" : undefined}
-          aria-haspopup={streaming ? "dialog" : undefined}
-          aria-expanded={streaming ? askOpen : undefined}
-          title="Home"
-        >
-          <span className="brand__mark" aria-hidden="true">
-            <HomeIcon size={18} filled={isOnHome} />
-          </span>
-        </button>
+        {homeButton}
 
         <button
           type="button"
           className="icon-button"
           aria-label="Hide navigation"
-          title="Hide navigation"
+          title={`Hide navigation (${shortcutHint("toggle-left")})`}
           onClick={onClose}
         >
           <PanelLeftIcon size={17} />
@@ -447,7 +502,7 @@ export function LeftDrawer({
             aria-describedby={nothingToLeave ? "bar-new-reason" : undefined}
             aria-haspopup={streaming ? "dialog" : undefined}
             aria-expanded={streaming ? askOpen : undefined}
-            title="New thread. Your jobs, outcomes, and evidence stay."
+            title={`New thread (${shortcutHint("new-thread")}). Your jobs, outcomes, and evidence stay.`}
             onClick={(event) => {
               if (streaming) {
                 event.preventDefault();
@@ -470,37 +525,7 @@ export function LeftDrawer({
             </span>
           )}
 
-          {askOpen && (
-            <div className="bar__new-ask" role="dialog" aria-label="Stop the reply and start a new thread?">
-              <p>A reply is still coming. Stop it and start a new thread?</p>
-              <button
-                type="button"
-                ref={keepWritingRef}
-                className="bar__new-choice"
-                onClick={() => {
-                  setAskOpen(false);
-                  newThreadRef.current?.focus();
-                }}
-              >
-                Keep writing
-              </button>
-              <button
-                type="button"
-                className="bar__new-choice bar__new-choice--stop"
-                onClick={() => {
-                  setAskOpen(false);
-                  onNew({ stop: true });
-                  onHome();
-                  onThreadSwitch?.();
-                  if (isMobile) {
-                    onClose();
-                  }
-                }}
-              >
-                Stop and start
-              </button>
-            </div>
-          )}
+          {askDialog}
         </div>
 
         <button
@@ -534,6 +559,16 @@ export function LeftDrawer({
             {brief ? "Edit context" : "Start with you and your team"}
           </span>
         </button>
+
+        <button
+          type="button"
+          className="drawer__item"
+          title="Browse problem spaces"
+          onClick={() => runNavAction(() => openSetup())}
+        >
+          <CompassIcon size={16} />
+          <span className="drawer__item-label">Browse problem spaces</span>
+        </button>
       </div>
 
       <div className="drawer__body">
@@ -544,12 +579,44 @@ export function LeftDrawer({
 
         <section className="drawer__section drawer__history" aria-label="Conversations">
           <p className="drawer__heading">Conversations</p>
+          {conversations.length > 0 ? (
+            <div className="drawer__search">
+              <SearchIcon size={13} />
+              <input
+                type="search"
+                className="drawer__search-input"
+                aria-label="Filter conversations"
+                placeholder="Filter threads…"
+                value={threadFilter}
+                onChange={(event) => setThreadFilter(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && threadFilter) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setThreadFilter("");
+                  }
+                }}
+              />
+              {threadFilter ? (
+                <button
+                  type="button"
+                  className="drawer__search-clear"
+                  aria-label="Clear filter"
+                  onClick={() => setThreadFilter("")}
+                >
+                  <CloseIcon size={12} />
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           <div className="drawer__history-list">
             <ThreadListPrimitive.Root className="drawer__threads" aria-label="Recent conversations">
               {conversations.length === 0 ? (
                 <p className="bar__history-empty">No conversations yet.</p>
+              ) : filteredConversations.length === 0 ? (
+                <p className="bar__history-empty">No matching conversations.</p>
               ) : (
-                groupByDay(conversations, (conversation) => conversation.updated_at).map((group) => (
+                groupByDay(filteredConversations, (conversation) => conversation.updated_at).map((group) => (
                   // The group carries the day in its accessible name; the line
                   // above it is the same word made visible.
                   <div
@@ -586,59 +653,54 @@ export function LeftDrawer({
                             />
                           ) : index !== undefined ? (
                             <ThreadListItemByIndexProvider index={index} archived={false}>
-                              <ThreadListItemPrimitive.Root className="drawer__thread-item">
-                                <ThreadListItemPrimitive.Trigger
-                                  ref={current ? activeHistoryRef : undefined}
-                                  type="button"
-                                  className="bar__menu-item bar__history-item drawer__thread-trigger"
-                                  aria-current={current ? "true" : undefined}
-                                  onClick={() => {
-                                    closeSetup?.();
-                                    closeCustomize?.();
-                                    closeStageView?.();
-                                    onThreadSwitch?.();
-                                    if (isMobile) {
-                                      onClose();
-                                    }
-                                  }}
-                                >
-                                  <span className="bar__history-title">
-                                    <ThreadListItemPrimitive.Title fallback="New conversation" />
-                                  </span>
-                                  {/* A thread with no turns has nothing to count, so
-                                      it says nothing rather than "0 turns". */}
-                                  {conversation.turn_count > 0 ? (
-                                    <span className="bar__history-meta">
-                                      {formatRelativeTime(conversation.updated_at)} ·{" "}
-                                      {conversation.turn_count}{" "}
-                                      {conversation.turn_count === 1 ? "turn" : "turns"}
-                                    </span>
-                                  ) : null}
-                                </ThreadListItemPrimitive.Trigger>
-                              </ThreadListItemPrimitive.Root>
+                              <ThreadListSidebarItem
+                                title={label}
+                                // A thread with no turns has nothing to count, so
+                                // it says nothing rather than "0 turns".
+                                meta={
+                                  conversation.turn_count > 0
+                                    ? `${formatRelativeTime(conversation.updated_at)} · ${
+                                        conversation.turn_count
+                                      } ${conversation.turn_count === 1 ? "turn" : "turns"}`
+                                    : null
+                                }
+                                current={current}
+                                triggerRef={current ? activeHistoryRef : undefined}
+                                onSelect={() => {
+                                  closeSetup?.();
+                                  closeCustomize?.();
+                                  closeStageView?.();
+                                  onThreadSwitch?.();
+                                  if (isMobile) {
+                                    onClose();
+                                  }
+                                }}
+                                actions={
+                                  !renaming && !confirming ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="bar__history-rename-open"
+                                        aria-label={`Rename ${label}`}
+                                        title={`Rename ${label}`}
+                                        onClick={() => beginRename(conversation.id, conversation.title)}
+                                      >
+                                        <PencilIcon size={14} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="bar__history-delete"
+                                        aria-label={`Delete ${label}`}
+                                        title={`Delete ${label}`}
+                                        onClick={() => beginDelete(conversation.id)}
+                                      >
+                                        <TrashIcon size={14} />
+                                      </button>
+                                    </>
+                                  ) : null
+                                }
+                              />
                             </ThreadListItemByIndexProvider>
-                          ) : null}
-                          {!renaming && !confirming ? (
-                            <div className="drawer__row-actions">
-                              <button
-                                type="button"
-                                className="bar__history-rename-open"
-                                aria-label={`Rename ${label}`}
-                                title={`Rename ${label}`}
-                                onClick={() => beginRename(conversation.id, conversation.title)}
-                              >
-                                <PencilIcon size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                className="bar__history-delete"
-                                aria-label={`Delete ${label}`}
-                                title={`Delete ${label}`}
-                                onClick={() => beginDelete(conversation.id)}
-                              >
-                                <TrashIcon size={14} />
-                              </button>
-                            </div>
                           ) : null}
                           {confirming ? (
                             <div
@@ -699,7 +761,7 @@ export function LeftDrawer({
             tone={
               retryCountdown !== null || status === LOCAL_MODE_LABEL
                 ? "warn"
-                : status === "Connecting"
+                : status === "Connecting" || status === "Local"
                   ? "unknown"
                   : "ok"
             }
@@ -762,16 +824,35 @@ export function LeftDrawer({
                   <FileIcon size={15} />
                   <span className="drawer__popover-label">Export → Markdown</span>
                   <span className="drawer__popover-kbd" aria-hidden="true">
-                    ⌘⇧E
+                    {shortcutHint("export")}
                   </span>
                 </DropdownMenuPrimitive.Item>
 
                 <DropdownMenuPrimitive.Separator className="drawer__popover-sep" />
 
+                {onShortcuts ? (
+                  <DropdownMenuPrimitive.Item
+                    className="drawer__popover-item"
+                    onSelect={() => {
+                      studioMenuTriggerRef.current?.focus();
+                      runNavAction(onShortcuts);
+                    }}
+                  >
+                    <SparkIcon size={15} />
+                    <span className="drawer__popover-label">Keyboard shortcuts</span>
+                    <span className="drawer__popover-kbd" aria-hidden="true">
+                      {shortcutHint("shortcuts")}
+                    </span>
+                  </DropdownMenuPrimitive.Item>
+                ) : null}
+
                 {guidedTourEnabled && (
                   <DropdownMenuPrimitive.Item
                     className="drawer__popover-item"
                     onSelect={() => {
+                      // Focus the trigger before the tour captures activeElement,
+                      // because the menuitem unmounts as soon as the menu closes.
+                      studioMenuTriggerRef.current?.focus();
                       runNavAction(startGuidedTour);
                     }}
                   >
@@ -850,6 +931,11 @@ export function LeftDrawer({
             if (confirmingDeleteId) {
               event.preventDefault();
               cancelDelete();
+              return;
+            }
+            if (threadFilter) {
+              event.preventDefault();
+              setThreadFilter("");
             }
           }}
           onCloseAutoFocus={(event) => {
@@ -870,7 +956,33 @@ export function LeftDrawer({
   }
 
   if (!open) {
-    return null;
+    // Collapsed desktop is a slim rail, not nothing: Home and the expand toggle
+    // keep one place, so Home never moves when the drawer opens.
+    return (
+      <aside
+        id="studio-left-drawer"
+        className="drawer drawer--rail"
+        role="complementary"
+        aria-label="Studio navigation"
+      >
+        <div className="drawer__rail-item bar__new-wrap" ref={askRef} onKeyDown={onAskKeyDown}>
+          {homeButton}
+          {askDialog}
+        </div>
+        <button
+          ref={toggleRef}
+          type="button"
+          className="icon-button"
+          data-tour="nav-toggle"
+          aria-label="Show navigation"
+          aria-expanded={false}
+          title="Show navigation"
+          onClick={onOpen}
+        >
+          <PanelLeftIcon size={17} />
+        </button>
+      </aside>
+    );
   }
 
   return (

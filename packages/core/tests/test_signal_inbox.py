@@ -8,18 +8,22 @@ writes that deliberately produce nothing.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 import pytest
 from agentic_odi_core import (
     InMemoryRepository,
     JobStage,
     ODIService,
+    Segment,
     Signal,
     SignalBudget,
     SignalKind,
     SignalNotFoundError,
 )
+from agentic_odi_core.repository import Repository
 from agentic_odi_core.services import _opportunity_crossing
+from agentic_odi_core.sqlite_repository import SQLiteRepository
 
 STATEMENT = "Minimize the time it takes to deploy a release during an incident"
 STAGES = list(JobStage)
@@ -368,6 +372,82 @@ def test_unknown_signal_raises_a_typed_not_found() -> None:
             action("nope")
 
 
+def test_a_subject_read_filters_before_the_page_and_by_kind() -> None:
+    """A subject's history is not a page of the whole feed it falls outside."""
+    service = _service()
+    for index in range(3):
+        service.record_signal(
+            SignalKind.OUTCOME_SCORED,
+            f"Outcome {index}",
+            subject_kind="outcome",
+            subject_id=f"o-{index}",
+            discriminator=f"o-{index}",
+        )
+    service.record_signal(
+        SignalKind.JOB_ADDED,
+        "Job",
+        subject_kind="job",
+        subject_id="o-0",
+        discriminator="job",
+    )
+
+    about_outcomes = service.list_signals(subject_kind="outcome", subject_ids=["o-0", "o-1"])
+    # Ids are unique within a kind, so the job signal on the same id is out.
+    assert [signal.title for signal in about_outcomes] == ["Outcome 1", "Outcome 0"]
+
+    # The filter applies before the page: the outcome is older than the feed's
+    # newest signal, and it still gets its own read.
+    assert [
+        signal.title
+        for signal in service.list_signals(limit=1, subject_kind="outcome", subject_ids=["o-0"])
+    ] == ["Outcome 0"]
+    # Ids alone narrow by id, so a caller that names no kind reads every kind
+    # that carries one of them.
+    assert [signal.title for signal in service.list_signals(limit=1, subject_ids=["o-0"])] == [
+        "Job"
+    ]
+
+    # No subjects is a filter that matches nothing, never the whole feed.
+    assert service.list_signals(subject_ids=[]) == []
+
+
+@pytest.mark.parametrize("backend", ["memory", "sqlite"])
+def test_subject_kind_filter_without_subject_ids_matches_across_repositories(
+    backend: str, tmp_path: Path
+) -> None:
+    """Passing subject_kind without subject_ids narrows by kind on both stores."""
+    repo: Repository = (
+        InMemoryRepository() if backend == "memory" else SQLiteRepository(str(tmp_path / "odi.db"))
+    )
+    service = ODIService(repo)
+    service.record_signal(
+        SignalKind.JOB_ADDED,
+        "Job signal",
+        subject_kind="job",
+        subject_id="j-1",
+        discriminator="j-1",
+    )
+    service.record_signal(
+        SignalKind.OUTCOME_SCORED,
+        "Outcome signal",
+        subject_kind="outcome",
+        subject_id="o-1",
+        discriminator="o-1",
+    )
+    service.record_signal(
+        SignalKind.EVIDENCE_INGESTED,
+        "Evidence signal",
+        subject_kind="evidence",
+        subject_id="e-1",
+        discriminator="e-1",
+    )
+
+    assert [s.title for s in service.list_signals(subject_kind="outcome")] == ["Outcome signal"]
+    assert [s.title for s in service.list_signals(subject_kind="evidence")] == ["Evidence signal"]
+    assert len(service.list_signals()) == 3
+    assert service.list_signals(subject_kind="outcome", subject_ids=[]) == []
+
+
 def test_the_feed_is_newest_first_and_honours_the_limit() -> None:
     service = _service()
     for index in range(4):
@@ -432,3 +512,69 @@ def test_a_score_that_climbs_from_ten_to_eleven_crosses_as_urgent() -> None:
     crossing = next(s for s in service.list_signals() if s.kind is SignalKind.OPPORTUNITY_CROSSED)
     assert crossing.severity == "urgent"
     assert crossing.detail == "10.0 -> 11.0"
+
+
+def test_a_failed_signal_rolls_back_the_job_it_announced(monkeypatch) -> None:
+    """#473 step 4: entity write and its signal land together or not at all."""
+    service = _service()
+
+    def _boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("signal store down")
+
+    monkeypatch.setattr(service, "record_signal", _boom)
+    with pytest.raises(RuntimeError, match="signal store down"):
+        service.add_job(name="Ship a service")
+
+    assert service.get_jobs() == []
+
+
+def test_a_failed_stage_signal_rolls_back_the_step_update(monkeypatch) -> None:
+    service = _service()
+    job_id = _job(service)
+    step = service.add_step(job_id, "Define", 1, allow_empty_job_map=True)
+
+    def _boom(job_id: str) -> None:
+        raise RuntimeError("signal store down")
+
+    monkeypatch.setattr(service, "_emit_job_map_completed", _boom)
+    with pytest.raises(RuntimeError, match="signal store down"):
+        service.update_step(step.id, {"stage": JobStage.DEFINE.value})
+
+    stored = service.get_step(step.id)
+    assert stored is not None
+    assert stored.stage is None
+
+
+def test_a_failed_segment_signal_rolls_back_the_segment(monkeypatch) -> None:
+    """#473 step 4: a segment and its `SEGMENT_IDENTIFIED` signal land together."""
+    service = _service()
+    job_id = _job(service)
+    step = service.add_step(job_id, "Gather the values", 1, allow_empty_job_map=True)
+    outcome_ids = [
+        service.add_outcome(
+            job_id,
+            statement=f"Minimize the time it takes to {phrase} when the value changes",
+            importance=9,
+            satisfaction=2,
+            step_id=step.id,
+        ).id
+        for phrase in ("rotate", "verify")
+    ]
+    segment = Segment(
+        job_id=job_id,
+        outcome_ids=outcome_ids,
+        name="Platform engineers",
+        people="Platform engineers",
+        job_statement="Rotate a leaked secret without an outage",
+        rationale="2 outcomes on the gather step.",
+        confidence=0.75,
+    )
+
+    def _boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("signal store down")
+
+    monkeypatch.setattr(service, "_emit_segment_signal", _boom)
+    with pytest.raises(RuntimeError, match="signal store down"):
+        service.save_segment(segment)
+
+    assert service.repo.get_segment(segment.id) is None

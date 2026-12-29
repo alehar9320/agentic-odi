@@ -1,7 +1,7 @@
 """Main CLI entry point."""
 
-import hashlib
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -181,12 +181,21 @@ def _version_callback(ctx: typer.Context, value: bool) -> None:
 
 
 def _startup_auto_update(no_update: bool) -> None:
-    """Best-effort background auto-update; never raises, never blocks."""
+    """Best-effort background auto-update; never blocks.
+
+    The check runs on a daemon thread, so a malformed ``AGENTIC_ODI_NO_UPDATE``
+    cannot fail the command. It is reported once as a warning naming the
+    variable and the check is skipped, rather than being swallowed.
+    """
     try:
         updated = update.maybe_auto_update(no_update=no_update, now=time.time())
         if updated is not None:
             typer.echo(f"Updated to v{updated} — takes effect next run")
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        from agentic_odi_core.errors import ConfigurationError
+
+        if isinstance(exc, ConfigurationError):
+            logging.getLogger(__name__).warning("%s", exc)
         return None
 
 
@@ -799,8 +808,7 @@ def update_cmd(
 
     try:
         with tempfile.TemporaryDirectory(prefix="odi-update-") as tmp:
-            archive = update.download(target, Path(tmp))
-            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            archive, digest = update.download(target, Path(tmp))
             update.perform_update(target, archive, digest, paths.install_root())
     except Exception as exc:  # noqa: BLE001
         typer.echo(f"Update failed: {exc}", err=True)

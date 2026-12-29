@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 import pytest
-from agentic_odi_core import InMemoryRepository
+from agentic_odi_core import Evidence, InMemoryRepository
 from agentic_odi_studio_api.app import create_app
 from agentic_odi_studio_api.studio.claims import (
     EvidenceIndex,
@@ -465,6 +465,16 @@ def _evidence_index() -> EvidenceIndex:
     return index
 
 
+def _stored_evidence(identifier: str, name: str, source_name: str) -> Evidence:
+    return Evidence(
+        id=identifier,
+        source_name=source_name,
+        source_kind="manual",
+        name=name,
+        content=name,
+    )
+
+
 CONTENT = "Three accounts stalled. [[ev:E-1]] Nobody said why. [[hypothesis]]"
 
 
@@ -511,13 +521,31 @@ def test_the_tree_endpoint_restores_claims_with_their_labels() -> None:
     conversation = memory.create_conversation()
     turn_id = memory.append_turn(conversation.id, "assistant", CONTENT, "m-1", None)
     memory.add_citations(turn_id, split_claims(CONTENT, _evidence_index()))
-    client = TestClient(create_app(repo=InMemoryRepository(), memory=memory))
+    repo = InMemoryRepository()
+    repo.add_evidence(_stored_evidence("E-1", "Call with Acme", "Gong"))
+    client = TestClient(create_app(repo=repo, memory=memory))
 
     body = client.get(f"/api/conversations/{conversation.id}/tree").json()
 
     claims = body["messages"][0]["claims"]
     assert [claim["status"] for claim in claims] == ["cited", "hypothesis"]
     assert claims[0]["evidence"] == [{"id": "E-1", "name": "Call with Acme", "source_name": "Gong"}]
+
+
+def test_the_tree_endpoint_reads_a_dangling_citation_as_unavailable() -> None:
+    memory = _memory()
+    conversation = memory.create_conversation()
+    turn_id = memory.append_turn(conversation.id, "assistant", CONTENT, "m-1", None)
+    memory.add_citations(turn_id, split_claims(CONTENT, _evidence_index()))
+    client = TestClient(create_app(repo=InMemoryRepository(), memory=memory))
+
+    body = client.get(f"/api/conversations/{conversation.id}/tree").json()
+
+    claims = body["messages"][0]["claims"]
+    assert claims[0]["status"] == "unavailable"
+    assert claims[0]["reason"] == "evidence_no_longer_stored"
+    # The snapshot label is kept for forensics.
+    assert claims[0]["evidence"][0]["name"] == "Call with Acme"
 
 
 def test_add_citations_rejects_a_boolean_turn_id() -> None:

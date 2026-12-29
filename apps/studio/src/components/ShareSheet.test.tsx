@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ShareSheet } from "./ShareSheet";
-import type { ShareLink } from "../types";
+import type { ShareLink, SharedArtifactPayload } from "../types";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -21,6 +21,7 @@ let writeText: ReturnType<typeof vi.fn>;
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.mocked(currentShareOrigin).mockReturnValue("http://localhost:3000");
 });
 
 function stubClipboard(): void {
@@ -30,6 +31,18 @@ function stubClipboard(): void {
     configurable: true,
   });
 }
+
+const mockCurrentShareOrigin = vi.hoisted(() => vi.fn(() => "http://localhost:3000"));
+
+vi.mock("../lib/shareUrl", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/shareUrl")>();
+  return {
+    ...actual,
+    currentShareOrigin: mockCurrentShareOrigin,
+  };
+});
+
+import { currentShareOrigin } from "../lib/shareUrl";
 
 describe("ShareSheet", () => {
   it("renders nothing while closed", () => {
@@ -127,5 +140,129 @@ describe("ShareSheet", () => {
     fireEvent.keyDown(document, { key: "Escape" });
 
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("renders Download as file with no link input or Copy link under tauri://localhost", async () => {
+    stubClipboard();
+    vi.mocked(currentShareOrigin).mockReturnValue("tauri://localhost");
+    const payload: SharedArtifactPayload = {
+      kind: "landscape",
+      expires_at: "",
+      generated_at: new Date().toISOString(),
+      source: "local",
+      jobs: [{ id: "J-1", name: "Deploy Service" }],
+      outcomes: [
+        {
+          id: "O-101",
+          statement: "Minimize time spent syncing secrets",
+          importance: 9,
+          satisfaction: 2,
+          opportunity_score: 16,
+        },
+      ],
+    };
+
+    render(
+      <ShareSheet
+        isOpen
+        onClose={() => undefined}
+        onCreate={vi.fn()}
+        snapshotSource={payload}
+      />,
+    );
+
+    expect(
+      await screen.findByText(/Sharing links need the web Studio/i),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: /download as file/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/shareable link/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /copy link/i })).toBeNull();
+    expect(screen.queryByText(/tauri/i)).toBeNull();
+  });
+
+  it("renders Download as file with no link input or Copy link under http://tauri.localhost", async () => {
+    stubClipboard();
+    vi.mocked(currentShareOrigin).mockReturnValue("http://tauri.localhost");
+    const payload: SharedArtifactPayload = {
+      kind: "landscape",
+      expires_at: "",
+      generated_at: new Date().toISOString(),
+      source: "local",
+      jobs: [{ id: "J-1", name: "Deploy Service" }],
+    };
+
+    render(
+      <ShareSheet
+        isOpen
+        onClose={() => undefined}
+        onCreate={vi.fn()}
+        snapshotSource={payload}
+      />,
+    );
+
+    expect(
+      await screen.findByText(/Sharing links need the web Studio/i),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: /download as file/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/shareable link/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /copy link/i })).toBeNull();
+    expect(screen.queryByText(/tauri/i)).toBeNull();
+  });
+
+  it("offers Download as file instead of Create link for a minted body on a non-shareable origin", async () => {
+    vi.mocked(currentShareOrigin).mockReturnValue("tauri://localhost");
+    const payload: SharedArtifactPayload = {
+      kind: "landscape",
+      expires_at: "",
+      generated_at: new Date().toISOString(),
+      source: "local",
+      jobs: [{ id: "J-1", name: "Deploy Service" }],
+    };
+
+    render(
+      <ShareSheet
+        isOpen
+        onClose={() => undefined}
+        onCreate={vi.fn()}
+        payload={payload}
+      />,
+    );
+
+    expect(
+      await screen.findByText(/Sharing links need the web Studio/i),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: /download as file/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /create link/i })).toBeNull();
+    expect(screen.queryByLabelText(/shareable link/i)).toBeNull();
+  });
+
+  it("shows and copies the public /shared/<token> URL for a shareable link, with no local-only note", async () => {
+    stubClipboard();
+    vi.mocked(currentShareOrigin).mockReturnValue("http://localhost:3000");
+    const onCreate = vi.fn(async () =>
+      link({
+        shareable: true,
+        url: "https://odi.example/base/api/share/tok",
+        token: "tok",
+      }),
+    );
+    render(<ShareSheet isOpen onClose={() => undefined} onCreate={onCreate} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /create link/i }));
+
+    await waitFor(() => expect(onCreate).toHaveBeenCalledWith(7));
+    const input = (await screen.findByLabelText(/shareable link/i)) as HTMLInputElement;
+    expect(input.value).toBe("https://odi.example/shared/tok");
+
+    fireEvent.click(screen.getByRole("button", { name: /copy link/i }));
+    expect(writeText).toHaveBeenCalledWith("https://odi.example/shared/tok");
+
+    expect(screen.queryByText(/only opens on this machine/i)).toBeNull();
   });
 });

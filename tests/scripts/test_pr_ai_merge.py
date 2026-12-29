@@ -19,6 +19,7 @@ from pr_ai_merge import (  # noqa: E402
     MANAGED_LABELS,
     _size_label,
     compute_ai_merge_label,
+    evaluate_ai_merge_trust,
 )
 
 PROTECTED = """# Critical paths that must never be deleted on main.
@@ -298,6 +299,164 @@ def test_an_ordinary_rename_keeps_the_label():
     assert compute_ai_merge_label(facts, PROTECTED) == {LABEL}
 
 
+def test_paginated_files_payload_does_not_bypass_size_sensitive_or_protected_gates():
+    """The workflow feeds ``gh --paginate --slurp`` output: nested pages.
+
+    Page 1 alone trips size, sensitive-prefix, and dependency gates; the
+    protected deletion sits on page 2. Flattened or not, no label may result.
+    """
+    facts = base_facts(
+        files=[
+            [
+                {
+                    "filename": ".github/workflows/ci.yml",
+                    "status": "modified",
+                    "additions": 9000,
+                    "deletions": 0,
+                },
+                {
+                    "filename": "pyproject.toml",
+                    "status": "modified",
+                    "additions": 5,
+                    "deletions": 5,
+                },
+            ],
+            [
+                {
+                    "filename": ".github/workflows/pages.yml",
+                    "status": "removed",
+                    "additions": 0,
+                    "deletions": 10,
+                }
+            ],
+        ],
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == set()
+
+
+def test_paginated_clean_small_files_still_earn_the_label():
+    """Flattening must not over-refuse: a clean nested payload still passes."""
+    facts = base_facts(
+        files=[[{"filename": "README.md", "status": "modified", "additions": 3, "deletions": 1}]],
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == {LABEL}
+
+
+def test_paginated_over_100_files_evaluates_all_pages():
+    """A PR with >100 changed files spans pages and must evaluate every page."""
+    clean_page_1 = [
+        {"filename": f"docs/page1-{i}.md", "status": "modified", "additions": 1, "deletions": 0}
+        for i in range(100)
+    ]
+    clean_page_2 = [
+        {"filename": f"docs/page2-{i}.md", "status": "modified", "additions": 1, "deletions": 0}
+        for i in range(50)
+    ]
+    # 150 lines across 150 files -> size/S -> allowed when every file is safe.
+    small_over_100 = base_facts(
+        files=[clean_page_1, clean_page_2],
+        labels=["safe to merge", "ready-for-merge", "size/S"],
+    )
+    assert compute_ai_merge_label(small_over_100, PROTECTED) == {LABEL}
+
+    # Crossing 250 lines on page 2 trips size/M and removes the label.
+    larger_page_2 = [
+        {"filename": f"docs/page2-{i}.md", "status": "modified", "additions": 3, "deletions": 0}
+        for i in range(50)
+    ]
+    too_large_over_100 = base_facts(
+        files=[clean_page_1, larger_page_2],
+        labels=["safe to merge", "ready-for-merge", "size/M"],
+    )
+    assert compute_ai_merge_label(too_large_over_100, PROTECTED) == set()
+
+    # Sensitive file on page 2 after 100 clean files on page 1 removes the label.
+    sensitive_page_2 = [
+        *clean_page_2,
+        {
+            "filename": ".github/workflows/ci.yml",
+            "status": "modified",
+            "additions": 1,
+            "deletions": 0,
+        },
+    ]
+    sensitive_over_100 = base_facts(
+        files=[clean_page_1, sensitive_page_2],
+        labels=["safe to merge", "ready-for-merge", "size/S"],
+    )
+    assert compute_ai_merge_label(sensitive_over_100, PROTECTED) == set()
+
+
+@pytest.mark.parametrize("empty_files", [[], [[]], [[], []]])
+def test_empty_paginated_files_keep_the_label(empty_files):
+    facts = base_facts(
+        files=empty_files,
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == {LABEL}
+
+
+def test_null_previous_filename_is_tolerated():
+    facts = base_facts(
+        files=[
+            [
+                {
+                    "filename": "README.md",
+                    "previous_filename": None,
+                    "status": "modified",
+                    "additions": 1,
+                    "deletions": 0,
+                }
+            ]
+        ],
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == {LABEL}
+
+
+@pytest.mark.parametrize(
+    "bad_files",
+    [
+        None,
+        "not-a-list",
+        123,
+        {"message": "Not Found"},
+        [["not-a-dict"]],
+        ["not-a-dict"],
+        [[{"filename": "README.md", "additions": 1, "deletions": 0}], {"message": "timeout"}],
+        [[{"filename": "README.md", "additions": 1, "deletions": 0}], "oops"],
+        [[{"filename": 123, "additions": 1, "deletions": 0}]],
+        [[{"filename": "README.md", "previous_filename": 123, "additions": 1, "deletions": 0}]],
+        [[{"filename": "README.md", "additions": "many", "deletions": 0}]],
+        [[{"filename": "README.md", "additions": -10, "deletions": 0}]],
+        [[{"filename": "README.md", "additions": True, "deletions": 0}]],
+    ],
+)
+def test_malformed_files_payload_fails_closed(bad_files):
+    facts = base_facts(
+        files=bad_files,
+        labels=["safe to merge", "ready-for-merge", "size/XS"],
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == set()
+
+
+def test_missing_files_key_fails_closed():
+    facts = base_facts(labels=["safe to merge", "ready-for-merge", "size/XS"])
+    del facts["files"]
+    assert compute_ai_merge_label(facts, PROTECTED) == set()
+
+
+@pytest.mark.parametrize("bad_labels", ["safe to merge", [{"name": "safe to merge"}], 123])
+def test_malformed_labels_fail_closed(bad_labels):
+    facts = base_facts(
+        files=[{"filename": "README.md", "additions": 1, "deletions": 0}],
+        labels=bad_labels,
+    )
+    assert compute_ai_merge_label(facts, PROTECTED) == set()
+
+
 # ---------------------------------------------------------------------------
 # Gate 6 — hygiene
 # ---------------------------------------------------------------------------
@@ -423,6 +582,20 @@ def test_the_cli_fails_loudly_on_unreadable_input():
     assert "could not read" in result.stderr
 
 
+@pytest.mark.parametrize("payload", ["[]", "null", '"string"'])
+def test_the_cli_fails_loudly_on_non_object_json(payload):
+    script = Path(__file__).resolve().parents[2] / "scripts" / "pr_ai_merge.py"
+    result = subprocess.run(
+        [sys.executable, str(script)],
+        input=payload,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "expected a JSON object" in result.stderr
+
+
 def test_managed_cli_prints_only_ai_merge_safe():
     script = Path(__file__).resolve().parents[2] / "scripts" / "pr_ai_merge.py"
     result = subprocess.run(
@@ -433,3 +606,33 @@ def test_managed_cli_prints_only_ai_merge_safe():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == LABEL
+
+
+def test_evaluate_trust_allows_omitting_ready_label_when_computed():
+    facts = base_facts(
+        labels=["safe to merge"],
+        files=[{"filename": "src/a.py", "additions": 10, "deletions": 2}],
+    )
+    trusted, reasons = evaluate_ai_merge_trust(facts, PROTECTED, require_ready_label=False)
+    assert trusted is True
+    assert reasons == ()
+
+
+def test_evaluate_trust_fails_closed_when_files_missing():
+    facts = base_facts(labels=["safe to merge", "ready-for-merge"], files=None)
+    trusted, reasons = evaluate_ai_merge_trust(facts, PROTECTED, require_ready_label=True)
+    assert trusted is False
+    assert any("files" in reason for reason in reasons)
+
+
+def test_evaluate_trust_reports_reasons_for_large_and_sensitive_pr():
+    facts = base_facts(
+        labels=[],
+        files=[{"filename": ".github/workflows/ci.yml", "additions": 300, "deletions": 0}],
+    )
+    trusted, reasons = evaluate_ai_merge_trust(facts, PROTECTED, require_ready_label=False)
+    assert trusted is False
+    joined = " | ".join(reasons)
+    assert "safe to merge" in joined
+    assert "size" in joined
+    assert "sensitive" in joined

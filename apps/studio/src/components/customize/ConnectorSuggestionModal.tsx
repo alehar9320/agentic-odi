@@ -9,11 +9,16 @@ import { PlugIcon } from "../icons";
  * one the agent just suggested, or — when the studio has nothing to read at
  * all — its first Editor's pick. One offer, three ways out, never a wall of
  * choices before the user has asked for one.
+ *
+ * Dismissal (Not now, Escape/overlay close, or a successful install) removes
+ * the suggestion for good: it is persisted to localStorage and stays dismissed
+ * until Customize is opened, which re-arms suggestions. A listing whose
+ * required env vars are not set where the local service runs never gets an
+ * "Add it" button — it only names the variables and where they are set.
  */
 export function ConnectorSuggestionModal() {
   const {
     connectorSuggestion,
-    dismissConnectorModal,
     dismissConnectorSuggestion,
     openCustomize,
     installFromMarketplace,
@@ -28,7 +33,6 @@ export function ConnectorSuggestionModal() {
 
   function notNow() {
     dismissConnectorSuggestion(id);
-    dismissConnectorModal();
   }
 
   function browseAll() {
@@ -45,22 +49,23 @@ export function ConnectorSuggestionModal() {
     setInstalling(false);
     if (ok) {
       dismissConnectorSuggestion(id);
-      dismissConnectorModal();
     }
   }
+
+  const ready = listing?.installable && listing.missing_env_vars.length === 0;
 
   return (
     <Dialog
       open
       onOpenChange={(next) => {
         if (!next) {
-          dismissConnectorModal();
+          dismissConnectorSuggestion(id);
         }
       }}
       title={reason === "empty" ? "Give the studio something to read" : "Connect a suggested system"}
       footer={
         <>
-          {listing?.installable ? (
+          {ready ? (
             <button
               type="button"
               className="button suggestion-modal__primary"
@@ -87,9 +92,9 @@ export function ConnectorSuggestionModal() {
           ? `${listing.title ?? listing.name} — ${listing.summary}`
           : `The agent suggested “${id}”. Browse the marketplace to add it.`}
       </p>
-      {listing && listing.env_vars.length > 0 ? (
+      {listing && listing.missing_env_vars.length > 0 ? (
         <p className="suggestion-modal__creds">
-          Set <code>{listing.env_vars.join(", ")}</code> before the studio can use it.
+          Set <code>{listing.missing_env_vars.join(", ")}</code> in the environment where the Studio's local service runs before the studio can use it.
         </p>
       ) : null}
     </Dialog>

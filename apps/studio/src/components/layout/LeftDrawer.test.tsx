@@ -6,6 +6,26 @@ vi.mock("../../updater", () => ({
   useUpdateSnapshot: vi.fn(),
 }));
 
+// The canvas slice hooks (#1089) read the same mocked studio, so a component
+// that migrated to `useCanvasState` sees the canvas its test already sets up.
+vi.mock("../../state/canvas/CanvasContext", async () => {
+  const { useStudio } = await import("../../state/StudioContext");
+  const useCanvasState = () => {
+    const studio = useStudio() as unknown as Record<string, unknown>;
+    const canvasState = studio.canvasState as { data?: unknown } | undefined;
+    const canvas = studio.canvas ?? canvasState?.data ?? null;
+    return {
+      canvas,
+      canvasLoading: studio.canvasLoading === true,
+      canvasCached: studio.canvasCached === true,
+      canvasState: canvasState ?? { kind: "ready", data: canvas },
+      canvasError: studio.canvasError ?? null,
+    };
+  };
+  const useCanvasActions = () => useStudio();
+  return { useCanvasState, useCanvasActions };
+});
+
 vi.mock("../../state/StudioContext", () => ({
   useStudio: vi.fn(),
 }));
@@ -51,6 +71,7 @@ const stubContext = (overrides: Record<string, unknown> = {}) => ({
   closeCustomize: vi.fn(),
   customizeOpen: false,
   closeSetup: vi.fn(),
+  openSetup: vi.fn(),
   setupOpen: false,
   pushToast: vi.fn(),
   saveSettings: vi.fn(),
@@ -128,21 +149,23 @@ describe("LeftDrawer", () => {
     vi.useRealTimers();
   });
 
-  it("renders the HomeIcon at 18×18, filled on home, and hides the wordmark", () => {
+  it("renders Odi at 32×32, marks home, and hides the wordmark", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext() as never);
     const { container } = render(
       <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />
     );
     const svg = container.querySelector(".brand__mark svg");
-    expect(svg?.getAttribute("width")).toBe("18");
-    expect(svg?.getAttribute("height")).toBe("18");
-    expect(svg?.getAttribute("data-filled")).toBe("true");
+    expect(svg?.getAttribute("width")).toBe("32");
+    expect(svg?.getAttribute("height")).toBe("32");
+    // The mascot is the vector mark, not a filled house glyph.
+    expect(svg?.querySelectorAll("ellipse").length).toBeGreaterThan(0);
+    expect(svg?.getAttribute("data-filled")).toBeNull();
     const homeButton = container.querySelector(".brand--home");
     expect(homeButton?.getAttribute("aria-current")).toBe("page");
     expect(homeButton?.textContent).not.toContain("Living Studio");
   });
 
-  it("renders the outline HomeIcon without aria-current when not on home", () => {
+  it("renders the mascot without aria-current when not on home", () => {
     vi.mocked(useStudio).mockReturnValue(
       stubContext({ messages: [{ id: "m-1", role: "user", content: "hi" }] }) as never,
     );
@@ -150,7 +173,7 @@ describe("LeftDrawer", () => {
       <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />
     );
     const svg = container.querySelector(".brand__mark svg");
-    expect(svg?.getAttribute("data-filled")).toBe("false");
+    expect(svg?.getAttribute("data-filled")).toBeNull();
     const homeButton = container.querySelector(".brand--home");
     expect(homeButton?.getAttribute("aria-current")).toBeNull();
   });
@@ -204,6 +227,20 @@ describe("LeftDrawer", () => {
     expect(whatChanged.compareDocumentPosition(conversations) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(conversations.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(conversations.compareDocumentPosition(studioMenu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("offers Browse problem spaces after the setup entry and opens the intro conversation", () => {
+    const openSetup = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(stubContext({ openSetup }) as never);
+    renderDrawer();
+
+    const setup = screen.getByRole("button", { name: /start with you and your team/i });
+    const browse = screen.getByRole("button", { name: "Browse problem spaces" });
+
+    expect(setup.compareDocumentPosition(browse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(browse);
+    expect(openSetup).toHaveBeenCalledWith();
   });
 
   it("labels the model health control with its state and message", () => {
@@ -499,7 +536,8 @@ describe("LeftDrawer", () => {
     );
     const { rerenderDrawer } = renderDrawer({ open: false });
 
-    expect(screen.queryByRole("complementary", { name: "Studio navigation" })).toBeNull();
+    // Collapsed is the rail: Home and the toggle only, no navigation body.
+    expect(screen.queryByRole("button", { name: "Start a new thread" })).toBeNull();
     expect(refreshConversations).not.toHaveBeenCalled();
 
     rerenderDrawer({ open: true });
@@ -568,6 +606,129 @@ describe("LeftDrawer", () => {
 
     const list = screen.getByLabelText("Recent conversations");
     expect(within(list).getByRole("button", { name: /^new conversation/i })).toBeInTheDocument();
+  });
+
+  it("filters conversations by title and shows No matching conversations when none match", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        conversationId: "c-1",
+        conversations: [
+          {
+            id: "c-1",
+            title: "Where does onboarding leak?",
+            created_at: "2026-10-22T09:00:00Z",
+            updated_at: "2026-10-22T09:00:00Z",
+            head_id: null,
+            turn_count: 4,
+          },
+          {
+            id: "c-2",
+            title: "Price the churn spike",
+            created_at: "2026-10-21T09:00:00Z",
+            updated_at: "2026-10-21T09:00:00Z",
+            head_id: null,
+            turn_count: 2,
+          },
+        ],
+      }) as never,
+    );
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+
+    const searchInput = screen.getByRole("searchbox", { name: "Filter conversations" });
+    expect(searchInput).toBeInTheDocument();
+    expect(screen.getByText("Where does onboarding leak?")).toBeInTheDocument();
+    expect(screen.getByText("Price the churn spike")).toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: "onboarding" } });
+
+    expect(screen.getByText("Where does onboarding leak?")).toBeInTheDocument();
+    expect(screen.queryByText("Price the churn spike")).toBeNull();
+
+    fireEvent.change(searchInput, { target: { value: "nonexistent" } });
+    expect(screen.getByText("No matching conversations.")).toBeInTheDocument();
+  });
+
+  it("pressing Escape inside the filter input clears the filter", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        conversationId: "c-1",
+        conversations: [
+          {
+            id: "c-1",
+            title: "Where does onboarding leak?",
+            created_at: "2026-10-22T09:00:00Z",
+            updated_at: "2026-10-22T09:00:00Z",
+            head_id: null,
+            turn_count: 4,
+          },
+          {
+            id: "c-2",
+            title: "Price the churn spike",
+            created_at: "2026-10-21T09:00:00Z",
+            updated_at: "2026-10-21T09:00:00Z",
+            head_id: null,
+            turn_count: 2,
+          },
+        ],
+      }) as never,
+    );
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+
+    const searchInput = screen.getByRole("searchbox", { name: "Filter conversations" });
+    fireEvent.change(searchInput, { target: { value: "onboarding" } });
+    expect(screen.queryByText("Price the churn spike")).toBeNull();
+
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+    expect(searchInput).toHaveValue("");
+    expect(screen.getByText("Price the churn spike")).toBeInTheDocument();
+  });
+
+  it("clears the active filter on mobile Escape before the Sheet closes", () => {
+    const onClose = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        conversationId: "c-1",
+        conversations: [
+          {
+            id: "c-1",
+            title: "Where does onboarding leak?",
+            created_at: "2026-10-22T09:00:00Z",
+            updated_at: "2026-10-22T09:00:00Z",
+            head_id: null,
+            turn_count: 4,
+          },
+          {
+            id: "c-2",
+            title: "Price the churn spike",
+            created_at: "2026-10-21T09:00:00Z",
+            updated_at: "2026-10-21T09:00:00Z",
+            head_id: null,
+            turn_count: 2,
+          },
+        ],
+      }) as never,
+    );
+    renderDrawer({ isMobile: true, onClose });
+
+    const searchInput = screen.getByRole("searchbox", { name: "Filter conversations" });
+    fireEvent.change(searchInput, { target: { value: "onboarding" } });
+    expect(screen.queryByText("Price the churn spike")).toBeNull();
+
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+
+    expect(searchInput).toHaveValue("");
+    expect(screen.getByText("Price the churn spike")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("clicking Keyboard shortcuts in the Studio menu calls onShortcuts", async () => {
+    const onShortcuts = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+    renderDrawer({ onShortcuts });
+
+    const menu = await openStudioMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /keyboard shortcuts/i }));
+    expect(onShortcuts).toHaveBeenCalledOnce();
   });
 });
 
@@ -1217,3 +1378,40 @@ describe("StudioBar export (#695 D20)", () => {
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 });
+
+describe("LeftDrawer collapsed rail", () => {
+  beforeEach(() => {
+    vi.mocked(useUpdateSnapshot).mockReturnValue({ phase: "idle" } as unknown as UpdateSnapshot);
+  });
+  afterEach(() => vi.clearAllMocks());
+
+  it("keeps Home in the rail and expands from the toggle", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+    const onOpen = vi.fn();
+    renderDrawer({ open: false, onOpen });
+    expect(screen.getByRole("button", { name: /go to home/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show navigation" }));
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+
+  it("goes home and starts a fresh thread from the rail", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({ messages: [{ id: "m-1", role: "user", content: "hi" }] }) as never,
+    );
+    const { defaultProps } = renderDrawer({ open: false });
+    fireEvent.click(screen.getByRole("button", { name: /go to home/i }));
+    expect(defaultProps.onHome).toHaveBeenCalledOnce();
+    expect(defaultProps.onNew).toHaveBeenCalledOnce();
+  });
+
+  it("asks before stopping a streaming reply, then stops and starts", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext({ streaming: true }) as never);
+    const { defaultProps } = renderDrawer({ open: false });
+    fireEvent.click(screen.getByRole("button", { name: /go to home/i }));
+    expect(defaultProps.onNew).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Stop and start" }));
+    expect(defaultProps.onNew).toHaveBeenCalledWith({ stop: true });
+    expect(defaultProps.onHome).toHaveBeenCalledOnce();
+  });
+});
+

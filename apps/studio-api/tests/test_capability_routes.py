@@ -54,7 +54,9 @@ def test_wrong_method_on_an_api_route_is_405_even_with_the_spa_built(
 ) -> None:
     client = _spa_client(tmp_path, monkeypatch)
 
-    assert client.get("/api/health/mcp").status_code == 405
+    response = client.get("/api/health/mcp")
+    assert response.status_code == 405
+    assert "POST" in response.headers.get("allow", "")
 
 
 def test_unknown_api_route_is_404_even_with_the_spa_built(

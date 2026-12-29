@@ -1,9 +1,9 @@
 import { useMemo } from "react";
-import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import { derivePlan } from "../../assistant/plan";
 
 export function PlanPanel() {
-  const { canvasState } = useStudio();
+  const { canvasState } = useCanvasState();
   const plan = useMemo(() => derivePlan(canvasState), [canvasState]);
   const hasProgress = plan.some((entry) => entry.records > 0);
   if (!hasProgress) {

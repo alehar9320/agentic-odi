@@ -39,8 +39,8 @@ describe("greetingCandidates", () => {
   it("leads with the invitation, not the clock", () => {
     const [first] = greetingCandidates(context());
     expect(first).toEqual({
-      id: "capability-win",
-      text: "What do you want to win?",
+      id: "anchor-build",
+      text: "Find what's worth building.",
       kind: "capability",
     });
   });

@@ -44,13 +44,18 @@ def load(
     }
     if json_output:
         typer.echo(json.dumps(payload, indent=2))
+    elif result.jobs + result.steps + result.outcomes + result.evidence == 0:
+        # An insert-only load of an already-filled workspace adds nothing, so do
+        # not say "Loaded" with zeros: name what happened instead.
+        typer.echo("The labelled demo workspace is already loaded; nothing was added.")
+        typer.echo(f"job_id: {result.job_id}   (existing rows were left untouched)")
     else:
         typer.echo(
             "Loaded the labelled demo workspace "
             f"({result.jobs} job, {result.steps} steps, "
             f"{result.outcomes} outcomes, {result.evidence} evidence rows)."
         )
-        typer.echo(f'job_id: {result.job_id}   (every row carries origin="demo")')
+        typer.echo(f'job_id: {result.job_id}   (inserted rows carry origin="demo")')
 
 
 @demo_app.command("clear")
