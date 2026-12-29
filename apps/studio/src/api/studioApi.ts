@@ -85,9 +85,11 @@ export class StudioApiError extends Error {
 }
 
 let workerHasNoSidecar = false;
+const signalOrigins = new Map<string, DataPort>();
 
 export function resetSidecarPresenceForTests(): void {
   workerHasNoSidecar = false;
+  signalOrigins.clear();
 }
 
 /** Network or sidecar-proxy failures are transport failures; application errors are not. */
@@ -365,7 +367,9 @@ async function withLocal<T>(
 async function queuedWrite<T>(
   sidecar: () => Promise<T>,
   local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<T>,
+  options: { queueable?: boolean } = {},
 ): Promise<T> {
+  const queueable = options.queueable ?? true;
   // Nothing will sync when the browser is primary, so the write is not queued
   // and the receipt must not promise a sync that can never happen.
   if (currentDataPort() === "local") {
@@ -382,8 +386,13 @@ async function queuedWrite<T>(
     const record = await local(bff);
     // `pending` rides along on the record so the caller's receipt can say where
     // the change lives; it is not part of the entity the sidecar returns.
-    const destination: DataPort = hasSyncTarget() ? "sidecar" : "local";
-    return recordWriteDestination({ ...record, pending: destination === "sidecar" } as T, destination);
+    // Writes with no outbox entity (`queueable: false`, such as local signal
+    // read/dismiss) stay local-only and must never report `pending: true`.
+    const destination: DataPort = queueable && hasSyncTarget() ? "sidecar" : "local";
+    return recordWriteDestination(
+      { ...record, pending: destination === "sidecar" } as T,
+      destination,
+    );
   }
 }
 
@@ -1366,8 +1375,34 @@ export async function cancelChatStream(assistantId: string): Promise<void> {
 }
 /**
  * The signal inbox. Signals live in the shared store, so the CLI and the Studio
- * read the same feed; there is no browser-side copy to diverge into.
+ * read the same feed; a browser-only Studio records the same kinds locally
+ * instead, so the bell still fills (#1290).
  */
+function buildSignalParams(
+  mcpUrl: string,
+  options: {
+    unreadOnly?: boolean;
+    limit?: number;
+    subjectKind?: string;
+    subjectIds?: string[];
+  } = {},
+): URLSearchParams {
+  const params = new URLSearchParams({ mcp_url: mcpUrl });
+  if (options.unreadOnly) {
+    params.set("unread_only", "true");
+  }
+  if (options.limit !== undefined) {
+    params.set("limit", String(options.limit));
+  }
+  if (options.subjectKind) {
+    params.set("subject_kind", options.subjectKind);
+  }
+  for (const id of options.subjectIds ?? []) {
+    params.append("subject_ids", id);
+  }
+  return params;
+}
+
 export async function fetchSignals(
   mcpUrl: string,
   options: {
@@ -1382,39 +1417,105 @@ export async function fetchSignals(
   if (options.subjectIds !== undefined && options.subjectIds.length === 0) {
     return [];
   }
-  const params = new URLSearchParams({ mcp_url: mcpUrl });
-  if (options.unreadOnly) {
-    params.set("unread_only", "true");
-  }
-  if (options.limit !== undefined) {
-    params.set("limit", String(options.limit));
-  }
-  if (options.subjectKind) {
-    params.set("subject_kind", options.subjectKind);
-  }
-  for (const id of options.subjectIds ?? []) {
-    params.append("subject_ids", id);
-  }
-  return getJson<Signal[]>(`/api/signals?${params.toString()}`);
+  return withLocal(
+    async () => {
+      const params = buildSignalParams(mcpUrl, options);
+      const rows = await getJson<Signal[]>(`/api/signals?${params.toString()}`);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "sidecar");
+      }
+      return rows;
+    },
+    async (bff) => {
+      const rows = await bff.signals.list(options);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "local");
+      }
+      return rows;
+    },
+  );
 }
 
 export async function fetchUnreadSignalCount(mcpUrl: string): Promise<number> {
-  const body = await getJson<{ count: number }>(
-    `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return withLocal(
+    async () => {
+      const body = await getJson<{ count: number }>(
+        `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      );
+      return body.count;
+    },
+    (bff) => bff.signals.unreadCount(),
   );
-  return body.count;
+}
+
+/**
+ * Fetch the catch-up feed and its full unread count from one chosen store,
+ * so a partial transport failure never pairs sidecar rows with a local count.
+ */
+export async function fetchSignalInbox(
+  mcpUrl: string,
+  options: { unreadOnly?: boolean; limit?: number } = {},
+): Promise<{ signals: Signal[]; unreadCount: number }> {
+  return withLocal(
+    async () => {
+      const params = buildSignalParams(mcpUrl, options);
+      const [rows, countBody] = await Promise.all([
+        getJson<Signal[]>(`/api/signals?${params.toString()}`),
+        getJson<{ count: number }>(
+          `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
+        ),
+      ]);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "sidecar");
+      }
+      return { signals: rows, unreadCount: countBody.count };
+    },
+    async (bff) => {
+      const [rows, unreadCount] = await Promise.all([
+        bff.signals.list(options),
+        bff.signals.unreadCount(),
+      ]);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "local");
+      }
+      return { signals: rows, unreadCount };
+    },
+  );
+}
+
+async function writeSignalState(
+  signalId: string,
+  sidecar: () => Promise<Signal>,
+  local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<Signal>,
+): Promise<Signal> {
+  if (signalOrigins.get(signalId) === "local") {
+    const bff = await getStudioBff();
+    const record = await local(bff);
+    return recordWriteDestination({ ...record, pending: false }, "local");
+  }
+  return queuedWrite(sidecar, local, { queueable: false });
 }
 
 export async function markSignalRead(signalId: string, mcpUrl: string): Promise<Signal> {
-  return sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/read`, {
-    mcp_url: mcpUrl,
-  });
+  return writeSignalState(
+    signalId,
+    () =>
+      sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/read`, {
+        mcp_url: mcpUrl,
+      }),
+    (bff) => bff.signals.markRead(signalId),
+  );
 }
 
 export async function dismissSignal(signalId: string, mcpUrl: string): Promise<Signal> {
-  return sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/dismiss`, {
-    mcp_url: mcpUrl,
-  });
+  return writeSignalState(
+    signalId,
+    () =>
+      sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/dismiss`, {
+        mcp_url: mcpUrl,
+      }),
+    (bff) => bff.signals.dismiss(signalId),
+  );
 }
 
 export async function fetchSegments(mcpUrl: string, jobId?: string): Promise<Segment[]> {

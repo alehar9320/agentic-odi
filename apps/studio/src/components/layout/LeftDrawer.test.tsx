@@ -31,6 +31,7 @@ vi.mock("../../state/StudioContext", () => ({
 }));
 
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
+import { registerComposer } from "../../lib/composerFocus";
 import { LOCAL_MODE_LABEL } from "../../lib/brand";
 import { useStudio } from "../../state/StudioContext";
 import { SettingsProvider } from "../../state/settings/SettingsContext";
@@ -1376,6 +1377,34 @@ describe("StudioBar export (#695 D20)", () => {
     );
     fireEvent.keyDown(window, { key: "e", ctrlKey: true, shiftKey: true });
     expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("opens the command palette from the navigation and closes the drawer on mobile", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+    const startCommand = vi.fn();
+    const unregister = registerComposer({ focus: vi.fn(), startCommand });
+    const onClose = vi.fn();
+    try {
+      renderDrawer({ isMobile: true, onClose });
+
+      fireEvent.click(screen.getByRole("button", { name: "Commands" }));
+
+      expect(startCommand).toHaveBeenCalledOnce();
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      unregister();
+    }
+  });
+
+  it("disables Commands and keeps the drawer open when no composer is registered", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+    const onClose = vi.fn();
+    renderDrawer({ isMobile: true, onClose });
+
+    const button = screen.getByRole("button", { name: "Commands" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
 

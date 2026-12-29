@@ -56,9 +56,8 @@ import {
   fetchModels,
   fetchSegments,
   fetchOutcomeEvidence as apiFetchOutcomeEvidence,
-  fetchSignals,
+  fetchSignalInbox,
   fetchStrategy,
-  fetchUnreadSignalCount,
   healthLlm,
   healthMcp,
   isStorageFull,
@@ -162,6 +161,7 @@ import type {
   MarketplaceSearch,
   Observation,
   Outcome,
+  PeekTarget,
   Segment,
   Signal,
   SignalSubjectKind,
@@ -683,6 +683,9 @@ export interface StudioContextValue {
   /** The verbatim evidence behind one outcome, read live from the store. */
   fetchOutcomeEvidence: (outcomeId: string) => Promise<Evidence[]>;
   activePanel: WorkspacePanelId | null;
+  /** What a card selection peeks: the detail overlay's target, or null. */
+  peek: PeekTarget | null;
+  setPeek: (target: PeekTarget | null) => void;
   openPanel: (panel: WorkspacePanelId) => void;
   closePanel: () => void;
   /**
@@ -1088,6 +1091,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [strategy, setStrategy] = useState<Strategy | null>(null);
   const [segmentsError, setSegmentsError] = useState<StudioError | null>(null);
   const [focusedSubject, setFocusedSubject] = useState<FocusSubject | null>(loadFocusedSubject);
+  // What a card selection peeks. Stored rather than derived: the selection
+  // outlives the lens, so reopening it restores the drawer.
+  const [peek, setPeek] = useState<PeekTarget | null>(null);
   const [focusedEvidenceId, setFocusedEvidenceId] = useState<string | null>(null);
 
   /**
@@ -1294,37 +1300,31 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const refreshSignals = useCallback(async () => {
     const seq = ++signalRefreshSeqRef.current;
-    // A local-primary browser has no server-side inbox to read. Skipping the
-    // request keeps a canvas refresh from firing a doomed `/api/signals` call.
-    if (currentDataPort() === "local") {
-      setServerSignals([]);
-      setUnreadSignalCount(0);
-      setSignalsError(null);
-      return;
-    }
+    const portAtStart = currentDataPort();
     try {
-      const [feed, unread] = await Promise.all([
-        fetchSignals(settings.mcp_url, { limit: 50 }),
-        fetchUnreadSignalCount(settings.mcp_url),
-      ]);
-      if (seq !== signalRefreshSeqRef.current || currentDataPort() === "local") {
-        if (currentDataPort() === "local") {
-          setServerSignals([]);
-          setUnreadSignalCount(0);
-          setSignalsError(null);
-        }
+      const { signals: feed, unreadCount: unread } = await fetchSignalInbox(settings.mcp_url, {
+        limit: 50,
+      });
+      if (seq !== signalRefreshSeqRef.current) {
+        return;
+      }
+      if (currentDataPort() !== portAtStart) {
+        setServerSignals([]);
+        setUnreadSignalCount(0);
+        setSignalsError(null);
         return;
       }
       setServerSignals(feed);
       setUnreadSignalCount(unread);
       setSignalsError(null);
     } catch (error) {
-      if (seq !== signalRefreshSeqRef.current || currentDataPort() === "local") {
-        if (currentDataPort() === "local") {
-          setServerSignals([]);
-          setUnreadSignalCount(0);
-          setSignalsError(null);
-        }
+      if (seq !== signalRefreshSeqRef.current) {
+        return;
+      }
+      if (currentDataPort() !== portAtStart) {
+        setServerSignals([]);
+        setUnreadSignalCount(0);
+        setSignalsError(null);
         return;
       }
       // Keep the last feed on screen: a failed read is not an empty inbox.
@@ -1605,7 +1605,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       const next = await capabilityRegistry.statuses(settings);
       // Latch the data path once per runtime from the first probe that resolves.
       // Until then, the default keeps today's sidecar-first behaviour.
-      latchDataPort(runtimeFacts(), next);
+      const previousPort = currentDataPort();
+      const nextPort = latchDataPort(runtimeFacts(), next);
+      if (previousPort !== "local" && nextPort === "local") {
+        void refreshSignals();
+      }
       setCapabilities(next);
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
@@ -1615,7 +1619,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
          completed probe the list stays empty with checkedAt null, which
          deviceStatus reads as unknown, not absent. */
     }
-  }, [settings]);
+  }, [settings, refreshSignals]);
 
   /**
    * A policy refusal is reported by the browser, not by a probe, so the panels
@@ -4332,6 +4336,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       activePanel,
       openPanel,
       closePanel,
+      peek,
+      setPeek,
       ask,
       pushToast,
       dismissToast,
@@ -4494,6 +4500,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       activePanel,
       openPanel,
       closePanel,
+      peek,
+      setPeek,
       ask,
       pushToast,
       dismissToast,

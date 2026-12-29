@@ -18,6 +18,13 @@ export interface ComposerHandle {
 }
 
 let current: ComposerHandle | null = null;
+const composerListeners = new Set<() => void>();
+
+function notifyComposerListeners() {
+  for (const listener of composerListeners) {
+    listener();
+  }
+}
 
 /**
  * Make `handle` the composer the shortcuts reach. Returns the cleanup that
@@ -26,10 +33,23 @@ let current: ComposerHandle | null = null;
  */
 export function registerComposer(handle: ComposerHandle): () => void {
   current = handle;
+  notifyComposerListeners();
   return () => {
     if (current === handle) {
       current = null;
+      notifyComposerListeners();
     }
+  };
+}
+
+export function hasComposer(): boolean {
+  return current !== null;
+}
+
+export function subscribeComposer(listener: () => void): () => void {
+  composerListeners.add(listener);
+  return () => {
+    composerListeners.delete(listener);
   };
 }
 
