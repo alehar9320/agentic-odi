@@ -87,12 +87,12 @@ jobs:
             if [ "$REF" = "refs/heads/main" ]; then
               base="$EVENT_BEFORE"
               if [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
-                if changed="$(git diff --name-only "$base" "$HEAD_SHA" 2>/dev/null)" && ! printf '%s\n' "$changed" | grep -q '^apps/studio/'; then
+                if changed="$(git diff --name-only --no-renames "$base" "$HEAD_SHA" 2>/dev/null)" && ! printf '%s\n' "$changed" | grep '^apps/studio/' >/dev/null; then
                   needed=false
                 fi
               fi
             elif base="$(git merge-base HEAD origin/main 2>/dev/null)"; then
-              if changed="$(git diff --name-only "$base" "$HEAD_SHA" 2>/dev/null)" && ! printf '%s\n' "$changed" | grep -q '^apps/studio/'; then
+              if changed="$(git diff --name-only --no-renames "$base" "$HEAD_SHA" 2>/dev/null)" && ! printf '%s\n' "$changed" | grep '^apps/studio/' >/dev/null; then
                 needed=false
               fi
             fi
