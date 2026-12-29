@@ -13,7 +13,7 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
-from agentic_odi_studio_api.studio import chat
+from agentic_odi_studio_api.studio import chat, mcp_data
 from agentic_odi_studio_api.studio.memory import StudioMemory
 from agentic_odi_studio_api.studio.schemas import ChatMessage, ChatRequest
 
@@ -50,10 +50,13 @@ class _FakeStream:
 
 
 class _Completions:
+    seen_messages: list[list[dict[str, Any]]] = []
+
     def __init__(self, streams: list[_FakeStream]) -> None:
         self._streams = streams
 
     async def create(self, **kwargs: Any) -> _FakeStream:
+        _Completions.seen_messages.append(list(kwargs.get("messages") or []))
         return self._streams.pop(0)
 
 
@@ -111,8 +114,10 @@ def _install(monkeypatch, streams: list[_FakeStream]) -> None:
 
     _Mcp.calls = []
     _Mcp.tool_result = '{"id": "OUT-1", "statement": "x"}'
+    _Completions.seen_messages = []
     monkeypatch.setattr(chat, "check_llm_health", _healthy)
-    monkeypatch.setattr(chat, "McpClient", _Mcp)
+    monkeypatch.setattr(mcp_data, "McpClient", _Mcp)
+    monkeypatch.setattr(mcp_data, "load_token", lambda: None)
     monkeypatch.setattr(chat, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _FakeOpenAI(streams, **kwargs))
 
@@ -507,18 +512,26 @@ def test_score_basis_injection_without_a_plan_fails_closed() -> None:
     assert result is None
 
 
-def test_the_person_answers_reach_the_next_turn() -> None:
+def test_the_person_answers_reach_the_next_turn(monkeypatch) -> None:
     memory = StudioMemory(":memory:")
     conversation = memory.create_conversation()
-    plan = memory.open_score_plan(conversation.id, STATEMENT, QUESTIONS)
+    plan = memory.open_score_plan(conversation.id, STATEMENT, QUESTIONS, job_id="JOB-1")
     memory.answer_score_plan(plan.id, ["analysts", "a spreadsheet", "two hours a week"])
+    _install(monkeypatch, [_FakeStream([_chunk(content="Ready to record.")])])
     try:
         context = chat._score_plan_context(memory, conversation.id)
+        _collect(_request(conversation_id=conversation.id), memory)
     finally:
         memory.close()
 
     assert "two hours a week" in context
+    assert "JOB-1" in context
     assert STATEMENT in context
+    assert len(_Completions.seen_messages) == 1
+    system_prompt = _Completions.seen_messages[0][0]["content"]
+    assert "two hours a week" in system_prompt
+    assert "JOB-1" in system_prompt
+    assert STATEMENT in system_prompt
 
 
 def test_a_refused_scored_write_offers_a_fallback_plan(monkeypatch) -> None:

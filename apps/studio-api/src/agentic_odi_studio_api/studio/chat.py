@@ -785,11 +785,14 @@ def _resolved_plan_for(
     if not isinstance(statement, str) or not statement.strip():
         return None
     job_id = arguments.get("job_id")
+    clean_job = (
+        job_id.strip() or None
+        if isinstance(job_id, str)
+        else (str(job_id) if job_id is not None else None)
+    )
     # Answers belong to a job: two jobs can share an outcome statement, and the
     # first job's answers may not unlock the second job's score.
-    return memory.resolved_score_plan(
-        conversation_id, statement, str(job_id) if job_id is not None else None
-    )
+    return memory.resolved_score_plan(conversation_id, statement, clean_job)
 
 
 #: The tools whose arguments can carry a score. The gate covers both, or a model
@@ -909,7 +912,10 @@ def _score_plan_context(memory: StudioMemory | None, conversation_id: str | None
         return ""
     blocks: list[str] = []
     for plan in memory.recent_resolved_score_plans(conversation_id):
-        lines = [f"- {plan.statement}"]
+        header = (
+            f"- {plan.statement} (job_id: {plan.job_id})" if plan.job_id else f"- {plan.statement}"
+        )
+        lines = [header]
         if plan.answers:
             for question, answer in zip(plan.questions, plan.answers, strict=False):
                 lines.append(f"  Q: {question}")
