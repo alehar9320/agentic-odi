@@ -245,8 +245,8 @@ export const MIGRATIONS: Record<number, Migration> = {
   },
   9: (db) => {
     // The catch-up inbox, recorded locally when there is no sidecar (#1290).
-    // Indexed by creation time so the feed reads oldest-first without scanning
-    // every row; `read_at`/`dismissed_at` ride on the row.
+    // Indexed by creation time so the feed orders without scanning every row
+    // unnecessarily; `read_at`/`dismissed_at` ride on the row.
     const signals = db.createObjectStore("signals", { keyPath: "id" });
     signals.createIndex("by-created", "created_at");
   },

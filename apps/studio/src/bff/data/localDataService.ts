@@ -306,6 +306,19 @@ export class LocalDataService {
     return { updated_by: actor.id };
   }
 
+  /**
+   * Signals are a derived inbox, never the primary write: once the job,
+   * outcome, score snapshot, or evidence row has committed, a signal storage
+   * failure must not report the write as failed or block later history writes.
+   */
+  private async recordSignalSafely(run: () => Promise<unknown>): Promise<void> {
+    try {
+      await run();
+    } catch (error) {
+      console.warn("Local signal recording failed after write committed:", error);
+    }
+  }
+
   async fetchCanvas(): Promise<CanvasData> {
     const [jobs, steps, outcomes, evidence] = await Promise.all([
       this.store.listJobs(),
@@ -348,13 +361,15 @@ export class LocalDataService {
       updated_at: now,
     };
     await this.store.putJob(job);
-    await this.signals.record({
-      kind: "job_added",
-      title: jobAddedTitle(job.name),
-      subjectKind: "job",
-      subjectId: job.id,
-      discriminator: job.id,
-    });
+    await this.recordSignalSafely(() =>
+      this.signals.record({
+        kind: "job_added",
+        title: jobAddedTitle(job.name),
+        subjectKind: "job",
+        subjectId: job.id,
+        discriminator: job.id,
+      }),
+    );
     return stripJob(job);
   }
 
@@ -553,12 +568,18 @@ export class LocalDataService {
     const scoreChanged =
       importance !== existing.importance || satisfaction !== existing.satisfaction;
     if (scoreChanged) {
-      await this.recordScoreSignal(existing, next);
-      await this.recordScoreSnapshot(next, input.note ?? null, {
-        importance_n: input.importance_n,
-        satisfaction_n: input.satisfaction_n,
-        score_method: input.score_method,
-      });
+      const changeId = newId();
+      await this.recordScoreSnapshot(
+        next,
+        input.note ?? null,
+        {
+          importance_n: input.importance_n,
+          satisfaction_n: input.satisfaction_n,
+          score_method: input.score_method,
+        },
+        changeId,
+      );
+      await this.recordSignalSafely(() => this.recordScoreSignal(existing, next, changeId));
     }
     return stripOutcome(next);
   }
@@ -584,7 +605,11 @@ export class LocalDataService {
    * records them (`_emit_outcome_updates`): a re-score, and a crossing of the
    * underserved line.
    */
-  private async recordScoreSignal(before: StoredOutcome, after: StoredOutcome): Promise<void> {
+  private async recordScoreSignal(
+    before: StoredOutcome,
+    after: StoredOutcome,
+    sourceEventId: string,
+  ): Promise<void> {
     await this.signals.record({
       kind: "outcome_scored",
       title: outcomeScoredTitle(after.statement),
@@ -594,6 +619,7 @@ export class LocalDataService {
         `importance ${before.importance} -> ${after.importance}, ` +
         `satisfaction ${before.satisfaction} -> ${after.satisfaction}`,
       discriminator: `importance=${after.importance},satisfaction=${after.satisfaction}`,
+      sourceEventId,
     });
     const crossing = opportunityCrossing(before.opportunity_score, after.opportunity_score);
     if (crossing) {
@@ -610,6 +636,7 @@ export class LocalDataService {
         severity: crossing.severity,
         detail: `${before.opportunity_score} -> ${after.opportunity_score}`,
         discriminator: `${crossing.direction}:${after.opportunity_score}`,
+        sourceEventId,
       });
     }
   }
@@ -622,9 +649,10 @@ export class LocalDataService {
       satisfaction_n?: number | null;
       score_method?: "estimate" | "survey" | "import";
     },
+    id: string = newId(),
   ): Promise<void> {
     const snapshot: ScoreSnapshot = {
-      id: newId(),
+      id,
       outcome_id: outcome.id,
       at: outcome.updated_at,
       importance: outcome.importance,
@@ -672,13 +700,15 @@ export class LocalDataService {
       updated_at: now,
     };
     await this.store.putEvidence(record);
-    await this.signals.record({
-      kind: "evidence_ingested",
-      title: evidenceIngestedTitle(record.source_name, record.name),
-      subjectKind: "evidence",
-      subjectId: record.id,
-      discriminator: record.id,
-    });
+    await this.recordSignalSafely(() =>
+      this.signals.record({
+        kind: "evidence_ingested",
+        title: evidenceIngestedTitle(record.source_name, record.name),
+        subjectKind: "evidence",
+        subjectId: record.id,
+        discriminator: record.id,
+      }),
+    );
     return stripEvidence(record);
   }
 

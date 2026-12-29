@@ -172,20 +172,51 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putSignal(signal: StoredSignal): Promise<void> {
-    this.signals.set(signal.id, signal);
+    return this.write(async () => {
+      this.signals.set(signal.id, signal);
+    });
   }
 
   async listSignals(
-    options: { unreadOnly?: boolean; limit?: number } = {},
+    options: { unreadOnly?: boolean; limit?: number; includeDismissed?: boolean } = {},
   ): Promise<StoredSignal[]> {
     const rows = [...this.signals.values()]
-      .filter((signal) => !options.unreadOnly || signal.read_at == null)
-      .sort((left, right) => left.seq - right.seq);
+      .filter(
+        (signal) =>
+          !signal.suppressed &&
+          (options.includeDismissed || signal.dismissed_at == null) &&
+          (!options.unreadOnly || signal.read_at == null),
+      )
+      .sort(
+        (left, right) =>
+          right.created_at.localeCompare(left.created_at) || right.seq - left.seq,
+      );
     return options.limit === undefined ? rows : rows.slice(0, options.limit);
   }
 
   async getSignal(id: string): Promise<StoredSignal | undefined> {
     return this.signals.get(id);
+  }
+
+  async stampSignal(
+    id: string,
+    field: "read_at" | "dismissed_at",
+    at: string,
+  ): Promise<StoredSignal | undefined> {
+    return this.write(async () => {
+      const existing = this.signals.get(id);
+      if (!existing) {
+        return undefined;
+      }
+      const next: StoredSignal = {
+        ...existing,
+        read_at: existing.read_at ?? at,
+        dismissed_at:
+          field === "dismissed_at" ? (existing.dismissed_at ?? at) : existing.dismissed_at,
+      };
+      this.signals.set(id, next);
+      return next;
+    });
   }
 
   async listAlternatives(jobId?: string): Promise<StoredAlternative[]> {

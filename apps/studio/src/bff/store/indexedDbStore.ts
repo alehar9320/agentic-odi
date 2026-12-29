@@ -253,21 +253,55 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putSignal(signal: StoredSignal): Promise<void> {
-    await this.db.put("signals", signal);
+    return this.write(async () => {
+      await this.db.put("signals", signal);
+    });
   }
 
   async listSignals(
-    options: { unreadOnly?: boolean; limit?: number } = {},
+    options: { unreadOnly?: boolean; limit?: number; includeDismissed?: boolean } = {},
   ): Promise<StoredSignal[]> {
-    const rows = (await this.db.getAll("signals")).sort(bySeq);
-    const filtered = options.unreadOnly
-      ? rows.filter((signal) => signal.read_at == null)
-      : rows;
+    const rows = await this.db.getAll("signals");
+    const filtered = rows
+      .filter(
+        (signal) =>
+          !signal.suppressed &&
+          (options.includeDismissed || signal.dismissed_at == null) &&
+          (!options.unreadOnly || signal.read_at == null),
+      )
+      .sort(
+        (left, right) =>
+          right.created_at.localeCompare(left.created_at) || right.seq - left.seq,
+      );
     return options.limit === undefined ? filtered : filtered.slice(0, options.limit);
   }
 
   async getSignal(id: string): Promise<StoredSignal | undefined> {
     return this.db.get("signals", id);
+  }
+
+  async stampSignal(
+    id: string,
+    field: "read_at" | "dismissed_at",
+    at: string,
+  ): Promise<StoredSignal | undefined> {
+    return this.write(async () => {
+      const tx = this.db.transaction("signals", "readwrite");
+      const existing = await tx.store.get(id);
+      if (!existing) {
+        await tx.done;
+        return undefined;
+      }
+      const next: StoredSignal = {
+        ...existing,
+        read_at: existing.read_at ?? at,
+        dismissed_at:
+          field === "dismissed_at" ? (existing.dismissed_at ?? at) : existing.dismissed_at,
+      };
+      await tx.store.put(next);
+      await tx.done;
+      return next;
+    });
   }
   async listAlternatives(jobId?: string): Promise<StoredAlternative[]> {
     const rows = jobId
@@ -702,6 +736,7 @@ export class IndexedDbLocalStore implements LocalStore {
         snapshot.conversations,
         snapshot.turns,
         snapshot.score_snapshots ?? [],
+        snapshot.signals ?? [],
         snapshot.alternatives ?? [],
         snapshot.alternative_links ?? [],
       ]) {
@@ -753,6 +788,7 @@ export class IndexedDbLocalStore implements LocalStore {
           tx.objectStore("turns").clear(),
           tx.objectStore("interview_drafts").clear(),
           tx.objectStore("score_snapshots").clear(),
+          tx.objectStore("signals").clear(),
           tx.objectStore("alternatives").clear(),
           tx.objectStore("alternative_links").clear(),
         ]);
@@ -778,6 +814,9 @@ export class IndexedDbLocalStore implements LocalStore {
           ...snapshot.turns.map((turn) => tx.objectStore("turns").put(turn)),
           ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
             tx.objectStore("score_snapshots").put(scoreSnapshot),
+          ),
+          ...(snapshot.signals ?? []).map((signal) =>
+            tx.objectStore("signals").put(signal),
           ),
           ...(snapshot.alternatives ?? []).map((alternative) =>
             tx.objectStore("alternatives").put(alternative),

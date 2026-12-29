@@ -349,9 +349,22 @@ export interface LocalStore {
   deleteScoreSnapshots(outcomeId: string): Promise<void>;
   /** Record one signal by id; fingerprint dedupe happens in the service. */
   putSignal(signal: StoredSignal): Promise<void>;
-  /** The inbox, oldest first, optionally only unread and capped at `limit`. */
-  listSignals(options?: { unreadOnly?: boolean; limit?: number }): Promise<StoredSignal[]>;
+  /**
+   * The inbox, newest first, excluding dismissed rows unless `includeDismissed`
+   * is true, optionally only unread and capped at `limit`.
+   */
+  listSignals(options?: {
+    unreadOnly?: boolean;
+    limit?: number;
+    includeDismissed?: boolean;
+  }): Promise<StoredSignal[]>;
   getSignal(id: string): Promise<StoredSignal | undefined>;
+  /** Stamp `read_at` (and `dismissed_at` when dismissing) in one store write. */
+  stampSignal(
+    id: string,
+    field: "read_at" | "dismissed_at",
+    at: string,
+  ): Promise<StoredSignal | undefined>;
   listAlternatives(jobId?: string): Promise<StoredAlternative[]>;
   getAlternative(id: string): Promise<StoredAlternative | undefined>;
   putAlternative(alternative: StoredAlternative): Promise<void>;

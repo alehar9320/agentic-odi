@@ -1,5 +1,6 @@
 import type { Signal, SignalKind, SignalSeverity, SignalSubjectKind } from "../../types";
 import { isUnderserved } from "../../lib/odi";
+import { notFound } from "../errors";
 import { newId, nowIso } from "../id";
 import type { LocalStore, StoredSignal } from "../store/types";
 
@@ -58,6 +59,8 @@ export interface RecordSignalInput {
   severity?: SignalSeverity;
   detail?: string | null;
   discriminator?: string;
+  /** Identity of the accepted write that produced this signal. */
+  sourceEventId?: string | number;
 }
 
 /**
@@ -72,17 +75,21 @@ export class LocalSignalService {
   constructor(private readonly store: LocalStore) {}
 
   private fingerprint(input: RecordSignalInput): string {
-    return [
+    const fact = [
       input.kind,
       input.subjectKind ?? "",
       input.subjectId ?? "",
       input.discriminator ?? "",
-    ].join("|");
+    ];
+    if (input.sourceEventId !== undefined) {
+      fact.push(String(input.sourceEventId));
+    }
+    return fact.join("|");
   }
 
   async record(input: RecordSignalInput): Promise<Signal> {
     const fingerprint = this.fingerprint(input);
-    const existing = (await this.store.listSignals()).find(
+    const existing = (await this.store.listSignals({ includeDismissed: true })).find(
       (signal) => signal.fingerprint === fingerprint,
     );
     if (existing) {
@@ -115,15 +122,24 @@ export class LocalSignalService {
       limit?: number;
       subjectKind?: string;
       subjectIds?: string[];
+      includeDismissed?: boolean;
     } = {},
   ): Promise<Signal[]> {
-    const rows = await this.store.listSignals({ unreadOnly: options.unreadOnly });
-    const bySubject = options.subjectIds === undefined ? rows : rows.filter(
-      (signal) => signal.subject_id != null && options.subjectIds?.includes(signal.subject_id),
-    );
-    const byKind = options.subjectKind === undefined
-      ? bySubject
-      : bySubject.filter((signal) => signal.subject_kind === options.subjectKind);
+    const rows = await this.store.listSignals({
+      unreadOnly: options.unreadOnly,
+      includeDismissed: options.includeDismissed,
+    });
+    const bySubject =
+      options.subjectIds === undefined
+        ? rows
+        : rows.filter(
+            (signal) =>
+              signal.subject_id != null && options.subjectIds?.includes(signal.subject_id),
+          );
+    const byKind =
+      options.subjectKind === undefined
+        ? bySubject
+        : bySubject.filter((signal) => signal.subject_kind === options.subjectKind);
     const limited = options.limit === undefined ? byKind : byKind.slice(0, options.limit);
     return limited.map(stripSignal);
   }
@@ -142,19 +158,11 @@ export class LocalSignalService {
   }
 
   private async close(id: string, field: "read_at" | "dismissed_at"): Promise<Signal> {
-    const existing = await this.store.getSignal(id);
-    if (!existing) {
-      throw new Error(`Signal ${id} not found`);
+    const updated = await this.store.stampSignal(id, field, nowIso());
+    if (!updated) {
+      throw notFound("Signal", id);
     }
-    const at = nowIso();
-    const next: StoredSignal = {
-      ...existing,
-      read_at: existing.read_at ?? at,
-      dismissed_at:
-        field === "dismissed_at" ? (existing.dismissed_at ?? at) : existing.dismissed_at,
-    };
-    await this.store.putSignal(next);
-    return stripSignal(next);
+    return stripSignal(updated);
   }
 }
 

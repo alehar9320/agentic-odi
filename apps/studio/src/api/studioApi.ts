@@ -85,9 +85,11 @@ export class StudioApiError extends Error {
 }
 
 let workerHasNoSidecar = false;
+const signalOrigins = new Map<string, DataPort>();
 
 export function resetSidecarPresenceForTests(): void {
   workerHasNoSidecar = false;
+  signalOrigins.clear();
 }
 
 /** Network or sidecar-proxy failures are transport failures; application errors are not. */
@@ -365,7 +367,9 @@ async function withLocal<T>(
 async function queuedWrite<T>(
   sidecar: () => Promise<T>,
   local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<T>,
+  options: { queueable?: boolean } = {},
 ): Promise<T> {
+  const queueable = options.queueable ?? true;
   // Nothing will sync when the browser is primary, so the write is not queued
   // and the receipt must not promise a sync that can never happen.
   if (currentDataPort() === "local") {
@@ -382,8 +386,13 @@ async function queuedWrite<T>(
     const record = await local(bff);
     // `pending` rides along on the record so the caller's receipt can say where
     // the change lives; it is not part of the entity the sidecar returns.
-    const destination: DataPort = hasSyncTarget() ? "sidecar" : "local";
-    return recordWriteDestination({ ...record, pending: destination === "sidecar" } as T, destination);
+    // Writes with no outbox entity (`queueable: false`, such as local signal
+    // read/dismiss) stay local-only and must never report `pending: true`.
+    const destination: DataPort = queueable && hasSyncTarget() ? "sidecar" : "local";
+    return recordWriteDestination(
+      { ...record, pending: destination === "sidecar" } as T,
+      destination,
+    );
   }
 }
 
@@ -1384,7 +1393,7 @@ export async function fetchSignals(
     return [];
   }
   return withLocal(
-    () => {
+    async () => {
       const params = new URLSearchParams({ mcp_url: mcpUrl });
       if (options.unreadOnly) {
         params.set("unread_only", "true");
@@ -1398,9 +1407,19 @@ export async function fetchSignals(
       for (const id of options.subjectIds ?? []) {
         params.append("subject_ids", id);
       }
-      return getJson<Signal[]>(`/api/signals?${params.toString()}`);
+      const rows = await getJson<Signal[]>(`/api/signals?${params.toString()}`);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "sidecar");
+      }
+      return rows;
     },
-    (bff) => bff.signals.list(options),
+    async (bff) => {
+      const rows = await bff.signals.list(options);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "local");
+      }
+      return rows;
+    },
   );
 }
 
@@ -1416,8 +1435,22 @@ export async function fetchUnreadSignalCount(mcpUrl: string): Promise<number> {
   );
 }
 
+async function writeSignalState(
+  signalId: string,
+  sidecar: () => Promise<Signal>,
+  local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<Signal>,
+): Promise<Signal> {
+  if (signalOrigins.get(signalId) === "local") {
+    const bff = await getStudioBff();
+    const record = await local(bff);
+    return recordWriteDestination({ ...record, pending: false }, "local");
+  }
+  return queuedWrite(sidecar, local, { queueable: false });
+}
+
 export async function markSignalRead(signalId: string, mcpUrl: string): Promise<Signal> {
-  return queuedWrite(
+  return writeSignalState(
+    signalId,
     () =>
       sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/read`, {
         mcp_url: mcpUrl,
@@ -1427,7 +1460,8 @@ export async function markSignalRead(signalId: string, mcpUrl: string): Promise<
 }
 
 export async function dismissSignal(signalId: string, mcpUrl: string): Promise<Signal> {
-  return queuedWrite(
+  return writeSignalState(
+    signalId,
     () =>
       sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/dismiss`, {
         mcp_url: mcpUrl,
