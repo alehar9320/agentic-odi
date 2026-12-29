@@ -156,6 +156,8 @@ export function ChatStage({
     messages,
     threadRestoring,
     restoreFailed,
+    sidecarAuthRefused,
+    retrySidecarAuth,
     sendMessage,
     pushNotice,
     openPanel,
@@ -432,7 +434,19 @@ export function ChatStage({
             {threadRestoring ? null : (
               <>
                 <Hero />
-                {restoreFailed ? (
+                {sidecarAuthRefused ? (
+                  <p className="chat__restore-note" role="alert">
+                    The local service refused this browser (401). It is running, but this
+                    page has no valid access token.{" "}
+                    <button
+                      type="button"
+                      className="quiet-action"
+                      onClick={() => void retrySidecarAuth()}
+                    >
+                      Retry
+                    </button>
+                  </p>
+                ) : restoreFailed ? (
                   <p className="chat__restore-note">
                     Your last thread could not be reopened. Starting fresh here.
                   </p>

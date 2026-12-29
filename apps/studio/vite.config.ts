@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { readDevToken } from "./devToken.ts";
 
 // The build version is the single source of truth: read from package.json here
 // and baked in as a define so no component can carry a second literal that
@@ -72,6 +73,17 @@ export default defineConfig({
       "/api": {
         target: "http://127.0.0.1:8100",
         changeOrigin: false,
+        // The desktop shell seeds the token into localStorage, but `npm run
+        // dev:full` has no shell: inject the per-install token server-side so
+        // the dev proxy behaves like the real sidecar auth. The token never
+        // reaches the browser, and a request that already carries one wins.
+        configure: (proxy) => {
+          proxy.on("proxyReq", (proxyReq, req) => {
+            if (req.headers.authorization) return;
+            const token = readDevToken();
+            if (token) proxyReq.setHeader("Authorization", `Bearer ${token}`);
+          });
+        },
       },
     },
   },

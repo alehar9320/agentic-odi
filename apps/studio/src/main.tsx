@@ -8,6 +8,7 @@ import { capabilityRegistry } from "./bff/capabilities/registry";
 import { sidecarSyncTarget } from "./bff/sync/sidecarSyncTarget";
 import { startOutboxSync } from "./bff/sync/startOutboxSync";
 import { installDiagnosticsConsoleCapture } from "./diagnostics/bundle";
+import { seedDesktopToken } from "./bff/auth/desktopToken";
 import { removeBootShell } from "./lib/boot";
 import { sharedSnapshotFromLocation, sharedTokenFromPath } from "./lib/share";
 import { initServiceWorker } from "./lib/swUpdate";
@@ -69,11 +70,19 @@ function Boot() {
   return <App />;
 }
 
-createRoot(rootElement).render(
-  <StrictMode>
-    <Boot />
-  </StrictMode>,
-);
+async function start() {
+  if (!rootElement) {
+    return;
+  }
+  await seedDesktopToken();
+  createRoot(rootElement).render(
+    <StrictMode>
+      <Boot />
+    </StrictMode>,
+  );
+}
+
+void start();
 
 /**
  * Replay work queued while the sidecar was unreachable once it appears (#1293).
