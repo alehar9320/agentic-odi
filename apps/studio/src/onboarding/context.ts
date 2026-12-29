@@ -1,6 +1,5 @@
 import { createContext, useContext } from "react";
 
-import type { GoalId } from "./content";
 import type { OnboardingState } from "./machine";
 
 /**
@@ -11,16 +10,15 @@ export interface OnboardingController {
   enabled: boolean;
   open: boolean;
   state: OnboardingState;
-  chooseGoal: (goal: GoalId) => void;
   advance: () => void;
-  /** Advance past one step without leaving the tour. */
-  skipStep: () => void;
+  /** Advance past one scene without leaving the tour. */
+  skipScene: () => void;
   back: () => void;
   complete: () => void;
   skip: () => void;
   /** Open the tour, resuming stored progress unless it is already finished. */
   openTour: () => void;
-  /** Replay from the first step. */
+  /** Replay from the first scene. */
   restart: () => void;
 }
 

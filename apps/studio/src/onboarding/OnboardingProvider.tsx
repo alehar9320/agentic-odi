@@ -2,15 +2,13 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 
 import { isFeatureEnabled } from "../features/flags";
 import { OnboardingContext, type OnboardingController } from "./context";
-import type { GoalId } from "./content";
 import {
   advanceTour,
   createOnboardingState,
   finishTour,
   isFinished,
   retreatTour,
-  selectGoal,
-  skipStepTour,
+  skipSceneTour,
   skipTour,
   startTour,
   type OnboardingState,
@@ -34,24 +32,20 @@ export function OnboardingProvider({ children, enabled }: OnboardingProviderProp
   const [open, setOpen] = useState(false);
 
   // Persist every transition so closing the app mid-tour resumes where it left
-  // off. A pending tour that was never opened is not a record worth writing.
+  // off. A tour that was never opened is not a record worth writing.
   useEffect(() => {
-    if (!featureEnabled || (!open && state.status === "pending")) {
+    if (!featureEnabled || (!open && state.status === "open" && state.scene === 0)) {
       return;
     }
     writeOnboardingState(state);
   }, [featureEnabled, open, state]);
 
-  const chooseGoal = useCallback((goal: GoalId) => {
-    setState((prev) => selectGoal(prev, goal));
-  }, []);
-
   const advance = useCallback(() => {
     setState(advanceTour);
   }, []);
 
-  const skipStep = useCallback(() => {
-    setState(skipStepTour);
+  const skipScene = useCallback(() => {
+    setState(skipSceneTour);
   }, []);
 
   const back = useCallback(() => {
@@ -91,9 +85,8 @@ export function OnboardingProvider({ children, enabled }: OnboardingProviderProp
       enabled: featureEnabled,
       open,
       state,
-      chooseGoal,
       advance,
-      skipStep,
+      skipScene,
       back,
       complete,
       skip,
@@ -104,9 +97,8 @@ export function OnboardingProvider({ children, enabled }: OnboardingProviderProp
       featureEnabled,
       open,
       state,
-      chooseGoal,
       advance,
-      skipStep,
+      skipScene,
       back,
       complete,
       skip,

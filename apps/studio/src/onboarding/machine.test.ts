@@ -1,154 +1,101 @@
 import { describe, expect, it } from "vitest";
 
+import { SCENES } from "./content";
 import {
-  LAST_STEP_INDEX,
+  LAST_SCENE_INDEX,
+  ONBOARDING_VERSION,
   advanceTour,
+  clampScene,
   createOnboardingState,
   finishTour,
+  isFinished,
   retreatTour,
-  selectGoal,
+  sceneAt,
+  skipSceneTour,
+  skipTour,
   startTour,
-  stepAt,
 } from "./machine";
-import {
-  ONBOARDING_STORAGE_KEY,
-  clearOnboardingState,
-  readOnboardingState,
-  writeOnboardingState,
-  type OnboardingStorage,
-} from "./storage";
 
-function memoryStorage(seed: Record<string, string> = {}): OnboardingStorage & {
-  values: Map<string, string>;
-} {
-  const values = new Map(Object.entries(seed));
-  return {
-    values,
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      values.set(key, value);
-    },
-    removeItem: (key: string) => {
-      values.delete(key);
-    },
-  };
-}
-
-describe("onboarding machine", () => {
-  it("starts pending on the welcome step with no goal", () => {
-    expect(createOnboardingState()).toEqual({
-      status: "pending",
-      step: 0,
-      goal: null,
-      version: 1,
-    });
+describe("createOnboardingState", () => {
+  it("starts open on the first scene at the current version", () => {
+    const state = createOnboardingState();
+    expect(state).toEqual({ status: "open", scene: 0, version: ONBOARDING_VERSION });
   });
 
-  it("moves forward through the flow", () => {
-    const advanced = advanceTour(createOnboardingState());
-    expect(advanced.step).toBe(1);
-    expect(advanced.status).toBe("active");
-    expect(stepAt(advanced.step)).toBe("goal");
-  });
-
-  it("will not leave the starting-point step without a choice", () => {
-    const onGoal = advanceTour(createOnboardingState());
-    expect(advanceTour(onGoal)).toEqual(onGoal);
-
-    const chosen = selectGoal(onGoal, "find-opportunity");
-    expect(advanceTour(chosen).step).toBe(2);
-  });
-
-  it("clamps at both ends", () => {
-    expect(retreatTour(createOnboardingState()).step).toBe(0);
-    const atEnd = {
-      ...createOnboardingState(),
-      step: LAST_STEP_INDEX,
-      goal: "have-opportunity" as const,
-    };
-    expect(advanceTour(atEnd).step).toBe(LAST_STEP_INDEX);
-  });
-
-  it("freezes finished tours", () => {
-    const done = finishTour({ ...createOnboardingState(), step: 2, goal: "have-opportunity" });
-    expect(done).toMatchObject({ status: "done", step: LAST_STEP_INDEX });
-    expect(advanceTour(done)).toBe(done);
-    expect(retreatTour(done)).toBe(done);
-  });
-
-  it("restarts from the top with no carried-over goal", () => {
-    const done = finishTour({ ...createOnboardingState(), goal: "have-opportunity" });
-    expect(startTour(done)).toEqual({
-      status: "active",
-      step: 0,
-      goal: null,
-      version: 1,
-    });
+  it("takes overrides", () => {
+    expect(createOnboardingState({ scene: 2 }).scene).toBe(2);
   });
 });
 
-describe("onboarding storage", () => {
-  it("round-trips a state", () => {
-    const storage = memoryStorage();
-    const state = finishTour({ ...createOnboardingState(), goal: "pressure-test", step: 3 });
-
-    writeOnboardingState(state, storage);
-    expect(readOnboardingState(storage)).toEqual(state);
+describe("clampScene", () => {
+  it("keeps a scene inside the tour", () => {
+    expect(clampScene(-4)).toBe(0);
+    expect(clampScene(0)).toBe(0);
+    expect(clampScene(LAST_SCENE_INDEX)).toBe(LAST_SCENE_INDEX);
+    expect(clampScene(LAST_SCENE_INDEX + 3)).toBe(LAST_SCENE_INDEX);
   });
 
-  it("treats a missing record as a first run", () => {
-    expect(readOnboardingState(memoryStorage())).toBeNull();
-  });
-
-  it("treats malformed JSON as a first run", () => {
-    const storage = memoryStorage({ [ONBOARDING_STORAGE_KEY]: "{not json" });
-    expect(readOnboardingState(storage)).toBeNull();
-  });
-
-  it("ignores a record from another tour version", () => {
-    const storage = memoryStorage({
-      [ONBOARDING_STORAGE_KEY]: JSON.stringify({
-        status: "done",
-        step: 3,
-        goal: "have-opportunity",
-        version: 99,
-      }),
-    });
-    expect(readOnboardingState(storage)).toBeNull();
-  });
-
-  it("rejects unknown steps, statuses, and goals", () => {
-    const cases = [
-      { status: "done", step: 9, goal: "have-opportunity", version: 1 },
-      { status: "sleeping", step: 1, goal: "have-opportunity", version: 1 },
-      { status: "done", step: 3, goal: "define-everything", version: 1 },
-      { status: "done", step: 2, goal: null, version: 1 },
-    ];
-    for (const record of cases) {
-      const storage = memoryStorage({
-        [ONBOARDING_STORAGE_KEY]: JSON.stringify(record),
-      });
-      expect(readOnboardingState(storage)).toBeNull();
-    }
-  });
-
-  it("clears a record", () => {
-    const storage = memoryStorage();
-    writeOnboardingState(createOnboardingState(), storage);
-    clearOnboardingState(storage);
-    expect(readOnboardingState(storage)).toBeNull();
+  it("treats a non-number as the first scene and truncates a fraction", () => {
+    expect(clampScene(Number.NaN)).toBe(0);
+    expect(clampScene(Number.POSITIVE_INFINITY)).toBe(0);
+    expect(clampScene(1.9)).toBe(1);
   });
 });
 
-describe("onboarding copy reads the capability model (#517)", () => {
-  it("keys the readiness lead to the endpoint-model blocked sentence", async () => {
-    const { STEPS } = await import("./content");
-    const { blockedReason } = await import("../lib/blockedReason");
-    const readiness = STEPS.find((step) => step.id === "readiness");
-    expect(readiness?.blockedLead).toContain(blockedReason("endpoint-model").sentence);
-    expect(readiness?.connectedLead).toMatch(/A model is connected/i);
-    // The neutral default lead must neither claim connection nor claim unreachability.
-    expect(readiness?.lead).not.toMatch(/A model is connected/i);
-    expect(readiness?.lead).not.toMatch(/No model endpoint is reachable/i);
+describe("sceneAt", () => {
+  it("names the scene a number points at, clamped", () => {
+    expect(sceneAt(0)).toBe("hear");
+    expect(sceneAt(1)).toBe("score");
+    expect(sceneAt(2)).toBe("place");
+    expect(sceneAt(99)).toBe(SCENES[LAST_SCENE_INDEX].id);
+  });
+});
+
+describe("moving through the tour", () => {
+  it("advances one scene at a time", () => {
+    const once = advanceTour(createOnboardingState());
+    expect(once).toMatchObject({ status: "open", scene: 1 });
+    expect(advanceTour(once)).toMatchObject({ status: "open", scene: 2 });
+  });
+
+  it("finishes when advanced past the last scene", () => {
+    const last = createOnboardingState({ scene: LAST_SCENE_INDEX });
+    expect(advanceTour(last)).toMatchObject({ status: "done", scene: LAST_SCENE_INDEX });
+  });
+
+  it("skips a scene exactly like advancing", () => {
+    const state = createOnboardingState({ scene: 1 });
+    expect(skipSceneTour(state)).toEqual(advanceTour(state));
+  });
+
+  it("retreats and never goes before the first scene", () => {
+    expect(retreatTour(createOnboardingState({ scene: 2 })).scene).toBe(1);
+    expect(retreatTour(createOnboardingState({ scene: 0 })).scene).toBe(0);
+  });
+
+  it("starts over from the first scene", () => {
+    const state = finishTour(createOnboardingState({ scene: 1 }));
+    expect(startTour(state)).toMatchObject({ status: "open", scene: 0 });
+  });
+});
+
+describe("a finished tour", () => {
+  it("treats both terminal statuses as finished", () => {
+    expect(isFinished(finishTour(createOnboardingState()))).toBe(true);
+    expect(isFinished(skipTour(createOnboardingState()))).toBe(true);
+    expect(isFinished(createOnboardingState())).toBe(false);
+  });
+
+  it("never moves again", () => {
+    const skipped = skipTour(createOnboardingState({ scene: 1 }));
+    expect(advanceTour(skipped)).toBe(skipped);
+    expect(skipSceneTour(skipped)).toBe(skipped);
+    expect(retreatTour(skipped)).toBe(skipped);
+  });
+
+  it("keeps 'skipped' terminal even from the last scene", () => {
+    const skipped = skipTour(createOnboardingState({ scene: LAST_SCENE_INDEX }));
+    expect(skipped.status).toBe("skipped");
+    expect(advanceTour(skipped).status).toBe("skipped");
   });
 });

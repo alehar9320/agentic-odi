@@ -1,22 +1,17 @@
-import { GOALS, GOAL_STEP_INDEX, STEPS, type GoalId } from "./content";
-import {
-  ONBOARDING_VERSION,
-  createOnboardingState,
-  type OnboardingState,
-  type OnboardingStatus,
-} from "./machine";
+import { LAST_SCENE_INDEX, ONBOARDING_VERSION, createOnboardingState } from "./machine";
+import type { OnboardingState, OnboardingStatus } from "./machine";
 
 /**
  * Versioned, defensive persistence for the tour. A malformed or outdated record
- * behaves exactly like a first run, never like a crash.
+ * behaves exactly like a first run, never like a crash. Only `{ status, scene }`
+ * is stored: what the person answered inside a scene is never written anywhere.
  */
 
 export const ONBOARDING_STORAGE_KEY = "studio.onboarding";
 
 export type OnboardingStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-const STATUSES: OnboardingStatus[] = ["pending", "active", "done", "skipped"];
-const GOAL_IDS = new Set<string>(GOALS.map((goal) => goal.id));
+const STATUSES: OnboardingStatus[] = ["open", "done", "skipped"];
 
 function browserStorage(): OnboardingStorage | null {
   if (typeof window === "undefined") {
@@ -27,10 +22,6 @@ function browserStorage(): OnboardingStorage | null {
   } catch {
     return null;
   }
-}
-
-function isGoalId(value: unknown): value is GoalId {
-  return typeof value === "string" && GOAL_IDS.has(value);
 }
 
 function parseState(raw: string): OnboardingState | null {
@@ -45,6 +36,8 @@ function parseState(raw: string): OnboardingState | null {
   }
 
   const candidate = parsed as Record<string, unknown>;
+  // The previous four-step record is overwritten, not migrated: a scene number
+  // in the old shape would point at a different thing.
   if (candidate.version !== ONBOARDING_VERSION) {
     return null;
   }
@@ -52,25 +45,17 @@ function parseState(raw: string): OnboardingState | null {
     return null;
   }
   if (
-    typeof candidate.step !== "number" ||
-    !Number.isInteger(candidate.step) ||
-    candidate.step < 0 ||
-    candidate.step >= STEPS.length
+    typeof candidate.scene !== "number" ||
+    !Number.isInteger(candidate.scene) ||
+    candidate.scene < 0 ||
+    candidate.scene > LAST_SCENE_INDEX
   ) {
-    return null;
-  }
-  if (candidate.goal !== null && !isGoalId(candidate.goal)) {
-    return null;
-  }
-  // Past the starting-point step, the tour always has a chosen goal.
-  if (candidate.step > GOAL_STEP_INDEX && !isGoalId(candidate.goal)) {
     return null;
   }
 
   return createOnboardingState({
     status: candidate.status as OnboardingStatus,
-    step: candidate.step,
-    goal: (candidate.goal as GoalId | null) ?? null,
+    scene: candidate.scene,
   });
 }
 
@@ -114,4 +99,3 @@ export function clearOnboardingState(
     // Nothing to do.
   }
 }
-

@@ -661,11 +661,11 @@ describe("first-run tour", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Find what's worth building.",
+      "Start with one customer's words.",
     );
   });
 
-  it("starts the boss-priority conversation from the tour", async () => {
+  it("rehearses the three scenes from the drawer and starts nothing behind them", async () => {
     prepareFreshRun();
     render(<App />);
 
@@ -674,44 +674,26 @@ describe("first-run tour", () => {
       ctrlKey: false,
     });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Show me around" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-    fireEvent.click(screen.getByRole("button", { name: /My boss handed me a priority/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(
-      await screen.findByText("A quick look at your instruments."),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { level: 2 })).toHaveTextContent(
+      "Start with one customer's words.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    expect(within(dialog).getByRole("heading", { level: 2 })).toHaveTextContent(
+      "Turn the words into a number.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    expect(within(dialog).getByRole("heading", { level: 2 })).toHaveTextContent(
+      "Where it lands.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start with my own" }));
 
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
-    expect(
-      await screen.findByText(/My boss handed me a priority\. Help me turn it/),
-    ).toBeInTheDocument();
-  });
-
-  it("starts the find-opportunity conversation from the tour", async () => {
-    prepareFreshRun();
-    render(<App />);
-
-    fireEvent.pointerDown(await screen.findByRole("button", { name: /^Studio menu/ }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Show me around" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-    fireEvent.click(screen.getByRole("button", { name: /Help me find the next one/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByText("A quick look at your instruments.");
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
-
-    expect(
-      await screen.findByText(/I need to find the next opportunity worth chasing/),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    // The tour asks for no credentials and starts no conversation of its own.
+    expect(screen.queryByText("A quick look at your instruments.")).toBeNull();
   });
 });
 

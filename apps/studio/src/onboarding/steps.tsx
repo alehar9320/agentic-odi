@@ -1,119 +1,12 @@
-import { useId, type ReactNode } from "react";
+import { useId } from "react";
 
-import { BoltIcon, CompassIcon, SignalIcon, SparkIcon } from "../components/icons";
-import { GOALS, type GoalIconName, type GoalId } from "./content";
-
-/* ------------------------------------------------------------------ */
-/* Shared                                                             */
-/* ------------------------------------------------------------------ */
-
-const ICONS: Record<GoalIconName, ReactNode> = {
-  spark: <SparkIcon size={18} />,
-  bolt: <BoltIcon size={18} />,
-  compass: <CompassIcon size={18} />,
-  signal: <SignalIcon size={18} />,
-};
-
-function GoalIcon({ name }: { name: GoalIconName }) {
-  return (
-    <span className="wizard-goal__icon" aria-hidden="true">
-      {ICONS[name]}
-    </span>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Step 1 — what this is                                              */
-/* ------------------------------------------------------------------ */
-
-const MOVES = [
-  {
-    index: "01",
-    title: "Name the opportunity",
-    detail: "Say it the way you'd say it to your boss. We'll make it precise.",
-  },
-  {
-    index: "02",
-    title: "Find the evidence",
-    detail: "See what customers actually feel, and where the gap is widest.",
-  },
-  {
-    index: "03",
-    title: "Choose and defend",
-    detail: "Leave with a thesis, a next move, and what would change your mind.",
-  },
-];
-
-export function WelcomeStep() {
-  return (
-    <ul className="wizard-moves">
-      {MOVES.map((move) => (
-        <li className="wizard-move" key={move.index}>
-          <span className="wizard-move__index" aria-hidden="true">
-            {move.index}
-          </span>
-          <span>
-            <span className="wizard-move__title">{move.title}</span>
-            <span className="wizard-move__detail">{move.detail}</span>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Step 2 — one starting point                                        */
-/* ------------------------------------------------------------------ */
-
-export function GoalStep({
-  goal,
-  onSelect,
-}: {
-  goal: GoalId | null;
-  onSelect: (goal: GoalId) => void;
-}) {
-  return (
-    <>
-      <div className="wizard-goals" role="group" aria-label="Choose a starting point">
-        {GOALS.map((option) => {
-          const selected = option.id === goal;
-          return (
-            <button
-              key={option.id}
-              type="button"
-              className="wizard-goal"
-              aria-pressed={selected}
-              onClick={() => onSelect(option.id)}
-            >
-              <GoalIcon name={option.icon} />
-              <span className="wizard-goal__copy">
-                <span className="wizard-goal__title">
-                  {option.title}
-                  {selected ? (
-                    <span className="wizard-goal__check" aria-hidden="true">
-                      ✓
-                    </span>
-                  ) : null}
-                </span>
-                <span className="wizard-goal__blurb">{option.blurb}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <p className="wizard-hint">
-        {goal
-          ? "Continue when you are ready. Everything stays one message away."
-          : "Pick one to start."}
-      </p>
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Step 3 — instruments                                               */
-/* ------------------------------------------------------------------ */
+/**
+ * The connection panel the tour no longer shows.
+ *
+ * The tour rehearses the work offline, so it never probes a model or asks for a
+ * credential. This panel keeps its behaviour and its test until #309 moves the
+ * connection diagnostics to Settings and the status bar.
+ */
 
 export interface ConnectionDraft {
   base_url: string;

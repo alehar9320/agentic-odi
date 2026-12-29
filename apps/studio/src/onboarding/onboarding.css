@@ -664,3 +664,154 @@
     min-height: 44px;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Scene one — hear it                                                */
+/* ------------------------------------------------------------------ */
+
+.wizard-quote {
+  margin: 0;
+  padding: 14px 16px;
+  border-left: 2px solid var(--primary);
+  background: var(--muted);
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.wizard-quote__text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--foreground);
+}
+
+.wizard-quote__source {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.wizard-choices {
+  display: grid;
+  gap: 8px;
+}
+
+.wizard-choice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.wizard-choice:hover {
+  border-color: var(--border-strong);
+}
+
+.wizard-choice[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--muted-strong, var(--muted));
+}
+
+.wizard-choice__key {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--primary);
+}
+
+.wizard-choice__text {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.wizard-verdict {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.wizard-verdict--no {
+  color: var(--warning);
+}
+
+.wizard-job {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+
+.wizard-job__label {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--success);
+}
+
+.wizard-job__text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--foreground);
+}
+
+/* ------------------------------------------------------------------ */
+/* Scene two — score it                                               */
+/* ------------------------------------------------------------------ */
+
+.wizard-score {
+  display: grid;
+  gap: 14px;
+}
+
+.wizard-slider {
+  display: grid;
+  gap: 6px;
+}
+
+.wizard-slider label {
+  font-size: 13px;
+  color: var(--foreground);
+}
+
+.wizard-slider input[type="range"] {
+  width: 100%;
+  accent-color: var(--primary);
+}
+
+.wizard-score__sentence {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.wizard-score__verdict {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+
+.wizard-score__value {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  color: var(--foreground);
+}
+
+.wizard-score__label {
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.wizard-score__verdict.is-underserved .wizard-score__value {
+  color: var(--warning);
+}
