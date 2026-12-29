@@ -58,9 +58,12 @@ goes from the browser straight to the model endpoint the person configured
 
 - **SPA → sidecar:** JSON over HTTP and server-sent events on `/api/*`. The SPA
   attaches the sidecar token from the `studio.token` key in `localStorage`
-  (`apps/studio/src/api/studioApi.ts`); how that key gets into a real browser is
-  still open — see "What this does not do". The one exception to "no secrets in
-  the browser" is the LLM key described above.
+  (`apps/studio/src/api/studioApi.ts`). The desktop shell seeds that key from
+  the `studio_token` command before React renders, and the Vite dev proxy
+  injects the token server-side for `dev:full`; neither path exists in the
+  production build or the hosted Worker, which keep the token out of the
+  browser. The one exception to "no secrets in the browser" is the LLM key
+  described above.
 - **Sidecar → MCP:** JSON-RPC tool calls, carrying the same token.
 - **Sidecar → LLM:** OpenAI-compatible HTTP chat completions.
 - **Worker → sidecar:** the worker forwards `/api/*` to `SIDECAR_URL`
@@ -139,8 +142,10 @@ goes from the browser straight to the model endpoint the person configured
 - It does not say *who* holds the sidecar token. Any process that can read the
   profile directory has the same rights as the Studio.
 - It does not yet put the key where every client can find one. The browser
-  reads `studio.token` from `localStorage` and nothing in the shipped app
-  writes it, so a launcher or the desktop shell must seed it. The CLI's own MCP
+  reads `studio.token` from `localStorage`; the desktop shell seeds it from the
+  token file before the app renders, and `npm run dev:full` gets it through the
+  Vite proxy. The hosted Worker and production browser builds have no such
+  seeder, so they must not receive the local credential. The CLI's own MCP
   clients (`apps/cli/src/agentic_odi_cli/backend.py`, `chat.py`) present the
   issued token only to loopback MCP URLs when the token file exists; they are
   still refused by a gated server when no token has been issued yet or the

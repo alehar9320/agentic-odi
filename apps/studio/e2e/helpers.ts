@@ -47,13 +47,14 @@ const SUGGESTION_SETTLE_MS = 2_000;
  * conversation out of the way, and the desktop navigation drawer open.
  *
  * The wizard is a full-screen modal that auto-opens on a fresh browser, the
- * guided tour auto-starts after 450ms when uncompleted, the setup conversation
- * replaces the chat until the Studio has a context, and the desktop drawer
- * defaults to collapsed on a fresh browser. None of those are what general
- * workspace/a11y tests are about, and they would hide or block the surfaces
- * under test, so they are switched off or seeded the way a QA engineer would:
- * the tours through their documented query flags and storage key, the setup
- * conversation through `studio.setupDismissed`, and the drawer through
+ * guided tour is a manual Studio menu entry that would still overlay the
+ * surfaces under test once opened, the setup conversation replaces the chat
+ * until the Studio has a context, and the desktop drawer defaults to collapsed
+ * on a fresh browser. None of those are what general workspace/a11y tests are
+ * about, and they would hide or block the surfaces under test, so they are
+ * switched off or seeded the way a QA engineer would: the tours through their
+ * documented query flags and storage key, the setup conversation through
+ * `studio.setupDismissed`, and the drawer through
  * `studio.layout.leftDrawerOpen`.
  *
  * A fresh studio with no connectors also offers one in a modal. That is real
@@ -200,17 +201,8 @@ export async function dismissConnectorSuggestion(page: Page): Promise<void> {
   if (!offered) {
     return;
   }
-  // The guided tour auto-starts shortly after first paint when no dialog is
-  // present yet, so an offer that renders later opens underneath the tour
-  // overlay, whose stage intercepts the click on "Not now" until the test
-  // times out. The tour allows closing (`allowClose`), so dismiss it the
-  // way a person would — Escape — before answering the offer. Specs that
-  // go through `openStudio` have the tour switched off and never see it.
-  const overlay = page.locator(".driver-overlay").first();
-  if (await overlay.isVisible()) {
-    await page.keyboard.press("Escape");
-    await expect(overlay).toBeHidden({ timeout: 5_000 });
-  }
+  // The connector offer renders slightly after first paint. The guided tour
+  // never opens by itself, so nothing overlays the offer here.
   await suggestion.getByRole("button", { name: "Not now" }).click();
   await expect(suggestion).toBeHidden();
 }

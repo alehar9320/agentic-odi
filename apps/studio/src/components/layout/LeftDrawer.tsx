@@ -18,7 +18,7 @@ import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ThreadListSidebarItem } from "../../vendor/components/assistant/threadlist-sidebar";
-import { LOCAL_MODE_LABEL, PRODUCT_NAME, versionLabel } from "../../lib/brand";
+import { LOCAL_MODE_LABEL, versionLabel } from "../../lib/brand";
 import { conversationToMarkdown, downloadMarkdown, exportFilename } from "../../lib/export";
 import { isEndpointConfiguredForSettings, endpointReachability, isPrivateHost } from "../../lib/modelEndpoint";
 import { formatRelativeTime, groupByDay } from "../../lib/relativeTime";
@@ -46,8 +46,8 @@ import {
   SparkIcon,
   SunIcon,
   TrashIcon,
-  HomeIcon,
 } from "../icons";
+import { OdiHomeButton } from "./OdiHomeButton";
 import { ProfileMenu } from "../profile/ProfileMenu";
 import { StatusDot } from "../status/StatusDot";
 import { WorkbenchRail } from "../workspace/WorkbenchRail";
@@ -466,21 +466,13 @@ export function LeftDrawer({
   ) : null;
 
   const homeButton = (
-    <button
-      type="button"
-      ref={homeRef}
-      className={`brand brand--home${isOnHome ? " is-active" : ""}`}
+    <OdiHomeButton
       onClick={goHome}
-      aria-label={`${PRODUCT_NAME}, go to home`}
-      aria-current={isOnHome ? "page" : undefined}
-      aria-haspopup={streaming ? "dialog" : undefined}
-      aria-expanded={streaming ? askOpen : undefined}
-      title="Home"
-    >
-      <span className="brand__mark" aria-hidden="true">
-        <HomeIcon size={18} filled={isOnHome} />
-      </span>
-    </button>
+      isOnHome={isOnHome}
+      ariaHasPopup={streaming ? "dialog" : undefined}
+      ariaExpanded={streaming ? askOpen : undefined}
+      inputRef={homeRef}
+    />
   );
 
   const drawerContent = (
@@ -858,6 +850,9 @@ export function LeftDrawer({
                   <DropdownMenuPrimitive.Item
                     className="drawer__popover-item"
                     onSelect={() => {
+                      // Focus the trigger before the tour captures activeElement,
+                      // because the menuitem unmounts as soon as the menu closes.
+                      studioMenuTriggerRef.current?.focus();
                       runNavAction(startGuidedTour);
                     }}
                   >
