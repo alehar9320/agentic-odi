@@ -326,7 +326,7 @@ test("browser mode tests an endpoint without saving the key and never calls loca
   await page.getByRole("textbox", { name: /^Model/ }).press("Tab");
   await page.getByRole("button", { name: "Test connection" }).click();
   await expect(page.getByText(/isn't one of them/)).toBeVisible();
-  expect(requests.some((request) => request.url.startsWith("https://blocked.example"))).toBe(
+  expect(requests.some((request) => new URL(request.url).hostname === "blocked.example")).toBe(
     false,
   );
 
