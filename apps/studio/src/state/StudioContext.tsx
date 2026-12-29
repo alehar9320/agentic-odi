@@ -251,7 +251,12 @@ export function turnsToMessages(
   });
 }
 
-const CLAIM_STATUSES = new Set<ClaimStatus>(["cited", "hypothesis", "uncited"]);
+const CLAIM_STATUSES = new Set<ClaimStatus>([
+  "cited",
+  "hypothesis",
+  "uncited",
+  "unavailable",
+]);
 
 /** The claims a terminal frame carries, read defensively. */
 function readClaims(raw: unknown): Claim[] {
