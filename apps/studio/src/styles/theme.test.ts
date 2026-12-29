@@ -26,13 +26,14 @@ function readBlock(selector: string): string {
  * test can assert on the whole mobile section however long it grows.
  */
 function mediaBlockAt(start: number): string {
-  const open = themeCss.indexOf("{", themeCss.indexOf("@media", start));
+  const head = themeCss.indexOf("@media", start);
+  const open = themeCss.indexOf("{", head);
   let depth = 0;
   for (let i = open; i < themeCss.length; i += 1) {
     if (themeCss[i] === "{") depth += 1;
     else if (themeCss[i] === "}") {
       depth -= 1;
-      if (depth === 0) return themeCss.slice(open, i + 1);
+      if (depth === 0) return themeCss.slice(head, i + 1);
     }
   }
   expect.fail("unbalanced @media block");
@@ -461,11 +462,10 @@ describe("mobile first-impression layout", () => {
   });
 
   it("gives the mobile composer a 48px send button after the coarse-pointer rule", () => {
-    const coarse = themeCss.indexOf("@media (pointer: coarse) {");
-    expect(coarse, "missing the coarse-pointer send rule").toBeGreaterThanOrEqual(0);
-    expect(themeCss.indexOf("@media (pointer: coarse) {\n  .composer__send")).toBe(coarse);
+    const coarseSend = themeCss.indexOf("@media (pointer: coarse) {\n  .composer__send");
+    expect(coarseSend, "missing the coarse-pointer send rule").toBeGreaterThanOrEqual(0);
     // The mobile block is declared later in the file, so its 48px wins there.
-    expect(themeCss.indexOf("/* Mobile first-impression layout */")).toBeGreaterThan(coarse);
+    expect(themeCss.indexOf("/* Mobile first-impression layout */")).toBeGreaterThan(coarseSend);
     const send = readBlockIn(mobileBlock, ".composer__send {");
     expect(send).toMatch(/width:\s*48px/);
     expect(send).toMatch(/height:\s*48px/);
