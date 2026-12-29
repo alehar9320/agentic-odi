@@ -146,6 +146,39 @@ describe("ScorePopover save", () => {
   });
 });
 
+describe("ScorePopover crossing", () => {
+  // outcome: 8.6 + 1.4 = 10.0 — served, right on the line
+  it("shows 'Crossed 10 — underserved' once when a save crosses 10", async () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+    expect(screen.queryByText("Crossed 10 — underserved")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Importance"), { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+
+    await waitFor(() =>
+      expect(screen.getByText("Crossed 10 — underserved")).toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(screen.getByText(/This outcome now scores above 10/)).toBeInTheDocument(),
+    );
+    expect(screen.getAllByText(/This outcome now scores above 10/)).toHaveLength(1);
+
+    // A second save that does not cross does not replay the moment.
+    fireEvent.change(screen.getByLabelText("Satisfaction"), { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+    await waitFor(() =>
+      expect(screen.getByText(/This outcome now scores above 10/)).toBeInTheDocument(),
+    );
+    expect(screen.getAllByText(/This outcome now scores above 10/)).toHaveLength(1);
+  });
+
+  it("never shows the crossing state in read-only mode", () => {
+    render(<ScorePopover outcome={outcome} readOnly onClose={vi.fn()} />);
+    expect(screen.queryByText("Crossed 10 — underserved")).toBeNull();
+    expect(harness.state.updateOutcome).not.toHaveBeenCalled();
+  });
+});
+
 describe("ScorePopover stored-versus-computed mismatch", () => {
   // 8.6 + max(8.6 − 4.9, 0) = 12.3, but the record stores 14.0.
   const mismatched = { ...outcome, importance: 8.6, satisfaction: 4.9, opportunity_score: 14 };
