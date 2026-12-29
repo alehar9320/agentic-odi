@@ -120,12 +120,15 @@ and the diagnostics bundle records it together with its source (`build` or
 
 `npm test` runs the jsdom suite and deliberately ignores `*.visual.test.tsx`.
 Those files render one component state in Chromium under
-`vitest.visual.config.ts`, and the `Chromatic` workflow publishes them on every
-branch push so a reviewer can compare pixels component by component. Each test costs one billed snapshot per
-build on the free 5,000/month allowance, which is why the two suites are split by
-filename instead of running every test in a browser. Browser mode needs Chromium
-locally: `npx playwright install chromium`. See
-[Deployment](deployment.md) for the project setup and budget rules.
+`vitest.visual.config.ts`, and the `Chromatic` workflow publishes them whenever
+a push changes `apps/studio` so a reviewer can compare pixels component by
+component. TurboSnap (`onlyChanged` plus the plugin's `turboSnap`) captures only
+the tests whose Vite module graph changed: an affected test costs one billed
+snapshot, an unaffected test is copied at 0.2, and a build with no affected test
+is bypassed at 0. Pushes outside `apps/studio` are skipped with `--skip` for 0
+billed snapshots. Browser mode still needs Chromium locally:
+`npx playwright install chromium`. See [Deployment](deployment.md) for the
+project setup, quota fallback, and full budget rules.
 
 ### The cold-start bundle budget
 
@@ -511,6 +514,11 @@ python3 scripts/pr_ai_authorize.py --managed            # list owned labels
 
 ### Auto-merge (Phase 2)
 
+`pr_ai_authorize.py` computes readiness. The
+[merge autopilot](../.github/workflows/pr-merge-autopilot.yml) owns the labels
+and arms behind `AGENTIC_ODI_MERGE_AUTOPILOT_WRITE=true`
+([ADR 0014](architecture/adr/0014-merge-readiness-is-computed.md)).
+
 The [PR AI merge act workflow](.github/workflows/pr-ai-merge-act.yml) arms
 `gh pr merge --auto --squash` only on an open PR that carries
 `ai-merge-authorized`, `ai-merge-safe` and `ready-for-merge`, whose head commit
@@ -564,7 +572,7 @@ See `.agents/workflows/test.md` for the test tiers. **Before opening a PR**, run
 
 ```bash
 uv run python scripts/verify.py --changed   # required CI checks the diff can drive (PR bar)
-uv run python scripts/verify.py --default   # adds repo-wide mypy, studio build, site build
+uv run python scripts/verify.py --default   # merge-review bar: adds repo-wide mypy, studio build, site build
 uv run python scripts/verify.py --full      # local matrix; e2e/Tauri/audit stay CI-only
 ```
 
@@ -606,11 +614,12 @@ Tests use **pytest** with **pytest-asyncio** (strict mode) and run entirely
 in-memory — no running server required. Tests live next to the package they
 cover.
 
-The pre-PR procedure is not "run everything". It is the **default** tier in
-[`.agents/workflows/test.md`](../.agents/workflows/test.md): the fast tier,
-plus type checking, plus the studio units. The full tier — the studio build
-and the browser e2e suite — is CI's job and is not asked of anyone before
-they open a pull request.
+The pre-PR procedure is not "run everything". It is the `--changed` (fast)
+tier in [`.agents/workflows/test.md`](../.agents/workflows/test.md) — run
+`--default` (adds repo-wide `mypy`, Studio units/build/bundle budget, and the
+site build) before asking for merge review. The `--full` tier — along with
+the browser e2e suite, Tauri, and dependency audits — is CI's job and is not
+asked of anyone before they open a pull request.
 
 The MCP server contract test compares the live FastMCP registry with
 `packages/core/src/agentic_odi_core/contract.py`, so add or change a tool in

@@ -1,4 +1,4 @@
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, Fragment, type ErrorInfo, type ReactNode } from "react";
 
 interface Props {
   /** The lens's name, so the log says which one broke. */
@@ -50,6 +50,9 @@ export class PanelBoundary extends Component<Props, State> {
       );
     }
 
-    return <div key={this.state.attempt}>{this.props.children}</div>;
+    // No success wrapper element: a plain div would break the bounded flex
+    // layouts this boundary sits in (Customize scrolling inside
+    // `.stage__thread`). The fragment remounts the subtree on Retry via key.
+    return <Fragment key={this.state.attempt}>{this.props.children}</Fragment>;
   }
 }

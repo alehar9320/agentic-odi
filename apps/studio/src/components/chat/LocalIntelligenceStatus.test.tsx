@@ -12,7 +12,7 @@ const harness = vi.hoisted(() => ({
   snapshot: {
     activeTier: "deterministic",
     level: 1,
-    shortLabel: "Local guidance",
+    shortLabel: "Built-in assistant",
     expectation:
       "Instant built-in ODI commands (add job, add outcome, remember) and structured guidance. No external model connected.",
     modelId: null,
@@ -49,7 +49,7 @@ describe("LocalIntelligenceStatus", () => {
     harness.snapshot = {
       activeTier: "deterministic",
       level: 1,
-      shortLabel: "Local guidance",
+      shortLabel: "Built-in assistant",
       expectation:
         "Instant built-in ODI commands (add job, add outcome, remember) and structured guidance. No external model connected.",
       modelId: null,
@@ -61,10 +61,10 @@ describe("LocalIntelligenceStatus", () => {
     };
   });
 
-  it("renders exact 'Local guidance' at Level 1 idle and opens popover with honest expectation copy", () => {
+  it("renders exact 'Built-in assistant' at Level 1 idle and opens popover with honest expectation copy", () => {
     render(<LocalIntelligenceStatus />);
-    const trigger = screen.getByRole("button", { name: /Local guidance/i });
-    expect(trigger).toHaveTextContent("Local guidance");
+    const trigger = screen.getByRole("button", { name: /Built-in assistant/i });
+    expect(trigger).toHaveTextContent("Built-in assistant");
 
     fireEvent.click(trigger);
     expect(screen.getByText(/Instant built-in ODI commands/i)).toBeInTheDocument();
@@ -81,7 +81,7 @@ describe("LocalIntelligenceStatus", () => {
     };
     render(<LocalIntelligenceStatus />);
     const trigger = screen.getByRole("button", { name: /Warming AI 42%/i });
-    expect(trigger).toHaveTextContent("Local guidance · Warming AI 42%");
+    expect(trigger).toHaveTextContent("Built-in assistant · Warming AI 42%");
 
     fireEvent.click(trigger);
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
@@ -105,5 +105,15 @@ describe("LocalIntelligenceStatus", () => {
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("button", { name: /Upgrade to On-device AI\+/i }));
     expect(harness.upgradeToStandard).toHaveBeenCalledOnce();
+  });
+
+  it("closes the popover when Connect API provider is clicked", () => {
+    render(<LocalIntelligenceStatus />);
+    const trigger = screen.getByRole("button", { name: /Built-in assistant/i });
+    fireEvent.click(trigger);
+    const connectBtn = screen.getByRole("button", { name: /Connect API provider/i });
+    fireEvent.click(connectBtn);
+    expect(harness.openPanel).toHaveBeenCalledWith("settings");
+    expect(screen.queryByRole("button", { name: /Connect API provider/i })).toBeNull();
   });
 });

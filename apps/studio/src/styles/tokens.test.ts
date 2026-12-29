@@ -60,8 +60,8 @@ describe("type and scalar tokens", () => {
   });
 
   it("keeps the existing tokens working unchanged", () => {
-    expect(root).toContain("--font:");
-    expect(root).toContain("--mono:");
+    expect(root).toContain("--font-sans:");
+    expect(root).toContain("--font-mono:");
   });
 });
 

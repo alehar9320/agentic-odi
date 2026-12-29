@@ -37,6 +37,7 @@ import {
   healthLlm,
   healthMcp,
   cancelChatStream,
+  resumeChatStream,
   streamChat,
   asStudioError,
   StudioApiError,
@@ -312,6 +313,84 @@ describe("streamChat", () => {
     expect(calls).toHaveLength(2);
     expect(calls[1].url).toContain("/api/chat/streams/a1");
     expect(calls[1].lastEventId).toBe("a1:2");
+  });
+
+  it("rejoins by hand from a known event id without posting a second turn", async () => {
+    const rest =
+      'id: a1:6\nevent: delta\ndata: {"text":"lo"}\n\n' +
+      'id: a1:7\nevent: message\ndata: {"content":"Hello"}\n\n';
+    const calls: { url: string; method: string; lastEventId: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({
+          url: String(input),
+          method: String(init?.method ?? "GET"),
+          lastEventId: (init?.headers as Record<string, string> | undefined)?.["Last-Event-ID"],
+        });
+        return new Response(rest, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const seen: string[] = [];
+    await resumeChatStream("a1", "a1:5", (event) =>
+      seen.push(`${event.event}:${String(event.data.text ?? event.data.content ?? "")}`),
+    );
+
+    expect(seen).toEqual(["delta:lo", "message:Hello"]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain("/api/chat/streams/a1");
+    expect(calls[0].method).toBe("GET");
+    expect(calls[0].lastEventId).toBe("a1:5");
+  });
+
+  it("keeps a completed resume successful if the transport fails after a terminal frame", async () => {
+    const encoder = new TextEncoder();
+    const rest =
+      'id: a1:6\nevent: delta\ndata: {"text":"lo"}\n\n' +
+      'id: a1:7\nevent: message\ndata: {"content":"Hello"}\n\n';
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(droppingStream(encoder, rest), {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+      ),
+    );
+
+    const seen: string[] = [];
+    await expect(
+      resumeChatStream("a1", "a1:5", (event) =>
+        seen.push(`${event.event}:${String(event.data.text ?? event.data.content ?? "")}`),
+      ),
+    ).resolves.toBeUndefined();
+    expect(seen).toEqual(["delta:lo", "message:Hello"]);
+  });
+
+  it("still rejects when the transport fails before a terminal frame on resume", async () => {
+    const encoder = new TextEncoder();
+    const partial = 'id: a1:6\nevent: delta\ndata: {"text":"lo"}\n\n';
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(droppingStream(encoder, partial), {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+      ),
+    );
+
+    const seen: string[] = [];
+    await expect(
+      resumeChatStream("a1", "a1:5", (event) =>
+        seen.push(`${event.event}:${String(event.data.text ?? "")}`),
+      ),
+    ).rejects.toThrow("socket dropped");
+    expect(seen).toEqual(["delta:lo"]);
   });
 
   it("resumes from the last complete frame when the drop splits a frame", async () => {
@@ -1113,6 +1192,32 @@ describe("signal inbox", () => {
     expect(calls[0]?.url).toBe(
       "/api/signals?mcp_url=http%3A%2F%2Fmcp&unread_only=true&limit=20",
     );
+  });
+
+  it("serializes subjectKind and repeated subjectIds when filtering a subject history", async () => {
+    const calls = mockStore([]);
+
+    await expect(
+      fetchSignals("http://mcp", {
+        subjectKind: "outcome",
+        subjectIds: ["O-1", "O-2"],
+        limit: 1000,
+      }),
+    ).resolves.toEqual([]);
+
+    expect(calls[0]?.url).toBe(
+      "/api/signals?mcp_url=http%3A%2F%2Fmcp&limit=1000&subject_kind=outcome&subject_ids=O-1&subject_ids=O-2",
+    );
+  });
+
+  it("returns [] without requesting the feed when subjectIds is explicitly empty", async () => {
+    const calls = mockStore([{ id: "should-not-read" }]);
+
+    await expect(
+      fetchSignals("http://mcp", { subjectKind: "outcome", subjectIds: [] }),
+    ).resolves.toEqual([]);
+
+    expect(calls).toHaveLength(0);
   });
 
   it("reads the badge count from the unread-count route", async () => {

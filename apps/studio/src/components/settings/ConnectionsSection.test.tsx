@@ -118,13 +118,13 @@ describe("ConnectionsSection", () => {
           description: "Calls the model endpoint you configured in Settings directly.",
           status: "unavailable",
           reason:
-            "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+            "This page's security policy can only call approved model providers. https://example-llm.invalid isn't one of them.",
         },
       ],
     });
 
     const row = screen.getByText("Configured").closest("li");
-    expect(row).toHaveTextContent("This hosted page can only call approved model providers.");
+    expect(row).toHaveTextContent("This page's security policy can only call approved model providers.");
     expect(row).toHaveTextContent("https://example-llm.invalid isn't one of them.");
     expect(row).not.toHaveTextContent("No model endpoint is reachable");
   });

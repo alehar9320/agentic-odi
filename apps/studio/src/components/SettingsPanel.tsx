@@ -117,6 +117,11 @@ export function SettingsPanel() {
 
   const active =
     SETTINGS_SECTIONS.find((candidate) => candidate.id === section) ?? SETTINGS_SECTIONS[0];
+  // A hosted page with no sidecar gets the browser mode of the Model section:
+  // empty endpoint fields, a tab-only key, and a Test connection button. An
+  // unknown answer stays on the sidecar UI so a slow probe cannot blank it.
+  const sidecar = survey ? survey.sidecarReachable : sidecarReachable;
+  const modelTransport = sidecar === false ? "browser" : "sidecar";
 
   return (
     <div className="settings">
@@ -157,6 +162,7 @@ export function SettingsPanel() {
             modelsLoading={modelsLoading}
             modelsMessage={modelsMessage}
             refreshModels={refreshModels}
+            transport={modelTransport}
           />
         ) : null}
 

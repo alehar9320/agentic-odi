@@ -13,6 +13,10 @@ export function InstallSection() {
   const facts = runtimeFacts();
   const canInstall = facts.host === "browser" && !isInstalled() && !isDismissed();
 
+  if (!canInstall) {
+    return null;
+  }
+
   return (
     <section className="settings__install" aria-labelledby="settings-install-heading">
       <h3 className="settings__title" id="settings-install-heading">
@@ -22,20 +26,18 @@ export function InstallSection() {
         Open the Studio in its own window. The site works offline and the window keeps your place
         when you reopen it.
       </p>
-      {canInstall ? (
-        <button
-          type="button"
-          className="button button--ghost"
-          onClick={() => {
-            const offered = offerInstall();
-            if (!offered) {
-              dismissInstall();
-            }
-          }}
-        >
-          Install app
-        </button>
-      ) : null}
+      <button
+        type="button"
+        className="button button--ghost"
+        onClick={() => {
+          const offered = offerInstall();
+          if (!offered) {
+            dismissInstall();
+          }
+        }}
+      >
+        Install app
+      </button>
     </section>
   );
 }

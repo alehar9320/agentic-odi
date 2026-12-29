@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { CanvasData, ConnectorPreset, StudioBrief, Thesis } from "../types";
 import { briefFilename, briefToMarkdown } from "./export";
-import { buildDecisionBrief, EXCERPT_LIMIT } from "./brief";
+import { briefSeal,
+  buildDecisionBrief, EXCERPT_LIMIT } from "./brief";
 import { opportunityScore } from "./odi";
 
 /**
@@ -479,5 +480,84 @@ describe("briefFilename", () => {
     expect(briefFilename(new Date("2026-11-03T09:00:00Z"))).toBe(
       "agentic-odi-decision-brief-2026-11-03.md",
     );
+  });
+});
+
+describe("briefSeal (#1710)", () => {
+  it("returns draft state with no parts for an empty workspace", () => {
+    const seal = briefSeal(build({ canvas: canvas({ jobs: [], steps: [], outcomes: [], evidence: [] }) }));
+    expect(seal).toEqual({ state: "draft", parts: [] });
+  });
+
+  it("returns draft state when outcomes are unscored", () => {
+    const seal = briefSeal(
+      build({
+        canvas: canvas({
+          outcomes: [
+            {
+              id: "O-1",
+              job_id: "JOB-1",
+              step_id: "STEP-1",
+              statement: "Minimize billing errors",
+              importance: null,
+              satisfaction: null,
+              opportunity_score: null,
+            },
+          ],
+        }),
+      }),
+    );
+    expect(seal.state).toBe("draft");
+    expect(seal.parts.some((p) => p.includes("scored outcome"))).toBe(false);
+  });
+
+  it("returns sealed state with real counts and separates author objection from other dissent", () => {
+    const seal = briefSeal(
+      build({
+        canvas: canvas({
+          evidence: [
+            {
+              id: "E-1",
+              outcome_id: "O-1",
+              source_name: "Gong",
+              item_type: "call",
+              name: "Call 1",
+              content: "Takes too long",
+              url: null,
+            },
+          ],
+        }),
+        authorObjection: "Sample size is still small.",
+      }),
+    );
+    expect(seal.state).toBe("sealed");
+    expect(seal.parts).toContain("3 scored outcomes");
+    expect(seal.parts).toContain("1 quote from 1 source");
+    expect(seal.parts).toContain("1 author objection");
+    expect(seal.parts.some((p) => p.includes("dissent entr"))).toBe(false);
+  });
+
+  it("excludes sample rows and notes their exclusion without sealing a sample-only canvas", () => {
+    const sampleOnly = briefSeal(
+      build({
+        canvas: canvas({
+          source: "seed",
+          outcomes: [
+            {
+              id: "SAMPLE-O1",
+              job_id: "SAMPLE-JOB",
+              step_id: "SAMPLE-STEP",
+              statement: "Sample outcome",
+              importance: 9,
+              satisfaction: 3,
+              opportunity_score: 15,
+            },
+          ],
+          evidence: [],
+        }),
+      }),
+    );
+    expect(sampleOnly.state).toBe("draft");
+    expect(sampleOnly.parts).toContain("Sample rows excluded");
   });
 });

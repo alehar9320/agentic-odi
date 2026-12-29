@@ -17,7 +17,7 @@ import json
 import os
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -36,6 +36,12 @@ NO_UPDATE_ENV = "AGENTIC_ODI_NO_UPDATE"
 DISABLE_SPA_ENV = "AGENTIC_ODI_DISABLE_SPA"
 XDG_CONFIG_HOME_ENV = "XDG_CONFIG_HOME"
 APPDATA_ENV = "APPDATA"
+
+#: Installer-only knobs (read by ``scripts/install.sh``, which no Python
+#: process imports): strict signature mode and the minisign binary path.
+#: Declared here so the names have one documented home.
+REQUIRE_SIGNATURE_ENV = "AGENTIC_ODI_REQUIRE_SIGNATURE"  # nosec B105 - env var name
+MINISIGN_ENV = "AGENTIC_ODI_MINISIGN"  # nosec B105 - env var name, not a secret
 
 _TRUE_SPELLINGS = frozenset({"1", "true", "yes", "on"})
 _FALSE_SPELLINGS = frozenset({"0", "false", "no", "off"})
@@ -185,6 +191,15 @@ def present_variable_names(prefix: str = "AGENTIC_ODI_") -> list[str]:
     so a value can never be logged by accident.
     """
     return sorted(name for name in os.environ if name.startswith(prefix))
+
+
+def missing_env_vars(names: Iterable[str]) -> list[str]:
+    """Return environment variable names that are unset or empty.
+
+    Only the names are returned, so secret values never leave the settings
+    module.
+    """
+    return [name for name in names if not os.environ.get(name)]
 
 
 class MCPConnectionSettings(BaseModel):
