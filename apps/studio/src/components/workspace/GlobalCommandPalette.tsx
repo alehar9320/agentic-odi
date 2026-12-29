@@ -99,15 +99,10 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     return new Map<string, string>();
   }, [commandsAvailable]);
   const items = useMemo(
-    () => {
-      if (!query.trim()) {
-        return [
-          ...threadPaletteItems("", conversations, conversationId),
-          ...buildPaletteItems("", recents, disabledReasons),
-        ];
-      }
-      return buildPaletteItems(query, recents, disabledReasons, conversations);
-    },
+    () => [
+      ...threadPaletteItems(query, conversations, conversationId),
+      ...buildPaletteItems(query, recents, disabledReasons),
+    ],
     [query, conversations, conversationId, recents, disabledReasons],
   );
   // Filtering can shrink the list under the highlight; clamp at read instead of
@@ -122,11 +117,18 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     }
     if (item.destination.kind === "thread") {
       closeCustomize();
+      closeSetup?.();
+      closeStageView();
       // Choosing the thread already on the mainstage means "stay here":
       // reopening it would stop its reply and reload the saved turns.
-      if (item.destination.conversationId !== conversationId) {
+      if (item.destination.conversationId === conversationId) {
+        const threadRoute = { name: "thread" as const, threadId: item.destination.conversationId };
+        if (currentPath() !== routeToPath(threadRoute)) {
+          navigateTo?.(threadRoute);
+        }
+      } else if (openConversation) {
         void openConversation(item.destination.conversationId).catch(() =>
-          pushToast("error", "I couldn't open that conversation."),
+          pushToast?.("error", "I couldn't open that conversation."),
         );
       }
       onClose();
