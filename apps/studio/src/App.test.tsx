@@ -703,27 +703,35 @@ describe("first-run tour", () => {
   });
 });
 
-describe("subtle first-time guided tour", () => {
-  it("auto-starts on a fresh visit without blocking with FirstRunWizard, and persists dismissal", async () => {
+describe("guided tour entry", () => {
+  it("stays quiet on a fresh visit and opens only from the Studio menu, closing on Escape", async () => {
     window.localStorage.removeItem("studio.guidedTour.v1");
     window.localStorage.setItem("studio.flags.guidedTour", "on");
 
     render(<App />);
 
-    await waitFor(
-      () => {
-        expect(document.querySelector(".studio-tour-popover")).toBeInTheDocument();
-      },
-      { timeout: 1500 },
-    );
-    expect(document.querySelector(".wizard-panel")).toBeNull();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    });
+    expect(document.querySelector(".driver-overlay")).toBeNull();
+    expect(document.querySelector(".driver-popover")).toBeNull();
 
-    const closeBtn = document.querySelector<HTMLButtonElement>(".driver-popover-close-btn");
-    closeBtn?.click();
+    fireEvent.pointerDown(await screen.findByRole("button", { name: /^Studio menu/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Quick tour" }));
 
     await waitFor(() => {
-      expect(window.localStorage.getItem("studio.guidedTour.v1")).toBe("dismissed");
+      expect(document.querySelector(".driver-popover")).toBeInTheDocument();
     });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(document.querySelector(".driver-popover")).toBeNull();
+    });
+    expect(window.localStorage.getItem("studio.guidedTour.v1")).toBe("dismissed");
   });
 });
 

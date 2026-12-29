@@ -43,7 +43,6 @@ import {
   parseStoredWindowSize,
 } from "./lib/windowSize";
 import { FirstRunWizard, OnboardingProvider } from "./onboarding";
-import { useOnboarding } from "./onboarding/context";
 import { GuidedTourProvider } from "./onboarding/guidedTour";
 import { StudioRuntimeProvider } from "./assistant/StudioRuntime";
 import { StudioProvider, useStudio } from "./state/StudioContext";
@@ -599,14 +598,8 @@ function StudioShell() {
 export { StudioShell };
 
 function StudioWithTours() {
-  const { messages, setupOpen, customizeOpen, bootError, threadRestoring } = useStudio();
-  const { open: wizardOpen } = useOnboarding();
-  const isNarrowMobile = useMediaQuery("(max-width: 767px)");
-  const autoStart = messages.length === 0 && !threadRestoring && !bootError && !isNarrowMobile;
-  const blocked = wizardOpen || setupOpen || customizeOpen;
-
   return (
-    <GuidedTourProvider autoStart={autoStart} blocked={blocked}>
+    <GuidedTourProvider>
       <StudioShell />
       <FirstRunWizard />
     </GuidedTourProvider>
