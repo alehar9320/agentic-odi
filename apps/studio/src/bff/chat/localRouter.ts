@@ -2,7 +2,7 @@
  * Progressive Browser-Local LLM Router.
  *
  * Manages the local intelligence ladder on any device with zero API keys or sidecar:
- *   Level 1: deterministic ("Local guidance") — instant ODI commands & structured help
+ *   Level 1: deterministic ("Built-in assistant") — instant ODI commands & structured help
  *   Level 2: browser-native ("Browser AI") or webgpu-starter ("On-device AI", ~220 MB)
  *   Level 3: webgpu-standard ("On-device AI+", ~380 MB, 1-click user opt-in)
  *   Level 4: endpoint (configured OpenAI-compatible API or reachable sidecar)
@@ -118,7 +118,7 @@ function labelFor(tier: Exclude<IntelligenceTierId, "endpoint">): string {
     case "webgpu-standard":
       return "On-device AI+";
     default:
-      return "Local guidance";
+      return "Built-in assistant";
   }
 }
 
@@ -149,7 +149,7 @@ export class BrowserLlmRouter {
     this.snapshot = {
       activeTier: "deterministic",
       level: 1,
-      shortLabel: "Local guidance",
+      shortLabel: "Built-in assistant",
       expectation: expectationFor("deterministic"),
       modelId: null,
       warmup: {
@@ -442,7 +442,7 @@ export class BrowserLlmRouter {
     if (opts.isDeterministicCmd) {
       return {
         tier: "deterministic",
-        label: "Local guidance",
+        label: "Built-in assistant",
         model: null,
         reason: "Explicit canvas command executed locally.",
       };
@@ -477,7 +477,7 @@ export class BrowserLlmRouter {
     }
     return {
       tier: "deterministic",
-      label: "Local guidance",
+      label: "Built-in assistant",
       model: null,
       reason: "Using built-in ODI rules while no external or on-device LLM is ready.",
     };

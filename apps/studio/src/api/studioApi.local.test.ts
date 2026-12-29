@@ -1206,6 +1206,53 @@ describe("local brief and direct model probes", () => {
       }),
     ).rejects.toThrow(TypeError);
   });
+
+  it("refuses the sidecar placeholder in healthLlm without calling the endpoint (#1698)", async () => {
+    const direct: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/health/llm") {
+          throw new TypeError("Failed to fetch");
+        }
+        direct.push(url);
+        return new Response("{}", { status: 200 });
+      }),
+    );
+
+    const health = await healthLlm({
+      base_url: "http://localhost:8001/v1",
+      api_key: "local",
+      model: "local-tools-model",
+    });
+
+    expect(health).toEqual({ healthy: false, message: "No model endpoint configured." });
+    expect(direct).toEqual([]);
+  });
+
+  it("refuses the sidecar placeholder in fetchModels without calling the endpoint (#1698)", async () => {
+    const direct: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/models") {
+          throw new TypeError("Failed to fetch");
+        }
+        direct.push(url);
+        return new Response("{}", { status: 200 });
+      }),
+    );
+
+    const result = await fetchModels({
+      base_url: "http://localhost:8001/v1",
+      api_key: "local",
+    });
+
+    expect(result).toEqual({ models: [], error: null });
+    expect(direct).toEqual([]);
+  });
 });
 
 describe("promoteEvidence and fetchOutcomeEvidence fallback", () => {

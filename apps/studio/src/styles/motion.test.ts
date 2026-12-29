@@ -150,6 +150,9 @@ describe("micro-delight motion", () => {
       "rail-count-pop",
       "matrix-node-pop",
       "segmented-pop",
+      "odi-react-spark",
+      "odi-react-hop",
+      "odi-react-settle",
     ]) {
       expect(themeCss, `missing @keyframes ${name}`).toContain(`@keyframes ${name}`);
     }

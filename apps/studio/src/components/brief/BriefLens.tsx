@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { buildDecisionBrief, briefSeal } from "../../lib/brief";
+import { emitOdiReaction } from "../../lib/odiReactions";
 import { briefFilename, briefToMarkdown, downloadMarkdown } from "../../lib/export";
 import { useStudio } from "../../state/StudioContext";
 import { useCanvasState } from "../../state/canvas/CanvasContext";
@@ -19,7 +20,7 @@ import { SparkIcon } from "../icons";
  * dialog is open, and `print.css` keeps only the document on the page.
  */
 export function BriefLens() {
-  const { brief, theses, presets } = useStudio();
+  const { brief, theses, presets, recordBriefSaved } = useStudio();
   const { canvas, canvasCached } = useCanvasState();
   const [objection, setObjection] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -71,7 +72,11 @@ export function BriefLens() {
 
   function download() {
     downloadMarkdown(markdown, briefFilename());
-    if (seal.state === "sealed") setSettled(true);
+    if (seal.state === "sealed") {
+      setSettled(true);
+      emitOdiReaction("spark");
+      recordBriefSaved();
+    }
     const counts = seal.parts
       .filter((p) => /scored outcome|quote/.test(p))
       .join(", ");
@@ -81,7 +86,11 @@ export function BriefLens() {
   async function copy() {
     try {
       await navigator.clipboard.writeText(markdown);
-      if (seal.state === "sealed") setSettled(true);
+      if (seal.state === "sealed") {
+        setSettled(true);
+        emitOdiReaction("spark");
+        recordBriefSaved();
+      }
       const counts = seal.parts
         .filter((p) => /scored outcome|quote/.test(p))
         .join(", ");

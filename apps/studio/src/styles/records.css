@@ -351,6 +351,13 @@
   animation: score-verdict-pop var(--motion-base) var(--ease-spring);
 }
 
+/* The crossing moment reuses the one-shot verdict pop so it plays once on the
+ * save that crosses the line, then rests; reduced motion collapses it via the
+ * shared --motion-base token. */
+.score-popover__verdict.is-crossed {
+  animation: score-verdict-pop var(--motion-base) var(--ease-spring);
+}
+
 .score-popover__spark {
   flex: none;
   color: var(--warning);
