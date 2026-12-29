@@ -642,6 +642,11 @@ def test_config_dir_is_absolute_when_home_is_unset(monkeypatch, tmp_path):
     assert profile.config_dir().is_absolute()
 
 
+# ---------------------------------------------------------------------------
+# One config directory: CLI, core settings, and the legacy migration
+# ---------------------------------------------------------------------------
+
+
 def test_profile_and_paths_agree_on_one_config_directory(monkeypatch, tmp_path):
     """The CLI's config directory and paths.config_dir() resolve to one place.
 
@@ -663,3 +668,185 @@ def test_profile_and_paths_agree_on_windows(monkeypatch, tmp_path):
     monkeypatch.setattr(paths.sys, "platform", "win32")
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
     assert profile.config_dir() == paths.config_dir() == tmp_path / "roaming" / "agentic-odi"
+
+
+def test_the_cli_and_core_agree_on_one_config_directory(monkeypatch, tmp_path):
+    from agentic_odi_core import settings
+
+    monkeypatch.setattr(settings.sys, "platform", "linux")
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(paths.Path, "home", classmethod(lambda cls: tmp_path))
+
+    assert profile.config_dir() == settings.config_dir() == tmp_path / ".config" / "agentic-odi"
+
+
+def test_the_cli_and_core_agree_on_the_windows_config_directory(monkeypatch, tmp_path):
+    from agentic_odi_core import settings
+
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+    monkeypatch.setattr(paths.Path, "home", classmethod(lambda cls: tmp_path))
+
+    expected = tmp_path / "roaming" / "agentic-odi"
+    assert profile.config_dir() == paths.config_dir() == settings.config_dir() == expected
+
+
+def test_the_cli_and_core_agree_on_the_windows_fallback_directory(monkeypatch, tmp_path):
+    from agentic_odi_core import settings
+
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.delenv("APPDATA", raising=False)
+    monkeypatch.setattr(paths.Path, "home", classmethod(lambda cls: tmp_path))
+
+    expected = tmp_path / "AppData" / "Roaming" / "agentic-odi"
+    assert profile.config_dir() == settings.config_dir() == expected
+
+
+def test_windows_config_dir_preserves_prior_xdg_and_dot_config_files(monkeypatch, tmp_path):
+    from agentic_odi_core import settings
+
+    monkeypatch.setattr(settings.sys, "platform", "win32")
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+    monkeypatch.setattr(paths.Path, "home", classmethod(lambda cls: tmp_path))
+
+    previous = tmp_path / ".config" / "agentic-odi"
+    previous.mkdir(parents=True)
+    (previous / "studio.json").write_text('{"theme": "dark"}', encoding="utf-8")
+    (previous / "studio-secrets.json").write_text('{"api_key": "secret"}', encoding="utf-8")
+    (previous / "llm_profile.json").write_text('{"model": "old-7b"}', encoding="utf-8")
+
+    # Pre-existing destination file must never be overwritten.
+    current = tmp_path / "roaming" / "agentic-odi"
+    current.mkdir(parents=True)
+    (current / "studio.json").write_text('{"theme": "light"}', encoding="utf-8")
+
+    resolved = settings.config_dir()
+    assert resolved == current
+    assert (current / "studio.json").read_text(encoding="utf-8") == '{"theme": "light"}'
+    assert (current / "studio-secrets.json").read_text(encoding="utf-8") == '{"api_key": "secret"}'
+    assert (current / "llm_profile.json").read_text(encoding="utf-8") == '{"model": "old-7b"}'
+    assert not (previous / "studio-secrets.json").exists()
+    assert not (previous / "llm_profile.json").exists()
+    assert (previous / "studio.json").exists()
+
+
+def test_a_legacy_baseline_is_moved_into_the_config_directory(monkeypatch, tmp_path):
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    legacy = tmp_path / "agentic-odi"
+    legacy.mkdir()
+    (legacy / "baseline.json").write_text('{"product_name": "Legacy"}', encoding="utf-8")
+
+    loaded = profile.load_baseline()
+
+    assert loaded is not None
+    assert loaded.product_name == "Legacy"
+    target = tmp_path / ".config" / "agentic-odi" / "baseline.json"
+    assert target.exists()
+    assert not (legacy / "baseline.json").exists()
+    if paths.sys.platform != "win32":
+        assert (target.stat().st_mode & 0o777) == 0o600
+
+
+def test_a_legacy_relative_symlink_stays_readable_after_migration(monkeypatch, tmp_path):
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    legacy = tmp_path / "agentic-odi"
+    legacy.mkdir()
+    actual = legacy / "actual.json"
+    actual.write_text('{"model": "symlinked-7b"}', encoding="utf-8")
+    link = legacy / "llm_profile.json"
+    link.symlink_to("actual.json")
+
+    loaded = profile.load_llm_profile()
+
+    assert loaded is not None
+    assert loaded.model == "symlinked-7b"
+    target = tmp_path / ".config" / "agentic-odi" / "llm_profile.json"
+    assert target.is_file()
+    assert not target.is_symlink()
+    assert not link.exists()
+    assert actual.exists()
+
+
+def test_a_legacy_baseline_never_overwrites_a_newer_one(monkeypatch, tmp_path):
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    legacy = tmp_path / "agentic-odi"
+    legacy.mkdir()
+    (legacy / "baseline.json").write_text('{"product_name": "Legacy"}', encoding="utf-8")
+    current = tmp_path / ".config" / "agentic-odi"
+    current.mkdir(parents=True)
+    (current / "baseline.json").write_text('{"product_name": "Current"}', encoding="utf-8")
+
+    loaded = profile.load_baseline()
+
+    assert loaded is not None
+    assert loaded.product_name == "Current"
+    assert (legacy / "baseline.json").exists()
+
+
+def test_a_legacy_llm_profile_is_moved_into_the_config_directory(monkeypatch, tmp_path):
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    legacy = tmp_path / "agentic-odi"
+    legacy.mkdir()
+    (legacy / "llm_profile.json").write_text('{"model": "legacy-7b"}', encoding="utf-8")
+
+    loaded = profile.load_llm_profile()
+
+    assert loaded is not None
+    assert loaded.model == "legacy-7b"
+    assert (tmp_path / ".config" / "agentic-odi" / "llm_profile.json").exists()
+    assert not (legacy / "llm_profile.json").exists()
+
+
+def test_a_legacy_baseline_moves_into_an_explicit_xdg_root(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    legacy = tmp_path / "agentic-odi"
+    legacy.mkdir()
+    (legacy / "baseline.json").write_text('{"product_name": "Legacy"}', encoding="utf-8")
+
+    moved = profile.migrate_legacy_config_files()
+
+    target = tmp_path / "cfg" / "agentic-odi" / "baseline.json"
+    assert moved == [target]
+    assert target.exists()
+    assert not (legacy / "baseline.json").exists()
+    assert profile.migrate_legacy_config_files() == []
+
+
+def test_migrating_with_no_legacy_profile_is_a_noop(monkeypatch, tmp_path):
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "agentic-odi").mkdir()
+
+    assert profile.migrate_legacy_config_files() == []
+    assert not (tmp_path / ".config").exists()
+
+
+def test_a_failed_migration_does_not_crash_a_profile_read(monkeypatch, tmp_path, caplog):
+    from agentic_odi_core import settings
+
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    legacy = tmp_path / "agentic-odi"
+    legacy.mkdir()
+    (legacy / "baseline.json").write_text('{"product_name": "Legacy"}', encoding="utf-8")
+
+    def _refuse(*_args, **_kwargs) -> None:
+        raise OSError("permission denied")
+
+    monkeypatch.setattr(settings.os, "fsync", _refuse)
+
+    with caplog.at_level("WARNING"):
+        assert profile.baseline_exists() is False
+
+    assert "could not move" in caplog.text
+    assert (legacy / "baseline.json").exists()
+    current = tmp_path / ".config" / "agentic-odi"
+    assert not (current / "baseline.json").exists()
+    assert list(current.glob("*.tmp")) == []
