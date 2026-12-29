@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { BREAKPOINTS, SHELL_MOBILE_QUERY } from "../lib/breakpoints";
 import themeCss from "./theme.css?raw";
+import mainstageCss from "./mainstage.css?raw";
+import guidedTourCss from "../onboarding/guidedTour/guidedTour.css?raw";
 
 /**
  * Colour and token guards for the theme.
@@ -16,6 +19,13 @@ function readBlock(selector: string): string {
   expect(start, `missing ${selector} block`).toBeGreaterThanOrEqual(0);
   const open = themeCss.indexOf("{", start);
   return themeCss.slice(open + 1, themeCss.indexOf("}", open));
+}
+
+function readBlockIn(css: string, selector: string): string {
+  const start = css.indexOf(selector);
+  expect(start, `missing ${selector} block`).toBeGreaterThanOrEqual(0);
+  const open = css.indexOf("{", start);
+  return css.slice(open + 1, css.indexOf("}", open));
 }
 
 function colorTokens(body: string): Record<string, string> {
@@ -47,8 +57,16 @@ function contrast(foreground: string, background: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-const TEXT_TOKENS = ["text", "muted", "faint", "accent", "green", "amber"];
-const SURFACES = ["bg", "bg-raised"];
+const TEXT_TOKENS = [
+  "foreground",
+  "muted-foreground",
+  "primary",
+  "destructive",
+  "success",
+  "warning",
+];
+const SURFACES = ["background", "card", "popover", "muted", "accent", "secondary"];
+const BOUNDARY_SURFACES = ["background", "card", "popover", "muted"];
 
 describe("reduced transparency", () => {
   it("drops every blur and goes opaque", () => {
@@ -72,7 +90,7 @@ describe("reduced transparency", () => {
       expect(block, `${selector} keeps its blur`).toContain(selector);
     }
     expect(block).toContain("backdrop-filter: none");
-    expect(block).toContain("background-color: var(--bg-raised)");
+    expect(block).toContain("background-color: var(--card)");
   });
 });
 
@@ -94,30 +112,65 @@ describe("theme contrast", () => {
       expect(failures).toEqual([]);
     });
 
-    it(`keeps the focus ring visible at 3:1 in the ${name} theme`, () => {
-      const failures = SURFACES.filter((surface) => contrast(tokens.accent, tokens[surface]) < 3);
+    it(`keeps filled-control ink pairs at WCAG AA (4.5:1) in the ${name} theme`, () => {
+      const pairs: [string, string][] = [
+        ["primary-foreground", "primary"],
+        ["primary-foreground", "primary-strong"],
+        ["destructive-foreground", "destructive"],
+        ["background", "foreground"],
+      ];
+      const failures = pairs
+        .filter(([fg, bg]) => contrast(tokens[fg], tokens[bg]) < 4.5)
+        .map(
+          ([fg, bg]) =>
+            `--${fg} ${tokens[fg]} on --${bg} ${tokens[bg]}: ${contrast(
+              tokens[fg],
+              tokens[bg],
+            ).toFixed(2)}:1`,
+        );
+      expect(failures).toEqual([]);
+    });
+
+    it(`keeps the focus ring and input borders visible at 3:1 in the ${name} theme`, () => {
+      const failures = ["ring", "input"].flatMap((token) =>
+        BOUNDARY_SURFACES.filter((surface) => contrast(tokens[token], tokens[surface]) < 3).map(
+          (surface) =>
+            `--${token} ${tokens[token]} on --${surface} ${tokens[surface]}: ${contrast(
+              tokens[token],
+              tokens[surface],
+            ).toFixed(2)}:1`,
+        ),
+      );
       expect(failures).toEqual([]);
     });
   }
 });
 
+describe("assistant reply text", () => {
+  it("follows the active text token instead of a fixed dark-theme colour", () => {
+    const block = readBlock(".message__body {");
+    expect(block).not.toMatch(/#[0-9a-fA-F]{6}/);
+    expect(block).toMatch(/color:\s*var\(--foreground\)/);
+  });
+});
+
 describe("more contrast", () => {
-  it("promotes muted and faint past AAA and thickens hairlines", () => {
+  it("promotes muted-foreground past AAA and thickens hairlines", () => {
     const start = themeCss.indexOf("@media (prefers-contrast: more)");
     expect(start, "missing the more-contrast block").toBeGreaterThanOrEqual(0);
     const block = themeCss.slice(start, start + 1400);
     const promoted = {
-      dark: { muted: "#c6cad3", faint: "#adb2bf" },
-      light: { muted: "#3a4050", faint: "#454c5c" },
+      dark: { "muted-foreground": "#c6cad3" },
+      light: { "muted-foreground": "#3a4050" },
     };
     for (const [name, tokens] of [
       ["dark", promoted.dark],
       ["light", promoted.light],
     ] as const) {
-      const background = name === "dark" ? dark.bg : light.bg;
+      const background = name === "dark" ? dark.background : light.background;
       for (const [token, value] of Object.entries(tokens)) {
         expect(block, `${name} --${token} is not promoted`).toContain(`--${token}: ${value}`);
-        expect(contrast(value, background), `${name} --${token} on --bg`).toBeGreaterThanOrEqual(7);
+        expect(contrast(value, background), `${name} --${token} on --background`).toBeGreaterThanOrEqual(7);
       }
     }
     expect(block).toContain("border-width: 1.5px");
@@ -147,7 +200,7 @@ describe("theme change", () => {
 describe("composer focus ring", () => {
   it("follows the capsule's shape instead of floating inside it", () => {
     expect(themeCss).toMatch(
-      /\.composer__shell:has\(\.composer__input:focus-visible\)\s*\{[^}]*outline:\s*2px solid var\(--accent\)/,
+      /\.composer__shell:has\(\.composer__input:focus-visible\)\s*\{[^}]*outline:\s*2px solid var\(--primary\)/,
     );
     // Only the rectangular inline editor keeps a ring on the textarea itself.
     expect(themeCss).not.toMatch(/^\.composer__input:focus-visible,/m);
@@ -160,9 +213,46 @@ describe("composer focus ring", () => {
 describe("selection and caret", () => {
   it("carries the accent into selection and the caret", () => {
     expect(themeCss).toMatch(
-      /::selection\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--accent\)/,
+      /::selection\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--primary\)/,
     );
-    expect(themeCss).toMatch(/caret-color:\s*var\(--accent\)/);
+    expect(themeCss).toMatch(/caret-color:\s*var\(--primary\)/);
+  });
+});
+
+describe("assistant-ui / shadcn Tailwind bridge", () => {
+  it("maps every semantic color token used in src/vendor/ in @theme inline and theme.css", () => {
+    const required = [
+      "background",
+      "foreground",
+      "card",
+      "card-foreground",
+      "popover",
+      "popover-foreground",
+      "primary",
+      "primary-foreground",
+      "secondary",
+      "secondary-foreground",
+      "muted",
+      "muted-foreground",
+      "accent",
+      "accent-foreground",
+      "destructive",
+      "destructive-foreground",
+      "input",
+      "ring",
+    ];
+    for (const token of required) {
+      expect(dark[token], `dark :root missing --${token}`).toBeTruthy();
+      expect(light[token], `light html.theme-light missing --${token}`).toBeTruthy();
+    }
+    const darkBlock = readBlock(":root {");
+    const lightBlock = readBlock("html.theme-light");
+    for (const token of ["border", "border-strong"]) {
+      expect(darkBlock, `dark :root missing --${token}`).toMatch(new RegExp(`--${token}:`));
+      expect(lightBlock, `light html.theme-light missing --${token}`).toMatch(
+        new RegExp(`--${token}:`),
+      );
+    }
   });
 });
 
@@ -195,24 +285,73 @@ describe("touch reveal and target size", () => {
 });
 
 describe("functional type floor", () => {
+  const FLOOR_VALUES = ["var(--text-sm)", "var(--text-base)"];
+
   const FUNCTIONAL_TYPE = [
-    ".bar__health {",
-    ".composer__hint {",
-    ".composer__model-caret {",
-    ".composer__model-select {",
-    ".attach__meta {",
-    ".attach__remove {",
-    ".message__time {",
-    ".quiet-action {",
+    { css: themeCss, selector: ".bar__health {" },
+    { css: themeCss, selector: ".composer__hint {" },
+    { css: themeCss, selector: ".composer__model-caret {" },
+    { css: themeCss, selector: ".attach__meta {" },
+    { css: themeCss, selector: ".attach__remove {" },
+    { css: themeCss, selector: ".message__time {" },
+    { css: themeCss, selector: ".quiet-action {" },
+    { css: themeCss, selector: ".model-picker__value {" },
+    { css: themeCss, selector: ".model-picker__manage {" },
+    { css: themeCss, selector: ".palette__description {" },
+    { css: themeCss, selector: ".message__tag {" },
+    { css: themeCss, selector: "button.message__tag {" },
+    { css: mainstageCss, selector: ".message__byline {" },
+    {
+      css: guidedTourCss,
+      selector: ".studio-tour-popover .driver-popover-prev-btn,",
+    },
+    { css: guidedTourCss, selector: ".studio-tour-popover .driver-popover-next-btn {" },
   ];
 
   it("keeps every functional label on the smallest readable step", () => {
-    for (const selector of FUNCTIONAL_TYPE) {
-      const declared = readBlock(selector).match(/font-size:\s*([^;]+);/)?.[1]?.trim();
+    for (const { css, selector } of FUNCTIONAL_TYPE) {
+      const declared = readBlockIn(css, selector)
+        .match(/font-size:\s*([^;]+);/)?.[1]?.trim();
       expect(declared, `${selector} has no font-size`).toBeTruthy();
-      expect(["var(--text-sm)", "var(--text-base)"], `${selector} is below the floor`).toContain(
-        declared,
+      expect(
+        FLOOR_VALUES,
+        `${selector} is below the floor`,
+      ).toContain(declared);
+    }
+  });
+
+  const CSS_ONLY_CLASSES = new Set([
+    "driver-popover-prev-btn",
+    "driver-popover-next-btn",
+    "composer__model-caret",
+    "attach__meta",
+    "attach__remove",
+  ]);
+
+  it("guards only selectors that exist in non-test source", () => {
+    const tsxSources = Object.fromEntries(
+      Object.entries(
+        import.meta.glob("../**/*.{ts,tsx}", {
+          query: "?raw",
+          import: "default",
+          eager: true,
+        }),
+      ).filter(([key]) => !key.includes(".test.") && !key.includes(".d.ts")),
+    );
+    const source = Object.values(tsxSources).join("\n");
+
+    for (const { selector } of FUNCTIONAL_TYPE) {
+      const classTokens = Array.from(
+        selector.matchAll(/\.([a-z0-9_-]+)/g),
+        (match) => match[1],
       );
+      const lastClass = classTokens[classTokens.length - 1];
+      const exempt =
+        CSS_ONLY_CLASSES.has(lastClass) || lastClass === "studio-tour-popover";
+      expect(
+        source.includes(lastClass) || exempt,
+        `${selector}: class "${lastClass}" has no non-test TS/TSX use`,
+      ).toBeTruthy();
     }
   });
 });
@@ -277,15 +416,38 @@ describe("mobile first-impression layout", () => {
     expect(block).toContain("justify-content: flex-end");
   });
 
-  it("renders starter suggestions as a single-row horizontal snap-scroll rail on mobile", () => {
+  it("stacks starter suggestions as full-width cards on mobile", () => {
     expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
-    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 4600);
-    expect(block).toContain(".composer__starters");
-    expect(block).toContain("flex-wrap: nowrap");
-    expect(block).toContain("overflow-x: auto");
-    expect(block).toContain("scroll-snap-type: x proximity");
-    expect(block).toContain(".suggestion--pill");
-    expect(block).toContain("white-space: nowrap");
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 6000);
+    expect(readBlockIn(block, ".composer__starters {")).toContain(
+      "flex-direction: column",
+    );
+    expect(readBlockIn(block, ".composer__starters {")).toContain("overflow: visible");
+    expect(readBlockIn(block, ".suggestion--card {")).toContain("min-height: 44px");
+    expect(readBlockIn(block, ".suggestion--card {")).toContain("white-space: normal");
+    expect(
+      readBlockIn(block, ".suggestion--card .suggestion__description {"),
+    ).toContain("display: block");
+    expect(readBlockIn(block, ".composer__send {")).toContain("width: 48px");
+    expect(readBlockIn(block, ".bar--minimal .icon-button {")).toContain("width: 44px");
+    expect(readBlockIn(block, ".views-menu__trigger {")).toContain("height: 44px");
+    expect(readBlockIn(block, ".quiet-action {")).toContain("min-height: 44px");
+    expect(readBlockIn(block, ".composer__starter--link {")).toContain(
+      "min-height: 44px",
+    );
+  });
+
+  it("repeats the composer toolbar targets after the later base rules", () => {
+    const matches = Array.from(themeCss.matchAll(/@media \(max-width: 640px\) \{/g));
+    expect(matches.length).toBeGreaterThan(0);
+    const finalBlock = themeCss.slice(matches[matches.length - 1].index ?? 0);
+    expect(finalBlock).toContain(".composer__attach");
+    expect(finalBlock).toContain("width: 44px");
+    expect(readBlockIn(finalBlock, ".composer__send {")).toContain("width: 48px");
+    expect(readBlockIn(finalBlock, ".views-menu__trigger {")).toContain("height: 44px");
+    expect(readBlockIn(finalBlock, ".local-ai-pill {")).toContain("min-height: 44px");
+    expect(readBlockIn(finalBlock, ".skip-link {")).toContain("min-height: 44px");
+    expect(readBlockIn(finalBlock, ".composer__starters {")).toContain("mask-image: none");
   });
 
   it("does not force suggestion--pill to full width inside @media (max-width: 390px)", () => {
@@ -295,12 +457,71 @@ describe("mobile first-impression layout", () => {
     expect(start390).toBeGreaterThanOrEqual(0);
   });
 
-  it("keeps ShellBar touch-friendly and prevents brand wrapping on narrow phones", () => {
+  it("keeps ShellBar touch-friendly on narrow phones", () => {
     expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
     const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 5200);
     expect(block).toContain(".bar--minimal");
     expect(block).toContain("env(safe-area-inset-top, 0px)");
-    expect(block).toContain(".bar__brand");
-    expect(block).toContain("white-space: nowrap");
+  });
+});
+
+describe("the mobile breakpoint contract (#578)", () => {
+  it("names the three widths in the stylesheet header", () => {
+    expect(themeCss).toContain("--shell-mobile: 1023px");
+    expect(themeCss).toContain("--compact: 640px");
+    expect(themeCss).toContain("--small-phone: 390px");
+    expect(themeCss).toContain(`--shell-mobile: ${BREAKPOINTS.shellMobile}px`);
+    expect(themeCss).toContain(`--compact: ${BREAKPOINTS.compact}px`);
+    expect(themeCss).toContain(`--small-phone: ${BREAKPOINTS.smallPhone}px`);
+  });
+
+  it("keeps the shell query and the stylesheet widths in sync", () => {
+    expect(SHELL_MOBILE_QUERY).toBe(`(max-width: ${BREAKPOINTS.shellMobile}px)`);
+    expect(themeCss).toContain(`(max-width: ${BREAKPOINTS.compact}px)`);
+    expect(themeCss).toContain(`(max-width: ${BREAKPOINTS.smallPhone}px)`);
+  });
+
+  it("turns the shell into a column and styles the bottom bar", () => {
+    expect(themeCss).toContain(".shell--mobile {");
+    expect(themeCss).toContain(".mobile-bottom-nav {");
+    expect(themeCss).toContain(".mobile-bottom-nav__item {");
+    expect(themeCss).toContain("min-height: 44px");
+  });
+
+  it("resets right: auto on the rail stop-and-start confirmation so it sizes to its content", () => {
+    const railAskBlock = readBlock(".drawer__rail-item .bar__new-ask");
+    expect(railAskBlock).toContain("left: 100%;");
+    expect(railAskBlock).toContain("right: auto;");
+  });
+});
+
+describe("component surface and focus invariants", () => {
+  it("gives the quote toolbar a visible focus ring and distinct hover surface", () => {
+    const toolbar = readBlock(".quote-toolbar {");
+    const hover = readBlock(".quote-toolbar__action:hover {");
+    const focus = readBlock(".quote-toolbar__action:focus-visible {");
+    expect(toolbar).toContain("background: var(--popover)");
+    expect(hover).toContain("background: var(--accent)");
+    expect(focus).toMatch(/outline:\s*2px solid var\(--primary\)/);
+  });
+
+  it("keeps ui-stat and ui-card__evidence on the neutral --muted well", () => {
+    expect(readBlock(".ui-stat {")).toContain("background: var(--muted)");
+    expect(readBlock(".ui-card__evidence {")).toContain("background: var(--muted)");
+  });
+
+  it("gives the unknown status dot a contrasting ink token visible in light mode", () => {
+    expect(readBlock(".status-dot.is-unknown {")).toContain("background: var(--muted-foreground)");
+  });
+
+  it("lays out lens__head as a two-column grid with a dedicated sibling nav row and transparent view pills", () => {
+    const head = readBlock("\n.lens__head {");
+    const views = readBlock(".lens__views {");
+    const view = readBlock(".lens__view {");
+    expect(head).toContain("display: grid");
+    expect(views).toContain("grid-row: 3");
+    expect(views).toContain("grid-column: 1 / -1");
+    expect(view).toContain("background: transparent");
+    expect(view).toContain("color: var(--muted-foreground)");
   });
 });

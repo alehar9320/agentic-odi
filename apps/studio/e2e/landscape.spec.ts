@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 
-import { openStudio, rail, seedOutcomes } from "./helpers";
+import { lens, openStudio, rail, seedOutcomes } from "./helpers";
 
 /**
  * The Opportunity Landscape is where scored outcomes are read. These tests
@@ -27,12 +27,12 @@ test.describe("the opportunity landscape", () => {
     await openStudio(page);
 
     await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    const landscape = page.getByRole("complementary", { name: "Where to focus" });
+    const landscape = lens(page, "Where to focus");
     await expect(landscape).toBeVisible();
 
-    await expect(landscape.getByText("Active Job Map Contexts")).toBeVisible();
-    await expect(landscape.getByText("Underserved Targets (>10)")).toBeVisible();
-    await expect(landscape.getByText("Total Opportunities Analyzed")).toBeVisible();
+    await expect(landscape.getByText(/of 2 scored outcomes are underserved/)).toBeVisible();
+    await expect(landscape.getByText("Avg score")).toBeVisible();
+    await expect(landscape.getByRole("img", { name: "Opportunity map" })).toBeVisible();
   });
 
   test("labels an underserved outcome and a served one", async ({ page, request }) => {
@@ -40,11 +40,11 @@ test.describe("the opportunity landscape", () => {
     await openStudio(page);
 
     await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    const landscape = page.getByRole("complementary", { name: "Where to focus" });
+    const landscape = lens(page, "Where to focus");
 
     // The cards view shows every outcome, unlike the matrix, which shows one
     // at a time.
-    await landscape.getByRole("button", { name: "🎴 Visual Cards" }).click();
+    await landscape.getByRole("button", { name: "Cards" }).click();
 
     // 9.2 + max(9.2 - 3.1, 0) = 15.30, which is underserved.
     await expect(landscape.getByText("🔥 Underserved (Opp: 15.3)")).toBeVisible();
@@ -57,14 +57,16 @@ test.describe("the opportunity landscape", () => {
     await openStudio(page);
 
     await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    const landscape = page.getByRole("complementary", { name: "Where to focus" });
+    const landscape = lens(page, "Where to focus");
 
     // The table view lists each outcome by statement.
-    await landscape.getByRole("button", { name: "📋 Table View" }).click();
+    await landscape.getByRole("button", { name: "Table" }).click();
     await expect(landscape.getByText(UNDERSERVED.statement)).toBeVisible();
     await expect(landscape.getByText(SERVED.statement)).toBeVisible();
 
-    await landscape.getByLabel("Show Underserved Only (>10)").check();
+    // The score band narrows at the store (min_score=10, #680), not the
+    // loaded page — the served outcome must disappear from the table.
+    await landscape.getByLabel("Score band").selectOption("underserved");
 
     await expect(landscape.getByText(UNDERSERVED.statement)).toBeVisible();
     await expect(landscape.getByText(SERVED.statement)).toBeHidden();
@@ -75,14 +77,14 @@ test.describe("the opportunity landscape", () => {
     await openStudio(page);
 
     await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
-    const landscape = page.getByRole("complementary", { name: "Where to focus" });
+    const landscape = lens(page, "Where to focus");
 
-    await expect(landscape.getByRole("button", { name: "📊 Matrix" })).toBeVisible();
+    await expect(landscape.getByRole("button", { name: "Matrix" })).toBeVisible();
 
-    await landscape.getByRole("button", { name: "🎴 Visual Cards" }).click();
-    await expect(landscape.getByRole("button", { name: "🎴 Visual Cards" })).toBeVisible();
+    await landscape.getByRole("button", { name: "Cards" }).click();
+    await expect(landscape.getByRole("button", { name: "Cards" })).toBeVisible();
 
-    await landscape.getByRole("button", { name: "📋 Table View" }).click();
+    await landscape.getByRole("button", { name: "Table" }).click();
     await expect(landscape.getByRole("columnheader", { name: "Opp. Score" })).toBeVisible();
   });
 });

@@ -5,6 +5,7 @@ import "fake-indexeddb/auto";
 
 import { CONVERSATION_KEY, SESSION_KEY, SESSION_SCHEMA_VERSION } from "../lib/session";
 import { queuedUserMessage } from "../assistant/queue";
+import { currentDataPort, recordWriteDestination, setDataPort } from "../api/dataPort";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
 import { getStudioBff } from "../bff/index";
 import {
@@ -18,7 +19,8 @@ import {
 import type { StudioContextValue } from "./StudioContext";
 import { SETTINGS_KEY } from "./settings/SettingsContext";
 import { StudioProvider, useStudio, writeReceipt } from "./StudioContext";
-import { LOCAL_BOARD_NOTE } from "../lib/canvasProvenance";
+import type { MarketplaceListing } from "../types";
+import { isSimulatedCanvas, LOCAL_BOARD_NOTE } from "../lib/canvasProvenance";
 import { useToasts } from "./notices/NoticesContext";
 import { PROBE_BASE_MS, PROBE_JITTER, PROBE_SETTINGS_DEBOUNCE_MS } from "./scheduleProbe";
 
@@ -94,6 +96,25 @@ function chunkedSse(body: string): Response {
   });
 }
 
+function droppingSse(body: string): Response {
+  const encoder = new TextEncoder();
+  let sent = false;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (!sent) {
+        sent = true;
+        controller.enqueue(encoder.encode(body));
+      } else {
+        controller.error(new TypeError("socket dropped"));
+      }
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "text/event-stream" },
+  });
+}
+
 let chatBody: Record<string, unknown> | null = null;
 let chatAttempts = 0;
 
@@ -121,13 +142,24 @@ let llmTransportFails = false;
 let signalFetches = 0;
 let configHangs = false;
 let configAborts = 0;
+let configUnauthorized = false;
 /** A write-only-store write the sidecar refuses, as an unreachable or unwritable
  *  sidecar would. The migration must keep the browser copy when this is set. */
 let modelKeySaveFails = false;
 let catalogFetches = 0;
 let featuredFetches = 0;
+let featuredListings: MarketplaceListing[] = [];
 let capabilityProbes = 0;
+let advertisedCapabilities: { id: string; available: boolean }[] = [];
 let approvalCalls: Record<string, unknown>[] = [];
+let cancelCalls: string[] = [];
+/** Manual rejoin (#424): the GETs a Resume makes and the id each carried. */
+let resumeRequests: { url: string; lastEventId: string | null }[] = [];
+let resumedStream: string | null = null;
+let chatDrops = false;
+let resumeFailuresRemaining = 0;
+let gateResumes = false;
+let gatedResumes: GatedTurn[] = [];
 let scoreCalls: unknown[] = [];
 let headPatches: Record<string, unknown>[] = [];
 /** When true, a memory write never reaches the sidecar and falls to the BFF. */
@@ -158,7 +190,8 @@ type GatedTurn = {
 let gateChats = false;
 let gatedTurns: GatedTurn[] = [];
 
-function gatedChatResponse(
+function gatedResponseFor(
+  bucket: GatedTurn[],
   body: Record<string, unknown>,
   signal?: AbortSignal | null,
 ): Response {
@@ -182,7 +215,7 @@ function gatedChatResponse(
     },
   };
   signal?.addEventListener("abort", turn.abort, { once: true });
-  gatedTurns.push(turn);
+  bucket.push(turn);
   return new Response(
     new ReadableStream<Uint8Array>({
       start(controller) {
@@ -243,7 +276,10 @@ function route(
       });
     }
     if (gateChats) {
-      return gatedChatResponse(chatBody as Record<string, unknown>, init?.signal);
+      return gatedResponseFor(gatedTurns, chatBody as Record<string, unknown>, init?.signal);
+    }
+    if (chatDrops) {
+      return droppingSse(chatStream ?? DEFAULT_CHAT_STREAM);
     }
     if (chatChunked) {
       return chunkedSse(chatStream ?? DEFAULT_CHAT_STREAM);
@@ -299,6 +335,14 @@ function route(
         { status: 503, headers: { "Content-Type": "application/json" } },
       );
     }
+    if (configUnauthorized) {
+      return new Response(
+        JSON.stringify({
+          error: { code: "unauthorized", message: "Bad token.", retryable: false },
+        }),
+        { status: 401, headers: { "Content-Type": "application/json" } },
+      );
+    }
     if (configFails) {
       throw new TypeError("fetch failed");
     }
@@ -346,11 +390,11 @@ function route(
   }
   if (url.startsWith("/api/marketplace/featured")) {
     featuredFetches += 1;
-    return json({ listings: [], areas: {}, cached: false, types: [] });
+    return json({ listings: featuredListings, areas: {}, cached: false, types: [] });
   }
   if (url === "/api/capabilities") {
     capabilityProbes += 1;
-    return json({ capabilities: [] });
+    return json({ capabilities: advertisedCapabilities });
   }
   if (url === "/api/connectors") {
     if (init?.method === "POST") {
@@ -509,17 +553,75 @@ function route(
     signalFetches += 1;
     return json([]);
   }
+  if (url === "/api/models/catalog" || url === "/api/models/preferences") {
+    return json({
+      selection: "auto",
+      priority_order: ["local"],
+      active: {
+        mode: "auto",
+        tier: "local",
+        provider_id: "local",
+        provider_label: "Local",
+        model: "local-tools-model",
+        base_url: "http://localhost:8001/v1",
+        is_local: true,
+        reason: "Local model.",
+        priority_order: ["local"],
+        candidates_considered: ["local"],
+      },
+      providers: [
+        {
+          id: "local",
+          label: "Local",
+          configured: true,
+          set_at: null,
+          is_local: true,
+          is_custom: false,
+          base_url: "http://localhost:8001/v1",
+          models: [
+            {
+              id: "local-tools-model",
+              full_id: "local:local-tools-model",
+              name: "Local model",
+              description: "Local",
+              is_default: true,
+            },
+          ],
+        },
+      ],
+    });
+  }
+  if (url.startsWith("/api/chat/streams/") && url.endsWith("/cancel")) {
+    cancelCalls.push(url);
+    return json({ ok: true, assistant_id: "x", cancelled: true });
+  }
+  if (url.startsWith("/api/chat/streams/")) {
+    resumeRequests.push({
+      url,
+      lastEventId: new Headers(init?.headers).get("Last-Event-ID"),
+    });
+    if (resumeFailuresRemaining > 0) {
+      resumeFailuresRemaining -= 1;
+      throw new TypeError("sidecar down");
+    }
+    if (gateResumes) {
+      return gatedResponseFor(gatedResumes, { url }, init?.signal);
+    }
+    return sse(resumedStream ?? DEFAULT_CHAT_STREAM);
+  }
   return json({});
 }
 
 afterEach(() => {
   activeConversationPreference = null;
   latestConversationFetches = 0;
+  window.history.replaceState({}, "", "/");
 });
 
 describe("StudioContext memory and resume", () => {
   beforeEach(() => {
     localStorage.clear();
+    featuredListings = [];
     chatBody = null;
     chatStream = null;
     chatFailure = null;
@@ -531,12 +633,20 @@ describe("StudioContext memory and resume", () => {
     llmTransportFails = false;
     llmHealthFetches = 0;
     approvalCalls = [];
+    cancelCalls = [];
     headPatches = [];
     activeConversationPreference = null;
     latestConversationFetches = 0;
     memoryWriteFails = false;
     renamePatches = [];
     renameFails = false;
+    advertisedCapabilities = [];
+    resumeRequests = [];
+    resumedStream = null;
+    chatDrops = false;
+    resumeFailuresRemaining = 0;
+    gateResumes = false;
+    gatedResumes = [];
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(input, init)));
   });
 
@@ -682,6 +792,163 @@ describe("StudioContext memory and resume", () => {
       { id: "t-2", parent_id: "t-1", role: "assistant", content: "Tell me more." },
       expect.objectContaining({ role: "user", content: "What should I do next?", parent_id: "t-2" }),
     ]);
+  });
+
+  it("forwards settings.model_selection into POST /api/chat requests", async () => {
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.settings.model_selection).toBe("auto"));
+
+    act(() => {
+      result.current.saveSettings({
+        ...result.current.settings,
+        model_selection: "anthropic:claude-sonnet-4-5",
+      });
+    });
+
+    await act(async () => {
+      await result.current.sendMessage("What should we build next?");
+    });
+
+    expect(chatBody?.model_selection).toBe("anthropic:claude-sonnet-4-5");
+  });
+
+  it("keeps a dropped answer and rejoins it from the last event (#424)", async () => {
+    advertisedCapabilities = [{ id: "chat-resume", available: true }];
+    chatDrops = true;
+    resumeFailuresRemaining = 3;
+    chatStream =
+      "retry: 1\n" +
+      Array.from(
+        { length: 5 },
+        (_unused, index) => `id: a1:${index + 1}\nevent: delta\ndata: {"text":"w${index} "}\n\n`,
+      ).join("");
+    resumedStream =
+      'id: a1:5\nevent: delta\ndata: {"text":"w4 "}\n\n' +
+      'id: a1:6\nevent: delta\ndata: {"text":"!"}\n\n' +
+      'id: a1:7\nevent: message\ndata: {"content":"w0 w1 w2 w3 w4 !"}\n\n';
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+    await act(async () => {
+      await result.current.sendMessage("hello");
+    });
+    await waitFor(() => expect(result.current.messages.at(-1)?.error).toBeDefined());
+    await waitFor(() =>
+      expect(
+        result.current.capabilities.some((c) => c.id === "chat-resume" && c.status === "available"),
+      ).toBe(true),
+    );
+
+    const partial = result.current.messages.at(-1)!;
+    expect(partial.role).toBe("assistant");
+    expect(partial.content).toBe("w0 w1 w2 w3 w4 ");
+    expect(partial.resumeFrom).toBe("a1:5");
+
+    const priorManualResumes = resumeRequests.length;
+    await act(async () => {
+      await result.current.resumeTurn(partial.id);
+    });
+
+    const resumed = result.current.messages.at(-1)!;
+    // The same reply continues: no second assistant row, no duplicated text.
+    expect(resumed.id).toBe(partial.id);
+    expect(resumed.content).toBe("w0 w1 w2 w3 w4 !");
+    expect(resumed.error).toBeUndefined();
+    expect(resumed.resumeFrom).toBeUndefined();
+    // A rejoin is a GET, never a second POST: one question, one answer.
+    expect(chatAttempts).toBe(1);
+    expect(resumeRequests).toHaveLength(priorManualResumes + 1);
+    expect(resumeRequests.at(-1)?.url).toContain(`/api/chat/streams/${partial.id}`);
+    expect(resumeRequests.at(-1)?.lastEventId).toBe("a1:5");
+  });
+
+  it("keeps Retry rather than Resume when the server ends the turn with a terminal error frame (#424)", async () => {
+    chatStream =
+      'retry: 1\nid: a1:1\nevent: delta\ndata: {"text":"Half "}\n\n' +
+      'id: a1:2\nevent: error\ndata: {"error":{"code":"llm_unreachable","message":"The model stopped responding.","retryable":true}}\n\n';
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+    await act(async () => {
+      await result.current.sendMessage("hello");
+    });
+    await waitFor(() => expect(result.current.messages.at(-1)?.error).toBeDefined());
+
+    const failed = result.current.messages.at(-1)!;
+    expect(failed.error?.retryable).toBe(true);
+    expect(failed.resumeFrom).toBeUndefined();
+  });
+
+  it("marks the turn queue busy during resumeTurn so a follow-up waits (#424)", async () => {
+    advertisedCapabilities = [{ id: "chat-resume", available: true }];
+    chatDrops = true;
+    resumeFailuresRemaining = 3;
+    chatStream = 'retry: 1\nid: a1:1\nevent: delta\ndata: {"text":"Half "}\n\n';
+
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+    await act(async () => {
+      await result.current.sendMessage("first");
+    });
+    await waitFor(() => expect(result.current.messages.at(-1)?.resumeFrom).toBe("a1:1"));
+    const partial = result.current.messages.at(-1)!;
+
+    gateResumes = true;
+    gateChats = true;
+    gatedTurns = [];
+    let resumePromise!: Promise<void>;
+    await act(async () => {
+      resumePromise = result.current.resumeTurn(partial.id);
+    });
+    await waitFor(() => expect(gatedResumes).toHaveLength(1));
+    expect(result.current.activeTurnId).toBe(partial.id);
+
+    await act(async () => {
+      await result.current.sendMessage("follow-up");
+    });
+    // The follow-up is queued behind the resumed GET, not dispatched concurrently.
+    expect(chatAttempts).toBe(1);
+    expect(gatedTurns).toHaveLength(0);
+
+    await act(async () => {
+      gatedResumes[0].respond(
+        'id: a1:2\nevent: delta\ndata: {"text":"done"}\n\nid: a1:3\nevent: message\ndata: {"content":"Half done"}\n\n',
+      );
+      await resumePromise;
+    });
+
+    await waitFor(() => expect(chatAttempts).toBe(2));
+    expect(gatedTurns).toHaveLength(1);
+    await act(async () => {
+      gatedTurns[0].respond(
+        'event: delta\ndata: {"text":"Next"}\n\nevent: message\ndata: {"content":"Next"}\n\n',
+      );
+    });
+    await waitFor(() => expect(result.current.streaming).toBe(false));
+    expect(result.current.activeTurnId).toBeNull();
+    gateChats = false;
   });
 
   it("regenerates an answer from its existing user turn without duplicating it", async () => {
@@ -870,6 +1137,7 @@ describe("StudioContext memory and resume", () => {
       "I own activation.",
       "Tell me more.",
     ]);
+    expect(window.location.pathname).toBe("/t/c-1");
   });
 
   it("toasts after creating a job and recording an outcome", async () => {
@@ -991,6 +1259,152 @@ describe("StudioContext memory and resume", () => {
 
     expect(result.current.messages).toEqual([]);
     await waitFor(() => expect(result.current.conversationId).toBe("c-new"));
+  });
+});
+
+describe("StudioContext connector suggestions", () => {
+  const EXA_LISTING: MarketplaceListing = {
+    id: "exa",
+    name: "exa",
+    title: "Exa",
+    summary: "Semantic web search for competitor launches and market gaps.",
+    version: "1.0.0",
+    url: "https://mcp.exa.ai/mcp",
+    source: "preset",
+    area: "market-intelligence",
+    repository: null,
+    docs: null,
+    env_vars: ["EXA_API_KEY"],
+    missing_env_vars: [],
+    headers: {},
+    auth: "none",
+    installable: true,
+    verified: true,
+    pull_count: 0,
+    is_recommended: true,
+    unavailable_reason: null,
+    connector_name: "exa",
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    featuredListings = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => route(input, init)),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows no connector nudge on a thin studio that has featured listings", async () => {
+    featuredListings = [EXA_LISTING];
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+    await act(async () => {
+      await result.current.refreshFeatured();
+    });
+    expect(result.current.featured).toHaveLength(1);
+
+    // The empty-state Editor's pick branch is removed: a thin studio stays clear.
+    expect(result.current.connectorSuggestion).toBeNull();
+  });
+
+  it("persists a dismissed agent suggestion and stays dismissed across provider recreation", async () => {
+    featuredListings = [EXA_LISTING];
+    chatStream = 'event: connector\ndata: {"preset":"exa"}\n\n';
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await result.current.sendMessage("add exa");
+    });
+    await waitFor(() =>
+      expect(result.current.connectorSuggestion).toMatchObject({ id: "exa", reason: "agent" }),
+    );
+
+    act(() => {
+      result.current.dismissConnectorSuggestion("exa");
+    });
+    expect(localStorage.getItem("studio.connectorSuggestionsDismissed")).toBe('["exa"]');
+    expect(result.current.connectorSuggestion).toBeNull();
+
+    // A fresh provider re-reads the dismissal from localStorage.
+    const { result: next } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(next.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await next.current.sendMessage("add exa");
+    });
+    // The agent re-suggests exa, but it stays dismissed.
+    expect(next.current.connectorSuggestion).toBeNull();
+    expect(localStorage.getItem("studio.connectorSuggestionsDismissed")).toBe('["exa"]');
+  });
+
+  it("re-arms suggestions when Customize is opened", async () => {
+    featuredListings = [EXA_LISTING];
+    chatStream = 'event: connector\ndata: {"preset":"exa"}\n\n';
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await result.current.sendMessage("add exa");
+    });
+    await waitFor(() =>
+      expect(result.current.connectorSuggestion).toMatchObject({ id: "exa", reason: "agent" }),
+    );
+
+    act(() => {
+      result.current.dismissConnectorSuggestion("exa");
+    });
+    expect(localStorage.getItem("studio.connectorSuggestionsDismissed")).toBe('["exa"]');
+
+    act(() => {
+      result.current.openCustomize();
+    });
+    expect(localStorage.getItem("studio.connectorSuggestionsDismissed")).toBeNull();
+
+    // Closing Customize re-arms the suggestion: the agent's pick shows again.
+    act(() => {
+      result.current.closeCustomize();
+    });
+    await act(async () => {
+      await result.current.sendMessage("add exa");
+    });
+    await waitFor(() =>
+      expect(result.current.connectorSuggestion).toMatchObject({ id: "exa", reason: "agent" }),
+    );
+  });
+
+  it("qualifies the install toast when a listing is missing env vars", async () => {
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    const listing = {
+      id: "exa",
+      missing_env_vars: ["EXA_API_KEY"],
+    } as MarketplaceListing;
+
+    await act(async () => {
+      await result.current.installFromMarketplace(listing);
+    });
+
+    const messages = result.current.toasts.map((toast) => toast.message);
+    expect(messages).toEqual(
+      expect.arrayContaining([expect.stringContaining("EXA_API_KEY")]),
+    );
+    expect(messages).toEqual(
+      expect.arrayContaining([expect.stringContaining("environment where the Studio's local service runs")]),
+    );
   });
 });
 
@@ -1250,6 +1664,7 @@ describe("StudioContext first run in a browser with no server", () => {
   beforeEach(() => {
     configFails = true;
     configHangs = false;
+    configUnauthorized = false;
     llmUnhealthy = false;
     localStorage.clear();
     chatBody = null;
@@ -1274,6 +1689,7 @@ describe("StudioContext first run in a browser with no server", () => {
 
   afterEach(() => {
     configHangs = false;
+    configUnauthorized = false;
     llmUnhealthy = false;
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -1335,6 +1751,35 @@ describe("StudioContext first run in a browser with no server", () => {
     expect(typeof result.current.sendMessage).toBe("function");
     expect(result.current.settings).toBeDefined();
     expect(result.current.sidecarReachable).toBeNull();
+  });
+
+  it("recovers from a 401 with a token seed and shows the refused state first", async () => {
+    // #1711: a 401 means the browser has no usable sidecar token. The shell
+    // must say so (not "restore failed") and Retry must re-probe after the
+    // desktop shell seeds the token.
+    configUnauthorized = true;
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+
+    await waitFor(() => expect(result.current.sidecarAuthRefused).toBe(true));
+    expect(result.current.restoreFailed).toBe(false);
+
+    // The desktop shell has now seeded the token; the same probe succeeds.
+    configUnauthorized = false;
+    const beforeConnectors = connectorFetches;
+    await act(async () => {
+      await result.current.retrySidecarAuth();
+    });
+
+    expect(result.current.sidecarAuthRefused).toBe(false);
+    expect(result.current.restoreFailed).toBe(false);
+    expect(connectorFetches).toBeGreaterThan(beforeConnectors);
   });
 
   it("answers the first message instead of refusing it", async () => {
@@ -1675,9 +2120,264 @@ describe("StudioContext writes with no sidecar (#523)", () => {
     await bff.store.clearAll();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     writeFails = false;
+    setDataPort("sidecar");
     vi.unstubAllGlobals();
+    const bff = await getStudioBff();
+    await bff.store.clearAll();
+  });
+
+  it("saves through the local store with no API data calls or outbox row when the local port is chosen", async () => {
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(
+      (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+        id,
+        label: id,
+        description: id,
+        status: "unavailable" as const,
+      })),
+    );
+    try {
+      const { result } = renderHook(
+        () => {
+          const studio = useStudio();
+          const toasts = useToasts();
+          return { ...studio, toasts };
+        },
+        { wrapper: StudioProvider },
+      );
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+      await act(async () => {
+        await result.current.refreshCanvas();
+      });
+      expect(result.current.boardStoredLocally).toBe(true);
+
+      vi.mocked(fetch).mockClear();
+      await act(async () => {
+        await result.current.createJob({ name: "Local first" });
+      });
+
+      expect(result.current.toasts.map((toast) => toast.message)).toContain(
+        "Job created: Local first. Saved on this device.",
+      );
+      const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+      expect(
+        urls.some(
+          (url) =>
+            url.startsWith("/api/jobs") ||
+            url.startsWith("/api/canvas") ||
+            url.startsWith("/api/signals") ||
+            url.startsWith("/api/segments") ||
+            url.startsWith("/api/strategy"),
+        ),
+      ).toBe(false);
+      const bff = await getStudioBff();
+      expect(await bff.listOutbox()).toHaveLength(0);
+    } finally {
+      statuses.mockRestore();
+      setDataPort("sidecar");
+    }
+  });
+
+  it("derives segments and reads strategy from the local store with no /api calls when the local port is chosen", async () => {
+    const bff = await getStudioBff();
+    const job = await bff.data.createJob({ name: "Renew customer contracts" });
+    const step = await bff.data.addStep({ job_id: job.id, name: "Complete renewal", order: 1 });
+    await bff.data.addOutcome({
+      job_id: job.id,
+      step_id: step.id,
+      statement: "Minimize time to complete renewal at contract end",
+      importance: 9,
+      satisfaction: 2,
+    });
+    await bff.data.addOutcome({
+      job_id: job.id,
+      step_id: step.id,
+      statement: "Minimize time to complete renewal while team is remote",
+      importance: 6,
+      satisfaction: 5,
+    });
+    await bff.data.proposeStrategy(job.id);
+
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(
+      (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+        id,
+        label: id,
+        description: id,
+        status: "unavailable" as const,
+      })),
+    );
+    try {
+      const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+
+      vi.mocked(fetch).mockClear();
+      await act(async () => {
+        await result.current.refreshSegments();
+      });
+
+      expect(result.current.segments.length).toBeGreaterThan(0);
+      expect(result.current.strategy).not.toBeNull();
+      const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+      expect(urls.some((url) => url.startsWith("/api/segments") || url.startsWith("/api/strategy"))).toBe(
+        false,
+      );
+    } finally {
+      statuses.mockRestore();
+      setDataPort("sidecar");
+    }
+  });
+
+  it("keeps the latched local data port stable across later capability refreshes without stranding local jobs", async () => {
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(
+      (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+        id,
+        label: id,
+        description: id,
+        status: "unavailable" as const,
+      })),
+    );
+    try {
+      const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+
+      await act(async () => {
+        await result.current.createJob({ name: "Saved locally" });
+      });
+
+      statuses.mockResolvedValue(
+        (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+          id,
+          label: id,
+          description: id,
+          status: "available" as const,
+        })),
+      );
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+
+      await act(async () => {
+        await result.current.refreshCanvas();
+      });
+      expect(result.current.canvas?.jobs.map((job) => job.name)).toContain("Saved locally");
+    } finally {
+      statuses.mockRestore();
+      setDataPort("sidecar");
+    }
+  });
+
+  it("discards in-flight refreshSignals results that settle after the port becomes local", async () => {
+    let resolveSignals!: (value: Response) => void;
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/signals?")) {
+          return new Promise<Response>((resolve) => {
+            resolveSignals = resolve;
+          });
+        }
+        return baseFetch(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    let pendingRefresh!: Promise<void>;
+    await act(async () => {
+      pendingRefresh = result.current.refreshSignals();
+    });
+
+    setDataPort("local");
+    await act(async () => {
+      resolveSignals(
+        new Response(
+          JSON.stringify([
+            {
+              id: "sig-late",
+              kind: "outcome_scored",
+              title: "Stale sidecar signal",
+              summary: "Should be discarded",
+              created_at: "2026-01-01T00:00:00Z",
+              read: false,
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      await pendingRefresh;
+    });
+
+    expect(result.current.signals).toEqual([]);
+    expect(result.current.unreadSignalCount).toBe(0);
+    expect(result.current.signalsError).toBeNull();
+  });
+
+  it("fills the local signal inbox, updates the unread badge, and marks/dismisses locally without /api/signals calls", async () => {
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(
+      (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+        id,
+        label: id,
+        description: id,
+        status: "unavailable" as const,
+      })),
+    );
+    try {
+      const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+
+      vi.mocked(fetch).mockClear();
+      await act(async () => {
+        await result.current.createJob({ name: "Ship local inbox" });
+      });
+
+      await waitFor(() => expect(result.current.unreadSignalCount).toBe(1));
+      expect(result.current.signals).toHaveLength(1);
+      expect(result.current.signals[0]).toMatchObject({
+        kind: "job_added",
+        title: 'Job added: "Ship local inbox"',
+        read_at: null,
+      });
+
+      const signalId = result.current.signals[0].id;
+      await act(async () => {
+        result.current.markSignalAsRead(signalId);
+      });
+
+      await waitFor(() => expect(result.current.unreadSignalCount).toBe(0));
+      expect(result.current.signals[0].read_at).not.toBeNull();
+
+      await act(async () => {
+        result.current.dismissSignal(signalId);
+      });
+
+      await waitFor(() => expect(result.current.signals).toEqual([]));
+      const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+      expect(urls.some((url) => url.startsWith("/api/signals"))).toBe(false);
+    } finally {
+      statuses.mockRestore();
+      setDataPort("sidecar");
+    }
   });
 
   it("saves an outcome on this device and says where it lives, never 'Error'", async () => {
@@ -3152,7 +3852,7 @@ describe("StudioContext agent focus", () => {
     });
 
     // The subject decides the lens: a step lives in the job map (#739).
-    expect(result.current.activePanel).toBe("jobmap");
+    expect(result.current.activePanel).toBeNull();
     expect(result.current.detail).toEqual({
       panel: "jobmap",
       subject: { kind: "step", id: "S-2" },
@@ -3178,7 +3878,7 @@ describe("StudioContext agent focus", () => {
 
     // An unwired subject is not guessed at: the panel the action named stands,
     // and no focus is recorded for a kind the lenses do not know.
-    expect(result.current.activePanel).toBe("evidence");
+    expect(result.current.activePanel).toBeNull();
     expect(result.current.detail).toEqual({
       panel: "evidence",
       subject: { kind: "finding", id: "F-1" },
@@ -3201,7 +3901,7 @@ describe("StudioContext agent focus", () => {
       result.current.openDetail("catchup");
     });
 
-    expect(result.current.activePanel).toBe("catchup");
+    expect(result.current.activePanel).toBeNull();
     expect(result.current.detail).toEqual({ panel: "catchup" });
   });
 
@@ -3304,6 +4004,7 @@ describe("Studio render budget (#502)", () => {
     canvasRecords = {};
     bootCorrupt = false;
     llmUnhealthy = false;
+    cancelCalls = [];
     inFlight = 0;
     resetCounts();
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -3360,7 +4061,10 @@ describe("Studio render budget (#502)", () => {
   // What they say: a keystroke renders the composer twice and nothing else; a
   // streamed reply renders the composer five times and the rest of the screen
   // twice; one health flip reaches every surface, and turns a single boolean
-  // into five renders of the banner area.
+  // into five renders of the banner area. The composer's health number stays
+  // 1: the local-AI status pill mounts its Radix Popover.Root on the first
+  // open and keeps it mounted after that, so a health flip still commits the
+  // composer once while the pill has never been opened.
   const STREAM_BUDGET = { banners: 2, composer: 5, landscape: 2, rail: 2 };
   const TYPING_BUDGET = { banners: 0, composer: 40, landscape: 0, rail: 0 };
   // An unhealthy model raises no banner (#507), so a health poll no longer
@@ -3465,6 +4169,9 @@ describe("Studio render budget (#502)", () => {
     await waitFor(() => expect(live.current!.streaming).toBe(false));
 
     expect(live.current!.messages.at(-1)?.content).toBe("half an answer");
+    expect(cancelCalls).toEqual([
+      `/api/chat/streams/${encodeURIComponent(String(gatedTurns[0].body.assistant_id))}/cancel`,
+    ]);
     gateChats = false;
     gatedTurns = [];
   });
@@ -3710,11 +4417,14 @@ describe("legacy model-key migration", () => {
 
 describe("conversation switching race guard", () => {
   beforeEach(() => {
-    localStorage.removeItem(SETTINGS_KEY);
+    localStorage.clear();
+    activeConversationPreference = null;
+    window.history.replaceState({}, "", "/");
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/");
   });
 
   it("discards a stale conversation load when a newer switch resolves first or fails", async () => {
@@ -3777,6 +4487,7 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+    expect(window.location.pathname).toBe("/t/c-fast-b");
 
     // Earlier stale switch (c-slow-a) resolves afterwards and must be ignored.
     await act(async () => {
@@ -3800,6 +4511,7 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+    expect(window.location.pathname).toBe("/t/c-fast-b");
 
     // Even if a newer request fails, an even older pending request must still be ignored.
     let staleBeforeFail!: Promise<void>;
@@ -3835,6 +4547,181 @@ describe("conversation switching race guard", () => {
 
     expect(result.current.conversationId).toBe("c-fast-b");
     expect(result.current.messages.map((m) => m.content)).toEqual(["Fast B message"]);
+    expect(window.location.pathname).toBe("/t/c-fast-b");
+  });
+
+  it("restores the historical thread transcript on popstate without pushing duplicate history", async () => {
+    window.history.replaceState({}, "", "/");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url === "/api/conversations/c-a/tree") {
+          return Promise.resolve(
+            json({
+              conversation: { ...CONVERSATION, id: "c-a", title: "Thread A" },
+              messages: [
+                {
+                  id: "ta-1",
+                  parent_id: null,
+                  role: "user",
+                  content: "Transcript A",
+                  created_at: "2026-10-22T10:00:00+00:00",
+                },
+              ],
+              head_id: "ta-1",
+            }),
+          );
+        }
+        if (url === "/api/conversations/c-b/tree") {
+          return Promise.resolve(
+            json({
+              conversation: { ...CONVERSATION, id: "c-b", title: "Thread B" },
+              messages: [
+                {
+                  id: "tb-1",
+                  parent_id: null,
+                  role: "user",
+                  content: "Transcript B",
+                  created_at: "2026-10-22T10:01:00+00:00",
+                },
+              ],
+              head_id: "tb-1",
+            }),
+          );
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await result.current.openConversation("c-a");
+    });
+    expect(result.current.conversationId).toBe("c-a");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript A"]);
+    expect(window.location.pathname).toBe("/t/c-a");
+
+    await act(async () => {
+      await result.current.openConversation("c-b");
+    });
+    expect(result.current.conversationId).toBe("c-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript B"]);
+    expect(window.location.pathname).toBe("/t/c-b");
+
+    const pushSpy = vi.spyOn(window.history, "pushState");
+    try {
+      act(() => {
+        window.history.replaceState({}, "", "/t/c-a");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+
+      await waitFor(() => {
+        expect(result.current.conversationId).toBe("c-a");
+        expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript A"]);
+      });
+      expect(pushSpy).not.toHaveBeenCalled();
+    } finally {
+      pushSpy.mockRestore();
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
+  it("ignores a slow popstate transcript load superseded by forward traversal", async () => {
+    window.history.replaceState({}, "", "/");
+    let resolveSlowA!: (value: Response) => void;
+    let aFetchCount = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url === "/api/conversations/c-a/tree") {
+          aFetchCount += 1;
+          if (aFetchCount === 1) {
+            return Promise.resolve(
+              json({
+                conversation: { ...CONVERSATION, id: "c-a", title: "Thread A" },
+                messages: [
+                  {
+                    id: "ta-1",
+                    parent_id: null,
+                    role: "user",
+                    content: "Transcript A",
+                    created_at: "2026-10-22T10:00:00+00:00",
+                  },
+                ],
+                head_id: "ta-1",
+              }),
+            );
+          }
+          return new Promise<Response>((resolve) => {
+            resolveSlowA = resolve;
+          });
+        }
+        if (url === "/api/conversations/c-b/tree") {
+          return Promise.resolve(
+            json({
+              conversation: { ...CONVERSATION, id: "c-b", title: "Thread B" },
+              messages: [
+                {
+                  id: "tb-1",
+                  parent_id: null,
+                  role: "user",
+                  content: "Transcript B",
+                  created_at: "2026-10-22T10:01:00+00:00",
+                },
+              ],
+              head_id: "tb-1",
+            }),
+          );
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await result.current.openConversation("c-a");
+      await result.current.openConversation("c-b");
+    });
+    expect(result.current.conversationId).toBe("c-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript B"]);
+
+    // Back to A (slow fetch starts), then immediately Forward back to B before A resolves.
+    act(() => {
+      window.history.replaceState({}, "", "/t/c-a");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      window.history.replaceState({}, "", "/t/c-b");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    await act(async () => {
+      resolveSlowA(
+        json({
+          conversation: { ...CONVERSATION, id: "c-a", title: "Thread A" },
+          messages: [
+            {
+              id: "ta-stale",
+              parent_id: null,
+              role: "user",
+              content: "Stale Transcript A",
+              created_at: "2026-10-22T10:00:00+00:00",
+            },
+          ],
+          head_id: "ta-stale",
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(result.current.conversationId).toBe("c-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript B"]);
+    window.history.replaceState({}, "", "/");
   });
 });
 
@@ -3901,6 +4788,10 @@ describe("StudioContext scoring", () => {
 });
 
 describe("writeReceipt (#519)", () => {
+  afterEach(() => {
+    setDataPort("sidecar");
+  });
+
   it("repeats the session-only warning on an acknowledged write", () => {
     expect(writeReceipt({ id: "j-1" }, "Job created: X", true)).toBe(
       "Job created: X (This session only — export before closing.)",
@@ -3918,6 +4809,24 @@ describe("writeReceipt (#519)", () => {
     expect(writeReceipt({ pending: true }, "Job created: X")).toBe(
       "Saved on this device · will sync",
     );
+  });
+
+  it("names the local store when the local data port saved the write", () => {
+    setDataPort("local");
+    expect(writeReceipt({ id: "j-1" }, "Job created: X")).toBe(
+      "Job created: X · saved on this device",
+    );
+    expect(writeReceipt({ id: "j-1" }, `Job created: X. ${LOCAL_BOARD_NOTE}`)).toBe(
+      "Job created: X. Saved on this device.",
+    );
+    expect(writeReceipt({ id: "j-1" }, "Job created: X", true)).toBe(
+      "Job created: X · saved on this device (This session only — export before closing.)",
+    );
+    expect(writeReceipt({ pending: true }, "Job created: X")).toBe(
+      "Job created: X · saved on this device",
+    );
+    const sidecarWrite = recordWriteDestination({ id: "j-sidecar" }, "sidecar");
+    expect(writeReceipt(sidecarWrite, "Job created: X")).toBe("Job created: X");
   });
 });
 
@@ -3982,5 +4891,419 @@ describe("StudioContext when the board is kept in this browser", () => {
     expect(receipts).toContain("Job created: Get a service from commit to production");
     expect(receipts).toContain(LOCAL_BOARD_NOTE);
     expect((receipts.match(/Saved in this browser\./g) ?? []).length).toBe(2);
+  });
+});
+
+describe("StudioContext starter canvases (#1393)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("loads the labelled starter canvas into Studio state and preserves it across refresh when store is empty", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({
+            jobs: [],
+            steps: [],
+            outcomes: [],
+            evidence: [],
+            source: "browser",
+            provenance: { kind: "empty", reason: "local_store_empty", generated_at: "2027-01-01T00:00:00.000Z" },
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+    expect(result.current.canvas?.jobs).toEqual([]);
+
+    act(() => {
+      result.current.saveBrief({
+        product_name: "Hourly expert",
+        target_user: "New rep",
+        job_statement: "Turn an ordinary worker into an expert with AI.",
+        core_problem: "Credentials are the bottleneck",
+        job_id: "REF-yc-rfs-hourly-expert-JOB",
+        starter_reference: {
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      });
+    });
+
+    expect(result.current.canvas?.source).toBe("seed");
+    expect(result.current.canvas?.provenance?.reason).toBe("starter_reference");
+    expect(isSimulatedCanvas(result.current.canvas)).toBe(true);
+    expect(result.current.canvas?.jobs).toHaveLength(1);
+    expect(result.current.canvas?.jobs[0].id).toBe("REF-yc-rfs-hourly-expert-JOB");
+    expect(result.current.canvas?.steps).toHaveLength(8);
+    expect(result.current.canvas?.outcomes).toHaveLength(6);
+    expect(result.current.canvas?.evidence).toHaveLength(3);
+
+    await act(async () => {
+      await result.current.refreshCanvas();
+    });
+    expect(result.current.canvas?.jobs[0].id).toBe("REF-yc-rfs-hourly-expert-JOB");
+    expect(isSimulatedCanvas(result.current.canvas)).toBe(true);
+
+    // Removing starter records and clearing starter_reference restores the store canvas without errors.
+    await act(async () => {
+      await result.current.deleteJob("REF-yc-rfs-hourly-expert-JOB");
+    });
+    expect(result.current.canvas?.jobs).toEqual([]);
+
+    await act(async () => {
+      result.current.saveBrief({
+        product_name: "My product",
+        target_user: "User",
+        job_statement: "My job",
+        core_problem: "My problem",
+        starter_reference: undefined,
+      });
+    });
+    await waitFor(() => expect(result.current.canvas?.source).toBe("browser"));
+    expect(result.current.toasts.some((t) => t.kind === "error")).toBe(false);
+  });
+
+  it("never overwrites a live canvas that already holds user-created jobs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({
+            jobs: [{ id: "JOB-USER-1", name: "My real job" }],
+            steps: [],
+            outcomes: [],
+            evidence: [],
+            source: "mcp",
+            provenance: { kind: "live", reason: "mcp", generated_at: "2027-01-01T00:00:00.000Z" },
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas?.jobs).toHaveLength(1));
+    expect(result.current.canvas?.jobs[0].id).toBe("JOB-USER-1");
+
+    act(() => {
+      result.current.saveBrief({
+        product_name: "Hourly expert",
+        target_user: "New rep",
+        job_statement: "Turn an ordinary worker into an expert with AI.",
+        core_problem: "Credentials are the bottleneck",
+        starter_reference: {
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      });
+    });
+
+    expect(result.current.canvas?.jobs).toHaveLength(1);
+    expect(result.current.canvas?.jobs[0].id).toBe("JOB-USER-1");
+    expect(isSimulatedCanvas(result.current.canvas)).toBe(false);
+
+    await act(async () => {
+      await result.current.refreshCanvas();
+    });
+    expect(result.current.canvas?.jobs[0].id).toBe("JOB-USER-1");
+    expect(isSimulatedCanvas(result.current.canvas)).toBe(false);
+  });
+
+  it("handles starter record mutations locally in state and localStorage while preserving seed provenance", async () => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/canvas")) {
+        return json({
+          jobs: [],
+          steps: [],
+          outcomes: [],
+          evidence: [],
+          source: "browser",
+          provenance: { kind: "empty", reason: "local_store_empty", generated_at: "2027-01-01T00:00:00.000Z" },
+        });
+      }
+      return route(input, init);
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    act(() => {
+      result.current.saveBrief({
+        product_name: "Hourly expert",
+        target_user: "New rep",
+        job_statement: "Turn an ordinary worker into an expert with AI.",
+        core_problem: "Credentials are the bottleneck",
+        job_id: "REF-yc-rfs-hourly-expert-JOB",
+        starter_reference: {
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      });
+    });
+
+    const starterJobId = result.current.canvas!.jobs[0].id;
+    const starterStepId = result.current.canvas!.steps[0].id!;
+    const starterOutcomeId = result.current.canvas!.outcomes[0].id!;
+    const starterEvidenceId = result.current.canvas!.evidence![0].id;
+
+    fetchSpy.mockClear();
+
+    await act(async () => {
+      await result.current.updateJob(starterJobId, { name: "Edited starter job" });
+      await result.current.updateStep(starterStepId, { name: "Edited starter step", order: 2 });
+      await result.current.addStep({ job_id: starterJobId, name: "Added starter step", order: 9 });
+      await result.current.addOutcome({
+        job_id: starterJobId,
+        statement: "Minimize the time to onboard when urgent",
+        importance: 9,
+        satisfaction: 3,
+      });
+      await result.current.updateOutcome(starterOutcomeId, {
+        statement: "Updated starter outcome",
+        importance: 8,
+        satisfaction: 4,
+      });
+      await result.current.scoreOutcome({
+        outcome_id: starterOutcomeId,
+        importance: 7,
+        satisfaction: 2,
+      });
+      await result.current.promoteEvidence(starterEvidenceId, {
+        target: "outcome",
+        job_id: starterJobId,
+        statement: "Promoted starter evidence",
+        importance: 8,
+        satisfaction: 4,
+      });
+    });
+
+    expect(result.current.canvas?.jobs[0].name).toBe("Edited starter job");
+    expect(result.current.canvas?.steps.some((s) => s.name === "Edited starter step")).toBe(true);
+    expect(result.current.canvas?.steps.some((s) => s.name === "Added starter step")).toBe(true);
+    expect(result.current.canvas?.outcomes).toHaveLength(8);
+    expect(result.current.canvas?.outcomes[0]).toMatchObject({
+      id: starterOutcomeId,
+      statement: "Updated starter outcome",
+      importance: 7,
+      satisfaction: 2,
+      opportunity_score: 12,
+    });
+    expect(result.current.canvas?.source).toBe("seed");
+    expect(result.current.canvas?.provenance?.reason).toBe("starter_reference");
+    expect(result.current.toasts.some((t) => t.kind === "error")).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem("studio.canvas") ?? "{}") as {
+      source?: string;
+      jobs?: Array<{ name?: string }>;
+      outcomes?: unknown[];
+    };
+    expect(stored.source).toBe("seed");
+    expect(stored.jobs?.[0]?.name).toBe("Edited starter job");
+    expect(stored.outcomes).toHaveLength(8);
+
+    const writeUrls = fetchSpy.mock.calls.map(([input]) => String(input));
+    expect(writeUrls.some((url) => url.includes("/api/jobs") || url.includes("/api/steps") || url.includes("/api/outcomes") || url.includes("/api/evidence"))).toBe(false);
+  });
+
+  it("preserves deleted and edited starter records across refreshCanvas when store is empty", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({
+            jobs: [],
+            steps: [],
+            outcomes: [],
+            evidence: [],
+            source: "browser",
+            provenance: { kind: "empty", reason: "local_store_empty", generated_at: "2027-01-01T00:00:00.000Z" },
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    act(() => {
+      result.current.saveBrief({
+        product_name: "Hourly expert",
+        target_user: "New rep",
+        job_statement: "Turn an ordinary worker into an expert with AI.",
+        core_problem: "Credentials are the bottleneck",
+        job_id: "REF-yc-rfs-hourly-expert-JOB",
+        starter_reference: {
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      });
+    });
+
+    const deletedOutcomeId = result.current.canvas!.outcomes[0].id!;
+    await act(async () => {
+      await result.current.deleteOutcome(deletedOutcomeId);
+      await result.current.updateJob("REF-yc-rfs-hourly-expert-JOB", { name: "Kept across refresh" });
+    });
+    expect(result.current.canvas?.outcomes).toHaveLength(5);
+
+    await act(async () => {
+      await result.current.refreshCanvas();
+    });
+
+    expect(result.current.canvas?.outcomes).toHaveLength(5);
+    expect(result.current.canvas?.outcomes.some((o) => o.id === deletedOutcomeId)).toBe(false);
+    expect(result.current.canvas?.jobs[0].name).toBe("Kept across refresh");
+  });
+
+  it("clearMemory erases brief, conversations, theses, and starter canvas without touching a live canvas", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({
+            jobs: [],
+            steps: [],
+            outcomes: [],
+            evidence: [],
+            source: "browser",
+            provenance: { kind: "empty", reason: "local_store_empty", generated_at: "2027-01-01T00:00:00.000Z" },
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.messages.length).toBeGreaterThan(0));
+    await waitFor(() => expect(result.current.conversations.length).toBeGreaterThan(0));
+    await waitFor(() => expect(result.current.memory.length).toBeGreaterThan(0));
+
+    act(() => {
+      result.current.saveBrief({
+        product_name: "SecretProduct",
+        target_user: "New rep",
+        job_statement: "Turn an ordinary worker into an expert with AI.",
+        core_problem: "Credentials are the bottleneck",
+        job_id: "REF-yc-rfs-hourly-expert-JOB",
+        starter_reference: {
+          id: "REF-yc-rfs-hourly-expert",
+          title: "The $15-an-Hour Expert",
+          source_label: "YC Requests for Startups",
+          source_url: "https://www.ycombinator.com/rfs",
+          batch: "Winter 2027",
+        },
+      });
+      result.current.saveThesis({
+        outcome_id: "O-1",
+        statement: "Saved thesis",
+        rationale: "Why",
+        importance: 8,
+        satisfaction: 3,
+        opportunity_score: 13,
+      });
+    });
+
+    expect(result.current.brief?.product_name).toBe("SecretProduct");
+    expect(result.current.theses).toHaveLength(1);
+    expect(localStorage.getItem("studio.brief")).not.toBeNull();
+    expect(localStorage.getItem("studio.theses")).not.toBeNull();
+    expect(isSimulatedCanvas(result.current.canvas)).toBe(true);
+
+    await act(async () => {
+      await result.current.clearMemory();
+    });
+
+    expect(result.current.memory).toEqual([]);
+    expect(result.current.conversations).toEqual([]);
+    expect(result.current.conversationId).toBeNull();
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.brief).toBeNull();
+    expect(result.current.theses).toEqual([]);
+    expect(localStorage.getItem("studio.brief")).toBeNull();
+    expect(localStorage.getItem("studio.theses")).toBeNull();
+    await waitFor(() => expect(result.current.canvas?.source).toBe("browser"));
+    expect(result.current.canvas?.jobs).toEqual([]);
+  });
+
+  it("clearMemory preserves a live canvas holding user-created jobs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({
+            jobs: [{ id: "JOB-USER-1", name: "My real job" }],
+            steps: [],
+            outcomes: [],
+            evidence: [],
+            source: "mcp",
+            provenance: { kind: "live", reason: "mcp", generated_at: "2027-01-01T00:00:00.000Z" },
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas?.jobs).toHaveLength(1));
+
+    act(() => {
+      result.current.saveBrief({
+        product_name: "SecretProduct",
+        target_user: "User",
+        job_statement: "My job",
+        core_problem: "My problem",
+      });
+    });
+
+    await act(async () => {
+      await result.current.clearMemory();
+    });
+
+    expect(result.current.brief).toBeNull();
+    expect(result.current.canvas?.jobs.map((j) => j.id)).toEqual(["JOB-USER-1"]);
   });
 });

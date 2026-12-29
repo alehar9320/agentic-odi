@@ -80,10 +80,93 @@ const api = vi.hoisted(() => ({
   clearMemory: vi.fn(async () => ({ ok: true })),
   streamChat: vi.fn(async () => undefined),
   fetchChangelog: vi.fn(async () => ({ releases: [] })),
-  fetchSignals: vi.fn(async () => []),
-  fetchUnreadSignalCount: vi.fn(async () => 0),
+  fetchSignals: vi.fn<
+    (mcpUrl?: string, options?: { limit?: number }) => Promise<Signal[]>
+  >(async () => []),
+  fetchUnreadSignalCount: vi.fn<(mcpUrl?: string) => Promise<number>>(async () => 0),
+  fetchSignalInbox: vi.fn(async (mcpUrl: string, options?: { limit?: number }) => {
+    const [signals, unreadCount] = await Promise.all([
+      api.fetchSignals(mcpUrl, options),
+      api.fetchUnreadSignalCount(mcpUrl),
+    ]);
+    return { signals, unreadCount };
+  }),
   markSignalRead: vi.fn(async () => ({ id: "sig-1" })),
   dismissSignal: vi.fn(async () => ({ id: "sig-1" })),
+  fetchModelCatalog: vi.fn(async () => ({
+    selection: "auto",
+    priority_order: ["local"],
+    active: {
+      mode: "auto",
+      tier: "local",
+      provider_id: "local",
+      provider_label: "Local",
+      model: "local-tools-model",
+      base_url: "http://localhost:8001/v1",
+      is_local: true,
+      reason: "Local model.",
+      priority_order: ["local"],
+      candidates_considered: ["local"],
+    },
+    providers: [
+      {
+        id: "local",
+        label: "Local",
+        configured: true,
+        set_at: null,
+        is_local: true,
+        is_custom: false,
+        base_url: "http://localhost:8001/v1",
+        models: [
+          {
+            id: "local-tools-model",
+            full_id: "local:local-tools-model",
+            name: "Local model",
+            description: "Local",
+            is_default: true,
+          },
+        ],
+      },
+    ],
+  })),
+  updateModelPreferences: vi.fn(async () => ({
+    selection: "auto",
+    priority_order: ["local"],
+    active: {
+      mode: "auto",
+      tier: "local",
+      provider_id: "local",
+      provider_label: "Local",
+      model: "local-tools-model",
+      base_url: "http://localhost:8001/v1",
+      is_local: true,
+      reason: "Local model.",
+      priority_order: ["local"],
+      candidates_considered: ["local"],
+    },
+    providers: [
+      {
+        id: "local",
+        label: "Local",
+        configured: true,
+        set_at: null,
+        is_local: true,
+        is_custom: false,
+        base_url: "http://localhost:8001/v1",
+        models: [
+          {
+            id: "local-tools-model",
+            full_id: "local:local-tools-model",
+            name: "Local model",
+            description: "Local",
+            is_default: true,
+          },
+        ],
+      },
+    ],
+  })),
+  saveProviderKey: vi.fn(async () => ({ provider_id: "local", configured: true, set_at: null })),
+  deleteProviderKey: vi.fn(async () => ({ provider_id: "local", configured: false, set_at: null })),
 }));
 
 vi.mock("../../api/studioApi", () => api);

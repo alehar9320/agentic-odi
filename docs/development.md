@@ -22,11 +22,11 @@ Python project:
 ```bash
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy apps packages
+uv run mypy apps packages scripts
 uv run --directory website mypy .
 
 # Security scanning
-uv run bandit -c pyproject.toml -r apps packages website/
+uv run bandit -c pyproject.toml -r apps packages scripts website/
 ```
 
 Bandit reads code patterns. It cannot say that a pinned version has a known
@@ -56,8 +56,10 @@ cargo audit --file apps/studio/src-tauri/Cargo.lock --db /tmp/advisory-db --no-f
 An advisory the repository accepts rather than fixes is recorded in
 `security/audit-ignore.toml` with a reason and an `expires` date no more than 90
 days out; `scripts/audit_ignore.py` reads that ledger, builds the tools' ignore
-arguments, filters `npm audit` (which has no ignore flag), and fails the job when
-an entry is expired. Validate the ledger and preview the arguments with:
+arguments, filters `npm audit` (which has no ignore flag), fails the job when
+an entry is expired, and warns when an entry has fewer than 14 days left so the
+renewal or fix lands before the whole branch is blocked. Validate the ledger and
+preview the arguments with:
 
 ```bash
 uv run python scripts/audit_ignore.py --check
@@ -118,12 +120,15 @@ and the diagnostics bundle records it together with its source (`build` or
 
 `npm test` runs the jsdom suite and deliberately ignores `*.visual.test.tsx`.
 Those files render one component state in Chromium under
-`vitest.visual.config.ts`, and the `Chromatic` workflow publishes them on every
-branch push so a reviewer can compare pixels component by component. Each test costs one billed snapshot per
-build on the free 5,000/month allowance, which is why the two suites are split by
-filename instead of running every test in a browser. Browser mode needs Chromium
-locally: `npx playwright install chromium`. See
-[Deployment](deployment.md) for the project setup and budget rules.
+`vitest.visual.config.ts`, and the `Chromatic` workflow publishes them whenever
+a push changes `apps/studio` so a reviewer can compare pixels component by
+component. TurboSnap (`onlyChanged` plus the plugin's `turboSnap`) captures only
+the tests whose Vite module graph changed: an affected test costs one billed
+snapshot, an unaffected test is copied at 0.2, and a build with no affected test
+is bypassed at 0. Pushes outside `apps/studio` are skipped with `--skip` for 0
+billed snapshots. Browser mode still needs Chromium locally:
+`npx playwright install chromium`. See [Deployment](deployment.md) for the
+project setup, quota fallback, and full budget rules.
 
 ### The cold-start bundle budget
 
@@ -254,6 +259,23 @@ so that workflow is the only thing that keeps
   - CI runs `uv run ruff format --check .` to *verify* formatting only.
   - If CI fails on formatting, run `uv run ruff format .` locally, commit the
     changes, and push again.
+
+## Pinned GitHub Actions
+
+Every external Action in `.github/workflows/` and `.github/actions/` is pinned
+to a full commit SHA with its version in a trailing comment
+(`actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7`), because a
+moved upstream tag would otherwise change the code that runs with this
+repository's token. Local Actions stay referenced by path.
+
+A ref-driven action reads its version from that `@ref`: a
+`dtolnay/rust-toolchain` pin therefore also passes `toolchain: stable` and
+names a commit on the action's default branch, because commits outside that
+branch can be garbage-collected upstream. `dependabot.yml` keeps the
+`github-actions` entry for `/` plus one per composite action directory, and
+`tests/scripts/test_workflow_action_pins.py` rejects a mutable reference, a
+missing tag comment, a ref-driven pin without its input, or an uncovered
+directory.
 
 ## Pre-commit hooks
 
@@ -509,6 +531,11 @@ python3 scripts/pr_ai_authorize.py --managed            # list owned labels
 
 ### Auto-merge (Phase 2)
 
+`pr_ai_authorize.py` computes readiness. The
+[merge autopilot](../.github/workflows/pr-merge-autopilot.yml) owns the labels
+and arms behind `AGENTIC_ODI_MERGE_AUTOPILOT_WRITE=true`
+([ADR 0014](architecture/adr/0014-merge-readiness-is-computed.md)).
+
 The [PR AI merge act workflow](.github/workflows/pr-ai-merge-act.yml) arms
 `gh pr merge --auto --squash` only on an open PR that carries
 `ai-merge-authorized`, `ai-merge-safe` and `ready-for-merge`, whose head commit
@@ -562,14 +589,19 @@ See `.agents/workflows/test.md` for the test tiers. **Before opening a PR**, run
 
 ```bash
 uv run python scripts/verify.py --changed   # required CI checks the diff can drive (PR bar)
-uv run python scripts/verify.py --default   # adds repo-wide mypy, studio build, site build
+uv run python scripts/verify.py --default   # merge-review bar: adds repo-wide mypy, studio build, site build
 uv run python scripts/verify.py --full      # local matrix; e2e/Tauri/audit stay CI-only
 ```
 
-Per-command ceiling is 300s; designed for a 10–30 minute agent budget. CI owns
-`--full`. The gate prints which tier covers each required CI job and why the
-rest are CI-only; `tests/scripts/test_verify_ci_parity.py` keeps that table
-equal to `ci-green.needs`. The PR body must list the tiers run and skipped.
+Per-command ceiling is 300s; designed for a 10–30 minute agent budget. A
+command that reaches that ceiling stops its whole process tree and fails the
+tier with exit code 124. A base or head ref that cannot resolve, or a
+`git diff` that exits non-zero, fails the tier before running checks, names
+the ref, and tells you to run `git fetch origin main` or pass `--base`; there
+is no fallback to another file set. CI owns `--full`. The gate prints which
+tier covers each required CI job and why the rest are CI-only;
+`tests/scripts/test_verify_ci_parity.py` keeps that table equal to
+`ci-green.needs`. The PR body must list the tiers run and skipped.
 
 The full suite, one app, one package, or the cross-package contracts, when you
 want them by hand:
@@ -599,11 +631,12 @@ Tests use **pytest** with **pytest-asyncio** (strict mode) and run entirely
 in-memory — no running server required. Tests live next to the package they
 cover.
 
-The pre-PR procedure is not "run everything". It is the **default** tier in
-[`.agents/workflows/test.md`](../.agents/workflows/test.md): the fast tier,
-plus type checking, plus the studio units. The full tier — the studio build
-and the browser e2e suite — is CI's job and is not asked of anyone before
-they open a pull request.
+The pre-PR procedure is not "run everything". It is the `--changed` (fast)
+tier in [`.agents/workflows/test.md`](../.agents/workflows/test.md) — run
+`--default` (adds repo-wide `mypy`, Studio units/build/bundle budget, and the
+site build) before asking for merge review. The `--full` tier — along with
+the browser e2e suite, Tauri, and dependency audits — is CI's job and is not
+asked of anyone before they open a pull request.
 
 The MCP server contract test compares the live FastMCP registry with
 `packages/core/src/agentic_odi_core/contract.py`, so add or change a tool in

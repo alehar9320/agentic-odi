@@ -229,29 +229,41 @@ def demo_evidence() -> list[Evidence]:
 
 
 def load_demo(repo: Repository, *, name: str = "demo") -> DemoLoadResult:
-    """Upsert the labelled demo corpus into ``repo``; a second load is a no-op.
+    """Insert the labelled demo corpus into ``repo``; a second load is a no-op.
 
-    Writes through the repository by deterministic id, so loading twice leaves
-    the counts unchanged and never touches the user's own rows. Statements were
-    already validated when the fixture was built.
+    Insert-only, per deterministic id: a row whose id is already present —
+    a demo row the user has since edited, or the user's own row — is left
+    byte-for-byte untouched, so loading can never reset an edit, overwrite
+    user data, or relabel a user row as demo data (which ``demo clear``
+    would then delete). The result counts only rows inserted by this call.
+    Statements were already validated when the fixture was built.
     """
     job = demo_job()
-    repo.add_job(job)
-    steps = demo_steps()
-    for step in steps:
-        repo.add_step(step)
-    outcomes = demo_outcomes()
-    for outcome in outcomes:
-        repo.add_outcome(outcome)
-    evidence = demo_evidence()
-    for row in evidence:
-        repo.add_evidence(row)
+    jobs = 0
+    if repo.get_job(job.id) is None:
+        repo.add_job(job)
+        jobs = 1
+    steps = 0
+    for step in demo_steps():
+        if repo.get_step(step.id) is None:
+            repo.add_step(step)
+            steps += 1
+    outcomes = 0
+    for outcome in demo_outcomes():
+        if repo.get_outcome(outcome.id) is None:
+            repo.add_outcome(outcome)
+            outcomes += 1
+    evidence = 0
+    for row in demo_evidence():
+        if repo.get_evidence(row.id) is None:
+            repo.add_evidence(row)
+            evidence += 1
     return DemoLoadResult(
         job_id=job.id,
-        jobs=1,
-        steps=len(steps),
-        outcomes=len(outcomes),
-        evidence=len(evidence),
+        jobs=jobs,
+        steps=steps,
+        outcomes=outcomes,
+        evidence=evidence,
     )
 
 

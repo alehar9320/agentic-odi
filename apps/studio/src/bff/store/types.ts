@@ -1,5 +1,7 @@
 import type { WriteReceipt } from "../../lib/receipts";
 import type {
+  Alternative,
+  AlternativeLink,
   Conversation,
   ConversationTurn,
   Evidence,
@@ -7,6 +9,7 @@ import type {
   Observation,
   Outcome,
   ScoreSnapshot,
+  Signal,
   Step,
 } from "../../types";
 
@@ -75,6 +78,40 @@ export interface StoredEvidence extends Evidence, OwnedRecord {
  */
 export interface StoredScoreSnapshot extends ScoreSnapshot {
   seq: number;
+}
+
+/**
+ * One recorded fact in the local inbox. `seq` is storage ordering only, so two
+ * signals written in the same millisecond keep the order they were recorded in;
+ * the domain `created_at` stays what the feed shows.
+ */
+export interface StoredSignal extends Signal {
+  seq: number;
+}
+
+/** What a customer uses today, stored with the same ordering metadata as a job. */
+export interface StoredAlternative extends Alternative, OwnedRecord {
+  id: string;
+  job_id: string;
+  name: string;
+  kind: NonNullable<Alternative["kind"]>;
+  notes: string | null;
+  source_kind: string;
+  seq: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A customer's adequacy rating of one alternative against one outcome. */
+export interface StoredAlternativeLink extends AlternativeLink, OwnedRecord {
+  outcome_id: string;
+  alternative_id: string;
+  adequacy: number;
+  usage_n: number | null;
+  note: string | null;
+  seq: number;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface StoredConversation extends Conversation {
@@ -156,12 +193,118 @@ export interface WorkspaceSnapshot {
   jobs: StoredJob[];
   steps: StoredStep[];
   outcomes: StoredOutcome[];
-  evidence: StoredEvidence[];
+  /** Optional so historical version-1 exports that predate evidence still import. */
+  evidence?: StoredEvidence[];
   observations: Observation[];
   conversations: StoredConversation[];
   turns: StoredTurn[];
   /** Accepted score snapshots, oldest first. Optional so older exports import. */
   score_snapshots?: StoredScoreSnapshot[];
+  /** The catch-up inbox, oldest first. Optional so older exports import. */
+  signals?: StoredSignal[];
+  /** Alternatives and their adequacy links. Optional so older exports import. */
+  alternatives?: StoredAlternative[];
+  alternative_links?: StoredAlternativeLink[];
+}
+
+const REQUIRED_SNAPSHOT_ARRAYS = [
+  "jobs",
+  "steps",
+  "outcomes",
+  "observations",
+  "conversations",
+  "turns",
+] as const;
+
+const OPTIONAL_SNAPSHOT_ARRAYS = [
+  "evidence",
+  "score_snapshots",
+  "alternatives",
+  "alternative_links",
+  "signals",
+] as const;
+
+/** Collections whose records carry the storage `seq` the restore derives counters from. */
+const SEQ_SNAPSHOT_ARRAYS = [
+  "jobs",
+  "steps",
+  "outcomes",
+  "evidence",
+  "score_snapshots",
+  "alternatives",
+  "alternative_links",
+  "signals",
+] as const;
+
+function isSnapshotRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Fail loudly unless ``snapshot`` has the shape `restore` consumes: every
+ * required collection present as an array (evidence, score_snapshots,
+ * alternatives, alternative_links, and signals may be absent for historical
+ * exports, but when present must be arrays), every record an object carrying its
+ * keyPath id (numeric ids allowed only for turns, whose IndexedDB key is
+ * numeric/auto-increment; alternative_links carries compound
+ * `[outcome_id, alternative_id]`), and a finite `seq` on seq-bearing records.
+ * Callers must run this *before* touching the store, so a malformed file can
+ * never wipe a good workspace on its way to throwing.
+ */
+export function assertWorkspaceSnapshotShape(snapshot: WorkspaceSnapshot): void {
+  if (!isSnapshotRecord(snapshot)) {
+    throw new TypeError("workspace snapshot: expected an object");
+  }
+  const shape = snapshot as unknown as Record<string, unknown>;
+  for (const field of REQUIRED_SNAPSHOT_ARRAYS) {
+    if (!Array.isArray(shape[field])) {
+      throw new TypeError(`workspace snapshot: ${field} must be an array`);
+    }
+  }
+  for (const field of OPTIONAL_SNAPSHOT_ARRAYS) {
+    if (shape[field] !== undefined && !Array.isArray(shape[field])) {
+      throw new TypeError(`workspace snapshot: ${field} must be an array`);
+    }
+  }
+  for (const field of [...REQUIRED_SNAPSHOT_ARRAYS, ...OPTIONAL_SNAPSHOT_ARRAYS] as const) {
+    const records = shape[field] as unknown[] | undefined;
+    if (!records) continue;
+    for (const record of records) {
+      if (!isSnapshotRecord(record)) {
+        throw new TypeError(`workspace snapshot: ${field} record must be an object`);
+      }
+      if (field === "alternative_links") {
+        if (
+          typeof record.outcome_id !== "string" ||
+          record.outcome_id.length === 0 ||
+          typeof record.alternative_id !== "string" ||
+          record.alternative_id.length === 0
+        ) {
+          throw new TypeError(
+            "workspace snapshot: alternative_links record must carry string outcome_id and alternative_id",
+          );
+        }
+      } else {
+        const id = record.id;
+        const idOk =
+          field === "turns"
+            ? (typeof id === "string" && id.length > 0) ||
+              (typeof id === "number" && Number.isFinite(id))
+            : typeof id === "string" && id.length > 0;
+        if (!idOk) {
+          throw new TypeError(
+            `workspace snapshot: ${field} record must carry a ${field === "turns" ? "string or numeric" : "string"} id`,
+          );
+        }
+      }
+      if (
+        (SEQ_SNAPSHOT_ARRAYS as readonly string[]).includes(field) &&
+        (typeof record.seq !== "number" || !Number.isFinite(record.seq))
+      ) {
+        throw new TypeError(`workspace snapshot: ${field} record must carry a numeric seq`);
+      }
+    }
+  }
 }
 
 /**
@@ -213,6 +356,37 @@ export interface LocalStore {
   listScoreSnapshots(outcomeId?: string): Promise<ScoreSnapshot[]>;
   /** Drop every snapshot for an outcome, matching the outcome delete cascade. */
   deleteScoreSnapshots(outcomeId: string): Promise<void>;
+  /** Record one signal by id; fingerprint dedupe happens in the service. */
+  putSignal(signal: StoredSignal): Promise<void>;
+  /**
+   * The inbox, newest first, excluding dismissed rows unless `includeDismissed`
+   * is true, optionally only unread and capped at `limit`.
+   */
+  listSignals(options?: {
+    unreadOnly?: boolean;
+    limit?: number;
+    includeDismissed?: boolean;
+  }): Promise<StoredSignal[]>;
+  getSignal(id: string): Promise<StoredSignal | undefined>;
+  /** Stamp `read_at` (and `dismissed_at` when dismissing) in one store write. */
+  stampSignal(
+    id: string,
+    field: "read_at" | "dismissed_at",
+    at: string,
+  ): Promise<StoredSignal | undefined>;
+  listAlternatives(jobId?: string): Promise<StoredAlternative[]>;
+  getAlternative(id: string): Promise<StoredAlternative | undefined>;
+  putAlternative(alternative: StoredAlternative): Promise<void>;
+  /** Delete one alternative and every link that rates it. */
+  deleteAlternative(id: string): Promise<void>;
+  listAlternativeLinks(outcomeId?: string): Promise<StoredAlternativeLink[]>;
+  putAlternativeLink(link: StoredAlternativeLink): Promise<void>;
+  /** Delete one outcome/alternative link; false when it was already gone. */
+  deleteAlternativeLink(outcomeId: string, alternativeId: string): Promise<boolean>;
+  /** Drop every link for an outcome, matching the outcome delete cascade. */
+  deleteAlternativeLinksForOutcome(outcomeId: string): Promise<void>;
+  /** Drop every alternative for a job and the links that rate them. */
+  deleteAlternativesForJob(jobId: string): Promise<void>;
   listEvidence(jobId?: string): Promise<StoredEvidence[]>;
   getEvidence(id: string): Promise<StoredEvidence | undefined>;
   putEvidence(evidence: StoredEvidence): Promise<void>;
@@ -268,10 +442,51 @@ export interface LocalStore {
   snapshot(): Promise<WorkspaceSnapshot>;
   /** Replace every stored workspace record with the imported snapshot. */
   restore(snapshot: WorkspaceSnapshot): Promise<void>;
+  /**
+   * Run a multi-store write inside one atomic, serialized transaction. In
+   * IndexedDB this spans `meta`, `jobs`, `steps`, `outcomes`, `evidence`,
+   * `score_snapshots`, and `outbox`, so overlapping transactions across tabs
+   * queue rather than interleave and any error rolls back every write.
+   */
+  writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T>;
   clearAll(): Promise<void>;
   close(): void;
 }
 
+/**
+ * The store surface available inside `LocalStore.writeTransaction`. Every read
+ * and write stays bound to the active transaction so there is no gap between
+ * check and commit.
+ */
+export interface StoreWriteTx {
+  nextSeq(): Promise<number>;
+  getJob(id: string): Promise<StoredJob | undefined>;
+  putJob(job: StoredJob): Promise<void>;
+  getStep(id: string): Promise<StoredStep | undefined>;
+  getOutcome(id: string): Promise<StoredOutcome | undefined>;
+  putOutcome(outcome: StoredOutcome): Promise<void>;
+  putScoreSnapshot(snapshot: ScoreSnapshot): Promise<void>;
+  getEvidence(id: string): Promise<StoredEvidence | undefined>;
+  listEvidence(): Promise<StoredEvidence[]>;
+  putEvidence(evidence: StoredEvidence): Promise<void>;
+  enqueueOutbox(record: OutboxRecord): Promise<void>;
+}
+
 export function bySeq<T extends { seq: number }>(left: T, right: T): number {
   return left.seq - right.seq;
+}
+
+/**
+ * One secret held in the browser's own store (#1285). The value is ciphertext:
+ * the wrapping key is a non-extractable `CryptoKey` in `meta`, so the plaintext
+ * never appears in IndexedDB, an export, or `localStorage`.
+ */
+export interface SecretRecord {
+  name: string;
+  /** AES-GCM ciphertext of the secret value. */
+  ciphertext: ArrayBuffer;
+  /** Per-write 12-byte initialisation vector. */
+  iv: Uint8Array;
+  /** When the secret was last written, as an ISO string. */
+  set_at: string;
 }
