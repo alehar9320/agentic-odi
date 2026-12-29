@@ -98,6 +98,22 @@ export function ClaimText({ content, claims }: { content: string; claims: Claim[
           </span>
         );
       }
+      if (claim.status === "unavailable") {
+        return (
+          <span
+            key={index}
+            className="claim claim--unavailable"
+            title="This sentence was grounded when written, but its record is no longer in the store."
+          >
+            {claim.text}{" "}
+            <span className="claim-tag">evidence no longer in the store</span>
+            <span className="sr-only">
+              This sentence was grounded when written, but its evidence is no longer in the
+              store.
+            </span>
+          </span>
+        );
+      }
       return (
         <span key={index} className="claim claim--cited">
           {claim.text}

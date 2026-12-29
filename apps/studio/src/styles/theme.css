@@ -7611,6 +7611,17 @@ details[open] summary {
   text-underline-offset: 3px;
 }
 
+.claim--unavailable {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--warning);
+  text-underline-offset: 3px;
+}
+
+.claim--unavailable .claim-tag {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
 .claim-banner {
   margin: 6px 0 0;
   color: var(--muted-foreground);
