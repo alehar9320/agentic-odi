@@ -33,6 +33,7 @@ const options = {
 describe("diagnostics bundle", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    localStorage.clear();
   });
 
   it("does not capture before consent and only emits metadata after consent", () => {
@@ -73,6 +74,14 @@ describe("diagnostics bundle", () => {
     expect(bundle).not.toHaveProperty("messages");
     expect(bundle).not.toHaveProperty("canvas");
     expect(diagnosticsEntryCount(bundle)).toBe(3);
+  });
+
+  it("never includes a seeded sidecar token", () => {
+    // #1711: the desktop shell seeds localStorage["studio.token"] before React
+    // renders. The diagnostics export must never read it back.
+    localStorage.setItem("studio.token", "secret-sidecar-token");
+    const bundle = createDiagnosticsBundle(options);
+    expect(JSON.stringify(bundle)).not.toContain("secret-sidecar-token");
   });
 
   // #800: About and diagnostics must report the same runtime facts, and those

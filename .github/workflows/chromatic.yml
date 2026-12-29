@@ -6,6 +6,17 @@ name: Chromatic
 # branch point. A push build diffs the branch's own commits against the
 # baseline; Chromatic still reports its "UI Tests" check on the pull request
 # that contains the commit. Tags are excluded because they have no baseline.
+#
+# Snapshot cost (free plan: 5,000 billed snapshots per month):
+#   - TurboSnap (`onlyChanged` in chromatic.config.json plus `turboSnap: true`
+#     in vitest.visual.config.ts) captures only tests whose Vite module graph
+#     changed. Unaffected tests are copied at 0.2 billed snapshots each, and a
+#     build with no affected test is bypassed at 0.
+#   - A push that changes nothing under apps/studio is skipped with `--skip`
+#     (0 billed snapshots), which still marks the commit's check as passed.
+#   - If Chromatic pauses for quota exhaustion (CLI exit 11), the step warns and
+#     marks the commit with `--skip` so the pull request check stays green until
+#     the next billing cycle.
 on:
   push:
     branches: ["**"]
@@ -37,37 +48,113 @@ jobs:
           # Chromatic walks git history to find the baseline build to diff against.
           fetch-depth: 0
 
+      # Fork branches never reach this workflow (it runs in this repository),
+      # and Dependabot pushes cannot read repository secrets. Check this before
+      # installing dependencies so those runs stop immediately.
+      - name: Check the Chromatic project token
+        id: token
+        env:
+          CHROMATIC_PROJECT_TOKEN: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
+        run: |
+          if [ -z "$CHROMATIC_PROJECT_TOKEN" ]; then
+            if [ "$GITHUB_ACTOR" = "dependabot[bot]" ]; then
+              echo "::notice::Dependabot runs cannot read repository secrets, so no Chromatic build was published."
+              echo "available=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::CHROMATIC_PROJECT_TOKEN is not set. Add the Chromatic project token (Manage > Project token) as a repository secret."
+            exit 1
+          fi
+          echo "available=true" >> "$GITHUB_OUTPUT"
+
+      # Saves a build when the push contains no Studio change at all. On a feature
+      # branch the comparison runs from the merge-base with main, so a docs-only
+      # commit on a branch that already has UI changes still runs (TurboSnap then
+      # bypasses it for 0 billed snapshots). Any missing ref or git failure
+      # assumes a build is needed: a skipped check only makes sense when sure.
+      - name: Decide whether visual inputs changed
+        id: visual
+        if: steps.token.outputs.available == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          REF: ${{ github.ref }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          needed=true
+          if [ "$EVENT_NAME" = "push" ]; then
+            if [ "$REF" = "refs/heads/main" ]; then
+              base="$EVENT_BEFORE"
+              if [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
+                if changed="$(git diff --name-only --no-renames "$base" "$HEAD_SHA" 2>/dev/null)" && ! printf '%s\n' "$changed" | grep '^apps/studio/' >/dev/null; then
+                  needed=false
+                fi
+              fi
+            elif base="$(git merge-base HEAD origin/main 2>/dev/null)"; then
+              if changed="$(git diff --name-only --no-renames "$base" "$HEAD_SHA" 2>/dev/null)" && ! printf '%s\n' "$changed" | grep '^apps/studio/' >/dev/null; then
+                needed=false
+              fi
+            fi
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          if [ "$needed" = "true" ]; then
+            echo "apps/studio changed: publishing a Chromatic build."
+          else
+            echo "No apps/studio change: Chromatic will be skipped with the passing check."
+          fi
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.token.outputs.available == 'true'
         with:
           node-version: "lts/*"
           cache: npm
           cache-dependency-path: apps/studio/package-lock.json
 
       - name: Install dependencies
+        if: steps.token.outputs.available == 'true'
         run: npm ci
 
       - name: Install Chromium for Vitest Browser Mode
+        if: steps.token.outputs.available == 'true' && steps.visual.outputs.needed == 'true'
         run: npx playwright install --with-deps chromium
 
       # The test run is itself the check: a component that renders an error
       # fails the workflow before any snapshot is billed.
       - name: Capture component snapshots
+        if: steps.token.outputs.available == 'true' && steps.visual.outputs.needed == 'true'
         run: npm run test:visual
 
-      # Fork branches never reach this workflow (it runs in this repository),
-      # and Dependabot pushes cannot read repository secrets. Every other run
-      # has to publish, because a green check with no build would hide broken
-      # wiring instead of verifying the UI.
+      # Chromatic publishes the build and reports the UI Tests check. Pushes
+      # with no Studio change and a free-plan quota pause use `--skip` (0 billed
+      # snapshots), which marks the commit as passed instead of leaving a red
+      # check on the pull request. Every other failure still fails the job.
       - name: Publish to Chromatic
+        if: steps.token.outputs.available == 'true'
         env:
           CHROMATIC_PROJECT_TOKEN: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
+          VISUAL_NEEDED: ${{ steps.visual.outputs.needed }}
         run: |
-          if [ -z "$CHROMATIC_PROJECT_TOKEN" ]; then
-            if [ "$GITHUB_ACTOR" = "dependabot[bot]" ]; then
-              echo "::notice::Dependabot runs cannot read repository secrets, so snapshots were captured but not published."
-              exit 0
-            fi
-            echo "::error::CHROMATIC_PROJECT_TOKEN is not set. Add the Chromatic project token (Manage > Project token) as a repository secret."
-            exit 1
+          if [ "$VISUAL_NEEDED" = "false" ]; then
+            echo "No apps/studio change: marking the Chromatic check skipped (0 billed snapshots)."
+            npm run chromatic -- --skip
+            exit 0
           fi
+
+          set +e
           npm run chromatic
+          status=$?
+          set -e
+
+          if [ "$status" -eq 11 ]; then
+            echo "::warning::Chromatic paused: the free plan's 5,000 billed snapshots are used up. This commit is marked as skipped so the pull request check does not fail; snapshots resume when the quota resets."
+            npm run chromatic -- --skip
+            {
+              echo "### Chromatic paused for quota"
+              echo ""
+              echo "The free-plan snapshot quota is exhausted. This build was marked as skipped (0 billed snapshots); visual testing resumes at the start of the next billing cycle."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          exit "$status"

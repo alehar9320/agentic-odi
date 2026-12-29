@@ -120,12 +120,15 @@ and the diagnostics bundle records it together with its source (`build` or
 
 `npm test` runs the jsdom suite and deliberately ignores `*.visual.test.tsx`.
 Those files render one component state in Chromium under
-`vitest.visual.config.ts`, and the `Chromatic` workflow publishes them on every
-branch push so a reviewer can compare pixels component by component. Each test costs one billed snapshot per
-build on the free 5,000/month allowance, which is why the two suites are split by
-filename instead of running every test in a browser. Browser mode needs Chromium
-locally: `npx playwright install chromium`. See
-[Deployment](deployment.md) for the project setup and budget rules.
+`vitest.visual.config.ts`, and the `Chromatic` workflow publishes them whenever
+a push changes `apps/studio` so a reviewer can compare pixels component by
+component. TurboSnap (`onlyChanged` plus the plugin's `turboSnap`) captures only
+the tests whose Vite module graph changed: an affected test costs one billed
+snapshot, an unaffected test is copied at 0.2, and a build with no affected test
+is bypassed at 0. Pushes outside `apps/studio` are skipped with `--skip` for 0
+billed snapshots. Browser mode still needs Chromium locally:
+`npx playwright install chromium`. See [Deployment](deployment.md) for the
+project setup, quota fallback, and full budget rules.
 
 ### The cold-start bundle budget
 
@@ -527,6 +530,11 @@ python3 scripts/pr_ai_authorize.py --managed            # list owned labels
 ```
 
 ### Auto-merge (Phase 2)
+
+`pr_ai_authorize.py` computes readiness. The
+[merge autopilot](../.github/workflows/pr-merge-autopilot.yml) owns the labels
+and arms behind `AGENTIC_ODI_MERGE_AUTOPILOT_WRITE=true`
+([ADR 0014](architecture/adr/0014-merge-readiness-is-computed.md)).
 
 The [PR AI merge act workflow](.github/workflows/pr-ai-merge-act.yml) arms
 `gh pr merge --auto --squash` only on an open PR that carries

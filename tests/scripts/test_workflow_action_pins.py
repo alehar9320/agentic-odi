@@ -17,9 +17,11 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 GITHUB = ROOT / ".github"
 
-USES = re.compile(r"uses:\s*(?P<target>[^\s#]+)(?P<rest>.*)$")
+USES = re.compile(
+    r"""(?:^|[\s-])["']?uses["']?\s*:\s*["']?(?P<target>[^\s"'#]+)["']?(?P<rest>.*)$"""
+)
 COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
-VERSION_COMMENT = re.compile(r"#\s*\S+")
+VERSION_COMMENT = re.compile(r"#\s*(?:v?\d+(?:\.\d+)*(?:-[0-9A-Za-z.-]+)?|stable|nightly|beta)\b")
 
 # Actions that read their configuration out of the ``@ref`` they were called
 # with, so a commit pin drops the version the ref used to carry. Each one must
@@ -28,9 +30,13 @@ REF_DRIVEN_ACTIONS = frozenset({"dtolnay/rust-toolchain"})
 
 
 def _workflow_files() -> list[Path]:
-    return sorted((GITHUB / "workflows").glob("*.yml")) + sorted(
-        (GITHUB / "actions").rglob("action.yml")
+    workflows = list((GITHUB / "workflows").glob("*.yml")) + list(
+        (GITHUB / "workflows").glob("*.yaml")
     )
+    actions = list((GITHUB / "actions").rglob("action.yml")) + list(
+        (GITHUB / "actions").rglob("action.yaml")
+    )
+    return sorted(workflows) + sorted(actions)
 
 
 def _uses_lines() -> list[tuple[Path, int, str, str]]:
@@ -66,11 +72,11 @@ def _steps() -> list[tuple[Path, dict]]:
 
 
 def test_every_external_action_is_pinned_to_a_full_commit_sha() -> None:
-    unpinned = [
-        f"{path.relative_to(ROOT)}:{number} uses {target}"
-        for path, number, target, _ in _uses_lines()
-        if _external(target) and not COMMIT_SHA.match(target.split("@")[-1])
-    ]
+    unpinned = []
+    for path, step in _steps():
+        target = str(step["uses"])
+        if _external(target) and not COMMIT_SHA.match(target.split("@")[-1]):
+            unpinned.append(f"{path.relative_to(ROOT)} uses {target}")
     assert not unpinned, "mutable action references:\n" + "\n".join(unpinned)
 
 
@@ -84,7 +90,7 @@ def test_every_pin_keeps_the_human_readable_version_comment() -> None:
 
 
 def test_local_actions_stay_referenced_by_path() -> None:
-    local = [target for _, _, target, _ in _uses_lines() if target.startswith("./")]
+    local = [str(step["uses"]) for _, step in _steps() if str(step["uses"]).startswith("./")]
     assert "./.github/actions/setup" in local
 
 
