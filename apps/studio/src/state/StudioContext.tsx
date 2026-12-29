@@ -56,9 +56,8 @@ import {
   fetchModels,
   fetchSegments,
   fetchOutcomeEvidence as apiFetchOutcomeEvidence,
-  fetchSignals,
+  fetchSignalInbox,
   fetchStrategy,
-  fetchUnreadSignalCount,
   healthLlm,
   healthMcp,
   isStorageFull,
@@ -1301,37 +1300,31 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const refreshSignals = useCallback(async () => {
     const seq = ++signalRefreshSeqRef.current;
-    // A local-primary browser has no server-side inbox to read. Skipping the
-    // request keeps a canvas refresh from firing a doomed `/api/signals` call.
-    if (currentDataPort() === "local") {
-      setServerSignals([]);
-      setUnreadSignalCount(0);
-      setSignalsError(null);
-      return;
-    }
+    const portAtStart = currentDataPort();
     try {
-      const [feed, unread] = await Promise.all([
-        fetchSignals(settings.mcp_url, { limit: 50 }),
-        fetchUnreadSignalCount(settings.mcp_url),
-      ]);
-      if (seq !== signalRefreshSeqRef.current || currentDataPort() === "local") {
-        if (currentDataPort() === "local") {
-          setServerSignals([]);
-          setUnreadSignalCount(0);
-          setSignalsError(null);
-        }
+      const { signals: feed, unreadCount: unread } = await fetchSignalInbox(settings.mcp_url, {
+        limit: 50,
+      });
+      if (seq !== signalRefreshSeqRef.current) {
+        return;
+      }
+      if (currentDataPort() !== portAtStart) {
+        setServerSignals([]);
+        setUnreadSignalCount(0);
+        setSignalsError(null);
         return;
       }
       setServerSignals(feed);
       setUnreadSignalCount(unread);
       setSignalsError(null);
     } catch (error) {
-      if (seq !== signalRefreshSeqRef.current || currentDataPort() === "local") {
-        if (currentDataPort() === "local") {
-          setServerSignals([]);
-          setUnreadSignalCount(0);
-          setSignalsError(null);
-        }
+      if (seq !== signalRefreshSeqRef.current) {
+        return;
+      }
+      if (currentDataPort() !== portAtStart) {
+        setServerSignals([]);
+        setUnreadSignalCount(0);
+        setSignalsError(null);
         return;
       }
       // Keep the last feed on screen: a failed read is not an empty inbox.
@@ -1612,7 +1605,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       const next = await capabilityRegistry.statuses(settings);
       // Latch the data path once per runtime from the first probe that resolves.
       // Until then, the default keeps today's sidecar-first behaviour.
-      latchDataPort(runtimeFacts(), next);
+      const previousPort = currentDataPort();
+      const nextPort = latchDataPort(runtimeFacts(), next);
+      if (previousPort !== "local" && nextPort === "local") {
+        void refreshSignals();
+      }
       setCapabilities(next);
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
@@ -1622,7 +1619,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
          completed probe the list stays empty with checkedAt null, which
          deviceStatus reads as unknown, not absent. */
     }
-  }, [settings]);
+  }, [settings, refreshSignals]);
 
   /**
    * A policy refusal is reported by the browser, not by a probe, so the panels

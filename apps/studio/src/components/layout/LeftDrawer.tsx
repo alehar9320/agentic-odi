@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
@@ -26,7 +27,12 @@ import { useSettings } from "../../state/settings/SettingsContext";
 import { formatRetryCountdown } from "../../state/probeBreaker";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
-import { dialogOpen } from "../../lib/composerFocus";
+import {
+  dialogOpen,
+  hasComposer,
+  startComposerCommand,
+  subscribeComposer,
+} from "../../lib/composerFocus";
 import { useOptionalOnboarding } from "../../onboarding/context";
 import { useGuidedTour } from "../../onboarding/guidedTour";
 import { useUpdateSnapshot } from "../../updater";
@@ -118,6 +124,11 @@ export function LeftDrawer({
     settings,
   } = useStudio();
   const onboarding = useOptionalOnboarding();
+  const hasActiveComposer = useSyncExternalStore(
+    subscribeComposer,
+    hasComposer,
+    () => false,
+  );
   const wizardEnabled = onboarding?.enabled ?? false;
   const openTour = onboarding?.openTour ?? (() => {});
   const { enabled: guidedTourEnabled, startGuidedTour } = useGuidedTour();
@@ -568,6 +579,28 @@ export function LeftDrawer({
         >
           <CompassIcon size={16} />
           <span className="drawer__item-label">Browse problem spaces</span>
+        </button>
+
+        <button
+          type="button"
+          className="drawer__item"
+          disabled={!hasActiveComposer}
+          title="Open the command palette"
+          onClick={() => {
+            if (isMobile) {
+              suppressReturnFocusRef.current = true;
+            }
+            if (startComposerCommand()) {
+              if (isMobile) {
+                onClose();
+              }
+            } else if (isMobile) {
+              suppressReturnFocusRef.current = false;
+            }
+          }}
+        >
+          <SearchIcon size={16} />
+          <span className="drawer__item-label">Commands</span>
         </button>
       </div>
 
