@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { hostPolicyBlockedReason } from "../../lib/blockedReason";
 import { capabilityRegistry } from "./registry";
 
 beforeEach(() => {
@@ -548,6 +549,73 @@ describe("endpoint-model reachability", () => {
 
       expect(capabilityRegistry.hostPolicyOrigin()).toBeNull();
       expect(byId["endpoint-model"].status).toBe("available");
+    });
+  });
+
+  describe("modelOriginRefusal (#1698)", () => {
+    const manifest = (origins: string[]) =>
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes("/api/capabilities")
+          ? new Response(JSON.stringify({ llm_origins: origins }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            })
+          : new Response("", { status: 404 }),
+      );
+
+    beforeEach(() => {
+      setHostname("studio.example.com");
+    });
+
+    it("refuses a public origin the manifest does not allow", async () => {
+      vi.stubGlobal("fetch", manifest(["https://api.openai.com"]));
+
+      await expect(
+        capabilityRegistry.modelOriginRefusal("https://blocked.example/v1"),
+      ).resolves.toBe(hostPolicyBlockedReason("https://blocked.example").sentence);
+    });
+
+    it("allows a public origin the manifest names", async () => {
+      vi.stubGlobal("fetch", manifest(["https://api.openai.com"]));
+
+      await expect(
+        capabilityRegistry.modelOriginRefusal("https://api.openai.com/v1"),
+      ).resolves.toBeNull();
+    });
+
+    it("refuses a public plain-http endpoint on a hosted page", async () => {
+      vi.stubGlobal("fetch", manifest([]));
+
+      await expect(
+        capabilityRegistry.modelOriginRefusal("http://api.example.com/v1"),
+      ).resolves.toBe("A hosted page can only call an https:// model endpoint.");
+    });
+
+    it("refuses a private endpoint a hosted page cannot reach", async () => {
+      vi.stubGlobal("fetch", manifest([]));
+
+      await expect(
+        capabilityRegistry.modelOriginRefusal("http://localhost:11434/v1"),
+      ).resolves.toBe(hostPolicyBlockedReason("http://localhost:11434").sentence);
+    });
+
+    it("does not pre-check a private endpoint on a device page", async () => {
+      setHostname("localhost");
+      vi.stubGlobal("fetch", manifest([]));
+
+      await expect(
+        capabilityRegistry.modelOriginRefusal("http://localhost:11434/v1"),
+      ).resolves.toBeNull();
+    });
+
+    it("refuses a non-http(s) URL instead of guessing", async () => {
+      await expect(
+        capabilityRegistry.modelOriginRefusal("ftp://api.example.com/v1"),
+      ).resolves.toBe("Enter an http:// or https:// URL.");
+    });
+
+    it("returns null for a value that is not a URL", async () => {
+      await expect(capabilityRegistry.modelOriginRefusal("not a url")).resolves.toBeNull();
     });
   });
 });

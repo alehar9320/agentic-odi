@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+import scripts.desktop_downloads as desktop_downloads
 import scripts.docs_index as docs_index
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -83,6 +84,47 @@ def test_cli_assets_are_attached_to_the_resolved_tag() -> None:
 def test_desktop_bundles_are_attached_to_the_resolved_tag() -> None:
     text = _normalized(TAURI)
     assert f"tagName: {RESOLVED_TAG}" in text
+
+
+def test_release_matrix_uses_known_runner_labels() -> None:
+    """Retired labels queue forever instead of failing, so pin the live set."""
+    text = _normalized(RELEASE)
+    assert "macos-13" not in text, "macos-13 retired on 2025-12-04; jobs queue forever"
+    runners = set(re.findall(r"runner: (\S+)", text))
+    assert runners == {
+        "ubuntu-latest",
+        "ubuntu-24.04-arm",
+        "macos-15",
+        "macos-15-intel",
+        "windows-latest",
+    }, f"unexpected runner labels: {sorted(runners)}"
+
+
+def test_macos_x86_64_builds_on_the_last_intel_runner() -> None:
+    """`macos-15-intel` is GitHub's x86_64 macOS image, supported to Aug 2027."""
+    text = _normalized(RELEASE)
+    assert "runner: macos-15-intel target: macos_x86_64" in text
+
+
+def test_tarballs_carry_an_odi_directory_and_the_installer_flattens_it() -> None:
+    build = (ROOT / "scripts" / "build_binary.sh").read_text(encoding="utf-8")
+    install = (ROOT / "scripts" / "install.sh").read_text(encoding="utf-8")
+    assert 'tar -C dist -czf "${ARCHIVE_NAME}.tar.gz" odi' in build
+    # The wrapper is detected, not blindly stripped: `--strip-components=1`
+    # drops the binary from a pre-change (flat) release.
+    assert "--strip-components" not in install
+    assert 'bundle="${unpack}/odi"' in install
+
+
+def test_macos_bundles_are_ad_hoc_signed() -> None:
+    build = (ROOT / "scripts" / "build_binary.sh").read_text(encoding="utf-8")
+    assert "codesign --force --sign -" in build
+    assert '"$TARGET" == macos*' in build
+
+
+def test_installer_clears_the_macos_quarantine_flag() -> None:
+    install = (ROOT / "scripts" / "install.sh").read_text(encoding="utf-8")
+    assert "xattr -dr com.apple.quarantine" in install
 
 
 def test_release_page_instructions_are_published() -> None:
@@ -233,6 +275,9 @@ def test_the_release_pr_regenerates_the_generated_docs() -> None:
     """
     text = _normalized(RELEASE_PLEASE)
     assert "scripts/docs_index.py --write" in text, "must run the generator"
+    assert "scripts/desktop_downloads.py --prepare" in text, (
+        "must prepare the desktop downloads snapshot for the bumped version"
+    )
     assert "steps.resolve-pr.outputs.branch != ''" in text, (
         "must gate checkout/regeneration on the resolved open release PR branch"
     )
@@ -374,16 +419,27 @@ def _release_repo(tmp_path: Path) -> tuple[Path, Path]:
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
     shutil.copy2(ROOT / "scripts" / "docs_index.py", repo / "scripts" / "docs_index.py")
+    shutil.copy2(
+        ROOT / "scripts" / "desktop_downloads.py", repo / "scripts" / "desktop_downloads.py"
+    )
+    (repo / "website" / "content").mkdir(parents=True)
+    (repo / "website" / "content" / "desktop_downloads.json").write_text(
+        json.dumps({"version": "1.0.0", "assets": ["Living.Studio_1.0.0_amd64.deb"]}, indent=2)
+        + "\n",
+        encoding="utf-8",
+    )
     (repo / "README.md").write_text(
         f"{docs_index.BEGIN.format(name='packages')}\n"
         "| Path | Distribution | Description |\n|---|---|---|\n"
         f"{docs_index.END.format(name='packages')}\n"
+        f"{desktop_downloads.README_BEGIN}\nplaceholder\n{desktop_downloads.README_END}\n"
         f"{docs_index.BEGIN.format(name='cli-downloads')}\nplaceholder\n"
         f"{docs_index.END.format(name='cli-downloads')}\n",
         encoding="utf-8",
     )
     (repo / ".release-please-manifest.json").write_text('{ ".": "1.0.0" }\n', encoding="utf-8")
     docs_index.write(repo)
+    desktop_downloads.write_readme(repo)
 
     origin = tmp_path / "origin.git"
     for args in (
@@ -430,14 +486,18 @@ def test_the_regenerating_step_commits_the_release_version_and_pushes_it(
         capture_output=True,
     )
     assert docs_index.check(repo) != [], "the bumped branch must start stale"
+    assert desktop_downloads.check_snapshot(repo) != [], "desktop snapshot must start stale"
     assert "odi_1.0.0_linux_x86_64" in (repo / "README.md").read_text(encoding="utf-8")
 
     _run_regenerating_step(repo)
 
     assert docs_index.check(repo) == []
+    assert desktop_downloads.check_snapshot(repo) == []
+    assert desktop_downloads.check_readme(repo) == []
     readme = (repo / "README.md").read_text(encoding="utf-8")
     assert "odi_1.1.0_linux_x86_64.tar.gz" in readme
     assert "odi_1.0.0_" not in readme
+    assert "No desktop builds are published for v1.1.0 yet." in readme
     head = subprocess.run(
         ["git", "log", "-1", "--pretty=%s"], cwd=repo, check=True, capture_output=True, text=True
     ).stdout.strip()

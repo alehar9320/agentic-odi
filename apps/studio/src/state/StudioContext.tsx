@@ -56,9 +56,8 @@ import {
   fetchModels,
   fetchSegments,
   fetchOutcomeEvidence as apiFetchOutcomeEvidence,
-  fetchSignals,
+  fetchSignalInbox,
   fetchStrategy,
-  fetchUnreadSignalCount,
   healthLlm,
   healthMcp,
   isStorageFull,
@@ -251,7 +250,12 @@ export function turnsToMessages(
   });
 }
 
-const CLAIM_STATUSES = new Set<ClaimStatus>(["cited", "hypothesis", "uncited"]);
+const CLAIM_STATUSES = new Set<ClaimStatus>([
+  "cited",
+  "hypothesis",
+  "uncited",
+  "unavailable",
+]);
 
 /** The claims a terminal frame carries, read defensively. */
 function readClaims(raw: unknown): Claim[] {
@@ -445,6 +449,10 @@ export interface StudioContextValue {
   openSettingsSection: (sectionId: string) => void;
   brief: StudioBrief | null;
   saveBrief: (brief: StudioBrief) => void;
+  /** How many decision briefs the person has downloaded or copied this session. */
+  briefSavedCount: number;
+  /** Records a successful brief download or copy (used for first-win acknowledgement). */
+  recordBriefSaved: () => void;
   /** True while the first-run context conversation is open. Never a modal. */
   setupOpen: boolean;
   /** Open the context conversation, optionally from a chosen starter reference. */
@@ -523,6 +531,10 @@ export interface StudioContextValue {
   threadRestoring: boolean;
   /** Set when reopening the stored thread threw; home says so once, quietly. */
   restoreFailed: boolean;
+  /** True when the sidecar answered 401: this browser has no usable token. */
+  sidecarAuthRefused: boolean;
+  /** Re-probe with the sidecar after the desktop shell seeds a token. */
+  retrySidecarAuth: () => Promise<void>;
   streaming: boolean;
   /** The assistant message id currently streaming (including an earlier resumed turn). */
   activeTurnId: string | null;
@@ -923,6 +935,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     nonce: number;
   } | null>(null);
   const [brief, setBrief] = useState<StudioBrief | null>(loadBrief);
+  const [briefSavedCount, setBriefSavedCount] = useState(0);
+  const recordBriefSaved = useCallback(() => setBriefSavedCount((count) => count + 1), []);
 
   useEffect(() => {
     applyDensity(userProfile.density);
@@ -1009,6 +1023,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [threadRestoring, setThreadRestoring] = useState(true);
   /** Set when reopening the stored thread threw; home says so once, quietly. */
   const [restoreFailed, setRestoreFailed] = useState(false);
+  /** True when a probe answered 401: the webview has no usable sidecar token. */
+  const [sidecarAuthRefused, setSidecarAuthRefused] = useState(false);
+  /** Record a 401 from any probe without disturbing the restore state. */
+  const noteAuthFailure = useCallback((failure: unknown) => {
+    if (failure && asStudioError(failure).code === "unauthorized") {
+      setSidecarAuthRefused(true);
+    }
+  }, []);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [memory, setMemory] = useState<Observation[]>([]);
   const [memoryLoading, setMemoryLoading] = useState(false);
@@ -1271,37 +1293,31 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const refreshSignals = useCallback(async () => {
     const seq = ++signalRefreshSeqRef.current;
-    // A local-primary browser has no server-side inbox to read. Skipping the
-    // request keeps a canvas refresh from firing a doomed `/api/signals` call.
-    if (currentDataPort() === "local") {
-      setServerSignals([]);
-      setUnreadSignalCount(0);
-      setSignalsError(null);
-      return;
-    }
+    const portAtStart = currentDataPort();
     try {
-      const [feed, unread] = await Promise.all([
-        fetchSignals(settings.mcp_url, { limit: 50 }),
-        fetchUnreadSignalCount(settings.mcp_url),
-      ]);
-      if (seq !== signalRefreshSeqRef.current || currentDataPort() === "local") {
-        if (currentDataPort() === "local") {
-          setServerSignals([]);
-          setUnreadSignalCount(0);
-          setSignalsError(null);
-        }
+      const { signals: feed, unreadCount: unread } = await fetchSignalInbox(settings.mcp_url, {
+        limit: 50,
+      });
+      if (seq !== signalRefreshSeqRef.current) {
+        return;
+      }
+      if (currentDataPort() !== portAtStart) {
+        setServerSignals([]);
+        setUnreadSignalCount(0);
+        setSignalsError(null);
         return;
       }
       setServerSignals(feed);
       setUnreadSignalCount(unread);
       setSignalsError(null);
     } catch (error) {
-      if (seq !== signalRefreshSeqRef.current || currentDataPort() === "local") {
-        if (currentDataPort() === "local") {
-          setServerSignals([]);
-          setUnreadSignalCount(0);
-          setSignalsError(null);
-        }
+      if (seq !== signalRefreshSeqRef.current) {
+        return;
+      }
+      if (currentDataPort() !== portAtStart) {
+        setServerSignals([]);
+        setUnreadSignalCount(0);
+        setSignalsError(null);
         return;
       }
       // Keep the last feed on screen: a failed read is not an empty inbox.
@@ -1582,7 +1598,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       const next = await capabilityRegistry.statuses(settings);
       // Latch the data path once per runtime from the first probe that resolves.
       // Until then, the default keeps today's sidecar-first behaviour.
-      latchDataPort(runtimeFacts(), next);
+      const previousPort = currentDataPort();
+      const nextPort = latchDataPort(runtimeFacts(), next);
+      if (previousPort !== "local" && nextPort === "local") {
+        void refreshSignals();
+      }
       setCapabilities(next);
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
@@ -1592,7 +1612,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
          completed probe the list stays empty with checkedAt null, which
          deviceStatus reads as unknown, not absent. */
     }
-  }, [settings]);
+  }, [settings, refreshSignals]);
 
   /**
    * A policy refusal is reported by the browser, not by a probe, so the panels
@@ -2000,6 +2020,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     ): Promise<ConnectionReport | null> => {
       const settled = await probeBreakerRef.current!.run(async () => {
         const { report, failure } = await measureConnections(override);
+        noteAuthFailure(failure);
         applyReport(report, mode);
         return {
           outcome: (report.llmHealthy
@@ -2014,7 +2035,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // the breaker refused, so nothing was measured and nothing is reported.
       return settled?.value ?? null;
     },
-    [measureConnections, applyReport, publishProbeRetry],
+    [measureConnections, applyReport, publishProbeRetry, noteAuthFailure],
   );
 
   const checkConnections = useCallback(
@@ -2039,6 +2060,23 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const recheckConnections = useCallback(async () => {
     await checkConnections();
   }, [checkConnections]);
+
+  /**
+   * Re-probe after the desktop shell seeds a token (#1711). Clearing the 401
+   * flag first lets the probe be allowed to run; if it is still refused, the
+   * probe records it again and the notice stays up.
+   */
+  const retrySidecarAuth = useCallback(async () => {
+    setSidecarAuthRefused(false);
+    setRestoreFailed(false);
+    try {
+      await checkConnections({}, "evidence");
+    } catch (error) {
+      noteAuthFailure(error);
+    } finally {
+      void refreshConnectors();
+    }
+  }, [checkConnections, noteAuthFailure, refreshConnectors]);
 
   /**
    * One scheduled probe: it records what it finds, and it reports back whether
@@ -3878,13 +3916,23 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       window.clearTimeout(restoreTimer);
       setThreadRestoring(false);
     };
-    void loadLocalData().catch(() => {
+    void loadLocalData().catch((error) => {
       // A restore that fails still paints home; the flag must settle either way.
       window.clearTimeout(restoreTimer);
-      if (!cancelled && !restoreAbandoned.current) {
-        setRestoreFailed(true);
-        setThreadRestoring(false);
+      if (cancelled || restoreAbandoned.current) {
+        return;
       }
+      const problem = asStudioError(error);
+      if (problem.code === "unauthorized") {
+        // The sidecar is running but this browser has no token. Say that, not
+        // "your thread could not be reopened", so Retry has an obvious meaning.
+        setSidecarAuthRefused(true);
+        setRestoreFailed(false);
+        setThreadRestoring(false);
+        return;
+      }
+      setRestoreFailed(true);
+      setThreadRestoring(false);
     });
 
     // Configuration is a convenience, not a gate. It may fill defaults for a
@@ -3908,6 +3956,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         if (cancelled) {
           return;
         }
+        noteAuthFailure(error);
         const problem = asStudioError(error);
         if (problem.code === "store_corrupt") {
           setBootError(problem);
@@ -4209,6 +4258,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       openSettingsSection,
       brief,
       saveBrief,
+      briefSavedCount,
+      recordBriefSaved,
       setupOpen,
       openSetup,
       closeSetup,
@@ -4237,6 +4288,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       messages,
       threadRestoring,
       restoreFailed,
+      sidecarAuthRefused,
+      retrySidecarAuth,
       streaming,
       activeTurnId,
       thinkingPhase,
@@ -4355,6 +4408,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       openSettingsSection,
       brief,
       saveBrief,
+      briefSavedCount,
+      recordBriefSaved,
       setupOpen,
       openSetup,
       closeSetup,
@@ -4382,6 +4437,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       messages,
       threadRestoring,
       restoreFailed,
+      sidecarAuthRefused,
+      retrySidecarAuth,
       streaming,
       activeTurnId,
       thinkingPhase,

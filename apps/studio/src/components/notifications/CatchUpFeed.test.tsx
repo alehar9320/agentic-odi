@@ -80,8 +80,17 @@ const api = vi.hoisted(() => ({
   clearMemory: vi.fn(async () => ({ ok: true })),
   streamChat: vi.fn(async () => undefined),
   fetchChangelog: vi.fn(async () => ({ releases: [] })),
-  fetchSignals: vi.fn(async () => []),
-  fetchUnreadSignalCount: vi.fn(async () => 0),
+  fetchSignals: vi.fn<
+    (mcpUrl?: string, options?: { limit?: number }) => Promise<Signal[]>
+  >(async () => []),
+  fetchUnreadSignalCount: vi.fn<(mcpUrl?: string) => Promise<number>>(async () => 0),
+  fetchSignalInbox: vi.fn(async (mcpUrl: string, options?: { limit?: number }) => {
+    const [signals, unreadCount] = await Promise.all([
+      api.fetchSignals(mcpUrl, options),
+      api.fetchUnreadSignalCount(mcpUrl),
+    ]);
+    return { signals, unreadCount };
+  }),
   markSignalRead: vi.fn(async () => ({ id: "sig-1" })),
   dismissSignal: vi.fn(async () => ({ id: "sig-1" })),
   fetchModelCatalog: vi.fn(async () => ({

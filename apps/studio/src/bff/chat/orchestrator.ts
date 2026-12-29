@@ -2,6 +2,7 @@ import type {
   CanvasData,
   ChatMessage,
   ChatStreamRequest,
+  Job,
   Observation,
   ObservationCategory,
   Outcome,
@@ -569,16 +570,12 @@ export class ChatOrchestrator {
 
     if (lower.startsWith("add job")) {
       const stated = trimmed.replace(/^add job\s+/i, "").trim().replace(/^["“]|["”]$/g, "");
-      const name = toJobStatement(stated);
-      if (!name) {
+      const job = await this.addJobNamed(stated, onEvent);
+      if (!job) {
         const reply = "Please tell me the job name.";
         emit({ event: "delta", data: { text: reply } }, onEvent);
         return reply;
       }
-      const job = await this.data.createJob({ name });
-      emit(toolEvent("create_job", "running", name), onEvent);
-      emit(toolEvent("create_job", "ok", JSON.stringify(job)), onEvent);
-      emit({ event: "canvas_dirty", data: {} }, onEvent);
       const reply = `Job “${job.name}” created.`;
       emit({ event: "delta", data: { text: reply } }, onEvent);
       return reply;
@@ -656,6 +653,23 @@ export class ChatOrchestrator {
       return reply;
     }
 
+    const isQuestion =
+      trimmed.endsWith("?") ||
+      /^(what|why|how|who|when|where|can|does|is|are|do)\b/i.test(trimmed);
+    if (
+      canvas.jobs.length === 0 &&
+      !isDeterministicCommand(trimmed) &&
+      !isQuestion &&
+      trimmed.split(/\s+/).filter(Boolean).length >= 2
+    ) {
+      const job = await this.addJobNamed(trimmed, onEvent);
+      if (job) {
+        const reply = `Saved “${job.name}” as your first job. Next: add a step or capture an outcome when you're ready.`;
+        emit({ event: "delta", data: { text: reply } }, onEvent);
+        return reply;
+      }
+    }
+
     const jobs = canvas.jobs.length;
     const steps = canvas.steps.length;
     const outcomes = canvas.outcomes.length;
@@ -681,6 +695,21 @@ export class ChatOrchestrator {
     const content = lines.join("\n");
     emit({ event: "delta", data: { text: content } }, onEvent);
     return content;
+  }
+
+  private async addJobNamed(
+    stated: string,
+    onEvent: (event: RawSseEvent) => void,
+  ): Promise<Job | null> {
+    const name = toJobStatement(stated);
+    if (!name) {
+      return null;
+    }
+    const job = await this.data.createJob({ name });
+    emit(toolEvent("create_job", "running", name), onEvent);
+    emit(toolEvent("create_job", "ok", JSON.stringify(job)), onEvent);
+    emit({ event: "canvas_dirty", data: {} }, onEvent);
+    return job;
   }
 
   private renderOpportunityBoard(outcomes: Outcome[]): Record<string, unknown> {

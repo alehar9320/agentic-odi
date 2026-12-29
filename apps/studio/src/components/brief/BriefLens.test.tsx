@@ -18,6 +18,7 @@ const studio = vi.hoisted(() => {
     canvasCached: false,
     openPanel: noop,
     closePanel: noop,
+    recordBriefSaved: noop,
   };
 });
 
@@ -50,6 +51,9 @@ vi.mock("../../lib/export", async (importActual) => ({
   ...(await importActual<typeof import("../../lib/export")>()),
   downloadMarkdown: exporter.downloadMarkdown,
 }));
+
+const emitOdiReaction = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/odiReactions", () => ({ emitOdiReaction }));
 
 import { BriefLens } from "./BriefLens";
 
@@ -131,6 +135,7 @@ beforeEach(() => {
   studio.presets = catalog;
   studio.canvasCached = false;
   exporter.downloadMarkdown.mockClear();
+  emitOdiReaction.mockReset();
   document.body.className = "";
 });
 
@@ -187,6 +192,22 @@ describe("BriefLens", () => {
 
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(writeText.mock.calls[0][0]).toContain("## Dissent");
+  });
+
+  it("reacts once when a sealed brief is downloaded or copied", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    render(<BriefLens />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Download .md" }));
+    expect(emitOdiReaction).toHaveBeenCalledTimes(1);
+    expect(emitOdiReaction).toHaveBeenCalledWith("spark");
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(emitOdiReaction).toHaveBeenCalledTimes(2));
   });
 
   it("prints the brief alone", () => {
@@ -385,5 +406,6 @@ describe("the brief's structure", () => {
       ),
     );
     expect(seal?.getAttribute("data-settled")).toBeNull();
+    expect(emitOdiReaction).not.toHaveBeenCalled();
   });
 });
