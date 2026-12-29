@@ -412,8 +412,10 @@ def test_the_profile_fallback_reads_the_one_config_directory(monkeypatch, tmp_pa
 
     from agentic_odi_core import settings
 
+    monkeypatch.setattr(settings.sys, "platform", "linux")
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
 
     profile_file = probes._profile_file()
 

@@ -146,6 +146,8 @@ def migrate_legacy_config_files() -> list[Path]:
     A move that fails (permissions, a full disk, a cross-device copy) is logged
     and skipped: an unreadable legacy profile must not crash a read.
     """
+    from agentic_odi_core.settings import relocate_private_file
+
     legacy = _legacy_config_dir()
     current = config_dir()
     if legacy == current:
@@ -157,13 +159,13 @@ def migrate_legacy_config_files() -> list[Path]:
         if not source.is_file() or target.exists() or target.is_symlink():
             continue
         try:
-            current.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(source), str(target))
+            did_move = relocate_private_file(source, target)
         except OSError as exc:
             log.warning("could not move %s to %s: %s", source, target, exc)
             continue
-        log.info("moved %s to %s", source, target)
-        moved.append(target)
+        if did_move:
+            log.info("moved %s to %s", source, target)
+            moved.append(target)
     return moved
 
 
@@ -187,17 +189,19 @@ def _migrate_legacy_baseline(cfg_dir: Path) -> None:
     abandoned. Only moves when the legacy file exists and the current location
     does not, so a newer profile is never clobbered.
     """
-    legacy = Path.home() / "agentic-odi" / BASELINE_FILE_NAME
+    from agentic_odi_core.settings import relocate_private_file
+
+    legacy = _legacy_config_dir() / BASELINE_FILE_NAME
     current = cfg_dir / BASELINE_FILE_NAME
-    if not legacy.exists() or current.exists():
+    if legacy == current or not legacy.is_file() or current.exists() or current.is_symlink():
         return
     try:
-        current.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(legacy, current)
+        did_move = relocate_private_file(legacy, current)
     except OSError as exc:
         log.warning("Could not migrate legacy baseline from %s to %s: %s", legacy, current, exc)
         return
-    log.info("Migrated legacy baseline from %s to %s", legacy, current)
+    if did_move:
+        log.info("Migrated legacy baseline from %s to %s", legacy, current)
 
 
 def load_baseline() -> Baseline | None:
