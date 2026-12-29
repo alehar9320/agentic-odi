@@ -28,6 +28,7 @@ import {
 } from "./claims";
 import { CLAIMS_PART, SURFACE_PART, isArguments } from "./convert";
 import { describeConsequence } from "./consequence";
+import { Sources } from "../vendor/components/assistant/sources";
 
 /** Prose. Rendered by the assistant-ui markdown primitive, so the transcript
  * reads through the library's own engine with the shared class vocabulary. */
@@ -283,14 +284,7 @@ export function SourcePart() {
   if (!source) {
     return null;
   }
-  const title = source.sourceType === "url" ? (source.title ?? source.url) : source.title;
-  const filename = source.sourceType === "document" ? source.filename : undefined;
-  return (
-    <span className="source-chip" title={filename ?? title}>
-      <span className="source-chip__label">Source</span>
-      <span className="source-chip__title">{title}</span>
-    </span>
-  );
+  return <Sources {...source} />;
 }
 
 /** An agent-composed ODI surface, validated before it ever reached React. */
