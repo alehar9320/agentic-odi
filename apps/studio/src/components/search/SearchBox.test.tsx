@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SearchBox } from "./SearchBox";
 import type { CanvasData, Observation } from "../../types";
@@ -53,16 +53,25 @@ beforeEach(() => {
   state.openPanel.mockReset();
 });
 
-/** Type into the box and let the debounce settle. */
+/** Type into the box and advance the fake timer past the real debounce window. */
 async function typeQuery(value: string) {
   const input = screen.getByRole("searchbox", { name: "Search everything" });
   fireEvent.change(input, { target: { value } });
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await vi.advanceTimersByTimeAsync(250);
   });
 }
 
 describe("SearchBox", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
   it("renders nothing while it is closed", () => {
     state.searchOpen = false;
     render(<SearchBox />);

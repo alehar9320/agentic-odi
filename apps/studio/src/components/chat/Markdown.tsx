@@ -9,6 +9,7 @@ import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
 import remarkGfm from "remark-gfm";
 
 import { hideMarkers } from "../../assistant/claims";
+import { isSafeHref } from "../../lib/safeHref";
 import { CodeHeader } from "../../vendor/components/assistant/code-header";
 
 /**
@@ -19,9 +20,6 @@ import { CodeHeader } from "../../vendor/components/assistant/code-header";
  * intro surfaces read the same. Raw HTML stays inert: `react-markdown` turns a
  * raw node into text, and the link override refuses unsafe protocols.
  */
-
-const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
-const UNSAFE_HREF = /^(javascript:|data:|vbscript:|file:)/i;
 
 type TagProps<Tag extends keyof JSX.IntrinsicElements> = ComponentPropsWithoutRef<Tag> &
   ExtraProps;
@@ -40,7 +38,7 @@ function mdElement<Tag extends keyof JSX.IntrinsicElements>(Tag: Tag, className:
 
 function MarkdownLink({ node, href, children, ...rest }: TagProps<"a">) {
   void node;
-  const safe = typeof href === "string" && SAFE_HREF.test(href) && !UNSAFE_HREF.test(href);
+  const safe = isSafeHref(href);
   if (!safe) {
     return <span>{children}</span>;
   }
@@ -112,6 +110,40 @@ export const mdRemarkPlugins = [remarkGfm];
  * A standalone string of markdown. `hideMarkers` is applied here so no caller
  * has to remember it: a claim marker is syntax, never prose.
  */
+/** The markdown a mid-line segment can carry without breaking its flow. */
+const INLINE_ELEMENTS = ["p", "strong", "em", "del", "code", "a", "br", "span", "img"];
+
+export function InlineMarkdown({ text }: { text: string }): ReactNode {
+  const clean = hideMarkers(text);
+  // Multi-line segments around a mention may carry lists, headings, or
+  // separate paragraphs; render them as block markdown so structure survives.
+  if (clean.includes("\n")) {
+    return <Markdown source={clean} />;
+  }
+  const leadingSpace = clean.match(/^[ \t]+/)?.[0] ?? "";
+  const trailingSpace = clean.match(/[ \t]+$/)?.[0] ?? "";
+  const trimmed = clean.trim();
+  if (!trimmed) {
+    return clean;
+  }
+  // One segment of a larger line: a paragraph is unwrapped so the caller's
+  // text keeps its own flow while surrounding spaces stay intact next to chips.
+  return (
+    <>
+      {leadingSpace}
+      <ReactMarkdown
+        remarkPlugins={mdRemarkPlugins}
+        components={{ ...mdComponents, p: ({ children }) => <>{children}</> }}
+        allowedElements={INLINE_ELEMENTS}
+        unwrapDisallowed
+      >
+        {trimmed}
+      </ReactMarkdown>
+      {trailingSpace}
+    </>
+  );
+}
+
 export function Markdown({ source }: { source: string }): ReactNode {
   // An empty part is not a paragraph. Rendering one leaves an empty paragraph
   // in the transcript, which reads as a blank reply.

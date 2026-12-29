@@ -34,6 +34,21 @@ export function sharedTokenFromPath(pathname: string): string | null {
   }
 }
 
+/**
+ * The snapshot fragment in a `#s=…` hash, or `null`.
+ *
+ * A fragment is never sent to a server, which is the whole point: a snapshot
+ * link is a copy the sender's browser carries, not a token the sidecar knows.
+ */
+export function sharedSnapshotFromLocation(location: { hash: string }): string | null {
+  const hash = location.hash.startsWith("#") ? location.hash.slice(1) : location.hash;
+  if (!hash) {
+    return null;
+  }
+  const value = new URLSearchParams(hash).get("s");
+  return value ? value : null;
+}
+
 function parsedTime(iso: string): number | null {
   const at = Date.parse(iso);
   return Number.isNaN(at) ? null : at;

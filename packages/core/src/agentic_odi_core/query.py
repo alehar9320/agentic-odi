@@ -164,14 +164,20 @@ def search_outcomes(
     ]
     matched = [outcome for outcome in candidates if _passes(outcome, repo, query)]
     facets: dict[str, Any] = {}
+    stage_total = 0
     for dimension in ("stage", "theme", "confidence"):
         # Dimension-removed: each row is the same query with only its own
         # filter off, so the facet row can widen or narrow from itself
         # without contradicting the results beside it.
-        facets[dimension] = _facet_counts(
-            [outcome for outcome in candidates if _passes(outcome, repo, query, skip=dimension)],
-            repo,
-        )[dimension]
+        dimension_candidates = [
+            outcome for outcome in candidates if _passes(outcome, repo, query, skip=dimension)
+        ]
+        if dimension == "stage":
+            # Outcomes without a step_id contribute to results but not to any
+            # named stage bucket, so the "All" stage control needs this total.
+            stage_total = len(dimension_candidates)
+        facets[dimension] = _facet_counts(dimension_candidates, repo)[dimension]
+    facets["stage_total"] = stage_total
     ordered = sort_outcomes(matched, query.sort)
     return {
         "items": [outcome.model_dump(mode="json") for outcome in page(ordered, limit, offset)],

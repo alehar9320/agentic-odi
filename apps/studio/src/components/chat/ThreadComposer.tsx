@@ -11,6 +11,7 @@ import {
   AttachmentPrimitive,
   AuiIf,
   ComposerPrimitive,
+  unstable_useTriggerPopoverAriaProps,
   useAui,
   useAuiEvent,
   useAuiState,
@@ -45,8 +46,10 @@ import {
   SuggestionPills,
   paletteOpenFor,
 } from "./composerParts";
+import { ComposerActions, ComposerBar } from "../../vendor/components/assistant/composer";
 import { DraftRestoreBanner } from "./DraftRestoreBanner";
 import { QueueLane } from "./QueueLane";
+import { MentionPopover } from "./MentionPopover";
 import { ModelPicker } from "./ModelPicker";
 import { resolveComposerVisualState, selectComposerRuntimeState } from "./composerState";
 
@@ -157,7 +160,10 @@ function ComposerBody({
   onClearAttachmentRefusal: () => void;
 }) {
   const aui = useAui();
-  const { llmHealth, canvas, messages } = useStudio();
+  const { llmHealth, canvas, messages, activeTurnId } = useStudio();
+  const triggerAria = unstable_useTriggerPopoverAriaProps();
+  const mentionOpen = Boolean(triggerAria["aria-controls"]);
+  const mentionHasMatch = Boolean(triggerAria["aria-activedescendant"]);
   const history = useComposerHistory();
   const [recall, setRecall] = useState("");
   // A page can mount more than one composer, so every id and description needs
@@ -165,6 +171,7 @@ function ComposerBody({
   const attachmentHelpId = useId();
   const inputId = useId();
   const paletteId = useId();
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const text = useAuiState((state) => state.composer.text);
   const running = useAuiState((state) => state.thread.isRunning);
   // A file whose bytes never became content has to be dealt with before the
@@ -183,7 +190,7 @@ function ComposerBody({
   const [ghostDismissedFor, setGhostDismissedFor] = useState<string | null>(null);
 
   const offline = llmHealth.healthy === false;
-  const runtimeState = useAuiState(selectComposerRuntimeState);
+  const runtimeState = useAuiState((state) => selectComposerRuntimeState(state, activeTurnId));
   const visualState = resolveComposerVisualState(runtimeState, offline);
   const recents = useMemo(() => readPaletteRecents(), []);
   const paletteItems = useMemo(() => {
@@ -193,6 +200,16 @@ function ComposerBody({
     const query = text.trim().replace(/^\//, "").toLowerCase();
     return buildPaletteItems(query, recents);
   }, [text, recents]);
+  // Clearing the draft clears the dismissal, so retyping the same command
+  // reopens the palette instead of staying closed for that exact text.
+  const [prevText, setPrevText] = useState(text);
+  if (text !== prevText) {
+    setPrevText(text);
+    if (text === "") {
+      setDismissedFor(null);
+      setGhostDismissedFor(null);
+    }
+  }
   const open = paletteOpenFor(text) && dismissedFor !== text;
   const activeIndex = Math.min(highlight, Math.max(paletteItems.length - 1, 0));
   const activeItem = paletteItems[activeIndex];
@@ -250,6 +267,10 @@ function ComposerBody({
     // recall history, or send. `keyCode === 229` covers WebKit shells that leave
     // `isComposing` unset on the keydown that commits the candidate.
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+      return;
+    }
+
+    if (mentionOpen && (mentionHasMatch || event.key === "Escape")) {
       return;
     }
 
@@ -362,7 +383,12 @@ function ComposerBody({
         activeIndex={activeIndex}
         onHover={setHighlight}
         onChoose={choose}
+        onClose={() => {
+          setDismissedFor(text);
+          (inputRef.current ?? document.getElementById(inputId))?.focus();
+        }}
       />
+      {text !== "" ? <MentionPopover /> : null}
       <ConnectorChips />
       <ContextChip />
       <DraftRestoreBanner />
@@ -392,7 +418,7 @@ function ComposerBody({
           ✕
         </ComposerPrimitive.QuoteDismiss>
       </ComposerPrimitive.Quote>
-      <div
+      <ComposerBar
         className="composer__shell"
         data-tour="composer"
         data-streaming={running ? "true" : undefined}
@@ -411,6 +437,7 @@ function ComposerBody({
           ) : null}
           <ComposerPrimitive.Input
             id={inputId}
+            ref={inputRef}
             className="composer__input"
             rows={1}
             autoFocus={autoFocus}
@@ -420,11 +447,14 @@ function ComposerBody({
                 ? suggestion.fullText
                 : offline
                   ? "Model offline — type / for commands, or capture what you know…"
-                  : "What do you want to make happen?")
+                  : "Ask anything, or paste notes from a customer…")
             }
             aria-autocomplete="list"
             aria-haspopup="listbox"
             aria-controls={open ? paletteId : undefined}
+            // The library's trigger-popover ARIA is empty when closed and
+            // names the popover listbox and active option when open.
+            {...triggerAria}
             onKeyDown={onKeyDown}
             // This composer owns pasting: the library's built-in handler would
             // preventDefault whenever the clipboard carries a file, which is the
@@ -454,7 +484,8 @@ function ComposerBody({
             }}
           />
         </div>
-        <div className="composer__actions">
+        <ComposerActions className="composer__actions">
+          <ModelPicker />
           {/* No microphone where recognition is unavailable, and no second
               voice system: this is the documented dictation seam. */}
           {dictationSupported() ? (
@@ -504,11 +535,10 @@ function ComposerBody({
               <ArrowUpIcon size={18} />
             </ComposerPrimitive.Send>
           )}
-        </div>
-      </div>
+        </ComposerActions>
+      </ComposerBar>
       <ComposerHint
         minimal={messages.length === 0 && text.trim() === ""}
-        trailing={<ModelPicker />}
       />
       <SuggestionPills />
     </>
@@ -525,6 +555,9 @@ function ComposerDropSurface({
   return (
     <ComposerPrimitive.Root {...rest} className="composer" data-dragging={dragging}>
       {dragging === "true" ? <p className="composer__drop-hint">Drop to attach</p> : null}
+      <div className="composer__drop-overlay" aria-hidden="true">
+        <span>Drop files to attach</span>
+      </div>
       {children}
     </ComposerPrimitive.Root>
   );
@@ -616,15 +649,17 @@ export function ThreadComposer(props: {
   }
 
   return (
-    <ComposerPrimitive.AttachmentDropzone asChild onDropCapture={handlePreDrop}>
-      <ComposerDropSurface>
-        <ComposerBody
-          {...props}
-          onFiles={attachFiles}
-          attachmentRefusal={refusal}
-          onClearAttachmentRefusal={() => setRefusal(null)}
-        />
-      </ComposerDropSurface>
-    </ComposerPrimitive.AttachmentDropzone>
+    <ComposerPrimitive.TriggerPopoverRoot>
+      <ComposerPrimitive.AttachmentDropzone asChild onDropCapture={handlePreDrop}>
+        <ComposerDropSurface>
+          <ComposerBody
+            {...props}
+            onFiles={attachFiles}
+            attachmentRefusal={refusal}
+            onClearAttachmentRefusal={() => setRefusal(null)}
+          />
+        </ComposerDropSurface>
+      </ComposerPrimitive.AttachmentDropzone>
+    </ComposerPrimitive.TriggerPopoverRoot>
   );
 }

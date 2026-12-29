@@ -238,6 +238,25 @@ def test_a_facets_own_filter_is_removed_but_the_other_filters_hold(
     assert narrowed["facets"]["theme"] == {"t-1": 1, "t-2": 0}
 
 
+def test_stage_total_includes_unstaged_outcomes_even_when_a_stage_is_selected(
+    repo: InMemoryRepository,
+) -> None:
+    # o-1 (execute), o-2 (locate), o-3 (unstaged, scored), o-4 (unstaged, unscored)
+    unfiltered = run(repo)
+    assert sum(unfiltered["facets"]["stage"].values()) == 2
+    assert unfiltered["facets"]["stage_total"] == 4
+
+    staged = run(repo, stage="execute")
+    assert staged["total"] == 1
+    assert staged["facets"]["confidence"] == {"scored": 1, "unscored": 0}
+    assert staged["facets"]["stage_total"] == 4
+
+    unstaged_only = run(repo, confidence="unscored")
+    assert unstaged_only["total"] == 1
+    assert sum(unstaged_only["facets"]["stage"].values()) == 0
+    assert unstaged_only["facets"]["stage_total"] == 1
+
+
 # --- ordering, pagination, empties --------------------------------------------
 
 

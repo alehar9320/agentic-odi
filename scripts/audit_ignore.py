@@ -37,6 +37,10 @@ LEDGER = ROOT / "security" / "audit-ignore.toml"
 #: warning.
 MAX_DAYS = 90
 
+#: Warn before an accepted advisory expires, so the next deadline is visible
+#: in CI before it turns every pull request's dependencies job red.
+EXPIRY_WARNING_DAYS = 14
+
 #: The severities `npm audit` reports that this gate blocks on.
 NPM_BLOCKING_SEVERITIES = frozenset({"high", "critical"})
 
@@ -130,6 +134,18 @@ def validate(entries: list[Entry], today: date, max_days: int = MAX_DAYS) -> lis
     return issues
 
 
+def expiring_soon(
+    entries: list[Entry], today: date, warning_days: int = EXPIRY_WARNING_DAYS
+) -> list[str]:
+    """Accepted advisories whose deadline falls inside the warning window."""
+    horizon = today + timedelta(days=warning_days)
+    return [
+        f"{entry.id}: expires {entry.expires.isoformat()} (within {warning_days} days)"
+        for entry in entries
+        if today <= entry.expires <= horizon
+    ]
+
+
 def load(path: Path = LEDGER) -> list[Entry]:
     return parse_ledger(path.read_text(encoding="utf-8"))
 
@@ -184,6 +200,14 @@ def _print_issues(issues: list[str]) -> None:
         print(f"::error::{issue}" if _in_actions() else f"error: {issue}", file=sys.stderr)
 
 
+def _print_warnings(warnings: list[str]) -> None:
+    for warning in warnings:
+        print(
+            f"::warning::{warning}" if _in_actions() else f"warning: {warning}",
+            file=sys.stderr,
+        )
+
+
 def _in_actions() -> bool:
     import os
 
@@ -217,6 +241,7 @@ def main(argv: list[str] | None = None) -> int:
         if issues:
             _print_issues(issues)
             return 1
+        _print_warnings(expiring_soon(entries, today))
         print(f"OK: {len(entries)} accepted advisories, none expired")
 
     if args.pip_args:

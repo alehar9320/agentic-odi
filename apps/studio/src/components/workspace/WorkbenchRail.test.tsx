@@ -22,6 +22,26 @@ const studio = vi.hoisted(() => ({
   closePanel: vi.fn(),
 }));
 
+// The canvas slice hooks (#1089) read the same mocked studio, so a component
+// that migrated to `useCanvasState` sees the canvas its test already sets up.
+vi.mock("../../state/canvas/CanvasContext", async () => {
+  const { useStudio } = await import("../../state/StudioContext");
+  const useCanvasState = () => {
+    const studio = useStudio() as unknown as Record<string, unknown>;
+    const canvasState = studio.canvasState as { data?: unknown } | undefined;
+    const canvas = studio.canvas ?? canvasState?.data ?? null;
+    return {
+      canvas,
+      canvasLoading: studio.canvasLoading === true,
+      canvasCached: studio.canvasCached === true,
+      canvasState: canvasState ?? { kind: "ready", data: canvas },
+      canvasError: studio.canvasError ?? null,
+    };
+  };
+  const useCanvasActions = () => useStudio();
+  return { useCanvasState, useCanvasActions };
+});
+
 vi.mock("../../state/StudioContext", () => ({
   useStudio: () => studio,
 }));
@@ -151,6 +171,23 @@ describe("WorkbenchRail", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Who this is for, 3 segments" }));
     expect(studio.openPanel).toHaveBeenCalledWith("segments");
+  });
+
+  it("pops a count when the number it shows changes", () => {
+    studio.canvas = canvas({ outcomes: [{ id: "O-1" }] });
+    const { rerender } = render(<WorkbenchRail />);
+    const first = screen
+      .getByRole("button", { name: /^where to focus/i })
+      .querySelector(".rail__count");
+    expect(first?.textContent).toBe("1");
+
+    studio.canvas = canvas({ outcomes: [{ id: "O-1" }, { id: "O-2" }] });
+    rerender(<WorkbenchRail />);
+    const after = screen
+      .getByRole("button", { name: /^where to focus/i })
+      .querySelector(".rail__count");
+    expect(after?.textContent).toBe("2");
+    expect(after).not.toBe(first);
   });
 
   it("omits a view that has nothing to show", () => {

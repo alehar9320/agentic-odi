@@ -8,7 +8,7 @@ const MOBILE_VIEWPORTS = [
 
 test.describe("mobile first-impression layout", () => {
   for (const viewport of MOBILE_VIEWPORTS) {
-    test(`keeps composer prominent and suggestions compact on ${viewport.name}`, async ({
+    test(`keeps composer prominent and stacks suggestions as cards on ${viewport.name}`, async ({
       page,
     }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -31,18 +31,53 @@ test.describe("mobile first-impression layout", () => {
       expect(shellBox!.height).toBeGreaterThanOrEqual(88);
       expect(inputBox!.height).toBeGreaterThanOrEqual(48);
 
-      // Suggestions must stay a single compact horizontal row, smaller than the composer.
-      expect(startersBox!.height).toBeLessThanOrEqual(60);
-      expect(shellBox!.height).toBeGreaterThan(startersBox!.height);
+      // The starters stack as full-width cards; the container must not scroll.
+      expect(startersBox!.height).toBeGreaterThanOrEqual(44);
 
-      // Every starter pill stays single-line.
-      const pills = page.locator(".composer__starters .suggestion--pill");
-      await expect(pills).toHaveCount(3);
+      const cards = page.locator(".composer__starters .suggestion--card");
+      await expect(cards).toHaveCount(3);
       for (let i = 0; i < 3; i += 1) {
-        const pillBox = await pills.nth(i).boundingBox();
-        expect(pillBox).not.toBeNull();
-        expect(pillBox!.height).toBeLessThanOrEqual(44);
+        const card = cards.nth(i);
+        await expect(card).toBeVisible();
+        const cardBox = await card.boundingBox();
+        expect(cardBox).not.toBeNull();
+        expect(cardBox!.height).toBeGreaterThanOrEqual(44);
+        expect(cardBox!.x).toBeGreaterThanOrEqual(0);
+        expect(cardBox!.x + cardBox!.width).toBeLessThanOrEqual(viewport.width + 1);
+        // The descriptions stay in the layout instead of being clipped away.
+        await expect(card.locator(".suggestion__description")).toBeVisible();
       }
+
+      const innerOverflow = await page.locator(".composer__starters").evaluate(
+        (el) => el.scrollWidth - el.clientWidth,
+      );
+      expect(innerOverflow).toBeLessThanOrEqual(1);
+
+      // Every visible enabled control on the empty stage is a comfortable
+      // touch target. Disabled controls (notably an empty-composer Send) are
+      // measured separately in mobile-targets.spec.ts.
+      const smallTargets = await page.evaluate(() => {
+        const out: string[] = [];
+        const nodes = document.querySelectorAll<HTMLElement>(
+          'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"]',
+        );
+        for (const el of nodes) {
+          if (el.closest(".sr-only, [aria-hidden='true'], [hidden]")) continue;
+          if ((el as HTMLButtonElement).disabled) continue;
+          if (el.closest(".driver-popover")) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          if (r.width < 44 || r.height < 44) {
+            const label =
+              el.getAttribute("aria-label") ||
+              el.textContent?.trim().slice(0, 40) ||
+              el.tagName;
+            out.push(`${label}: ${Math.round(r.width)}x${Math.round(r.height)}`);
+          }
+        }
+        return out;
+      });
+      expect(smallTargets).toEqual([]);
     });
   }
 });
