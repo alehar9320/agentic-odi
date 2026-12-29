@@ -71,6 +71,7 @@ const stubContext = (overrides: Record<string, unknown> = {}) => ({
   closeCustomize: vi.fn(),
   customizeOpen: false,
   closeSetup: vi.fn(),
+  openSetup: vi.fn(),
   setupOpen: false,
   pushToast: vi.fn(),
   saveSettings: vi.fn(),
@@ -224,6 +225,20 @@ describe("LeftDrawer", () => {
     expect(whatChanged.compareDocumentPosition(conversations) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(conversations.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(conversations.compareDocumentPosition(studioMenu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("offers Browse problem spaces after the setup entry and opens the intro conversation", () => {
+    const openSetup = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(stubContext({ openSetup }) as never);
+    renderDrawer();
+
+    const setup = screen.getByRole("button", { name: /start with you and your team/i });
+    const browse = screen.getByRole("button", { name: "Browse problem spaces" });
+
+    expect(setup.compareDocumentPosition(browse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(browse);
+    expect(openSetup).toHaveBeenCalledWith();
   });
 
   it("labels the model health control with its state and message", () => {

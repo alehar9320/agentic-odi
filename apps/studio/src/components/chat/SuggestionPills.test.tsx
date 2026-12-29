@@ -98,6 +98,21 @@ describe("SuggestionPills starters", () => {
     expect(screen.getByText("Example: Key patterns · top priorities · open questions")).toBeVisible();
   });
 
+  it("renders the three empty-stage starter cards in their documented order", () => {
+    renderPills();
+
+    const list = screen.getByRole("list");
+    const titles = Array.from(list.querySelectorAll(".suggestion__title")).map(
+      (element) => element.textContent?.trim(),
+    );
+
+    expect(titles).toEqual([
+      "Sort through customer notes",
+      "Spot where customers get stuck",
+      "Test a product idea",
+    ]);
+  });
+
   it("keeps the landscape opener outside the starter grid", () => {
     const openPanel = vi.fn();
     vi.mocked(useStudio).mockReturnValue(stubContext({ openPanel }));
