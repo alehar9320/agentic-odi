@@ -339,6 +339,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/settings/UpdatesSection.test.tsx` | — |
 | `apps/studio/src/components/settings/saves.test.ts` | — |
 | `apps/studio/src/components/settings/sections/AppearanceSection.test.tsx` | `painted` is the palette the provider resolved, which is what the caption may |
+| `apps/studio/src/components/settings/sections/ModelSection.test.tsx` | The endpoint is refused, so no call may carry its key. Blur saves the |
 | `apps/studio/src/components/setup/IntroConversation.test.tsx` | The examples are text, never buttons that could store themselves. |
 | `apps/studio/src/components/setup/IntroConversation.visual.test.tsx` | The build table would otherwise name this `IntroConversation.visual` after |
 | `apps/studio/src/components/setup/StarterReferencePicker.test.tsx` | — |

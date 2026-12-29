@@ -45,7 +45,18 @@ function toStatus(next: {
   return { configured: next.configured, set_at: next.set_at ?? null };
 }
 
-export function ModelKeyField() {
+interface ModelKeyFieldProps {
+  /** `"browser"` renders a session-only key and never touches the sidecar (#1698). */
+  transport?: "sidecar" | "browser";
+  value?: string;
+  onChange?: (value: string) => void;
+}
+
+export function ModelKeyField({
+  transport = "sidecar",
+  value = "",
+  onChange,
+}: ModelKeyFieldProps) {
   const [status, setStatus] = useState<ModelKeyStatus | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -58,6 +69,12 @@ export function ModelKeyField() {
 
   useEffect(() => {
     let cancelled = false;
+    if (transport === "browser") {
+      // The browser mode owns the key as tab state; it must not read or write
+      // the sidecar's key store, and it must not fall back to the encrypted
+      // browser store either (#1698).
+      return;
+    }
     fetchModelKeyStatus()
       .then((next) => {
         if (!cancelled) {
@@ -102,7 +119,7 @@ export function ModelKeyField() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [transport]);
 
   async function onRememberToggle(checked: boolean) {
     setRemember(checked);
@@ -167,6 +184,23 @@ export function ModelKeyField() {
     } finally {
       setSaving(false);
     }
+  }
+
+  if (transport === "browser") {
+    return (
+      <div className="field">
+        <label htmlFor="api-key">API key</label>
+        <input
+          id="api-key"
+          className="input"
+          type="password"
+          autoComplete="off"
+          value={value}
+          onChange={(event) => onChange?.(event.target.value)}
+        />
+        <p className="field__hint">Used in this tab only - cleared when you close it.</p>
+      </div>
+    );
   }
 
   return (
