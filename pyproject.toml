@@ -33,7 +33,7 @@ dev = [
     "ruff==0.17.8",
     "grimp==3.18",
     "pillow==12.3.0",
-    "inline-snapshot==0.37.0",
+    "inline-snapshot==0.38.0",
 ]
 
 [tool.bandit]
