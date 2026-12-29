@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { buildDecisionBrief, briefSeal } from "../../lib/brief";
+import { emitOdiReaction } from "../../lib/odiReactions";
 import { briefFilename, briefToMarkdown, downloadMarkdown } from "../../lib/export";
 import { useStudio } from "../../state/StudioContext";
 import { useCanvasState } from "../../state/canvas/CanvasContext";
@@ -71,7 +72,10 @@ export function BriefLens() {
 
   function download() {
     downloadMarkdown(markdown, briefFilename());
-    if (seal.state === "sealed") setSettled(true);
+    if (seal.state === "sealed") {
+      setSettled(true);
+      emitOdiReaction("spark");
+    }
     const counts = seal.parts
       .filter((p) => /scored outcome|quote/.test(p))
       .join(", ");
@@ -81,7 +85,10 @@ export function BriefLens() {
   async function copy() {
     try {
       await navigator.clipboard.writeText(markdown);
-      if (seal.state === "sealed") setSettled(true);
+      if (seal.state === "sealed") {
+        setSettled(true);
+        emitOdiReaction("spark");
+      }
       const counts = seal.parts
         .filter((p) => /scored outcome|quote/.test(p))
         .join(", ");

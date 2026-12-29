@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 
 import { SparkIcon } from "../icons";
 
+import { emitOdiReaction, reactionForScoreSave } from "../../lib/odiReactions";
 import {
   confidenceClass,
   crossedThreshold,
@@ -139,6 +140,7 @@ export function ScorePopover({
     }
     setSaving(true);
     setSaveError(null);
+    const previousScore = stored.score;
     try {
       const result = await updateOutcome(outcomeId, { importance, satisfaction });
       if (result === null) {
@@ -156,6 +158,8 @@ export function ScorePopover({
         satisfaction,
         score: result.opportunity_score ?? null,
       });
+      const reaction = reactionForScoreSave(previousScore, result.opportunity_score);
+      if (reaction) emitOdiReaction(reaction);
       setSavedCount((count) => count + 1);
     } catch (error) {
       setSaveError((error as Error).message || "Could not save scores");
