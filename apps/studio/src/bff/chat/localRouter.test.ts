@@ -63,13 +63,13 @@ describe("BrowserLlmRouter", () => {
     localStorage.clear();
   });
 
-  it("stays at Level 1 (Local guidance) on cold boot when uncached", async () => {
+  it("stays at Level 1 (Built-in assistant) on cold boot when uncached", async () => {
     const deps = makeDeps();
     const router = new BrowserLlmRouter(deps);
     const snap = await router.probeIdle();
 
     expect(snap.level).toBe(1);
-    expect(snap.shortLabel).toBe("Local guidance");
+    expect(snap.shortLabel).toBe("Built-in assistant");
     expect(snap.activeTier).toBe("deterministic");
     expect(deps.webLlm.load).not.toHaveBeenCalled();
   });

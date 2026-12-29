@@ -150,6 +150,27 @@ test("answers from the built-in assistant", async ({ page }) => {
   await expect(reply).toContainText("Your canvas has 0 jobs");
 });
 
+test("saves a plain first sentence as the first job and keeps it after reload", async ({
+  page,
+}) => {
+  await deadApi(page, 503);
+  await openStudio(page);
+
+  await sendMessage(page, "Reconcile invoices without manual effort every Friday");
+
+  const reply = assistantReplies(page).last();
+  await expect(reply).toContainText(/built-in assistant/i);
+  await expect(reply).toContainText(
+    "Saved \u201cReconcile invoices without manual effort every Friday\u201d as your first job.",
+  );
+
+  await page.reload();
+  await waitForStudioReady(page);
+  await expect
+    .poll(async () => await stored(page, "jobs", "name"))
+    .toContain("Reconcile invoices without manual effort every Friday");
+});
+
 test("answers the hosted Worker's 502 the same way", async ({ page }) => {
   await deadApi(page, 502);
   await openStudio(page);

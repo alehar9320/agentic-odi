@@ -127,7 +127,7 @@ const localStatuses: Record<CapabilityId, Capability> = {
   },
   "deterministic-assistant": {
     id: "deterministic-assistant",
-    label: "Deterministic assistant",
+    label: "Built-in assistant",
     description: "Answers about your canvas and updates it without a model.",
     status: "available",
   },
