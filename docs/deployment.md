@@ -306,6 +306,18 @@ chat. Local canvas data, memory, and the deterministic assistant keep working,
 because only the model was refused. Set `LLM_ORIGINS` rather than loosening the
 policy by hand — the header and the manifest are generated from the one list.
 
+On a page with no sidecar (the Worker-only deployment), Settings → Model switches
+to a browser-only mode. The Base URL and Model fields start empty rather than at
+the localhost placeholder, the API key is a password field held in the tab's
+memory and cleared when the tab closes, and Test connection checks the endpoint
+before saving it. The key is kept in React settings state for this tab only;
+`persisted()` strips it, so it never reaches localStorage, sessionStorage, or
+the sidecar's key store. A private endpoint, or a public origin the Worker's
+`llm_origins` does not list, is refused before any request, with the reason
+shown beside the button. Until an endpoint is connected, the page says the
+built-in assistant is in use; after a reload the endpoint and model persist but
+the key does not.
+
 ```bash
 # 1. Install the SPA dependencies; wrangler deploy runs the build from wrangler.jsonc
 npm --prefix apps/studio ci

@@ -522,6 +522,40 @@ export class CapabilityRegistry {
   }
 
   /**
+   * Whether this page may call `baseUrl` directly, and if not, the sentence to
+   * show instead of a request (#1698).
+   *
+   * A private endpoint is device-only from a hosted page; a public endpoint must
+   * be https and appear in the Worker's `llm_origins` list. An unparseable or
+   * non-HTTP(S) value is not a refusal: the caller validates it and shows its
+   * own message, so this answers `null` and lets the normal path decide.
+   */
+  async modelOriginRefusal(baseUrl: string): Promise<string | null> {
+    let url: URL;
+    try {
+      url = new URL(baseUrl.trim());
+    } catch {
+      return null;
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return "Enter an http:// or https:// URL.";
+    }
+    const origin = originOf(url.href);
+    if (origin === null) return null;
+    if (isPrivateHost(url.hostname)) {
+      return isPrivateHost(window.location.hostname)
+        ? null
+        : hostPolicyBlockedReason(origin).sentence;
+    }
+    if (url.protocol !== "https:") {
+      return "A hosted page can only call an https:// model endpoint.";
+    }
+    const sources = await fetchAllowedOrigins();
+    if (sources === null) return null;
+    return originAllowed(origin, sources) ? null : hostPolicyBlockedReason(origin).sentence;
+  }
+
+  /**
    * The pre-flight half of #1295: a hosted page asks the Worker which origins its
    * `connect-src` allows and says so before the first call fails. A device page
    * has no host policy to satisfy, and a manifest without the list proves
