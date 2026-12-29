@@ -18,7 +18,7 @@ SPA never contacts MCP or the LLM directly.
 
 An installed desktop build reaches the sidecar directly: both Python sidecars
 ship frozen inside the app bundle, and the shell prefers them over the `uv`
-development path, so a downloaded `.dmg`/`.deb`/`.msi` serves live data with no
+development path, so a downloaded `.dmg`/`.deb`/`.exe` serves live data with no
 repository checkout. See [installation](installation.md).
 
 ## Architecture
@@ -53,19 +53,25 @@ Functional type never goes below `--text-sm` (0.78rem). Anything a person must r
 | Surface | What it does |
 |---|---|
 | **First paint** | The window opens already the right colour. `apps/studio/index.html` loads same-origin `public/boot.css`, which carries the background and the shell grid (bar, rail, stage), and `public/boot-theme.js`, which resolves the theme — the stored `studio.settings` choice, or `prefers-color-scheme` when nothing is stored — and sets the class on `<html>` before the module bundle parses. React replaces the shell on its first commit, so there is no white flash and no dark-then-light flip. The stored value is read as one of three: `light` and `dark` set the class, and anything else — `system`, a value from an older build, a store that will not parse — falls through to the media query, which is the only reason the bootstrap and `resolveTheme` in `src/lib/theme.ts` cannot disagree about what to paint. The colours in `public/boot.css` are copies of `--bg` and `--line` in `src/styles/theme.css`, and `src/styles/bootShell.test.ts` fails if the two drift apart. |
-| **First minute** | The studio opens on one question — what do you want to win — with three starters and the composer already focused. Nothing covers the stage: no tour, no form, no required step, and no warning about a server nothing you have done needs yet. After the first exchange, at most one quiet line suggests the next thing (add context, or capture the evidence a score is missing). It sits above the composer, never over the thread, and can be dismissed forever. |
+| **First minute** | The studio opens on a quiet anchor — *Find what's worth building.* — with the composer already focused and three plain-language starters below it. Nothing covers the stage: no tour, no form, no required step, and no warning about a server nothing you have done needs yet. After the first exchange, at most one quiet line suggests the next thing (add context, or capture the evidence a score is missing). It sits above the composer, never over the thread, and can be dismissed forever. |
 | **Product tour** | An optional four-step tour: what the studio is, which ambition brought you here, the live state of your sidecar/MCP/model (with inline repair when the model is down), and where the outcome lands. The four doors are **I have one in mind**, **My boss handed me a priority**, **Help me find the next one**, and **Pressure-test a bet**; each starts the matching conversation. The last scene plots the scored sample outcome on the landscape beside two comparisons and names the evidence the sample is missing. It ends on one honest choice: **Start your own job** removes every record the tour made (and never a job you made), or **Keep the sample to poke at** leaves the sample marked. It never opens by itself: **Show me around** on the home stage opens it, and **Settings → About → Take the tour** opens it. |
 | **Context conversation** | Opened when you ask for it — the **Start with you and your team** starter, the context hint, `/start`, or Settings. A five-turn introduction in the chat, led by the agent: who you are and your team, who feels the problem first, what they are trying to win, where it breaks, and what you already have. One question at a time, examples shown as muted text, with **Skip this question** and **Explore on my own** always available. The five answers come back as an editable card, in your words; skipping stores nothing, and progress is kept as a draft. |
-| **Hero** | One headline and a single guiding sentence above the composer, with generous negative space. Secondary navigation (`Start with you and your team`, `Quick tour`, `Show me around`) lives in `LeftDrawer` and the Studio menu. A first run holds a single invitation — *What do you want to win?* — and never changes while you think. |
-| **Starter cards** | Above the composer, three canvas-aware conversation cards name a situation the person is actually in rather than one of our nouns: **Turn 40 interview notes into one bet**, **Find what the churn spike is telling you**, and **Inherit a roadmap without inheriting its assumptions**. An empty canvas always offers those three, in that order; once the canvas holds outcomes or jobs the second and third swap to **Pressure-test a bet** and **Capture what you heard**. Each card carries a subtitle and the artifact it produces (`artifact` on `StudioSuggestion`), which the card layout (#317) renders. Select one to start that prompt in the thread — the prompt is sent verbatim, and it opens with the material the person brings. **Where to focus** remains a separate, quiet shortcut. |
+| **Hero** | One quiet anchor line above the composer, with generous negative space and no redundant subtext. Secondary navigation (`Start with you and your team`, `Browse problem spaces`, `Quick tour`, `Show me around`) lives in `LeftDrawer` and the Studio menu. A first run holds a single invitation — *Find what's worth building.* — and never changes while you think. A returning person with a saved job, outcome, or thread sees one calm **Pick up where you left off** card above the composer instead of that anchor; it names the record's own words and one derived next step, hides on a fresh, empty, or sample-only canvas, and is dismissed per saved target. |
+| **Starter cards** | Above the composer, three canvas-aware conversation cards name a situation the person is actually in rather than one of our nouns: **Sort through customer notes**, **Spot where customers get stuck**, and **Test a product idea**. An empty canvas always offers those three, in that order; once the canvas holds outcomes or jobs the second and third swap to **Pressure-test a bet** and **Capture what you heard**. Each card carries a subtitle and the artifact it produces (`artifact` on `StudioSuggestion`), which the card layout (#317) renders. Select one to start that prompt in the thread — the prompt is sent verbatim, and it opens with the material the person brings. **Where to focus** remains a separate, quiet shortcut. |
 | **Composer** | Docked at the bottom of the transcript; its shell and actions row are the vendored assistant-ui `composer` Element (`ComposerBar`/`ComposerActions`), with the Studio's runtime primitives and controls inside. `Enter` sends, `Shift`+`Enter` adds a line, `Cmd/Ctrl`+`K` opens the one command palette from any view, `/` opens the composer's slash palette, and the paperclip attaches a text file or an image. When the draft is empty, the placeholder shows a local, journey-aware hint; while typing a single-line prompt, inline ghost text predicts the rest of the intent — `Tab` inserts it and `Esc` dismisses it. Files can also be dropped anywhere on the composer or pasted from the clipboard (a clipboard carrying both text and a file keeps the text and attaches the file), and each one is shown with a size (and a thumbnail, for images) plus a remove control before it is sent; a file whose format the studio does not accept is refused with the reason instead of becoming a chip that promises content the model will never see, and a file it accepts but cannot turn into content stays on the chip marked *Could not read this file*, with send disabled, until it is removed. The hint row's **Model** control lists the ids the configured backend reports and writes the choice through the same Settings store as the Base URL field. The send button becomes a stop button while a reply streams. Selecting prose in a reply shows **Quote**; one click puts the passage in the composer as a verbatim blockquote attributed to the reply, removable without touching the question you typed, and it is sent as part of the question. On an empty draft `↑` recalls the message you sent last — again for the one before it — and `↓` walks forward and finally restores the draft you were typing; inside a multi-line draft the arrows keep their native caret behavior. |
-| **Command palette** | `Cmd/Ctrl`+`K` opens the same overlay from the thread, a lens, Settings, and Customize. Typing filters the slash-command index and the panel destinations; `ArrowUp`/`ArrowDown` move the active item, `Enter` opens an enabled one, and `Escape` closes it and returns focus to whatever had it. Command destinations (help, new, start, jobs, status, impact) stay listed but disabled with the reason while the conversation stage is not mounted, so the palette never runs a command against a canvas the person cannot see. It never sends a message to the model and never touches the composer draft. |
+| **Command palette** | `Cmd/Ctrl`+`K` opens the same overlay from the thread, a lens, Settings, and Customize. Typing filters the slash-command index, the panel destinations, and conversation titles (up to eight matches under **Conversations**); choosing a conversation closes Customize, setup, or an open center-stage view and opens that thread. `ArrowUp`/`ArrowDown` move the active item, `Enter` opens an enabled one, and `Escape` closes it and returns focus to whatever had it. Command destinations (help, new, start, jobs, status, impact) stay listed but disabled with the reason while the conversation stage is not mounted, so the palette never runs a command against a canvas the person cannot see. It never sends a message to the model and never touches the composer draft. |
 | **Regions** | Three regions, one direction. The **drawer** (left) holds what you are working on, the **mainstage** (middle) holds the work itself — the conversation, or one primary workspace view opened full width by `openStageView(panel)` — and the **right region** holds exactly one detail at a time. `openDetail(panel, subject?)` is the only way into the right region and it is reached from a mainstage element that offers it, so deeper is right and backing out is left; the top bar's settings, health, and version controls may open it directly because the bar is the system region, not a navigation region. Opening a detail closes nothing else, and no state exists in which two regions show the same subject: **Side-by-side** moves the stage's view into the right region, and **Open in center stage** moves a right-region view back into the stage. The contract is declared once in `src/state/regions.ts`. |
 | **Bar** | The only persistent chrome: home, **New thread**, catch-up, live model status, **Customize**, and settings. **New thread** shows its words above 720px and is named *Start a new thread* at every width; it is switched off with the reason *This thread is already new.* when there is nothing to leave, asks — *A reply is still coming. Stop it and start a new thread?* — only while a reply is in flight, and otherwise gives the thread back for ten seconds through **Undo** on the toast. Starting one creates no conversation until the first message, and moves nothing on the canvas.  Home starts a new thread (clears the transcript, closes any open surface, returns to the empty stage), with the same mid-stream confirmation and ten-second Undo as the New thread control. The drawer's recent conversations group by day and render through the vendored `threadlist-sidebar` item presentation (`src/vendor/components/assistant/threadlist-sidebar.tsx`, #997): the row frame and title come from the assistant-ui Element, while the title text, the time-and-turns line, the active state and the rename/delete controls are handed in as props, so the drawer's store stays the one authority on ordering and focus. |
+| **Home control** | The drawer's home button carries Odi at 32 px instead of a house glyph, still named *Living Studio, go to home* and still the only home control (the top bar keeps its own). The mascot is decoration (`aria-hidden`) and reacts once, silently, to real work — the first non-sample score, a score crossing above 10, or the first completed job map — with one finite pass from the existing motion tokens. It never plays on load, navigation, or a timer, never repeats on an unchanged canvas, and shows the still mark under `prefers-reduced-motion`. |
 | **Customize** | The one place to manage connectors. It replaces the conversation while open (the bar stays, so leaving is one gesture) and shows three bands: what is installed, read from the same `connectors.json` the CLI uses; a handful of curated picks as non-gating examples; and the marketplace, populated from the trusted vendor registry so a listing can be added by id. Capability areas filter the shelf, a listing that needs a token names its environment variable and stores nothing, a listing that cannot be installed says why, and an unreachable marketplace is reported rather than shown as an empty list. A studio with nothing installed suggests a connector when one would help; dismissing the suggestion keeps it dismissed. |
 | **Settings** | Five named sections behind a left-hand index — **Model**, **Connections**, **Data**, **Updates**, **About** — not one long scroll. The index is the only door to a section, and the open one is marked and remembered per browser, so reopening Settings lands where you left off; an id that is no longer a section falls back to Model. The blocks are the ones that used to sit in one column: Model holds the endpoint, key, and model; Connections holds the studio bridge, the service status rows, the capabilities table, the connector list, and the preset catalog; Data holds your context, your name, and the actions that start fresh or sync the canvas; Updates holds the update row, the tour replay, and the install prompt; About holds the build facts, the diagnostics export, and the essay about how the studio works. Each service's status is stated once, and a section is never hidden because the sidecar is down — Connections says what still works without it. |
 | **Rail** | Above the conversation, and only once the thread has produced something: `Records · N`, `Where to focus · N`, `Steps in the job · N`, `Who this is for · N`, `What customers said · N`, `What I know · N`. The names are the plain-language destinations from #637; the panel ids, the slash commands and the older search keywords stay as they were, so nothing a person already learned stops working. Every item is derived from the canvas and the memory, so the strip is a record of the work rather than a fixed menu. |
-| **Lens** | A primary workspace view opens full width in the center stage, where the transcript was, with **Back to conversation** and **Side-by-side** controls; **Side-by-side** docks it into the right region beside the thread, and **Open in center stage** promotes it back. A docked view becomes a full-height sheet on narrow screens. While a view is docked the transcript and the composer stay on screen and stay usable; `Esc` closes a right-region detail before the stage, and **Close**, **Back to conversation**, or the rail chip closes the view. Its header says where you are — the conversation's name, then the view (*Pricing research › Where to focus*) — and lists the view's siblings as a chip row with the same counts the rail shows, the open one marked current, so switching views never means hunting the rail. The docked header also names the detail and, when a real step backs it, its place in the job above the title — *Step 2 of 4 • Locate* — with **Expand**/restore and **Close** beside it; the width the person last chose comes back on the next open. Closing a docked view puts focus back on the chip that opened it, so `Esc` never drops the caret into the composer behind it — that only happens when nothing else is open. Every view ends in one sentence that re-enters the conversation — *Ask which to chase*, *Walk me through the job*, *Weigh the evidence* — so leaving a view is never a return to a menu. Settings and catch-up use the same view. In the Records view a row is a button: it opens that one record below the tables with every field the store holds, its id behind **Copy id**, and each parent that exists as a filter that narrows the tables without leaving the view. Where the store knows nothing it says so — `—` for an absent value, `unscored` for an outcome with no score, and the plain line *This record stores only the fields above — no author and no timestamp.* |
+| **Lens** | A primary workspace view opens full width in the center stage, where the transcript was, with **Back to conversation** and **Side-by-side** controls; **Side-by-side** docks it into the right region beside the thread, and **Open in center stage** promotes it back. A docked view becomes a full-height sheet on narrow screens. While a view is docked the transcript and the composer stay on screen and stay usable; `Esc` closes a right-region detail before the stage, and **Close**, **Back to conversation**, or the rail chip closes the view. Its header says where you are — the conversation's name, then the view (*Pricing research › Where to focus*) — and lists the view's siblings as a chip row with the same counts the rail shows, the open one marked current, so switching views never means hunting the rail. The docked header also names the detail and, when a real step backs it, its place in the job above the title — *Step 2 of 4 • Locate* — with **Expand**/restore and **Close** beside it; the width the person last chose comes back on the next open; double-clicking the divider resets a docked view to 480 px, and `Cmd/Ctrl`+`[` / `]` cycle workspace views while one is docked. Closing a docked view puts focus back on the chip that opened it, so `Esc` never drops the caret into the composer behind it — that only happens when nothing else is open. Every view ends in one sentence that re-enters the conversation — *Ask which to chase*, *Walk me through the job*, *Weigh the evidence* — so leaving a view is never a return to a menu. Settings and catch-up use the same view. In the Records view a row is a button: it opens that one record below the tables with every field the store holds, its id behind **Copy id**, and each parent that exists as a filter that narrows the tables without leaving the view. Where the store knows nothing it says so — `—` for an absent value, `unscored` for an outcome with no score, and the plain line *This record stores only the fields above — no author and no timestamp.* |
+| **Desktop shortcuts** | The desktop shell is keyboard-first. `Cmd/Ctrl`+`K` opens the command palette (also the bar's **Jump to…** pill), `Cmd/Ctrl`+`Shift`+`F` opens Search everything, `Cmd/Ctrl`+`B` and `Cmd/Ctrl`+`.` toggle the navigation and detail drawers, `Cmd/Ctrl`+`,` opens Settings, `Cmd/Ctrl`+`Shift`+`O` starts a new thread when not streaming, `Cmd/Ctrl`+`F` finds in the conversation, `Cmd/Ctrl`+`/` or `?` outside a field shows the keyboard shortcuts dialog, and `Cmd/Ctrl`+`Shift`+`\` toggles focus mode, which hides and then restores the drawers and detail. The dialog is also in the Studio menu, lists Navigation, Conversation, and Workspace keys with platform-aware labels (⌘ on macOS), and uses the shared Dialog for focus trap and restore. The conversation list filters by title as you type, clears with Escape, and says *No matching conversations.* when empty. |
+
+### Study waves
+
+The study inspector reads one wave at a time: the wave's stored fields, the outcomes whose `study_id` names it, and the evidence linked to those outcomes. Its activity timeline lists only what the store recorded — the wave's own opened and closed markers plus the signals whose subject is one of those outcomes or an item of that evidence, oldest first with equal timestamps broken by signal id. That list is read by subject, not from the newest page of the whole feed, so a wave whose signals are older than that page still shows its history. A step the system does not record is absent rather than guessed; when no signal names the wave's outcomes or evidence, the timeline says *No signal history recorded for this wave.* instead of inventing events, a pending read says *Loading signal history…*, a read that reaches the 1,000-signal subject ceiling says history may be incomplete, and a read that failed says *Signal history could not be read.* rather than claiming nothing was recorded.
 
 Replies render Markdown (headings, lists, emphasis, inline and fenced code;
 fenced code blocks carry a header with the language and a copy control).
@@ -91,6 +97,13 @@ selected command, `Esc` closes it. While an input method is composing — Japane
 Chinese, Korean, or any other — its keys are never interpreted: `Enter` and the
 arrows choose a candidate, they do not run, move, dismiss, or send. Commands are
 handled in the SPA and never call the model, so they work when it is offline.
+
+Choosing a destination remembers it: the last eight live in
+`localStorage["studio.palette.recents"]`, newest first, and an empty query leads
+with them before the full index. A stored id that no longer names a destination
+is dropped rather than shown. On a narrow screen the palette is a full-height
+sheet, and **Commands** in the navigation opens it with `/` already typed — an
+unsent draft is kept and comes back when `Esc` closes the palette.
 
 | Command | Effect |
 |---|---|
@@ -193,6 +206,18 @@ Context outranks evidence because it makes every later answer better. Dismissals
 are permanent (`localStorage["studio.guidance"]`), and with nothing useful to say
 the line does not render at all — a hint system that keeps finding things to say
 becomes the modal it replaced.
+
+### First wins, once each
+
+The studio already measures firsts in its funnel, but it never said so out
+loud. `lib/firstWins.ts` turns the first customer words, the first scored
+outcome, the first complete job map (all eight Universal Job Map phases), and
+the first saved decision brief into one calm line each — rendered through the
+existing toast surface, announced once per workspace, and never replayed after
+a reload. The seen set lives in `localStorage["studio.firsts"]` (versioned,
+defensively parsed); sample rows never count, and an unscored outcome does not
+count as scored. It is local only: no network call, no new dependency, no
+backend change.
 
 ### Without a model
 
@@ -466,6 +491,18 @@ line — so the region a point sits in and `isUnderserved` never disagree. The
 pill follows suit: a score the store never computed reads **Not scored**, never
 **Served**.
 
+The Universal Job Map opens with a **proof trail**: four beats derived from the
+records the job actually holds — *Customer words* (an evidence record linked to
+one of its outcomes), *Outcomes* (at least one outcome), *Scored* (at least one
+outcome with a stored opportunity score), and *Brief* (a decision brief with a
+scored, non-sample opportunity). It is recomputed on every render and stored
+nowhere; the count reads *N of 4 beats have records*, and the first incomplete
+beat offers one next action that opens the panel owning it. A sample canvas shows
+a **Sample** chip and counts none of its rows as the person's progress. The
+derivation is `apps/studio/src/lib/proofTrail.ts` and the component is
+`apps/studio/src/components/canvas/ProofTrail.tsx`; a beat that completes while
+the map is mounted gets one shared pop, and nothing animates on a fresh mount.
+
 The score is edited where it is read. **Adjust scores** on the card opens a
 score panel (`ScorePopover`) that holds the two assumptions — importance and
 satisfaction — as a slider and a number each, prints the arithmetic live as
@@ -473,6 +510,14 @@ satisfaction — as a slider and a number each, prints the arithmetic live as
 one `updateOutcome`. The stored score is shown beside the draft, and when it no
 longer matches the inputs it was made from the panel says so and offers
 **Recompute**; it never repairs the record on its own.
+
+When a save carries the stored score from `10` or below to above `10`, the
+panel marks the moment once: the verdict settles into "**Crossed 10 —
+underserved**" beside the score with a one-shot spring pop, and a factual
+sentence — "This outcome now scores above 10 on the importance and satisfaction
+you recorded." — stays for the rest of the dialog's open time. A save that does
+not cross never replays it, a downward move shows no motion and no negative
+copy, and read-only explain panels never show the crossing state.
 
 A score that was computed also says how well it is backed. The card and the
 landscape's **Backed by** column read one derived helper, `scoreConfidence`, over
@@ -483,8 +528,11 @@ name one of three levels: **Verified** when every asked question was answered,
 (answered count, quote count, and the distinct sources). No confidence number is
 invented: the level is a function of records the store already holds, and a bare
 number with nothing behind it says so rather than borrowing a measured claim's
-look. On the card the indicator is itself the control that reveals the linked
-quotes, through the same reveal path the **Evidence** button drives.
+look. The badge also carries a three-step evidence ladder — the current level
+filled, earlier rungs solid, later rungs hollow — and a line under it names the
+one next rung with the real answer and skip counts. On the card the indicator is
+itself the control that reveals the linked quotes, through the same reveal path
+the **Evidence** button drives.
 
 #### A transcript becomes an interview
 
@@ -558,7 +606,7 @@ without giving up the message model the sidecar already understands.
 |---|---|
 | **Streaming** | `delta` frames append to the open prose part; the send button becomes stop. Prose is published once per animation frame — deltas accumulate in the turn and one render shows them all — while a citation, a tool row, the terminal frame, a cancel, and an error publish immediately and cancel any pending frame. Before the first token, the last message shows the current phase with a shimmering label and dots. When you scroll away during a reply, a keyboard-accessible **Jump to latest** control names how much arrived (`3 new · Jump to latest`) and returns you to the live end without interrupting assistant-ui's follow behavior; a polite live region announces the count once per arrival, never once per token. Empty-thread starter cards pair each suggested move with its reason, then give way to the conversation after the first turn. |
 | **Silence** | A run that stops producing tokens for eight seconds shows *Still working · no new output for Ns* under the reply, while the Stop button keeps its meaning. The signal comes from assistant-ui's stall detection over text, reasoning, tool arguments, and tool results — never from a timer watching the DOM — so a long tool call reads as work, not a freeze. A dropped stream never shows it: that path ends in the failure panel. |
-| **Resume** | The SSE reader is a real parser (`api/sse.ts`): CRLF, CR, and LF lines, multi-line `data:` joined with `\n`, comments, `id:`/`retry:` tracking, `[DONE]`, a flush at end of stream, and a 1 MiB guard on unterminated frames. A sidecar turn also lands in a per-assistant buffer (`GET /api/chat/streams/{assistant_id}`): every frame carries `id: {assistant_id}:{seq}` and the first carries `retry: 1500`, so when the socket drops mid-answer the client waits the server's retry delay, replays from `Last-Event-ID`, and the turn completes exactly once — already-applied sequence numbers are ignored. Deliberate Stop calls `POST /api/chat/streams/{assistant_id}/cancel` to cancel the server task while leaving passive socket drops resumable. The buffer is in-process only, kept 512 KiB / 120 s past the terminal frame; an unknown or expired id answers one honest *no longer resumable* error frame, and the browser BFF fallback runs only when no resumable sidecar stream was ever seen. |
+| **Resume** | The SSE reader is a real parser (`api/sse.ts`): CRLF, CR, and LF lines, multi-line `data:` joined with `\n`, comments, `id:`/`retry:` tracking, `[DONE]`, a flush at end of stream, and a 1 MiB guard on unterminated frames. A sidecar turn also lands in a per-assistant buffer (`GET /api/chat/streams/{assistant_id}`): every frame carries `id: {assistant_id}:{seq}` and the first carries `retry: 1500`, so when the socket drops mid-answer the client waits the server's retry delay, replays from `Last-Event-ID`, and the turn completes exactly once — already-applied sequence numbers are ignored. Deliberate Stop calls `POST /api/chat/streams/{assistant_id}/cancel` to cancel the server task while leaving passive socket drops resumable. The buffer is in-process only, kept 512 KiB / 120 s past the terminal frame; an unknown or expired id answers one honest *no longer resumable* error frame, and the browser BFF fallback runs only when no resumable sidecar stream was ever seen. When automatic replay gives up, the partial answer stays in the transcript with its last event id and the failure panel offers **Resume** instead of **Retry**: one GET replayed from `Last-Event-ID` continues the same reply — same message, no duplicated text, no second question — and a second failure keeps the accumulated answer and drops the control. A stream that carries no frame ids (the browser BFF) has no resume point, so no Resume control appears. |
 | **Reasoning** | `reasoning` frames render in a disclosure that starts open while the model is thinking, then reads *Thought for Ns* and can be reopened. Never persisted, never counted as the answer. |
 | **Work** | What a turn did folds into one row: *Working… · 3 calls* while it runs, then *Worked for 12s · 3 calls*, closed and reopenable. Opening it is the turn's own record, not a paraphrase — the same reasoning disclosure and trace chips, in the order they arrived. A turn the browser did not watch from the start shows its calls with no duration. |
 | **Tools** | Each MCP call is a trace chip with its status and a short preview of what came back. |
@@ -573,6 +621,7 @@ without giving up the message model the sidecar already understands.
 | **Focus** | Select a job, step, desired outcome, or evidence record and the turn carries *which* one — kind and id, never the words. The sidecar re-reads that record from its own store before the model hears a sentence about it, and adds nothing for an id it does not hold. The composer admits this with a quiet **Looking at: …** chip that opens the record when pressed and can be dismissed; it renders only when the canvas can name the selection, so it cannot claim a record that is not there. |
 | **Generative UI** | A validated `UiNode` travels as an assistant-ui **data part** (`data-odi-surface`) and renders through the same `UiRenderer`. The catalog stays ours and server-validated. |
 | **Dictation** | Where the shell supports speech recognition, the composer shows a microphone: it turns speech into text, marks the interim transcript as *Listening*, and commits one final sentence to the input. It never sends by itself, no audio leaves the browser, and nothing is stored. In a shell without the API — notably parts of Tauri's WebKit webview — there is no microphone at all. No fallback provider and no realtime voice. |
+| **Capture a quote (phone)** | On a phone the bottom bar carries **Capture**, a one-tap sheet (`apps/studio/src/components/mobile/CaptureSheet.tsx`, #579) that turns a quote into evidence without the desktop form: say it with the same speech recognition the composer gates on, or type it, review the editable transcript, then file it against an outcome or unattached. The filed record names its source as `spoken capture`; no audio is ever created or stored, because recognition yields text only. A shell without recognition offers typing with one plain sentence instead of a dead microphone, and closing a sheet that holds text asks before it discards it. There is no server transcription endpoint — the browser does the recognition. |
 | **Queue** | A follow-up sent while an answer still streams does not hit a wall: it joins a quiet lane above the composer and runs in the order it was sent once the live turn settles. Each row offers **Run now** — it jumps ahead of the other waiting follow-ups — and a remove that drops only that message. Stop stops the live turn and the lane waits for the next send; it never clears the queue. The lane is in-memory and dies with the page, and the sidecar still sees exactly one SSE turn at a time — the queue sequences, it never parallelises. |
 | **Read aloud** | A settled reply with prose offers **Read aloud** beside Copy, and becomes **Stop reading** while it speaks. Starting another reply stops the first; **Stop reading**, Escape inside the thread, and leaving the conversation end it. The runtime is given a `WebSpeechSynthesisAdapter` only where the shell has `speechSynthesis`, so the control is absent rather than broken. A streaming reply is never spoken, and speech is never persisted. |
 | **Interview** | Three to five structured questions arrive as an **interview card** (`InterviewCard`): a short statement with the outcome format hint, a free-text answer, and a scale with a visible value and keyboard steps. Each question is a labelled group; a required one is marked and enforced on submit, and an empty required answer is refused with one plain sentence rather than a silent no-op. The card is presentation only — it takes the questions, the answers, and a submit callback as props and never reads the canvas or the sidecar. The conductor (`apps/studio/src/assistant/interview/conductor.ts`, #397) owns the work behind it: a pure reducer walks `idle → asking → collecting → submitting → done`, validates the required answers before it submits, and creates the records in order through the existing `createJob`/`addOutcome`/`addEvidence` actions — a failure stops the run and names the step that failed, leaving what already succeeded in place. Once the records are created, the card collapses into the record of the interview (#400): one line, `Answered · 3 of 3 · 2 outcomes, 1 evidence`, whose counts come from the records the store confirmed rather than from how many questions were answered. Expanding it shows each question with the answer given and a link to every outcome the answers created, routed through the existing focus action. An unfinished interview stays live and answerable, and a failed submission keeps the card with `Not saved — <reason>` on screen instead of a summary that claims a write that never happened. |
@@ -814,6 +863,7 @@ the sheet for the objection the studio could not know, which prints labelled
 connector from the preset catalog that could fill it, or says plainly that no
 matching source exists to connect. On an empty canvas the export action is
 disabled and says why: nothing to brief yet.
+The brief bar carries a small seal chip built only from the counts the brief already holds — scored outcomes, quotes from sources, dissent entries, author objections, and excluded sample rows — showing "Backed by ..." when at least one scored opportunity exists, and "Draft — no scored outcomes yet." otherwise; it settles once on a successful download or copy.
 
 Print is the brief's own contract. While the print dialog is open the body
 carries `brief-printing`, and the sheet's controls, the objection field, the
@@ -1077,8 +1127,10 @@ The built SPA is also served from Cloudflare Workers at
 **[https://agentic-odi.alehar.workers.dev/](https://agentic-odi.alehar.workers.dev/)**.
 The UI loads without a backend. With no sidecar, chat is answered by the browser
 BFF and captures are saved to IndexedDB; live MCP data needs the local sidecar
-and MCP server. Pull requests get preview URLs from Cloudflare Workers
-Builds. See [Deployment](deployment.md) for the Worker setup.
+and MCP server. Pull requests get preview URLs from the `Deploy Worker` GitHub
+Actions workflow; when Cloudflare is unavailable, the `Studio fallback preview`
+workflow posts a static Netlify preview instead. See [Deployment](deployment.md)
+for both setups.
 
 ## 1. Web — production build (recommended for a quick look)
 
@@ -1110,10 +1162,10 @@ The app spawns the MCP server and sidecar itself:
 
 ```bash
 npm --prefix apps/studio run tauri dev     # dev window
-npm --prefix apps/studio run tauri build   # bundles: .deb / .AppImage (Linux), .app / .dmg (macOS), .msi / .exe (Windows)
+npm --prefix apps/studio run tauri build   # bundles: .deb / .AppImage (Linux), .app / .dmg (macOS), NSIS .exe (Windows)
 ```
 
-The window opens at 1100 × 760 — a focused first frame rather than a
+The window opens at 1100 × 700 — a focused first frame rather than a
 full-desktop canvas — with a usable floor of 900 × 600 and `resizable: true`, so
 the person grows it rather than shrinking it. Size, position, and the maximized
 flag are restored on the next launch by `tauri-plugin-window-state`, so the
@@ -1140,16 +1192,33 @@ decorations, fullscreen, and visibility stay the shell's business, and a stale
 
 ## Desktop signing & updater secrets
 
-Self-updating and code signing are **env-driven**: if a secret is absent, an
-unsigned artifact is produced instead of failing. CI reads these from GitHub
+Code signing is **env-driven**: optional signing secrets can be absent, which
+produces an unsigned artifact instead of failing. The updater signing key is
+required: the release fails loudly without it. CI reads these from GitHub
 Actions secrets.
+
+macOS bundles are **ad-hoc sealed by default**: `bundle.macOS.signingIdentity`
+is `"-"` in `tauri.conf.json`, so the finished `.app` carries a consistent
+signature (`codesign --verify` passes) instead of the linker's signature
+alone, which Gatekeeper reports as "damaged". Ad-hoc is not notarization —
+this project holds no Apple Developer ID certificate, so a downloaded app
+still needs the first-launch **Open Anyway** step documented in
+[Installation](installation.md) (desktop app section). When
+`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, and `APPLE_SIGNING_IDENTITY`
+are configured in CI secrets, the workflow imports the certificate into a
+temporary keychain before `scripts/build_sidecars.sh` signs the frozen sidecars
+(and exports the signing variables for the Tauri bundle step, where
+`APPLE_SIGNING_IDENTITY` overwrites the `"-"` config default), upgrading CI
+builds to real Developer ID signing with no config edit; adding the notarization
+credentials (`APPLE_ID`, `APPLE_PASSWORD`, and `APPLE_TEAM_ID`) enables
+notarization as well.
 
 | Secret | Purpose |
 |---|---|
 | `TAURI_SIGNING_PRIVATE_KEY` | Signs updater artifacts (`.sig`) and the `latest.json` manifest. A release fails loudly without it. Generate with `npm --prefix apps/studio run tauri signer generate`. |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Password for the private key (optional when the key has none). |
-| `APPLE_CERTIFICATE` / `APPLE_CERTIFICATE_PASSWORD` | macOS Developer ID certificate (base64 `.p12`) and its password. |
-| `APPLE_SIGNING_IDENTITY` | macOS signing identity. |
+| `APPLE_CERTIFICATE` / `APPLE_CERTIFICATE_PASSWORD` | macOS Developer ID certificate (base64 `.p12`) and its password; imported into a temporary keychain before sidecar signing and again during the Tauri bundle step. |
+| `APPLE_SIGNING_IDENTITY` | macOS signing identity (e.g. `Developer ID Application: Name (TEAMID)`). Set it together with `APPLE_CERTIFICATE`: the env value overwrites the ad-hoc `"-"` config default, and a certificate whose identity does not contain the configured value fails the build loudly rather than falling back. |
 | `APPLE_ID` / `APPLE_PASSWORD` / `APPLE_TEAM_ID` | macOS notarization credentials. |
 | `WINDOWS_CERTIFICATE` / `WINDOWS_CERTIFICATE_PASSWORD` | Windows Authenticode PFX (base64) and its password; imported by CI and injected into the bundle config. |
 

@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { setDataPort } from "../api/dataPort";
 import { BffError } from "./errors";
 import { StudioBff } from "./index";
 import { MemoryLocalStore } from "./store/memoryStore";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  setDataPort("sidecar");
 });
 
 function makeBff() {
@@ -14,6 +16,63 @@ function makeBff() {
 }
 
 describe("StudioBff queued writes (#523)", () => {
+  it("skips outbox rows when the local data port has no sync target", async () => {
+    setDataPort("local");
+    const bff = makeBff();
+
+    const job = await bff.createJob({ name: "Local job" });
+    const ev = await bff.addEvidence({
+      name: "Local note",
+      content: "Stays here",
+      job_id: job.id,
+    });
+    await bff.promoteEvidence(ev.id, {
+      target: "outcome",
+      job_id: job.id,
+      statement: "Local outcome",
+      importance: 8,
+      satisfaction: 3,
+    });
+    expect(await bff.listOutbox()).toHaveLength(0);
+
+    setDataPort("sidecar");
+    await bff.createJob({ name: "Synced job" });
+    expect(await bff.listOutbox()).toHaveLength(1);
+  });
+
+  it("prunes retained outbox creates when deleting jobs, steps, outcomes, or evidence in local mode", async () => {
+    const bff = makeBff();
+    setDataPort("sidecar");
+    const job = await bff.createJob({ name: "Earlier job" });
+    const step = await bff.addStep({ job_id: job.id, name: "Earlier step", order: 1 });
+    const outcome = await bff.addOutcome({
+      job_id: job.id,
+      step_id: step.id ?? null,
+      statement: "Earlier outcome",
+      importance: 8,
+      satisfaction: 3,
+    });
+    const evidence = await bff.addEvidence({
+      name: "Earlier evidence",
+      content: "Quote",
+      job_id: job.id,
+    });
+    expect(await bff.listOutbox()).toHaveLength(4);
+
+    setDataPort("local");
+    await bff.deleteEvidence(evidence.id!);
+    expect((await bff.listOutbox()).map((r) => r.entity).sort()).toEqual(["job", "outcome", "step"]);
+
+    await bff.deleteOutcome(outcome.id!);
+    expect((await bff.listOutbox()).map((r) => r.entity).sort()).toEqual(["job", "step"]);
+
+    await bff.deleteStep(step.id!);
+    expect((await bff.listOutbox()).map((r) => r.entity)).toEqual(["job"]);
+
+    await bff.deleteJob(job.id);
+    expect(await bff.listOutbox()).toEqual([]);
+  });
+
   it("applies a job, step, and outcome locally and enqueues one record each", async () => {
     const bff = makeBff();
 

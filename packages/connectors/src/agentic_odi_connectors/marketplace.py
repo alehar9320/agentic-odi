@@ -7,8 +7,12 @@ frozen at build time. Two public, unauthenticated sources back it:
   install source. Its ``remotes`` entries are real streamable-HTTP endpoints,
   which is exactly what :class:`MCPClientConnector` can talk to.
 * **Docker's reviewed MCP registry** (``hub.docker.com/u/mcp``) is the trust
-  signal. Every entry there passed a review, so a listing that appears in both
-  is marked ``verified`` and carries a pull count as a popularity hint.
+  signal. Every entry there passed a review, so a listing earns ``verified``
+  (and the catalog pull count) only when its identity is Docker-controlled —
+  a Docker publisher namespace in the official registry, or an exact curated
+  official-registry name whose reviewed image is in Docker's catalog — *and*
+  a catalog slug match. A slug shared with an unrelated publisher proves
+  nothing.
 
 Nothing here installs or runs anything: a listing is only ever a config row.
 The transport is injectable so tests never touch the network.
@@ -20,16 +24,16 @@ import json
 import math
 import re
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Protocol
 
+import httpx
 from pydantic import BaseModel, Field
 
 from agentic_odi_connectors.catalog import AREA_LABELS, PRESETS, ConnectorPreset
+from agentic_odi_connectors.http import MAX_RESPONSE_BYTES, new_http_client
 from agentic_odi_connectors.models import ConnectorConfig
 
 OFFICIAL_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/servers"
@@ -39,18 +43,61 @@ DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
 
 FetchResult = tuple[int, bytes]
-Fetcher = Callable[[str, float], FetchResult]
+Fetcher = Callable[[str, float], Awaitable[FetchResult]]
 
 # Docker's catalog keys are slugs ("github", "aws-s3"); registry names are
-# reverse-DNS paths ("com.acme/thing") or plain slugs. Comparing the last path
-# segment, lowercased and stripped of punctuation, matches the common cases
-# without pretending to be an exact identity.
+# reverse-DNS paths ("com.acme/thing") or plain slugs. The slug comparison is
+# only ever half of the identity: any publisher can claim any last segment,
+# so it must be paired with a trusted identity below before it means Docker
+# reviewed *this* listing.
 _SLUG_STRIP = re.compile(r"[^a-z0-9]+")
 _ENV_VAR_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+#: Provisional convention: the only official-registry publisher namespaces
+#: Docker itself can publish under — the reverse DNS of docker.com and of
+#: the github.com/docker account. A listing earns the verified badge only
+#: from one of these namespaces *and* a Docker catalog slug match; extend
+#: this tuple if Docker publishes under another namespace of its own.
+DOCKER_PUBLISHER_NAMESPACES = ("com.docker", "io.github.docker")
+
+#: Exact official-registry names whose publisher is the verified upstream
+#: project and whose Docker-reviewed image lives under a different catalog
+#: slug. Docker's mcp-registry builds these reference servers from the same
+#: ``modelcontextprotocol/servers`` project, while Docker Hub keys them by
+#: their short image name. An exact name is stronger than a slug: only the
+#: verified namespace owner can publish it, so a collision cannot claim it.
+DOCKER_REVIEWED_LISTING_SLUGS = {
+    "io.github.modelcontextprotocol/server-everything": "everything",
+    "io.github.modelcontextprotocol/server-fetch": "fetch",
+    "io.github.modelcontextprotocol/server-filesystem": "filesystem",
+    "io.github.modelcontextprotocol/server-git": "git",
+    "io.github.modelcontextprotocol/server-memory": "memory",
+    "io.github.modelcontextprotocol/server-sequential-thinking": "sequentialthinking",
+    "io.github.modelcontextprotocol/server-time": "time",
+}
 
 
 def _slug(value: str) -> str:
     return _SLUG_STRIP.sub("", value.lower())
+
+
+def _docker_publisher(listing_name: str) -> bool:
+    """True when the registry name sits in a namespace Docker controls."""
+    normalized = listing_name.strip().lower()
+    if "/" not in normalized:
+        return False
+    namespace, slug = normalized.rsplit("/", 1)
+    return bool(slug) and namespace in DOCKER_PUBLISHER_NAMESPACES
+
+
+def _docker_catalog_slug(listing_name: str) -> str | None:
+    """Return the Docker catalog slug only for a trusted Docker-reviewed identity."""
+    normalized = listing_name.strip().lower()
+    if not normalized:
+        return None
+    if _docker_publisher(normalized):
+        return normalized.rsplit("/", 1)[1]
+    return DOCKER_REVIEWED_LISTING_SLUGS.get(normalized)
 
 
 class MarketplaceListing(BaseModel):
@@ -89,23 +136,30 @@ class MarketplaceListing(BaseModel):
 class MarketplaceProvider(Protocol):
     """A source of marketplace listings."""
 
-    def search(self, query: str = "", limit: int = DEFAULT_LIMIT) -> list[MarketplaceListing]: ...
+    async def search(
+        self, query: str = "", limit: int = DEFAULT_LIMIT
+    ) -> list[MarketplaceListing]: ...
 
-    def get(self, listing_id: str) -> MarketplaceListing | None: ...
+    async def get(self, listing_id: str) -> MarketplaceListing | None: ...
 
 
-def _default_fetcher(url: str, timeout: float) -> FetchResult:
+async def _default_fetcher(url: str, timeout: float) -> FetchResult:
     # Listing URLs arrive from a remote registry, so a hostile or intercepted
     # response could point at file:// and turn a fetch into a local file read.
+    # The canonical client follows only HTTP(S) redirect hops, validates each
+    # hop, and bounds the body while streaming it in.
     if urllib.parse.urlparse(url).scheme not in {"http", "https"}:
         raise MarketplaceUnavailable(f"Refusing to fetch a non-HTTP listing URL: {url}")
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-            return response.status, response.read()
-    except urllib.error.HTTPError as exc:  # pragma: no cover - network path
-        return exc.code, exc.read()
-    except OSError as exc:  # pragma: no cover - network path
+        async with new_http_client() as client:
+            return await client.read_bytes(
+                "GET",
+                url,
+                max_bytes=MAX_RESPONSE_BYTES,
+                headers={"Accept": "application/json"},
+                timeout=timeout,
+            )
+    except (httpx.HTTPError, OSError, ValueError) as exc:
         raise MarketplaceUnavailable(str(exc)) from exc
 
 
@@ -262,12 +316,12 @@ class OfficialRegistryProvider:
         self._fetch = fetcher or _default_fetcher
         self._cache: dict[str, MarketplaceListing] = {}
 
-    def _request(self, query: str, limit: int) -> list[MarketplaceListing]:
+    async def _request(self, query: str, limit: int) -> list[MarketplaceListing]:
         params = {"version": "latest", "limit": str(min(max(limit, 1), MAX_LIMIT))}
         if query:
             params["search"] = query
         url = f"{self._base_url}?{urllib.parse.urlencode(params)}"
-        status, body = self._fetch(url, self._timeout)
+        status, body = await self._fetch(url, self._timeout)
         if status != 200:
             raise MarketplaceUnavailable(f"registry returned {status}")
         payload = _decode_json_object(body, source="registry")
@@ -279,17 +333,17 @@ class OfficialRegistryProvider:
                 listings.append(listing)
         return listings
 
-    def search(self, query: str = "", limit: int = DEFAULT_LIMIT) -> list[MarketplaceListing]:
-        return self._request(query, limit)
+    async def search(self, query: str = "", limit: int = DEFAULT_LIMIT) -> list[MarketplaceListing]:
+        return await self._request(query, limit)
 
-    def get(self, listing_id: str) -> MarketplaceListing | None:
+    async def get(self, listing_id: str) -> MarketplaceListing | None:
         cached = self._cache.get(listing_id)
         if cached is not None:
             return cached
         # The registry has no id lookup, so search by the name's last segment
         # and keep the exact match.
         needle = listing_id.split(":", 1)[-1]
-        for listing in self._request(needle.rsplit("/", 1)[-1], MAX_LIMIT):
+        for listing in await self._request(needle.rsplit("/", 1)[-1], MAX_LIMIT):
             if listing.id == listing_id:
                 return listing
         return None
@@ -311,11 +365,11 @@ class DockerTrustIndex:
         self._by_slug: dict[str, dict[str, Any]] = {}
         self._loaded = False
 
-    def load(self) -> dict[str, dict[str, Any]]:
+    async def load(self) -> dict[str, dict[str, Any]]:
         if self._loaded:
             return self._by_slug
         params = urllib.parse.urlencode({"page_size": MAX_LIMIT})
-        status, body = self._fetch(f"{self._base_url}?{params}", self._timeout)
+        status, body = await self._fetch(f"{self._base_url}?{params}", self._timeout)
         if status != 200:
             raise MarketplaceUnavailable(f"docker hub returned {status}")
         payload = _decode_json_object(body, source="docker hub")
@@ -328,9 +382,9 @@ class DockerTrustIndex:
         self._loaded = True
         return self._by_slug
 
-    def lookup(self, listing_name: str) -> dict[str, Any] | None:
+    async def lookup(self, listing_name: str) -> dict[str, Any] | None:
         try:
-            index = self.load()
+            index = await self.load()
         except Exception:  # noqa: BLE001 - a trust lookup must never break search
             return None
         return index.get(_slug(listing_name.rsplit("/", 1)[-1]))
@@ -351,7 +405,9 @@ def listing_from_preset(preset: ConnectorPreset) -> MarketplaceListing:
         headers=dict(preset.headers),
         auth=preset.auth,
         installable=True,
-        verified=True,
+        # Deliberately not verified: presets are our curation, not a Docker
+        # review. ``_decorate`` also skips preset listings so a trust-index
+        # slug match cannot add the badge later.
         is_recommended=preset.is_recommended,
     )
 
@@ -385,9 +441,10 @@ class MarketplaceCache:
         if not isinstance(listings, list):
             return None
         try:
-            return [MarketplaceListing.model_validate(item) for item in listings]
+            parsed = [MarketplaceListing.model_validate(item) for item in listings]
         except ValueError:
             return None
+        return _sanitize_cached_listings(parsed)
 
     def write(self, listings: list[MarketplaceListing]) -> None:
         payload = {
@@ -399,6 +456,21 @@ class MarketplaceCache:
             self.path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         except OSError:  # pragma: no cover - a full disk must not break search
             pass
+
+
+def _sanitize_cached_listings(listings: list[MarketplaceListing]) -> list[MarketplaceListing]:
+    """Enforce the Docker publisher identity rule on cached listings.
+
+    A cache written before this identity check could hold ``verified=True`` and
+    a Docker ``pull_count`` for an unrelated publisher whose slug collided with
+    a Docker catalog entry, or a legacy ``verified=True`` preset. Re-apply the
+    identity gate before serving fallback results.
+    """
+    for listing in listings:
+        if listing.source != "official" or _docker_catalog_slug(listing.name) is None:
+            listing.verified = False
+            listing.pull_count = 0
+    return listings
 
 
 class MarketplaceService:
@@ -420,26 +492,41 @@ class MarketplaceService:
         self._trust = trust or DockerTrustIndex()
         self._cache = cache
 
-    def _decorate(self, listings: list[MarketplaceListing]) -> list[MarketplaceListing]:
+    async def _decorate(self, listings: list[MarketplaceListing]) -> list[MarketplaceListing]:
         for listing in listings:
-            match = self._trust.lookup(listing.name)
+            # Only official-registry listings can earn a Docker trust badge.
+            # Presets are our curation and must stay unverified even if a
+            # trust-index slug matches a preset id or a payload set the flag.
+            if listing.source != "official":
+                listing.verified = False
+                listing.pull_count = 0
+                continue
+            # Slug collision is not identity: only a trusted publisher
+            # namespace or an exact curated listing may claim the reviewed
+            # badge and the pull count.
+            slug = _docker_catalog_slug(listing.name)
+            if slug is None:
+                listing.verified = False
+                listing.pull_count = 0
+                continue
+            match = await self._trust.lookup(slug)
             if match:
                 listing.verified = True
                 listing.pull_count = int(match.get("pull_count") or 0)
         return listings
 
-    def search(
+    async def search(
         self, query: str = "", limit: int = DEFAULT_LIMIT
     ) -> tuple[list[MarketplaceListing], bool]:
         """Return ``(listings, from_cache)``."""
         try:
-            listings = self._provider.search(query, limit)
+            listings = await self._provider.search(query, limit)
         except (MarketplaceUnavailable, OSError, ValueError, TypeError, AttributeError):
             cached = self._cache.read() if self._cache else None
             if cached is not None:
-                return self._filter(cached, query, limit), True
-            return self.featured(limit)[0], True
-        listings = self._decorate(listings)
+                return self._filter(_sanitize_cached_listings(cached), query, limit), True
+            return (await self.featured(limit))[0], True
+        listings = await self._decorate(listings)
         if self._cache is not None and not query:
             self._cache.write(listings)
         return listings, False
@@ -459,13 +546,13 @@ class MarketplaceService:
             or needle in listing.summary.lower()
         ][:limit]
 
-    def featured(self, limit: int = 6) -> tuple[list[MarketplaceListing], bool]:
+    async def featured(self, limit: int = 6) -> tuple[list[MarketplaceListing], bool]:
         """Editor's picks: the curated presets, ranked recommended-first."""
         listings = [listing_from_preset(preset) for preset in PRESETS]
         listings.sort(key=lambda item: (not item.is_recommended, item.name))
-        return self._decorate(listings)[: max(limit, 0)], False
+        return (await self._decorate(listings))[: max(limit, 0)], False
 
-    def resolve(self, listing_id: str) -> MarketplaceListing | None:
+    async def resolve(self, listing_id: str) -> MarketplaceListing | None:
         """Find one listing by id, for an install request."""
         if listing_id.startswith("preset:"):
             preset_id = listing_id.split(":", 1)[1]
@@ -473,7 +560,7 @@ class MarketplaceService:
                 if preset.id == preset_id:
                     return listing_from_preset(preset)
             return None
-        return self._provider.get(listing_id)
+        return await self._provider.get(listing_id)
 
 
 def connector_config_from_listing(
@@ -520,6 +607,8 @@ __all__ = [
     "AREA_LABELS",
     "DEFAULT_LIMIT",
     "DOCKER_HUB_NAMESPACE_URL",
+    "DOCKER_PUBLISHER_NAMESPACES",
+    "DOCKER_REVIEWED_LISTING_SLUGS",
     "DockerTrustIndex",
     "MARKETPLACE_CACHE_TTL_SECONDS",
     "MarketplaceCache",

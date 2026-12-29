@@ -201,6 +201,26 @@ def test_with_stored_key_uses_request_key_when_present(monkeypatch: pytest.Monke
     assert _with_stored_key("sk-client", "http://evil:1/v1") == "sk-client"
 
 
+def test_with_stored_key_treats_the_local_sentinel_as_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENTIC_ODI_BASE_URL", "http://configured:9/v1")
+    _patch_load_model_key(monkeypatch, "sk-stored")
+    # The SPA's shipped placeholder must not short-circuit the fill: after a
+    # reload it is what the browser sends, and the stored key is the answer.
+    assert _with_stored_key("local", "http://configured:9/v1") == "sk-stored"
+
+
+def test_with_stored_key_preserves_the_sentinel_for_a_foreign_origin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENTIC_ODI_BASE_URL", "http://configured:9/v1")
+    _patch_load_model_key(monkeypatch, "sk-stored")
+    # Foreign origin: nothing is filled and nothing leaks; the supplied
+    # sentinel is returned exactly as supplied.
+    assert _with_stored_key("local", "http://evil:1/v1") == "local"
+
+
 def test_with_stored_key_withholds_the_configured_key_from_a_foreign_origin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -361,8 +381,8 @@ class _FakeOpenAI:
 class _FakeMcpClient:
     calls: list[tuple[str, dict[str, Any]]] = []
 
-    def __init__(self, url: str) -> None:
-        self.url = url
+    def __init__(self, transport: object) -> None:
+        self.transport = transport
 
     async def __aenter__(self) -> _FakeMcpClient:
         return self
@@ -388,6 +408,7 @@ def test_chat_live_tool_loop_emits_tool_and_final_message(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import agentic_odi_studio_api.studio.chat as chat
+    import agentic_odi_studio_api.studio.mcp_data as mcp_data
 
     async def _healthy(*args: Any, **kwargs: Any) -> tuple[bool, str]:
         return True, "ok"
@@ -404,7 +425,7 @@ def test_chat_live_tool_loop_emits_tool_and_final_message(
     _FakeMcpClient.calls = []
 
     monkeypatch.setattr(chat, "check_llm_health", _healthy)
-    monkeypatch.setattr(chat, "McpClient", _FakeMcpClient)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeMcpClient)
     monkeypatch.setattr(chat, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _FakeOpenAI(streams, **kwargs))
 
@@ -422,6 +443,7 @@ def test_chat_live_without_tools_streams_plain_reply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import agentic_odi_studio_api.studio.chat as chat
+    import agentic_odi_studio_api.studio.mcp_data as mcp_data
 
     async def _healthy(*args: Any, **kwargs: Any) -> tuple[bool, str]:
         return True, "ok"
@@ -429,7 +451,7 @@ def test_chat_live_without_tools_streams_plain_reply(
     streams = [_FakeStream([_delta_chunk("Just "), _delta_chunk("talking.")])]
 
     monkeypatch.setattr(chat, "check_llm_health", _healthy)
-    monkeypatch.setattr(chat, "McpClient", _FakeMcpClient)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeMcpClient)
     monkeypatch.setattr(chat, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _FakeOpenAI(streams, **kwargs))
 

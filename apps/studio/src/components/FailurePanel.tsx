@@ -21,12 +21,15 @@ export function FailurePanel({
   error,
   onRetry,
   retryText,
+  onResume,
   onDelete,
   id,
 }: {
   error: StudioError;
   onRetry?: (text: string) => void;
   retryText?: string;
+  /** Continue the same reply from its last event (#424), keeping its text. */
+  onResume?: () => void;
   /** Put the failed thing down (#405). The caller decides what "forget" means. */
   onDelete?: () => void;
   id?: string;
@@ -65,6 +68,11 @@ export function FailurePanel({
           </button>
         ) : null}
         {error.suggestion ? <p className="failure__suggestion">{error.suggestion}</p> : null}
+        {onResume ? (
+          <button type="button" className="quiet-action failure__resume" onClick={onResume}>
+            Resume
+          </button>
+        ) : null}
         {onRetry ? (
           <button
             type="button"

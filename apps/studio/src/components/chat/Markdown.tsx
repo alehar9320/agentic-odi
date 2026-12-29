@@ -139,6 +139,40 @@ export function CopyableCode({ code, className = "md-pre" }: { code: string; cla
  * A standalone string of markdown. `hideMarkers` is applied here so no caller
  * has to remember it: a claim marker is syntax, never prose.
  */
+/** The markdown a mid-line segment can carry without breaking its flow. */
+const INLINE_ELEMENTS = ["p", "strong", "em", "del", "code", "a", "br", "span", "img"];
+
+export function InlineMarkdown({ text }: { text: string }): ReactNode {
+  const clean = hideMarkers(text);
+  // Multi-line segments around a mention may carry lists, headings, or
+  // separate paragraphs; render them as block markdown so structure survives.
+  if (clean.includes("\n")) {
+    return <Markdown source={clean} />;
+  }
+  const leadingSpace = clean.match(/^[ \t]+/)?.[0] ?? "";
+  const trailingSpace = clean.match(/[ \t]+$/)?.[0] ?? "";
+  const trimmed = clean.trim();
+  if (!trimmed) {
+    return clean;
+  }
+  // One segment of a larger line: a paragraph is unwrapped so the caller's
+  // text keeps its own flow while surrounding spaces stay intact next to chips.
+  return (
+    <>
+      {leadingSpace}
+      <ReactMarkdown
+        remarkPlugins={mdRemarkPlugins}
+        components={{ ...mdComponents, p: ({ children }) => <>{children}</> }}
+        allowedElements={INLINE_ELEMENTS}
+        unwrapDisallowed
+      >
+        {trimmed}
+      </ReactMarkdown>
+      {trailingSpace}
+    </>
+  );
+}
+
 export function Markdown({ source }: { source: string }): ReactNode {
   // An empty part is not a paragraph. Rendering one leaves an empty paragraph
   // in the transcript, which reads as a blank reply.

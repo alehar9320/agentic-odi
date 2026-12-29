@@ -2,6 +2,7 @@ import {
   DEVICE_ONLY_REASON,
   LOCAL_EVICTION_REASON,
   LOCAL_SESSION_ONLY_REASON,
+  capabilityGroup,
   groupCapabilities,
   type Capability,
 } from "../../../bff/capabilities/registry";
@@ -171,7 +172,7 @@ export function ConnectionsSection({
           <h4 className="settings__title">{group.label}</h4>
           <ul className="connection-list">
             {group.items.map((capability) => {
-              const isSidecarOptional = capability.id.startsWith("sidecar-");
+              const isSidecarOptional = capabilityGroup(capability.id) === "sidecar";
               const tone =
                 capability.status === "available"
                   ? "ok"
