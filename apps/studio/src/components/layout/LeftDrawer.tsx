@@ -850,6 +850,9 @@ export function LeftDrawer({
                   <DropdownMenuPrimitive.Item
                     className="drawer__popover-item"
                     onSelect={() => {
+                      // Focus the trigger before the tour captures activeElement,
+                      // because the menuitem unmounts as soon as the menu closes.
+                      studioMenuTriggerRef.current?.focus();
                       runNavAction(startGuidedTour);
                     }}
                   >
