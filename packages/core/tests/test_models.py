@@ -320,3 +320,21 @@ def test_shared_fixture_rows_are_explained_by_python() -> None:
         explanation = explain_opportunity_score(row["importance"], row["satisfaction"])
         assert explanation["score"] == pytest.approx(row["score"], abs=0.001), row
         assert explanation["underserved"] is row["underserved"], row
+
+
+def test_segment_basis_defaults_to_inference_and_round_trips() -> None:
+    from agentic_odi_core.models import Segment, SegmentBasis, Strategy, StrategyKind
+
+    segment = Segment(
+        name="Platform engineers",
+        people="Platform engineers",
+        job_statement="Rotate secrets",
+        rationale="r",
+        confidence=0.5,
+    )
+    assert segment.basis is SegmentBasis.JOB_STEP_INFERENCE
+    restored = Segment.model_validate(segment.model_dump(mode="json"))
+    assert restored.basis is SegmentBasis.JOB_STEP_INFERENCE
+
+    strategy = Strategy(kind=StrategyKind.NEW_MARKET, thesis="t")
+    assert strategy.basis is SegmentBasis.JOB_STEP_INFERENCE

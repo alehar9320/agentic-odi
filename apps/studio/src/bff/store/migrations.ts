@@ -1,11 +1,13 @@
 import type { DBSchema, IDBPDatabase } from "idb";
 
 import type { Observation } from "../../types";
-import type { StoredScoreSnapshot } from "./types";
+import type { SecretRecord, StoredScoreSnapshot } from "./types";
 import type {
   DrainLease,
   InterviewDraft,
   OutboxRecord,
+  StoredAlternative,
+  StoredAlternativeLink,
   StoredConversation,
   StoredEvidence,
   StoredJob,
@@ -21,7 +23,7 @@ export const DB_NAME = "agentic-odi-studio";
  * `MIGRATIONS` entry is caught by `migrations.test.ts`, so a release can never
  * ship a bump that would throw `ConstraintError` on an existing database.
  */
-export const DB_VERSION = 6;
+export const DB_VERSION = 8;
 
 /**
  * How far the identity backfill (#1294) got, recorded in `meta`. A store is
@@ -35,7 +37,13 @@ export interface IdentityBackfillState {
   stores: string[];
 }
 
-export type MetaValue = number | string | DrainLease | IdentityBackfillState;
+export type MetaValue =
+  | number
+  | string
+  | DrainLease
+  | IdentityBackfillState
+  // The non-extractable wrapping key for browser-held secrets (#1285).
+  | CryptoKey;
 
 /**
  * The database shape, in one place: the store reads it and the migration
@@ -89,6 +97,17 @@ export interface StudioDb extends DBSchema {
     key: string;
     value: StoredScoreSnapshot;
     indexes: { "by-outcome": string };
+  };
+  secrets: { key: string; value: SecretRecord };
+  alternatives: {
+    key: string;
+    value: StoredAlternative;
+    indexes: { "by-job": string; "by-seq": number };
+  };
+  alternative_links: {
+    key: [string, string];
+    value: StoredAlternativeLink;
+    indexes: { "by-outcome": string; "by-alternative": string; "by-seq": number };
   };
 }
 
@@ -197,6 +216,26 @@ export const MIGRATIONS: Record<number, Migration> = {
     // `created_by` and `updated_by` onto the records every other store already
     // holds. `runIdentityBackfill` does that on the open connection, because a
     // read-then-write inside the upgrade transaction cannot await.
+  },
+  7: (db) => {
+    // "What do customers use today?" (#1289) needs its own stores: alternatives
+    // are a job-level inventory, and a link rates one alternative against one
+    // outcome. The compound key makes a second link for the same pair an update.
+    const alternatives = db.createObjectStore("alternatives", { keyPath: "id" });
+    alternatives.createIndex("by-job", "job_id");
+    alternatives.createIndex("by-seq", "seq");
+    const links = db.createObjectStore("alternative_links", {
+      keyPath: ["outcome_id", "alternative_id"],
+    });
+    links.createIndex("by-outcome", "outcome_id");
+    links.createIndex("by-alternative", "alternative_id");
+    links.createIndex("by-seq", "seq");
+  },
+  8: (db) => {
+    // Browser-held secrets (#1285): a model key a web-only user can keep on
+    // this device. The value is ciphertext under a non-extractable key in
+    // `meta`, so a database dump never reveals the plaintext.
+    db.createObjectStore("secrets", { keyPath: "name" });
   },
 };
 

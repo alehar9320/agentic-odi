@@ -63,7 +63,7 @@ uv run ruff format --check <touched .py files>
 uv run python scripts/check_version_parity.py
 uv run python scripts/docs_index.py --check
 uv run python scripts/doc_check.py
-uv run bandit -c pyproject.toml -r apps packages   # when app/package Python changed
+uv run bandit -c pyproject.toml -r apps packages scripts  # when workspace Python changed
 uv run pytest -q <selected packages>               # plus tests/ for docs or contract changes
 npm --prefix apps/studio run lint                  # when the Studio changed
 npm --prefix apps/studio run typecheck             # when the Studio changed
@@ -144,4 +144,5 @@ Tests live next to the package they cover (`packages/*/tests`,
   shared studio before each test.
 - **Browser mode** needs Chromium locally: `npx --prefix apps/studio playwright
   install chromium`. The unit suite deliberately ignores `*.visual.test.tsx`;
-  those run under Chromatic on every branch push.
+  those run under the `Chromatic` workflow when a push changes `apps/studio`,
+  with TurboSnap capturing only the tests affected by the change.

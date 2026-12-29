@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import socket
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +12,7 @@ from typing import Any
 
 import pytest
 from agentic_odi_core import InMemoryRepository, ODIService
+from agentic_odi_core.errors import StoreCorrupt
 from agentic_odi_studio_api.app import create_app
 from agentic_odi_studio_api.studio import changelog as changelog_module
 from agentic_odi_studio_api.studio.changelog import get_changelog, parse_changelog_markdown
@@ -87,6 +90,35 @@ def _stream(path: str, payload: dict[str, Any]) -> dict[str, list[str]]:
     with _client().stream("POST", path, json=payload) as response:
         assert response.status_code == 200
         return _sse_events("".join(response.iter_text()))
+
+
+def test_runtime_store_corrupt_is_store_corrupt_without_leaking_detail(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = create_app(InMemoryRepository(), backend="local")
+    path = "/tmp/private/odi.db"
+    problem = "database disk image is malformed"
+
+    def fail_compare(_ids: list[str]) -> None:
+        raise StoreCorrupt(path, [problem])
+
+    monkeypatch.setattr(app.state.service, "compare_outcomes", fail_compare)
+    client = TestClient(app)
+    client.headers.update({"Authorization": f"Bearer {app.state.studio_token}"})
+    with caplog.at_level(logging.WARNING, logger="agentic_odi_core.remote"):
+        response = client.get("/api/compare", params={"outcome_ids": "o1,o2"})
+
+    assert response.status_code == 500
+    error = response.json()["error"]
+    assert error["code"] == "store_corrupt"
+    assert error["message"] == "The database failed its integrity check."
+    assert error["suggestion"] == (
+        "Restore a backup, then restart. The damaged file was left untouched."
+    )
+    assert path not in response.text
+    assert problem not in response.text
+    assert path in caplog.text
+    assert problem in caplog.text
 
 
 # ---------------------------------------------------------------------------
@@ -167,6 +199,26 @@ def test_with_stored_key_uses_request_key_when_present(monkeypatch: pytest.Monke
     monkeypatch.setenv("AGENTIC_ODI_BASE_URL", "http://configured:9/v1")
     _patch_load_model_key(monkeypatch, "sk-stored")
     assert _with_stored_key("sk-client", "http://evil:1/v1") == "sk-client"
+
+
+def test_with_stored_key_treats_the_local_sentinel_as_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENTIC_ODI_BASE_URL", "http://configured:9/v1")
+    _patch_load_model_key(monkeypatch, "sk-stored")
+    # The SPA's shipped placeholder must not short-circuit the fill: after a
+    # reload it is what the browser sends, and the stored key is the answer.
+    assert _with_stored_key("local", "http://configured:9/v1") == "sk-stored"
+
+
+def test_with_stored_key_preserves_the_sentinel_for_a_foreign_origin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENTIC_ODI_BASE_URL", "http://configured:9/v1")
+    _patch_load_model_key(monkeypatch, "sk-stored")
+    # Foreign origin: nothing is filled and nothing leaks; the supplied
+    # sentinel is returned exactly as supplied.
+    assert _with_stored_key("local", "http://evil:1/v1") == "local"
 
 
 def test_with_stored_key_withholds_the_configured_key_from_a_foreign_origin(
@@ -329,8 +381,8 @@ class _FakeOpenAI:
 class _FakeMcpClient:
     calls: list[tuple[str, dict[str, Any]]] = []
 
-    def __init__(self, url: str) -> None:
-        self.url = url
+    def __init__(self, transport: object) -> None:
+        self.transport = transport
 
     async def __aenter__(self) -> _FakeMcpClient:
         return self
@@ -356,6 +408,7 @@ def test_chat_live_tool_loop_emits_tool_and_final_message(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import agentic_odi_studio_api.studio.chat as chat
+    import agentic_odi_studio_api.studio.mcp_data as mcp_data
 
     async def _healthy(*args: Any, **kwargs: Any) -> tuple[bool, str]:
         return True, "ok"
@@ -372,7 +425,7 @@ def test_chat_live_tool_loop_emits_tool_and_final_message(
     _FakeMcpClient.calls = []
 
     monkeypatch.setattr(chat, "check_llm_health", _healthy)
-    monkeypatch.setattr(chat, "McpClient", _FakeMcpClient)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeMcpClient)
     monkeypatch.setattr(chat, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _FakeOpenAI(streams, **kwargs))
 
@@ -390,6 +443,7 @@ def test_chat_live_without_tools_streams_plain_reply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import agentic_odi_studio_api.studio.chat as chat
+    import agentic_odi_studio_api.studio.mcp_data as mcp_data
 
     async def _healthy(*args: Any, **kwargs: Any) -> tuple[bool, str]:
         return True, "ok"
@@ -397,7 +451,7 @@ def test_chat_live_without_tools_streams_plain_reply(
     streams = [_FakeStream([_delta_chunk("Just "), _delta_chunk("talking.")])]
 
     monkeypatch.setattr(chat, "check_llm_health", _healthy)
-    monkeypatch.setattr(chat, "McpClient", _FakeMcpClient)
+    monkeypatch.setattr(mcp_data, "McpClient", _FakeMcpClient)
     monkeypatch.setattr(chat, "is_endpoint_reachable", lambda url, timeout: True)
     monkeypatch.setattr(chat, "AsyncOpenAI", lambda **kwargs: _FakeOpenAI(streams, **kwargs))
 
@@ -425,6 +479,34 @@ def test_add_step_surfaces_mcp_failure_as_502() -> None:
 
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "mcp_unreachable"
+
+
+def test_get_steps_fetches_jobs_concurrently_and_keeps_job_order(monkeypatch) -> None:
+    from agentic_odi_studio_api.studio import router as studio_router
+
+    in_flight = 0
+    max_in_flight = 0
+
+    async def _call_mcp_tool(mcp_url: str, tool: str, arguments: dict[str, Any]) -> str:
+        nonlocal in_flight, max_in_flight
+        if tool == "get_jobs":
+            return json.dumps([{"id": "j1"}, {"id": "j2"}, {"id": "j3"}])
+        in_flight += 1
+        max_in_flight = max(max_in_flight, in_flight)
+        try:
+            await asyncio.sleep(0.02)
+            return json.dumps([{"id": f"step-{arguments['job_id']}"}])
+        finally:
+            in_flight -= 1
+
+    monkeypatch.setattr(studio_router, "call_mcp_tool", _call_mcp_tool)
+
+    response = _mcp_client().get("/api/steps", params={"mcp_url": "http://mcp"})
+
+    assert response.status_code == 200
+    # Job order decides step order even though the per-job calls race.
+    assert [step["id"] for step in response.json()["result"]] == ["step-j1", "step-j2", "step-j3"]
+    assert max_in_flight > 1
 
 
 def test_add_outcome_surfaces_mcp_failure_as_502() -> None:

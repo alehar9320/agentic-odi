@@ -325,3 +325,39 @@ def test_verify_requires_a_repo(monkeypatch, capsys):
     rc = main(["verify", "--tag", "v0.12.0"])
     assert rc == 2
     assert "required" in capsys.readouterr().err
+
+
+def test_open_url_refuses_non_https_urls():
+    with pytest.raises(ValueError, match="non-https release URL"):
+        release_manifest._open_url("http://example.invalid/latest.json")
+
+
+def test_https_redirect_handler_refuses_non_https_redirect_and_allows_https():
+    import email.message
+    import io
+    import urllib.request
+
+    handler = release_manifest._HttpsOnlyRedirectHandler()
+    req = urllib.request.Request("https://example.invalid/start", method="HEAD")
+    headers = email.message.Message()
+
+    with pytest.raises(ValueError, match="non-https release redirect"):
+        handler.redirect_request(
+            req,
+            io.BytesIO(),
+            302,
+            "Found",
+            headers,
+            "http://example.invalid/downgrade",
+        )
+
+    redirected = handler.redirect_request(
+        req,
+        io.BytesIO(),
+        302,
+        "Found",
+        headers,
+        "https://cdn.example.invalid/asset",
+    )
+    assert redirected is not None
+    assert redirected.full_url == "https://cdn.example.invalid/asset"

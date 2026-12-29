@@ -44,7 +44,7 @@ test.describe("the workspace", () => {
     await rail(page).getByRole("button", { name: /^Where to focus,/ }).click();
     await expect(lens(page, "Where to focus")).toBeVisible();
 
-    await page.getByRole("button", { name: "Close workspace view" }).click();
+    await page.getByRole("button", { name: "Back to conversation" }).click();
     await expect(lens(page, "Where to focus")).toBeHidden();
   });
 

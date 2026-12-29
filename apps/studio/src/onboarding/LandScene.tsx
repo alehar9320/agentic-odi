@@ -22,6 +22,10 @@ export function LandScene() {
     SAMPLE_OUTCOME_ID,
   );
   const [hoveredOutcome, setHoveredOutcome] = useState<Outcome | null>(null);
+  const selectedOutcome = useMemo(
+    () => canvas.outcomes.find((outcome) => outcome.id === selectedOutcomeId) ?? null,
+    [canvas.outcomes, selectedOutcomeId],
+  );
 
   return (
     <div className="wizard-land">
@@ -41,6 +45,7 @@ export function LandScene() {
           }
           onHoverOutcome={setHoveredOutcome}
           activeOutcome={hoveredOutcome}
+          inspectedOutcome={hoveredOutcome ?? selectedOutcome}
           compact
         />
       </div>

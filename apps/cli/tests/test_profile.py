@@ -1,5 +1,8 @@
+import logging
 import os
+import stat
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -8,6 +11,7 @@ from agentic_odi_cli import paths, profile
 
 def _isolate(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.delenv("AGENTIC_ODI_BASELINE_FILE", raising=False)
 
 
@@ -52,6 +56,57 @@ def test_save_and_load_baseline(monkeypatch, tmp_path):
     assert loaded.source == "url"
     assert loaded.product_name == "Acme"
     assert loaded.product_url == "https://acme.com"
+
+
+def test_load_baseline_migrates_legacy_baseline(monkeypatch, tmp_path):
+    """Reading finds a legacy ``~/agentic-odi/baseline.json`` instead of ignoring it.
+
+    The migration runs before the first read so a profile configured with the old
+    CLI is still available to commands (and to the setup wizard's defaults).
+    """
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+
+    legacy = tmp_path / "agentic-odi" / profile.BASELINE_FILE_NAME
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text('{"product_name": "Legacy"}')
+
+    current = tmp_path / ".config" / "agentic-odi" / profile.BASELINE_FILE_NAME
+    assert not current.exists()
+
+    loaded = profile.load_baseline()
+
+    assert loaded is not None
+    assert loaded.product_name == "Legacy"
+    assert not legacy.exists(), "legacy baseline should have been moved, not copied"
+    assert current.exists()
+
+
+def test_save_baseline_migrates_legacy_baseline(monkeypatch, tmp_path):
+    """The legacy ``~/agentic-odi/baseline.json`` is carried into the shared dir.
+
+    On the first save with an empty current location, the legacy baseline is moved
+    (not copied) to ``~/.config/agentic-odi/baseline.json`` so a configured
+    profile is not silently abandoned. A save never clobbers a newer profile because
+    the move only runs when the current location is empty.
+    """
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+
+    legacy = tmp_path / "agentic-odi" / profile.BASELINE_FILE_NAME
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text('{"product_name": "Legacy"}')
+
+    current = tmp_path / ".config" / "agentic-odi" / profile.BASELINE_FILE_NAME
+    assert not current.exists()
+
+    saved = profile.save_baseline(profile.Baseline(product_name="Next"))
+
+    assert not legacy.exists(), "legacy baseline should have been moved, not left behind"
+    assert saved == current
+    assert profile.load_baseline().product_name == "Next"
 
 
 def test_load_baseline_returns_none_without_a_file(monkeypatch, tmp_path):
@@ -118,9 +173,12 @@ def test_an_unreadable_file_names_permissions_not_parsing(monkeypatch, tmp_path)
         assert str(target) in message
         assert "parse" not in message.lower()
     else:  # pragma: no cover - unreadable file must raise
+        if sys.platform == "win32" or os.geteuid() == 0:
+            pytest.skip("Cannot test unreadable file as root or on Windows")
         raise AssertionError("expected ProfileFileError")
     finally:
-        target.chmod(0o600)
+        if sys.platform != "win32" and os.geteuid() != 0:
+            target.chmod(0o600)
 
 
 def test_malformed_json_names_the_line_and_column(monkeypatch, tmp_path):
@@ -180,15 +238,86 @@ def test_profile_file_error_is_a_value_error(monkeypatch, tmp_path):
         raise AssertionError("expected ValueError")
 
 
-def test_from_dict_rejects_unknown_keys(monkeypatch, tmp_path):
+def test_unknown_keys_are_ignored():
+    b = profile.Baseline.from_dict({"product_name": "Acme", "from_the_future": 1})
+    assert b.product_name == "Acme"
+
+
+def test_unknown_keys_are_named_at_debug(caplog):
+    with caplog.at_level(logging.DEBUG):
+        profile.Baseline.from_dict({"product_name": "Acme", "from_the_future": 1})
+    assert "from_the_future" in caplog.text
+    assert "ignoring unknown baseline keys" in caplog.text
+
+
+def test_no_debug_line_when_nothing_is_dropped(caplog):
+    with caplog.at_level(logging.DEBUG):
+        profile.Baseline.from_dict({"product_name": "Acme"})
+    assert "ignoring unknown baseline keys" not in caplog.text
+
+
+def test_a_non_dict_mapping_root_is_refused():
+    with pytest.raises(TypeError):
+        profile.Baseline.from_dict([])
+
+
+def test_a_baseline_with_no_known_keys_is_refused():
+    # Nothing known is a typo or a foreign file, not a newer one: an
+    # all-defaults baseline must not load as if it were the person's profile.
+    with pytest.raises(ValueError, match="product_nam"):
+        profile.Baseline.from_dict({"product_nam": "Acme"})
+
+
+def test_llm_profile_unknown_keys_are_ignored():
+    p = profile.LLMProfile.from_dict({"base_url": "https://example.com", "from_the_future": 1})
+    assert p.base_url == "https://example.com"
+
+
+def test_llm_profile_unknown_keys_are_named_at_debug(caplog):
+    with caplog.at_level(logging.DEBUG):
+        profile.LLMProfile.from_dict({"base_url": "https://example.com", "from_the_future": 1})
+    assert "from_the_future" in caplog.text
+    assert "ignoring unknown llm_profile keys" in caplog.text
+
+
+def test_llm_profile_a_non_dict_mapping_root_is_refused():
+    with pytest.raises(TypeError):
+        profile.LLMProfile.from_dict([])
+
+
+def test_llm_profile_with_no_known_keys_is_refused():
+    with pytest.raises(ValueError, match="base_urll"):
+        profile.LLMProfile.from_dict({"base_urll": "https://example.com"})
+
+
+def test_load_baseline_with_no_known_keys_is_a_profile_file_error(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
-    try:
-        profile.Baseline.from_dict({"product_name": "Acme", "made_up_field": 1})
-    except ValueError as exc:
-        assert "made_up_field" in str(exc)
-        assert "valid fields" in str(exc)
-    else:  # pragma: no cover - unknown keys must raise
-        raise AssertionError("expected ValueError for unknown keys")
+    target = profile.baseline_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text('{"product_nam": "Acme"}')
+
+    with pytest.raises(profile.ProfileFileError, match="product_nam"):
+        profile.load_baseline()
+
+
+def test_load_baseline_with_non_object_json_is_a_profile_file_error(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    target = profile.baseline_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("[]")
+
+    with pytest.raises(profile.ProfileFileError, match="expected a dict, got list"):
+        profile.load_baseline()
+
+
+def test_load_llm_profile_with_no_known_keys_is_a_profile_file_error(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    target = profile.llm_profile_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text('{"base_urll": "https://example.com"}')
+
+    with pytest.raises(profile.ProfileFileError, match="base_urll"):
+        profile.load_llm_profile()
 
 
 def test_from_dict_accepts_known_keys(monkeypatch, tmp_path):
@@ -208,7 +337,23 @@ def test_save_sets_created_at_when_missing(monkeypatch, tmp_path):
 
     assert loaded is not None
     assert loaded.created_at is not None
-    assert loaded.created_at.endswith("Z")
+    assert loaded.created_at.endswith("+00:00")
+
+
+def test_saved_created_at_is_parseable_by_fromisoformat(monkeypatch, tmp_path):
+    # isoformat() writes "+00:00", which datetime.fromisoformat parses on
+    # every supported Python (3.10 cannot parse a trailing "Z"). Asserting
+    # the suffix keeps this red on 3.11+ too, where "Z" also parses.
+    _isolate(monkeypatch, tmp_path)
+
+    profile.save_baseline(profile.Baseline(product_name="Acme"))
+    loaded = profile.load_baseline()
+
+    assert loaded is not None
+    assert loaded.created_at is not None
+    assert loaded.created_at.endswith("+00:00")
+    parsed = datetime.fromisoformat(loaded.created_at)
+    assert parsed.tzinfo is not None
 
 
 def test_save_preserves_an_explicit_created_at(monkeypatch, tmp_path):
@@ -358,6 +503,22 @@ def test_llm_profile_round_trips_to_disk(monkeypatch, tmp_path):
     assert loaded.schema_version == p.schema_version
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_llm_profile_file_is_owner_only(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    p = profile.LLMProfile(
+        base_url="http://localhost:8001/v1",
+        api_key="secret",
+        model="my-model",
+        mcp_url="http://localhost:8000/mcp",
+    )
+    profile.save_llm_profile(p)
+
+    target = tmp_path / "agentic-odi" / "llm_profile.json"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert stat.S_IMODE(target.parent.stat().st_mode) == 0o700
+
+
 def test_llm_profile_returns_none_when_missing(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert profile.load_llm_profile() is None
@@ -415,9 +576,9 @@ def test_llm_profile_save_sets_timestamps(monkeypatch, tmp_path):
 
     assert loaded is not None
     assert loaded.created_at is not None
-    assert loaded.created_at.endswith("Z")
+    assert loaded.created_at.endswith("+00:00")
     assert loaded.updated_at is not None
-    assert loaded.updated_at.endswith("Z")
+    assert loaded.updated_at.endswith("+00:00")
 
 
 def test_chat_config_from_env_falls_back_to_profile(monkeypatch, tmp_path):
@@ -479,3 +640,26 @@ def test_config_dir_is_absolute_when_home_is_unset(monkeypatch, tmp_path):
     monkeypatch.setattr(paths.Path, "home", classmethod(lambda cls: tmp_path))
 
     assert profile.config_dir().is_absolute()
+
+
+def test_profile_and_paths_agree_on_one_config_directory(monkeypatch, tmp_path):
+    """The CLI's config directory and paths.config_dir() resolve to one place.
+
+    Guard against the CLI and paths modules diverging again: both must point at
+    ``~/.config/agentic-odi`` (or XDG_CONFIG_HOME) so a profile saved from the
+    CLI is the profile the Studio finds.
+    """
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert profile.config_dir() == paths.config_dir()
+
+
+def test_profile_and_paths_agree_with_xdg_config_home(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    assert profile.config_dir() == paths.config_dir() == tmp_path / "cfg" / "agentic-odi"
+
+
+def test_profile_and_paths_agree_on_windows(monkeypatch, tmp_path):
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+    assert profile.config_dir() == paths.config_dir() == tmp_path / "roaming" / "agentic-odi"

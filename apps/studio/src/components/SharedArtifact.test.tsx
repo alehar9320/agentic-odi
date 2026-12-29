@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
+import { encodeSnapshot } from "../lib/shareSnapshot";
 import { SharedArtifact } from "./SharedArtifact";
 
 const HOUR = 60 * 60 * 1000;
@@ -191,5 +192,39 @@ describe("App routing to a shared artifact", () => {
     const paths = vi.mocked(fetch).mock.calls.map((call) => String(call[0]));
     expect(paths.some((path) => path.includes("/api/canvas"))).toBe(false);
     expect(paths.some((path) => path.includes("/api/config"))).toBe(false);
+  });
+
+  it("opens a URL-fragment snapshot with zero API calls and states it is a copy", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const encoded = await encodeSnapshot({ ...LANDSCAPE, expires_at: "", source: "browser" });
+    expect(encoded.tooLarge).toBe(false);
+    if (encoded.tooLarge) return;
+
+    window.history.pushState({}, "", `/shared#s=${encoded.fragment}`);
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Opportunity landscape" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("This is a copy of the landscape. It won't update when the sender edits."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Minimize time spent syncing secrets")).toBeInTheDocument();
+    expect(screen.getByText("No evidence was shared.")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows unavailable without calling any API when the snapshot fragment is malformed", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    window.history.pushState({}, "", "/shared#s=garbage");
+    render(<App />);
+
+    expect(
+      await screen.findByText("This shared link is no longer available."),
+    ).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
