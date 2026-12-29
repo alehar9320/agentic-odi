@@ -74,6 +74,10 @@
   --warning: #f0b34a;
   --border: rgba(255, 255, 255, 0.12);
   --border-strong: rgba(255, 255, 255, 0.22);
+  --text: var(--foreground);
+  --line: var(--border);
+  --line-strong: var(--border-strong);
+  --surface-hover: var(--accent);
   --input: #737373;
   --ring: #8b8cf8;
   --scrim: rgba(0, 0, 0, 0.72);
@@ -265,6 +269,10 @@ html.theme-light {
   --warning: #9a4a06;
   --border: rgba(10, 10, 10, 0.12);
   --border-strong: rgba(10, 10, 10, 0.22);
+  --text: var(--foreground);
+  --line: var(--border);
+  --line-strong: var(--border-strong);
+  --surface-hover: var(--accent);
   --input: #828282;
   --ring: #4a4ac0;
   --scrim: rgba(10, 10, 10, 0.45);

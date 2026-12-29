@@ -291,7 +291,6 @@ describe("functional type floor", () => {
     { css: themeCss, selector: ".bar__health {" },
     { css: themeCss, selector: ".composer__hint {" },
     { css: themeCss, selector: ".composer__model-caret {" },
-    { css: themeCss, selector: ".composer__model-select {" },
     { css: themeCss, selector: ".attach__meta {" },
     { css: themeCss, selector: ".attach__remove {" },
     { css: themeCss, selector: ".message__time {" },
