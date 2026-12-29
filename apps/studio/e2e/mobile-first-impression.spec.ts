@@ -8,7 +8,7 @@ const MOBILE_VIEWPORTS = [
 
 test.describe("mobile first-impression layout", () => {
   for (const viewport of MOBILE_VIEWPORTS) {
-    test(`keeps composer prominent and suggestions compact on ${viewport.name}`, async ({
+    test(`keeps composer prominent and suggestions readable on ${viewport.name}`, async ({
       page,
     }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -21,28 +21,30 @@ test.describe("mobile first-impression layout", () => {
 
       const shellBox = await page.locator(".composer__shell").boundingBox();
       const inputBox = await page.locator(".composer__input").boundingBox();
-      const startersBox = await page.locator(".composer__starters").boundingBox();
 
       expect(shellBox).not.toBeNull();
       expect(inputBox).not.toBeNull();
-      expect(startersBox).not.toBeNull();
 
       // Composer box must have generous vertical stature and never collapse.
       expect(shellBox!.height).toBeGreaterThanOrEqual(88);
       expect(inputBox!.height).toBeGreaterThanOrEqual(48);
 
-      // Suggestions must stay a single compact horizontal row, smaller than the composer.
-      expect(startersBox!.height).toBeLessThanOrEqual(60);
-      expect(shellBox!.height).toBeGreaterThan(startersBox!.height);
-
-      // Every starter card stays single-line in the compact mobile rail.
+      // The starters are three stacked cards, not a sideways rail: each is a
+      // comfortable target, fully on screen, and the container does not scroll.
       const cards = page.locator(".composer__starters .suggestion--card");
       await expect(cards).toHaveCount(3);
       for (let i = 0; i < 3; i += 1) {
         const cardBox = await cards.nth(i).boundingBox();
         expect(cardBox).not.toBeNull();
-        expect(cardBox!.height).toBeLessThanOrEqual(44);
+        expect(cardBox!.height).toBeGreaterThanOrEqual(44);
+        expect(cardBox!.x).toBeGreaterThanOrEqual(0);
+        expect(cardBox!.x + cardBox!.width).toBeLessThanOrEqual(viewport.width + 1);
       }
+
+      const innerOverflow = await page
+        .locator(".composer__starters")
+        .evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(innerOverflow).toBeLessThanOrEqual(1);
     });
   }
 });

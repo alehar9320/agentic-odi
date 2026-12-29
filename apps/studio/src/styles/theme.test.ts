@@ -21,6 +21,23 @@ function readBlock(selector: string): string {
   return themeCss.slice(open + 1, themeCss.indexOf("}", open));
 }
 
+/**
+ * The full `@media` block that starts at or after `start`, braces balanced, so a
+ * test can assert on the whole mobile section however long it grows.
+ */
+function mediaBlockAt(start: number): string {
+  const open = themeCss.indexOf("{", themeCss.indexOf("@media", start));
+  let depth = 0;
+  for (let i = open; i < themeCss.length; i += 1) {
+    if (themeCss[i] === "{") depth += 1;
+    else if (themeCss[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return themeCss.slice(open, i + 1);
+    }
+  }
+  expect.fail("unbalanced @media block");
+}
+
 function readBlockIn(css: string, selector: string): string {
   const start = css.indexOf(selector);
   expect(start, `missing ${selector} block`).toBeGreaterThanOrEqual(0);
@@ -382,13 +399,14 @@ describe("banner docks", () => {
 
 describe("mobile first-impression layout", () => {
   const mobileBlockStart = themeCss.indexOf("/* Mobile first-impression layout */");
+  const mobileBlock = mediaBlockAt(mobileBlockStart);
 
   it("removes double horizontal padding and nested scroll on the empty welcome stage at <=640px", () => {
     expect(
       mobileBlockStart,
       "missing /* Mobile first-impression layout */ section",
     ).toBeGreaterThanOrEqual(0);
-    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 2800);
+    const block = mobileBlock;
     expect(block).toContain("@media (max-width: 640px)");
     expect(block).toContain(".chat--empty .chat__scroll");
     expect(block).toContain("padding: 0 var(--space-4)");
@@ -399,14 +417,14 @@ describe("mobile first-impression layout", () => {
 
   it("tightens hero vertical reservation on mobile so the composer sits comfortably above the fold", () => {
     expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
-    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 2800);
+    const block = mobileBlock;
     expect(block).toContain(".hero__line");
     expect(block).toContain("min-height: 0");
   });
 
   it("uses a two-row composer card with a non-collapsing input on mobile", () => {
     expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
-    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 3600);
+    const block = mobileBlock;
     expect(block).toContain(".composer__shell");
     expect(block).toContain("flex-direction: column");
     expect(block).toContain("align-items: stretch");
@@ -416,15 +434,41 @@ describe("mobile first-impression layout", () => {
     expect(block).toContain("justify-content: flex-end");
   });
 
-  it("renders starter suggestions as a single-row horizontal snap-scroll rail on mobile", () => {
+  it("stacks starter suggestions as full-width rows on mobile instead of a sideways rail", () => {
     expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
-    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 4600);
+    const block = mobileBlock;
     expect(block).toContain(".composer__starters");
-    expect(block).toContain("flex-wrap: nowrap");
-    expect(block).toContain("overflow-x: auto");
-    expect(block).toContain("scroll-snap-type: x proximity");
+    expect(block).toContain("flex-direction: column");
+    expect(block).toContain("overflow: visible");
+    expect(block).not.toContain("overflow-x: auto");
     expect(block).toContain(".suggestion--card");
-    expect(block).toContain("white-space: nowrap");
+    expect(block).toContain("min-height: 44px");
+    expect(block).toContain("white-space: normal");
+    expect(block).toContain(".suggestion__description");
+    expect(block).toContain("display: block");
+  });
+
+  it("clears the 44px touch rule on every empty-stage control", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = mobileBlock;
+    expect(readBlockIn(block, ".bar--minimal .icon-button")).toMatch(/width:\s*44px/);
+    expect(readBlockIn(block, ".bar--minimal .icon-button")).toMatch(/height:\s*44px/);
+    expect(readBlockIn(block, ".views-menu__trigger")).toMatch(/height:\s*44px/);
+    expect(readBlockIn(block, ".views-menu__trigger")).toMatch(/min-width:\s*44px/);
+    expect(readBlockIn(block, ".composer__attach,\n  .composer__mic")).toMatch(/width:\s*44px/);
+    expect(readBlockIn(block, ".quiet-action {")).toMatch(/min-height:\s*44px/);
+    expect(readBlockIn(block, ".composer__starter--link")).toMatch(/min-height:\s*44px/);
+  });
+
+  it("gives the mobile composer a 48px send button after the coarse-pointer rule", () => {
+    const coarse = themeCss.indexOf("@media (pointer: coarse) {");
+    expect(coarse, "missing the coarse-pointer send rule").toBeGreaterThanOrEqual(0);
+    expect(themeCss.indexOf("@media (pointer: coarse) {\n  .composer__send")).toBe(coarse);
+    // The mobile block is declared later in the file, so its 48px wins there.
+    expect(themeCss.indexOf("/* Mobile first-impression layout */")).toBeGreaterThan(coarse);
+    const send = readBlockIn(mobileBlock, ".composer__send {");
+    expect(send).toMatch(/width:\s*48px/);
+    expect(send).toMatch(/height:\s*48px/);
   });
 
   it("does not force suggestion--pill to full width inside @media (max-width: 390px)", () => {
@@ -436,7 +480,7 @@ describe("mobile first-impression layout", () => {
 
   it("keeps ShellBar touch-friendly on narrow phones", () => {
     expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
-    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 5200);
+    const block = mobileBlock;
     expect(block).toContain(".bar--minimal");
     expect(block).toContain("env(safe-area-inset-top, 0px)");
   });

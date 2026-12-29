@@ -4775,53 +4775,58 @@ button.message__tag:hover {
   }
 
   .composer__attach,
-  .composer__send {
-    width: 40px;
-    height: 40px;
+  .composer__mic {
+    width: 44px;
+    height: 44px;
   }
 
+  /* Declared here, after the coarse-pointer 40px rule, so a phone always gets
+   * the 48px send target. */
+  .composer__send {
+    width: 48px;
+    height: 48px;
+  }
+
+  /* On a phone the starters are three stacked rows, not a sideways rail: every
+   * card is reachable without a horizontal gesture, and its text is readable. */
   .composer__starters {
     display: flex;
+    flex-direction: column;
     flex-wrap: nowrap;
     justify-content: flex-start;
-    gap: var(--space-2);
-    margin: 10px calc(var(--space-4) * -1) 0;
-    padding: 2px var(--space-4) 4px;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .composer__starters::-webkit-scrollbar {
-    display: none;
+    gap: 8px;
+    margin: 10px 0 0;
+    padding: 0;
+    overflow: visible;
+    height: auto;
+    max-height: none;
+    scroll-snap-type: none;
   }
 
   .composer__starters > li {
-    flex: 0 0 auto;
-    scroll-snap-align: start;
+    width: 100%;
   }
 
-  /* On a phone the rail stays one compact row; the artifact preview returns
-   * with the wider grid, where there is room for it. */
   .suggestion--card {
-    width: auto;
-    min-height: 36px;
+    width: 100%;
+    flex: none;
+    min-height: 44px;
+    height: auto;
     align-items: center;
-    padding: 7px 13px;
-    white-space: nowrap;
+    padding: 10px 13px;
+    white-space: normal;
   }
 
   .suggestion--card .suggestion__description {
-    display: none;
+    display: block;
+    overflow: visible;
   }
 
   .suggestion--card .suggestion__title {
     display: inline;
     -webkit-line-clamp: unset;
     overflow: visible;
-    white-space: nowrap;
+    white-space: normal;
   }
 
   .suggestion--pill {
@@ -4847,13 +4852,25 @@ button.message__tag:hover {
   }
 
   .bar--minimal .icon-button {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
   }
 
   .views-menu__trigger {
-    height: 36px;
-    padding: 0 10px;
+    height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
+  }
+
+  /* Every tappable line on the empty stage clears the 44px touch rule. */
+  .quiet-action {
+    min-height: 44px;
+  }
+
+  .composer__starter--link {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
   }
 }
 
@@ -12647,15 +12664,6 @@ html.theme-light .landscape__view[aria-pressed="true"] {
     left: 0;
     right: auto;
     width: min(280px, calc(100vw - 32px));
-  }
-
-  .composer__starters {
-    -webkit-mask-image: linear-gradient(to right, var(--foreground) 0, var(--foreground) calc(100% - 28px), transparent 100%);
-    mask-image: linear-gradient(to right, var(--foreground) 0, var(--foreground) calc(100% - 28px), transparent 100%);
-  }
-
-  .suggestion--card {
-    min-height: 44px;
   }
 }
 

@@ -106,3 +106,25 @@
 .studio-tour-popover .driver-popover-arrow-side-bottom.driver-popover-arrow {
   border-bottom-color: var(--card);
 }
+
+/* On a phone the tour's own controls obey the same 44px touch rule as the rest
+ * of the shell. The descendant selector wins over driver.js defaults. */
+@media (max-width: 640px) {
+  .driver-popover .driver-popover-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+  }
+
+  .driver-popover .driver-popover-prev-btn,
+  .driver-popover .driver-popover-next-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
