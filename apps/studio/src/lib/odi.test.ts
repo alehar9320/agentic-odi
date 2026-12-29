@@ -8,7 +8,9 @@ import { describe, expect, it } from "vitest";
 import {
   MIN_MEANINGFUL_N,
   confidenceClass,
+  confidenceLadder,
   confidenceWeightedInputs,
+  crossedThreshold,
   existingSolutionLabel,
   formatBand,
   formatBandProvenance,
@@ -31,6 +33,8 @@ import {
   underservedBoundaryImportance,
   UNDERSERVED_THRESHOLD,
   UNSCORED_LABEL,
+  type ScoreConfidence,
+  type ScoreConfidenceLevel,
 } from "./odi";
 
 // The fixture is the contract between the Python service and the TypeScript
@@ -187,6 +191,26 @@ describe("isUnderserved", () => {
     expect(UNDERSERVED_THRESHOLD).toBe(10);
     expect(isUnderserved(UNDERSERVED_THRESHOLD)).toBe(false);
     expect(isUnderserved(UNDERSERVED_THRESHOLD + 0.1)).toBe(true);
+  });
+});
+
+describe("crossedThreshold", () => {
+  it("is true when a save moves a stored score from not-underserved to above 10", () => {
+    expect(crossedThreshold(10, 10.8)).toBe(true);
+    expect(crossedThreshold(9, 11)).toBe(true);
+    expect(crossedThreshold(null, 12)).toBe(true);
+    expect(crossedThreshold(undefined, 15.3)).toBe(true);
+    expect(crossedThreshold(8.9, 10.1)).toBe(true);
+  });
+
+  it("is false when nothing crosses: at, above, or below the line", () => {
+    expect(crossedThreshold(10, 10)).toBe(false);
+    expect(crossedThreshold(9, 10)).toBe(false); // exactly 10 is not underserved
+    expect(crossedThreshold(12, 15)).toBe(false); // already underserved before
+    expect(crossedThreshold(15, 9)).toBe(false); // a downward move is not a crossing
+    expect(crossedThreshold(null, null)).toBe(false);
+    expect(crossedThreshold(8, 8)).toBe(false);
+    expect(crossedThreshold(undefined, undefined)).toBe(false);
   });
 });
 
@@ -719,17 +743,91 @@ describe("scoreConfidence", () => {
 describe("confidencePill", () => {
   it("reads verified as settled, partial as caution, and hypothesis as neutral", () => {
     expect(
-      confidencePill({ level: "verified", label: "Verified", basis: "", quotes: 0, sources: [] })
-        .variant,
+      confidencePill({
+        level: "verified",
+        label: "Verified",
+        basis: "",
+        quotes: 0,
+        sources: [],
+        asked: 3,
+        answered: 3,
+        skipped: 0,
+      }).variant,
     ).toBe("green");
     expect(
-      confidencePill({ level: "partial", label: "Partly verified", basis: "", quotes: 0, sources: [] })
-        .variant,
+      confidencePill({
+        level: "partial",
+        label: "Partly verified",
+        basis: "",
+        quotes: 0,
+        sources: [],
+        asked: 3,
+        answered: 2,
+        skipped: 0,
+      }).variant,
     ).toBe("amber");
     expect(
-      confidencePill({ level: "hypothesis", label: "Hypothesis", basis: "", quotes: 0, sources: [] })
-        .variant,
+      confidencePill({
+        level: "hypothesis",
+        label: "Hypothesis",
+        basis: "",
+        quotes: 0,
+        sources: [],
+        asked: 0,
+        answered: 0,
+        skipped: 0,
+      }).variant,
     ).toBe("blue");
+  });
+});
+
+describe("confidenceLadder", () => {
+  const ladderConfidence = (
+    level: ScoreConfidenceLevel,
+    asked: number,
+    answered: number,
+    skipped: number,
+  ): ScoreConfidence => ({
+    level,
+    label:
+      level === "verified" ? "Verified" : level === "partial" ? "Partly verified" : "Hypothesis",
+    basis: "",
+    quotes: 0,
+    sources: [],
+    asked,
+    answered,
+    skipped,
+  });
+
+  it("fills all three rungs for a verified score and offers no next step", () => {
+    expect(confidenceLadder(ladderConfidence("verified", 3, 3, 0))).toEqual({
+      steps: 3,
+      filled: 3,
+      nextStep: null,
+    });
+  });
+
+  it("fills two rungs for a partial score and names the real counts and skips", () => {
+    expect(confidenceLadder(ladderConfidence("partial", 3, 1, 1))).toEqual({
+      steps: 3,
+      filled: 2,
+      nextStep:
+        "1 of 3 answered · 1 skipped. Answer the rest and verify to reach Verified.",
+    });
+  });
+
+  it("omits the skipped clause when no question was skipped", () => {
+    expect(confidenceLadder(ladderConfidence("partial", 3, 2, 0)).nextStep).toBe(
+      "2 of 3 answered. Answer the rest and verify to reach Verified.",
+    );
+  });
+
+  it("fills one rung for a hypothesis when no answers are recorded", () => {
+    expect(confidenceLadder(ladderConfidence("hypothesis", 0, 0, 0))).toEqual({
+      steps: 3,
+      filled: 1,
+      nextStep: "No customer answers are recorded yet — this score is a hypothesis.",
+    });
   });
 });
 

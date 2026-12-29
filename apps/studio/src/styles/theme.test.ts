@@ -416,15 +416,38 @@ describe("mobile first-impression layout", () => {
     expect(block).toContain("justify-content: flex-end");
   });
 
-  it("renders starter suggestions as a single-row horizontal snap-scroll rail on mobile", () => {
+  it("stacks starter suggestions as full-width cards on mobile", () => {
     expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
-    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 4600);
-    expect(block).toContain(".composer__starters");
-    expect(block).toContain("flex-wrap: nowrap");
-    expect(block).toContain("overflow-x: auto");
-    expect(block).toContain("scroll-snap-type: x proximity");
-    expect(block).toContain(".suggestion--card");
-    expect(block).toContain("white-space: nowrap");
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 6000);
+    expect(readBlockIn(block, ".composer__starters {")).toContain(
+      "flex-direction: column",
+    );
+    expect(readBlockIn(block, ".composer__starters {")).toContain("overflow: visible");
+    expect(readBlockIn(block, ".suggestion--card {")).toContain("min-height: 44px");
+    expect(readBlockIn(block, ".suggestion--card {")).toContain("white-space: normal");
+    expect(
+      readBlockIn(block, ".suggestion--card .suggestion__description {"),
+    ).toContain("display: block");
+    expect(readBlockIn(block, ".composer__send {")).toContain("width: 48px");
+    expect(readBlockIn(block, ".bar--minimal .icon-button {")).toContain("width: 44px");
+    expect(readBlockIn(block, ".views-menu__trigger {")).toContain("height: 44px");
+    expect(readBlockIn(block, ".quiet-action {")).toContain("min-height: 44px");
+    expect(readBlockIn(block, ".composer__starter--link {")).toContain(
+      "min-height: 44px",
+    );
+  });
+
+  it("repeats the composer toolbar targets after the later base rules", () => {
+    const matches = Array.from(themeCss.matchAll(/@media \(max-width: 640px\) \{/g));
+    expect(matches.length).toBeGreaterThan(0);
+    const finalBlock = themeCss.slice(matches[matches.length - 1].index ?? 0);
+    expect(finalBlock).toContain(".composer__attach");
+    expect(finalBlock).toContain("width: 44px");
+    expect(readBlockIn(finalBlock, ".composer__send {")).toContain("width: 48px");
+    expect(readBlockIn(finalBlock, ".views-menu__trigger {")).toContain("height: 44px");
+    expect(readBlockIn(finalBlock, ".local-ai-pill {")).toContain("min-height: 44px");
+    expect(readBlockIn(finalBlock, ".skip-link {")).toContain("min-height: 44px");
+    expect(readBlockIn(finalBlock, ".composer__starters {")).toContain("mask-image: none");
   });
 
   it("does not force suggestion--pill to full width inside @media (max-width: 390px)", () => {

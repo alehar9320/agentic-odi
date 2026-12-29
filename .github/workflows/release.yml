@@ -51,7 +51,7 @@ jobs:
       should_build: ${{ steps.gate.outputs.should_build }}
       should_publish: ${{ steps.gate.outputs.should_publish }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Resolve the tag and check for missing assets
         id: gate
         env:
@@ -94,7 +94,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.resolve.outputs.tag }}
       - name: Setup uv
@@ -149,7 +149,7 @@ jobs:
       # Build the tagged tree, not the default branch: on a `workflow_run` or
       # `workflow_dispatch` the default ref is main, which may be ahead of the
       # release being repaired.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.resolve.outputs.tag }}
       - name: Setup uv
@@ -185,13 +185,13 @@ jobs:
           fi
           cat "checksums-${{ matrix.target }}.txt"
       - name: Upload checksums fragment
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: checksums-${{ matrix.target }}
           path: checksums-${{ matrix.target }}.txt
           if-no-files-found: error
       - name: Upload assets
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ needs.resolve.outputs.tag }}
           files: |
@@ -216,7 +216,7 @@ jobs:
     steps:
       # Check out the tagged tree so apps/studio/package-lock.json provides the
       # locked Tauri CLI used to sign checksums.txt.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.resolve.outputs.tag }}
           persist-credentials: false
@@ -225,7 +225,7 @@ jobs:
       - name: Download checksums fragments
         id: fragments
         continue-on-error: true
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: checksums-*
           path: fragments
@@ -265,7 +265,7 @@ jobs:
             echo "rebuilds the missing ones."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Set up Node for the Tauri signer
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "lts/*"
           cache: npm
@@ -302,7 +302,7 @@ jobs:
           test -s "../../checksums.txt.minisig"
           grep -q "untrusted comment" "../../checksums.txt.minisig"
       - name: Upload checksums.txt and signature
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ needs.resolve.outputs.tag }}
           files: |
@@ -316,11 +316,11 @@ jobs:
     steps:
       # Upload the installers from the tagged tree so they match the binaries
       # built for the same tag.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.resolve.outputs.tag }}
       - name: Upload install scripts
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ needs.resolve.outputs.tag }}
           files: |
@@ -344,7 +344,7 @@ jobs:
       # Use the tooling from the default branch, not the tag, so improvements to
       # the instructions apply to repaired releases too. The asset list is read
       # from the release itself.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}
       - name: Setup uv
