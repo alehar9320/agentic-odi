@@ -70,6 +70,7 @@ module = [
     "pygments.*",
     "assistant_ui_ledger",
     "artifact_a11y",
+    "desktop_downloads",
     "agentic_odi_cli",
     "agentic_odi_cli.*",
 ]

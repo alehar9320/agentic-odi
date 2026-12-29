@@ -618,6 +618,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_cli_docs.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
 | `tests/scripts/test_coverage_floor.py` | `scripts/coverage_floor.py` |
 | `tests/scripts/test_coverage_map.py` | `scripts/coverage_map.py` |
+| `tests/scripts/test_desktop_downloads.py` | `scripts/desktop_downloads.py` |
 | `tests/scripts/test_dev.py` | `scripts/dev.py` |
 | `tests/scripts/test_dev_main.py` | — no direct source pair |
 | `tests/scripts/test_doc_check.py` | `scripts/doc_check.py` |
@@ -697,6 +698,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `website/tests/test_design_system.py` | `website/tools/extract.py` |
 | `website/tests/test_docs_render.py` | `scripts/artifact_a11y.py`<br>`website/tools/build_site.py`<br>`website/tools/markdown_render.py` |
 | `website/tests/test_generated.py` | `apps/cli/src/agentic_odi_cli/cli.py`<br>`website/tools/build_site.py`<br>`website/tools/extract.py` |
+| `website/tests/test_landing_downloads.py` | `scripts/desktop_downloads.py`<br>`website/tools/build_site.py` |
 | `website/tests/test_make_og.py` | `website/tools/make_og.py` |
 | `website/tests/test_og_pages.py` | `website/tools/build_site.py`<br>`website/tools/make_og.py` |
 | `website/tests/test_pages_deploy.py` | — no direct source pair |
