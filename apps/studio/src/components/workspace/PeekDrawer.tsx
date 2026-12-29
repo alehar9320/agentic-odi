@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import type { PeekTarget } from "../../types";
 import { CloseIcon } from "../icons";
 import { OutcomeCard } from "../canvas/OutcomeCard";
@@ -19,7 +19,7 @@ interface PeekDrawerProps {
  * Reduced motion: the drawer appears and disappears without a slide.
  */
 export function PeekDrawer({ target, onClose }: PeekDrawerProps) {
-  const { canvasState } = useStudio();
+  const { canvasState } = useCanvasState();
   const data = canvasState.data;
   const outcome = data?.outcomes.find((o) => o.id === target.id);
   const isSample = data?.provenance?.kind === "seed";
