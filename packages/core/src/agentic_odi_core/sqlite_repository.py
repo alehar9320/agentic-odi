@@ -65,6 +65,7 @@ from agentic_odi_core.repository import (
     link_identity,
     page,
     rank_signals,
+    signals_about,
     sort_outcomes,
     unread_signals,
     validate_model_update,
@@ -82,6 +83,7 @@ _DERIVED_EVENT_TYPES = frozenset(
         "SEGMENT_UPDATED",
         "STRATEGY_CREATED",
         "STRATEGY_UPDATED",
+        "STRATEGY_RECORDED",
         "SIGNAL_CREATED",
         "SIGNAL_READ",
         "SIGNAL_DISMISSED",
@@ -95,6 +97,34 @@ _DERIVED_EVENT_TYPES = frozenset(
 #: ``FUNNEL_RESET`` is written by ``stats reset``, so leaving it out warns on
 #: an ordinary command and pollutes its output.
 _IGNORED_EVENT_TYPES = frozenset({FUNNEL_EVENT, FUNNEL_RESET})
+
+#: All writes that advance ``last_event_id`` without changing derivation inputs
+#: (derived artifacts/signals plus chat, conversation, brief, observation,
+#: scheduled-work, study usage, candidate solutions, and funnel writes).
+#: Kept in parity with InMemoryRepository.
+_NON_INPUT_EVENT_TYPES = (
+    _DERIVED_EVENT_TYPES
+    | _IGNORED_EVENT_TYPES
+    | frozenset(
+        {
+            "CONVERSATION_CREATED",
+            "CONVERSATION_UPDATED",
+            "CONVERSATION_DELETED",
+            "MESSAGE_CREATED",
+            "BRIEF_SAVED",
+            "OBSERVATION_CREATED",
+            "OBSERVATION_UPDATED",
+            "OBSERVATION_DELETED",
+            "SCHEDULED_WORK_CREATED",
+            "SCHEDULED_WORK_UPDATED",
+            "SCHEDULED_WORK_DELETED",
+            "STUDY_USAGE_RECORDED",
+            "CANDIDATE_CREATED",
+            "CANDIDATE_UPDATED",
+            "CANDIDATE_DELETED",
+        }
+    )
+)
 
 
 class SQLiteRepository(Repository):
@@ -312,6 +342,14 @@ class SQLiteRepository(Repository):
             self._cascade_decisions()
             for key in [k for k, v in self.alternatives.items() if v.job_id == job_id]:
                 del self.alternatives[key]
+            deleted_segments = {k for k, v in self.segments.items() if v.job_id == job_id}
+            for key in deleted_segments:
+                del self.segments[key]
+            deleted_strategies = {
+                k for k, v in self.strategies.items() if v.segment_id in deleted_segments
+            }
+            for key in deleted_strategies:
+                del self.strategies[key]
             self._drop_orphan_alternative_links()
             #: Do not destroy research evidence: unlink references to the removed
             #: job, its steps and its outcomes instead of deleting the rows.
@@ -355,6 +393,8 @@ class SQLiteRepository(Repository):
                 {(EntityType.JOB, job_id)}
                 | {(EntityType.STEP, key) for key in deleted_steps}
                 | {(EntityType.OUTCOME, key) for key in deleted_outcomes}
+                | {(EntityType.SEGMENT, key) for key in deleted_segments}
+                | {(EntityType.STRATEGY, key) for key in deleted_strategies}
             )
         elif et == "STEP_DELETED":
             step_id = p["id"]
@@ -581,7 +621,7 @@ class SQLiteRepository(Repository):
                     ev["id"],
                 )
         self._last_event_id = max(self._last_event_id, ev["id"])
-        if et not in _DERIVED_EVENT_TYPES:
+        if et not in _NON_INPUT_EVENT_TYPES:
             self._last_input_event_id = max(self._last_input_event_id, ev["id"])
 
     def _cascade_decisions(self) -> None:
@@ -1518,14 +1558,23 @@ class SQLiteRepository(Repository):
             self._sync()
             return self.signals.get(signal_id)
 
-    def list_signals(self, unread_only: bool = False, limit: int = 50) -> list[Signal]:
+    def list_signals(
+        self,
+        unread_only: bool = False,
+        limit: int = 50,
+        subject_kind: str | None = None,
+        subject_ids: list[str] | None = None,
+    ) -> list[Signal]:
         with self._lock:
             self._sync()
-            items = (
-                unread_signals(list(self.signals.values()))
-                if unread_only
-                else rank_signals(list(self.signals.values()))
+            # Filter before the page, so a subject read is a page of that
+            # subject's history and not a page of the feed it may fall outside.
+            items = signals_about(
+                list(self.signals.values()),
+                subject_kind=subject_kind,
+                subject_ids=subject_ids,
             )
+            items = unread_signals(items) if unread_only else rank_signals(items)
             return page(items, limit)
 
     def mark_signal_read(self, signal_id: str) -> Signal | None:

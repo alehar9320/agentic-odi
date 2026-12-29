@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from agentic_odi_connectors.models import HealthStatus
 from agentic_odi_connectors.registry import ConnectorNotFoundError
@@ -10,10 +12,11 @@ def _svc(tmp_path) -> ConnectorService:
     return ConnectorService(tmp_path / "connectors.json")
 
 
-def test_add_from_preset_persists(tmp_path) -> None:
+@pytest.mark.asyncio
+async def test_add_from_preset_persists(tmp_path) -> None:
     svc = _svc(tmp_path)
 
-    config = svc.add(preset_id="notion")
+    config = await svc.add(preset_id="notion")
 
     assert config.name == "notion"
     assert config.kind == "mcp"
@@ -22,32 +25,36 @@ def test_add_from_preset_persists(tmp_path) -> None:
     assert stored[0].name == "notion"
 
 
-def test_add_custom_url_requires_name(tmp_path) -> None:
+@pytest.mark.asyncio
+async def test_add_custom_url_requires_name(tmp_path) -> None:
     svc = _svc(tmp_path)
 
-    config = svc.add(name="gong", url="http://localhost:9000/mcp")
+    config = await svc.add(name="gong", url="http://localhost:9000/mcp")
 
     assert config.name == "gong"
     assert config.settings["url"] == "http://localhost:9000/mcp"
 
 
-def test_add_requires_preset_or_url(tmp_path) -> None:
+@pytest.mark.asyncio
+async def test_add_requires_preset_or_url(tmp_path) -> None:
     svc = _svc(tmp_path)
 
     with pytest.raises(ValueError):
-        svc.add()
+        await svc.add()
 
 
-def test_add_url_without_name_raises(tmp_path) -> None:
+@pytest.mark.asyncio
+async def test_add_url_without_name_raises(tmp_path) -> None:
     svc = _svc(tmp_path)
 
     with pytest.raises(ValueError):
-        svc.add(url="http://localhost:9000/mcp")
+        await svc.add(url="http://localhost:9000/mcp")
 
 
-def test_delete_removes_and_persists(tmp_path) -> None:
+@pytest.mark.asyncio
+async def test_delete_removes_and_persists(tmp_path) -> None:
     svc = _svc(tmp_path)
-    svc.add(name="gong", url="http://localhost:1/mcp")
+    await svc.add(name="gong", url="http://localhost:1/mcp")
 
     assert svc.delete("gong") is True
     assert svc.list() == []
@@ -71,7 +78,7 @@ def test_catalog_returns_presets() -> None:
 
 def test_health_runs_connector_health(monkeypatch, tmp_path) -> None:
     svc = _svc(tmp_path)
-    svc.add(name="gong", preset_id="gong")
+    asyncio.run(svc.add(name="gong", preset_id="gong"))
 
     class _Stub:
         async def health(self) -> HealthStatus:
@@ -97,7 +104,7 @@ def test_health_missing_raises(tmp_path) -> None:
 
 def test_health_failure_returns_unhealthy(monkeypatch, tmp_path) -> None:
     svc = _svc(tmp_path)
-    svc.add(name="gong", preset_id="gong")
+    asyncio.run(svc.add(name="gong", preset_id="gong"))
 
     class _Bad:
         async def health(self) -> HealthStatus:

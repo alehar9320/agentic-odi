@@ -11,6 +11,8 @@ const harness = vi.hoisted(() => ({
     messages: [] as unknown[],
     threadRestoring: false,
     restoreFailed: false,
+    sidecarAuthRefused: false,
+    retrySidecarAuth: vi.fn(),
     streaming: false,
     thinkingPhase: null as string | null,
     toolActivity: [] as unknown[],
@@ -107,6 +109,8 @@ describe("ChatStage", () => {
     harness.state.messages = [];
     harness.state.threadRestoring = false;
     harness.state.restoreFailed = false;
+    harness.state.sidecarAuthRefused = false;
+    vi.mocked(harness.state.retrySidecarAuth).mockClear();
     harness.state.streaming = false;
     harness.state.brief = null;
     harness.state.canvas = null;
@@ -132,7 +136,7 @@ describe("ChatStage", () => {
     // The stage is there, but the invitation is not — a reload with a thread
     // must never paint home and then swap it out.
     expect(container.querySelector(".chat--empty")).not.toBeNull();
-    expect(screen.queryByRole("heading", { name: /what do you want to win/i })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /find what's worth building/i })).toBeNull();
     expect(screen.getByRole("textbox")).toBeInTheDocument();
   });
 
@@ -142,7 +146,7 @@ describe("ChatStage", () => {
     // what the note says.
     harness.state.hostPolicyReason = {
       sentence:
-        "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+        "This page's security policy can only call approved model providers. https://example-llm.invalid isn't one of them.",
       action: { label: "Use a supported provider", kind: "add-model" },
     };
 
@@ -167,10 +171,32 @@ describe("ChatStage", () => {
     );
 
     expect(
-      screen.getByRole("heading", { name: /what do you want to win/i }),
+      screen.getByRole("heading", { name: /find what's worth building/i }),
     ).toBeInTheDocument();
     const note = container.querySelector(".chat__restore-note");
     expect(note).toHaveTextContent("could not be reopened");
+  });
+
+  it("shows the 401 retry notice instead of the reopen note and retries", () => {
+    // #1711: a refused sidecar is a token problem, not a failed restore. The
+    // Retry button re-probes; the reopen note stays hidden until a non-401
+    // restore failure is the real reason.
+    harness.state.sidecarAuthRefused = true;
+    harness.state.restoreFailed = true;
+
+    render(
+      <StudioRuntimeProvider>
+        <ChatStage />
+      </StudioRuntimeProvider>,
+    );
+
+    const note = screen.getByRole("alert");
+    expect(note).toHaveTextContent("refused this browser");
+    expect(note).toHaveTextContent("no valid access token");
+    expect(screen.queryByText(/could not be reopened/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(harness.state.retrySidecarAuth).toHaveBeenCalledTimes(1);
   });
 
   it("shows no restore note when the restore was clean (#695 D17)", () => {
@@ -228,7 +254,7 @@ describe("ChatStage", () => {
     );
   });
 
-  it("hides shortcut hint and model picker on an empty stage with an online model, and discloses them on typing", () => {
+  it("hides the shortcut hint on an empty stage with an online model and discloses it on typing; the model selector stays in the composer actions", () => {
     render(
       <StudioRuntimeProvider>
         <ChatStage />
@@ -236,16 +262,16 @@ describe("ChatStage", () => {
     );
 
     expect(screen.queryByText(/for commands/i)).toBeNull();
-    expect(screen.queryByRole("button", { name: /Choose a model/i })).toBeNull();
+    expect(screen.getByRole("combobox", { name: /Choose a model/i })).toBeInTheDocument();
 
     const composer = screen.getByRole("textbox", { name: /message the studio/i });
     fireEvent.change(composer, { target: { value: "Our onboarding" } });
 
     expect(screen.getByText(/for commands/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Choose a model/i })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /Choose a model/i })).toBeInTheDocument();
   });
 
-  it("keeps the offline Local guidance indicator visible on an empty stage", () => {
+  it("keeps the offline Built-in assistant indicator visible on an empty stage", () => {
     harness.state.llmHealth = { healthy: false, message: "offline" };
 
     render(
@@ -254,7 +280,7 @@ describe("ChatStage", () => {
       </StudioRuntimeProvider>,
     );
 
-    expect(screen.getByText("Local guidance")).toBeInTheDocument();
+    expect(screen.getByText("Built-in assistant")).toBeInTheDocument();
     expect(screen.queryByText(/for commands/i)).toBeNull();
   });
 
@@ -742,9 +768,11 @@ describe("ChatStage", () => {
       expect(strip).not.toBeNull();
       expect(strip?.textContent).toContain("Starter reference");
       expect(strip?.textContent).toContain("YC RFS · Winter 2027");
+      expect(strip?.textContent).toContain("YC Requests for Startups");
       expect(screen.getByRole("button", { name: "Try another reference" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Start with my own context" })).toBeInTheDocument();
       const link = strip?.querySelector("a");
+      expect(link?.textContent).toBe("YC Requests for Startups");
       expect(link?.getAttribute("href")).toBe("https://www.ycombinator.com/rfs");
       expect(link?.getAttribute("target")).toBe("_blank");
       expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
@@ -856,6 +884,97 @@ describe("ChatStage", () => {
       expect(container.querySelectorAll("[data-aui-thread-root]")).toHaveLength(1);
       expect(container.querySelectorAll(".chat__scroll")).toHaveLength(1);
       expect(container.querySelector(".chat__dock")).not.toBeNull();
+    });
+  });
+
+  describe("find shortcut and button", () => {
+    it("includes the shortcut hint in the Find button title", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+      const findButton = screen.getByRole("button", { name: /find/i });
+      expect(findButton).toHaveAttribute("title", expect.stringContaining("F"));
+    });
+
+    it("opens ConversationSearchBar on Ctrl+F / Meta+F when messages exist", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      expect(screen.queryByPlaceholderText(/find in conversation/i)).toBeNull();
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+      expect(screen.getByPlaceholderText(/find in conversation/i)).toBeInTheDocument();
+    });
+
+    it("refocuses the search input on Ctrl+F when search is already open and keeps the query", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+      const input = screen.getByPlaceholderText(/find in conversation/i);
+      fireEvent.change(input, { target: { value: "answer" } });
+      input.blur();
+      expect(input).not.toHaveFocus();
+
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+
+      expect(input).toHaveFocus();
+      expect(input).toHaveValue("answer");
+    });
+
+    it("does NOT open ConversationSearchBar on Ctrl+F when empty", () => {
+      harness.state.messages = [];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+      expect(screen.queryByPlaceholderText(/find in conversation/i)).toBeNull();
+    });
+
+    it("does NOT open ConversationSearchBar on Ctrl+F when a dialog is open", () => {
+      harness.state.messages = [
+        { id: "u-1", parentId: null, role: "user", content: "A question" },
+        { id: "a-1", parentId: "u-1", role: "assistant", content: "An answer" },
+      ];
+      render(
+        <StudioRuntimeProvider>
+          <ChatStage />
+        </StudioRuntimeProvider>,
+      );
+
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-modal", "true");
+      document.body.appendChild(dialog);
+
+      try {
+        fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+        expect(screen.queryByPlaceholderText(/find in conversation/i)).toBeNull();
+      } finally {
+        dialog.remove();
+      }
     });
   });
 });

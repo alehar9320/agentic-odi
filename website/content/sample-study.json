@@ -22,14 +22,14 @@
     },
     {
       "id": "OUT-2",
-      "statement": "Catch a failed payment before it churns",
-      "importance": 9,
-      "satisfaction": 6,
-      "opportunity": 12.0
+      "statement": "Review the exceptions without rechecking every line",
+      "importance": 7,
+      "satisfaction": 4,
+      "opportunity": 10.0
     },
     {
       "id": "OUT-3",
-      "statement": "Hand a refund back in one step",
+      "statement": "Close the month without chasing receipts",
       "importance": 6,
       "satisfaction": 5,
       "opportunity": 7.0
@@ -37,8 +37,19 @@
   ],
   "evidence": [
     {
-      "source": "Support call",
+      "source": "Support call — finance lead",
+      "outcome_id": "OUT-1",
       "quote": "I spend every Friday matching invoices to receipts. It is the part of the job I dread."
+    },
+    {
+      "source": "Interview — accounts payable clerk",
+      "outcome_id": "OUT-2",
+      "quote": "Every exception sends me back to the statements to check the same line again."
+    },
+    {
+      "source": "Interview — finance manager",
+      "outcome_id": "OUT-3",
+      "quote": "We hold the close open for days waiting on receipts from people who already sent them."
     }
   ]
 }

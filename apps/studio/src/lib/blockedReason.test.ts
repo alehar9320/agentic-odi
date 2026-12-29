@@ -10,6 +10,7 @@ const REGISTRY_IDS = [
   "browser-model",
   "endpoint-model",
   "sidecar-llm",
+  "chat-resume",
   "sidecar-connectors",
   "sidecar-mcp",
   "sidecar-import",

@@ -535,6 +535,25 @@ def test_sidecar_token_is_sent_to_loopback_mcp_origins(
     assert seen[0].headers == {"Authorization": "Bearer shared-token"}
 
 
+def test_mcp_client_preserves_sse_transport_and_scopes_token_to_loopback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastmcp.client.transports import SSETransport, StreamableHttpTransport
+
+    monkeypatch.setattr(mcp_data, "load_token", lambda: "shared-token")
+
+    local_sse = mcp_data._client("http://127.0.0.1:8000/sse").transport
+    remote_sse = mcp_data._client("https://remote.example/sse").transport
+    local_http = mcp_data._client("http://127.0.0.1:8000/mcp").transport
+
+    assert isinstance(local_sse, SSETransport)
+    assert local_sse.headers == {"Authorization": "Bearer shared-token"}
+    assert isinstance(remote_sse, SSETransport)
+    assert "Authorization" not in remote_sse.headers
+    assert isinstance(local_http, StreamableHttpTransport)
+    assert local_http.headers == {"Authorization": "Bearer shared-token"}
+
+
 def test_fetch_canvas_fetches_jobs_concurrently_and_parses_scheduled_work(monkeypatch) -> None:
     main_thread = threading.get_ident()
     reachable_threads: list[int] = []
@@ -599,3 +618,13 @@ def test_fetch_canvas_skips_non_object_job_entries(monkeypatch) -> None:
     assert [s["id"] for s in payload["steps"]] == ["s1"]
     assert [o["id"] for o in payload["outcomes"]] == ["o1"]
     assert not any("MCP hydration error" in w for w in payload["warnings"])
+
+
+def test_mcp_client_skips_token_read_for_remote_urls(monkeypatch) -> None:
+    def _boom() -> str:
+        raise OSError("unreadable local token")
+
+    monkeypatch.setattr(mcp_data, "load_token", _boom)
+
+    client = mcp_data._client("https://remote.example/mcp")
+    assert client.transport.headers == {}

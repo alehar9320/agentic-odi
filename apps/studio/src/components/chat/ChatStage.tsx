@@ -37,7 +37,8 @@ import { Hero } from "./Hero";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
 import { addPaletteRecent } from "../../lib/paletteRecents";
-import { registerCommandRunner } from "../../lib/composerFocus";
+import { dialogOpen, registerCommandRunner } from "../../lib/composerFocus";
+import { shortcutHint } from "../../lib/shortcuts";
 
 const VIEW_COMMANDS = new Set<string>([
   "records",
@@ -116,14 +117,26 @@ function StarterReferenceStrip({
   return (
     <div className="mainstage__starter-reference" role="region" aria-label="Starter reference">
       <span className="mainstage__provenance">Starter reference</span>
-      <a
-        href={starterReference.source_url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="mainstage__starter-link"
-      >
-        {starterReference.title}
-      </a>
+      <span className="mainstage__starter-title">{starterReference.title}</span>
+      {starterReference.source_label ? (
+        <a
+          href={starterReference.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mainstage__starter-link"
+        >
+          {starterReference.source_label}
+        </a>
+      ) : (
+        <a
+          href={starterReference.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mainstage__starter-link"
+        >
+          {starterReference.title}
+        </a>
+      )}
       <button type="button" className="quiet-action" onClick={onTryAnother}>
         Try another reference
       </button>
@@ -143,6 +156,8 @@ export function ChatStage({
     messages,
     threadRestoring,
     restoreFailed,
+    sidecarAuthRefused,
+    retrySidecarAuth,
     sendMessage,
     pushNotice,
     openPanel,
@@ -174,6 +189,7 @@ export function ChatStage({
   // own bar says whether the board it describes is real or a sample (#737).
   const provenance = canvasStatus(canvas);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchFocusRequest, setSearchFocusRequest] = useState(0);
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   async function importFromComposer() {
@@ -220,6 +236,29 @@ export function ChatStage({
       importing.current = false;
     }
   }
+
+  useEffect(() => {
+    if (empty || setupOpen) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "f"
+      ) {
+        if (dialogOpen()) {
+          return;
+        }
+        event.preventDefault();
+        setSearchOpen(true);
+        setSearchFocusRequest((request) => request + 1);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [empty, setupOpen]);
 
   function runCommand(command: StudioCommand) {
     if (VIEW_COMMANDS.has(command.id)) {
@@ -404,7 +443,19 @@ export function ChatStage({
             {threadRestoring ? null : (
               <>
                 <Hero />
-                {restoreFailed ? (
+                {sidecarAuthRefused ? (
+                  <p className="chat__restore-note" role="alert">
+                    The local service refused this browser (401). It is running, but this
+                    page has no valid access token.{" "}
+                    <button
+                      type="button"
+                      className="quiet-action"
+                      onClick={() => void retrySidecarAuth()}
+                    >
+                      Retry
+                    </button>
+                  </p>
+                ) : restoreFailed ? (
                   <p className="chat__restore-note">
                     Your last thread could not be reopened. Starting fresh here.
                   </p>
@@ -447,6 +498,7 @@ export function ChatStage({
                 type="button"
                 className="quiet-action mainstage__find"
                 aria-label="Find in conversation"
+                title={`Find in conversation (${shortcutHint("find")})`}
                 aria-expanded={searchOpen}
                 onClick={() => setSearchOpen((open) => !open)}
               >
@@ -464,6 +516,7 @@ export function ChatStage({
           )}
           {searchOpen ? (
             <ConversationSearchBar
+              focusRequest={searchFocusRequest}
               onClose={() => {
                 setSearchOpen(false);
                 searchTriggerRef.current?.focus();

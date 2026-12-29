@@ -5,6 +5,7 @@ import { FirstRunWizard, OnboardingProvider } from "../onboarding";
 import { UpdateProvider, createUpdateService } from "../updater";
 import type { UpdateTransport } from "../updater/types";
 import { SettingsPanel } from "./SettingsPanel";
+import { EMPTY_CONFIG } from "../state/settings/SettingsContext";
 import { STUDIO_VERSION } from "../lib/version";
 
 // The key control asks the sidecar for a key's state on mount; the panel tests
@@ -165,6 +166,36 @@ describe("SettingsPanel sections", () => {
 
     expect(screen.getByRole("button", { name: "Model" })).toHaveAttribute("aria-current", "true");
     expect(screen.getByLabelText(/^model/i)).toBeInTheDocument();
+  });
+});
+
+describe("SettingsPanel browser mode (#1698)", () => {
+  it("switches Model to tab-only key and Test connection when the sidecar is unreachable", async () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        settings: { ...EMPTY_CONFIG },
+        sidecarReachable: false,
+        surveyConnections: vi.fn().mockResolvedValue({
+          sidecarReachable: false,
+          mcpReachable: false,
+          llmHealthy: false,
+          llmMessage: "The studio sidecar isn't configured.",
+        }),
+      }),
+    );
+
+    renderPanel();
+
+    expect(
+      await screen.findByText(
+        "No model connected - you're using the built-in assistant on this device.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Base URL")).toHaveValue("");
+    expect(screen.getByLabelText(/^Model/)).toHaveValue("");
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save key" })).toBeNull();
   });
 });
 

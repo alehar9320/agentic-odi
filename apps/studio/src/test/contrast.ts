@@ -39,26 +39,49 @@ export interface ContrastFinding {
 /** A colour as `[r, g, b, a]`, channels 0–255 and alpha 0–1. */
 type Channels = [number, number, number, number];
 
-export function contrastWalker(root: Element, screen: string, theme: string): ContrastFinding[] {
+export function contrastWalker(
+  root: Element,
+  screen: string,
+  theme: string,
+  exclude?: string,
+): ContrastFinding[] {
   const TRANSPARENT: Channels = [0, 0, 0, 0];
   const UNREADABLE: Channels = [Number.NaN, Number.NaN, Number.NaN, 0];
   const MAX_NODES = 2000;
   const MAX_CANDIDATES = 16;
 
-  function parseColor(value: string): Channels | null {
-    const match = value.match(/^rgba?\(([^)]+)\)$/);
-    if (!match) {
-      return null;
-    }
-    const parts = match[1]
+  /** The parts inside a colour function, split on the separators CSS allows. */
+  function channels(value: string): number[] {
+    return value
       .split(/[\s,/]+/)
       .filter(Boolean)
       .map(Number);
-    if (parts.length < 3 || parts.slice(0, 3).some((part) => Number.isNaN(part))) {
-      return null;
+  }
+
+  function parseColor(value: string): Channels | null {
+    const legacy = value.match(/^rgba?\(([^)]+)\)$/);
+    if (legacy) {
+      const parts = channels(legacy[1]);
+      if (parts.length < 3 || parts.slice(0, 3).some((part) => Number.isNaN(part))) {
+        return null;
+      }
+      const alpha = parts.length >= 4 && !Number.isNaN(parts[3]) ? parts[3] : 1;
+      return [parts[0], parts[1], parts[2], alpha];
     }
-    const alpha = parts.length >= 4 && !Number.isNaN(parts[3]) ? parts[3] : 1;
-    return [parts[0], parts[1], parts[2], alpha];
+    // `color-mix()` computes to the modern `color(srgb r g b / a)` form, whose
+    // channels are 0–1 floats rather than the 0–255 legacy ones. Reading a
+    // migrated tint as unreadable would hide every surface this palette builds
+    // out of `color-mix(..., transparent)`.
+    const modern = value.match(/^color\(\s*srgb\s+([^)]+)\)$/);
+    if (modern) {
+      const parts = channels(modern[1]);
+      if (parts.length < 3 || parts.slice(0, 3).some((part) => Number.isNaN(part))) {
+        return null;
+      }
+      const alpha = parts.length >= 4 && !Number.isNaN(parts[3]) ? parts[3] : 1;
+      return [parts[0] * 255, parts[1] * 255, parts[2] * 255, alpha];
+    }
+    return null;
   }
 
   function luminance(color: Channels): number {
@@ -96,11 +119,12 @@ export function contrastWalker(root: Element, screen: string, theme: string): Co
       return [color];
     }
     if (/^(linear|radial|conic)-gradient\(/.test(image.trim())) {
-      const stops = (image.match(/rgba?\([^)]*\)/g) ?? [])
-        .map((token) => parseColor(token))
-        .filter((stop): stop is Channels => stop !== null);
-      if (stops.length > 0) {
-        return stops.map((stop) => composite(stop, color));
+      const tokens = image.match(/(?:rgba?|color)\([^)]*\)/g) ?? [];
+      if (tokens.length > 0) {
+        const stops = tokens.map((token) => parseColor(token));
+        if (stops.every((stop): stop is Channels => stop !== null)) {
+          return stops.map((stop) => composite(stop, color));
+        }
       }
     }
     return [color, UNREADABLE];
@@ -159,7 +183,7 @@ export function contrastWalker(root: Element, screen: string, theme: string): Co
   function textColor(element: Element, style: CSSStyleDeclaration): string {
     if (element.namespaceURI === "http://www.w3.org/2000/svg") {
       const fill = style.fill;
-      if (fill && fill !== "none" && /^rgba?\(/.test(fill)) {
+      if (fill && fill !== "none" && parseColor(fill)) {
         return fill;
       }
     }
@@ -214,6 +238,12 @@ export function contrastWalker(root: Element, screen: string, theme: string): Co
   const findings: ContrastFinding[] = [];
   const candidates = [root, ...Array.from(root.querySelectorAll("*"))].slice(0, MAX_NODES);
   for (const element of candidates) {
+    // A reply carries a provenance badge with its own colours. Exclude it so
+    // this gate measures the body text named by #1695 rather than a separate
+    // #330 surface.
+    if (exclude && element.matches(exclude)) {
+      continue;
+    }
     if (!hasDirectText(element) || !isVisible(element)) {
       continue;
     }
@@ -256,7 +286,7 @@ export function contrastWalker(root: Element, screen: string, theme: string): Co
         theme,
         selector: cssPath(element),
         text,
-        foreground: style.color,
+        foreground: textColor(element, style),
         background: format(worstBackground),
         ratio: worstRatio,
         required,
