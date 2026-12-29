@@ -145,7 +145,9 @@ def _normalize_iso(text: str) -> str:
             if hour
             else f"{year}-{month}-{day}"
         )
-    return _HOUR_ONLY_OFFSET.sub(r"\1:00", text)
+    if "T" in text or " " in text:
+        return _HOUR_ONLY_OFFSET.sub(r"\1:00", text)
+    return text
 
 
 def _looks_like_iso(expr: str) -> bool:
