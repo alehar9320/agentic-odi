@@ -293,7 +293,7 @@ test("browser mode tests an endpoint without saving the key and never calls loca
   // The survey answered "no sidecar", so Model is in browser mode: empty
   // endpoint fields, a tab-only key, and a Test connection button.
   await expect(page.getByLabel("Base URL")).toHaveValue("");
-  await expect(page.getByLabel(/^Model/)).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: /^Model/ })).toHaveValue("");
   await expect(
     page.getByText(
       "No model connected - you're using the built-in assistant on this device.",
@@ -304,8 +304,8 @@ test("browser mode tests an endpoint without saving the key and never calls loca
   // A public origin the manifest does not allow is refused before any request.
   await page.getByLabel("Base URL").fill("https://blocked.example/v1");
   await page.getByLabel("Base URL").press("Tab");
-  await page.getByLabel(/^Model/).fill("m");
-  await page.getByLabel(/^Model/).press("Tab");
+  await page.getByRole("textbox", { name: /^Model/ }).fill("m");
+  await page.getByRole("textbox", { name: /^Model/ }).press("Tab");
   await page.getByRole("button", { name: "Test connection" }).click();
   await expect(page.getByText(/isn't one of them/)).toBeVisible();
   expect(requests.some((request) => request.url.startsWith("https://blocked.example"))).toBe(
@@ -316,8 +316,8 @@ test("browser mode tests an endpoint without saving the key and never calls loca
   // in the tab and is never written to storage.
   await page.getByLabel("Base URL").fill("https://api.openai.com/v1");
   await page.getByLabel("Base URL").press("Tab");
-  await page.getByLabel(/^Model/).fill("gpt-test");
-  await page.getByLabel(/^Model/).press("Tab");
+  await page.getByRole("textbox", { name: /^Model/ }).fill("gpt-test");
+  await page.getByRole("textbox", { name: /^Model/ }).press("Tab");
   await page.getByLabel("API key").fill("sk-test");
   await page.getByRole("button", { name: "Test connection" }).click();
   await expect(page.getByText("The model answered.")).toBeVisible();
@@ -351,7 +351,7 @@ test("browser mode tests an endpoint without saving the key and never calls loca
     .getByRole("button", { name: "Model", exact: true })
     .click();
   await expect(page.getByLabel("API key")).toHaveValue("");
-  await expect(page.getByLabel(/^Model/)).toHaveValue("gpt-test");
+  await expect(page.getByRole("textbox", { name: /^Model/ })).toHaveValue("gpt-test");
   await expect(
     page.getByText(
       "No model connected - you're using the built-in assistant on this device.",
