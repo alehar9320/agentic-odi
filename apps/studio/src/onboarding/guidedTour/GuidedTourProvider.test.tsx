@@ -1,29 +1,48 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GuidedTourProvider, useGuidedTour } from "./GuidedTourProvider";
 import { GUIDED_TOUR_STORAGE_KEY } from "./storage";
 import type { TourAdapter, TourAdapterCallbacks } from "./types";
 
-function makeFakeAdapter() {
+function makeFakeAdapter({ withPopover = false }: { withPopover?: boolean } = {}) {
   let lastCallbacks: TourAdapterCallbacks | null = null;
   let active = false;
+  let popover: HTMLElement | null = null;
+  let closeButton: HTMLButtonElement | null = null;
+  let nextButton: HTMLButtonElement | null = null;
+
   const destroy = vi.fn(() => {
     active = false;
+    popover?.remove();
+    popover = null;
   });
+
   const start = vi.fn((_steps, _options, callbacks: TourAdapterCallbacks) => {
     lastCallbacks = callbacks;
     active = true;
-    return {
-      destroy,
-      isActive: () => active,
-    };
+    if (withPopover) {
+      popover = document.createElement("div");
+      popover.className = "driver-popover";
+      popover.tabIndex = -1;
+      closeButton = document.createElement("button");
+      closeButton.textContent = "Close";
+      nextButton = document.createElement("button");
+      nextButton.textContent = "Next";
+      popover.append(closeButton, nextButton);
+      document.body.append(popover);
+    }
+    return { destroy, isActive: () => active };
   });
+
   const adapter: TourAdapter = { start };
   return {
     adapter,
     start,
     destroy,
+    getPopover: () => popover,
+    getCloseButton: () => closeButton,
+    getNextButton: () => nextButton,
     triggerComplete: () => {
       active = false;
       lastCallbacks?.onComplete();
@@ -53,94 +72,113 @@ function Probe() {
 
 describe("GuidedTourProvider", () => {
   beforeEach(() => {
-    vi.useFakeTimers();
     window.localStorage.clear();
+    // jsdom has no layout, so every element reports zero client rects.
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue({
+      length: 1,
+    } as unknown as DOMRectList);
   });
 
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    document.body.innerHTML = "";
   });
 
-  it("auto-starts once after delay on a fresh visit and persists completion", () => {
+  it("never starts on its own, even after a long delay", () => {
+    vi.useFakeTimers();
     const fake = makeFakeAdapter();
     render(
-      <GuidedTourProvider enabled autoStart delayMs={200} adapter={fake.adapter}>
+      <GuidedTourProvider enabled adapter={fake.adapter}>
         <Probe />
       </GuidedTourProvider>,
     );
 
-    expect(fake.start).not.toHaveBeenCalled();
     act(() => {
-      vi.advanceTimersByTime(200);
+      vi.advanceTimersByTime(1000);
     });
-    expect(fake.start).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("active")).toHaveTextContent("true");
 
-    act(() => {
-      fake.triggerComplete();
-    });
-    expect(window.localStorage.getItem(GUIDED_TOUR_STORAGE_KEY)).toBe("completed");
+    expect(fake.start).not.toHaveBeenCalled();
     expect(screen.getByTestId("active")).toHaveTextContent("false");
+    expect(document.querySelector(".driver-popover")).toBeNull();
   });
 
-  it("does not auto-start when already dismissed or completed", () => {
-    window.localStorage.setItem(GUIDED_TOUR_STORAGE_KEY, "dismissed");
-    const fake = makeFakeAdapter();
+  it("starts only when asked, and Dismiss closes it and persists dismissal", () => {
+    const fake = makeFakeAdapter({ withPopover: true });
     render(
-      <GuidedTourProvider enabled autoStart delayMs={100} adapter={fake.adapter}>
+      <GuidedTourProvider enabled adapter={fake.adapter}>
         <Probe />
       </GuidedTourProvider>,
     );
 
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    expect(fake.start).not.toHaveBeenCalled();
-
-    // Manual replay still works even after dismissal.
     act(() => {
       screen.getByRole("button", { name: "Start" }).click();
     });
     expect(fake.start).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not auto-start when blocked by a modal or when autoStart is false", () => {
-    const fake = makeFakeAdapter();
-    render(
-      <GuidedTourProvider enabled autoStart blocked delayMs={100} adapter={fake.adapter}>
-        <Probe />
-      </GuidedTourProvider>,
-    );
+    expect(document.querySelector(".driver-popover")).toBeInTheDocument();
 
     act(() => {
-      vi.advanceTimersByTime(200);
+      screen.getByRole("button", { name: "Dismiss" }).click();
     });
-    expect(fake.start).not.toHaveBeenCalled();
-  });
-
-  it("handles localStorage errors gracefully without crashing", () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("QuotaExceeded");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("QuotaExceeded");
-    });
-
-    const fake = makeFakeAdapter();
-    render(
-      <GuidedTourProvider enabled autoStart delayMs={50} adapter={fake.adapter}>
-        <Probe />
-      </GuidedTourProvider>,
-    );
-
-    act(() => {
-      vi.advanceTimersByTime(50);
-    });
-    expect(fake.start).toHaveBeenCalledTimes(1);
-    act(() => {
-      fake.triggerDismiss();
-    });
+    expect(document.querySelector(".driver-popover")).toBeNull();
+    expect(window.localStorage.getItem(GUIDED_TOUR_STORAGE_KEY)).toBe("dismissed");
     expect(screen.getByTestId("active")).toHaveTextContent("false");
+  });
+
+  it("moves focus into the popover and keeps Tab and Shift+Tab inside it", async () => {
+    const fake = makeFakeAdapter({ withPopover: true });
+    render(
+      <GuidedTourProvider enabled adapter={fake.adapter}>
+        <Probe />
+      </GuidedTourProvider>,
+    );
+
+    act(() => {
+      screen.getByRole("button", { name: "Start" }).click();
+    });
+
+    await waitFor(() => {
+      expect(fake.getPopover()?.contains(document.activeElement)).toBe(true);
+    });
+    const close = fake.getCloseButton();
+    const next = fake.getNextButton();
+    expect(close).not.toBeNull();
+    expect(next).not.toBeNull();
+
+    close?.focus();
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(next);
+
+    next?.focus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+  });
+
+  it("Escape closes the tour, persists dismissal, and returns focus to the opener", async () => {
+    const opener = document.createElement("button");
+    opener.textContent = "Opener";
+    document.body.append(opener);
+    opener.focus();
+
+    const fake = makeFakeAdapter({ withPopover: true });
+    render(
+      <GuidedTourProvider enabled adapter={fake.adapter}>
+        <Probe />
+      </GuidedTourProvider>,
+    );
+
+    act(() => {
+      screen.getByRole("button", { name: "Start" }).click();
+    });
+    await waitFor(() => {
+      expect(fake.getPopover()?.contains(document.activeElement)).toBe(true);
+    });
+
+    const event = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    window.dispatchEvent(event);
+
+    expect(fake.getPopover()).toBeNull();
+    expect(window.localStorage.getItem(GUIDED_TOUR_STORAGE_KEY)).toBe("dismissed");
+    expect(document.activeElement).toBe(opener);
   });
 });

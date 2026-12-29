@@ -116,6 +116,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/e2e/chat.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/first-paint.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/first-run.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
+| `apps/studio/e2e/guided-tour.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/landscape.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/mcp-backend.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
 | `apps/studio/e2e/mobile-first-impression.spec.ts` | `apps/studio/e2e/fixtures.ts`<br>`apps/studio/e2e/helpers.ts` |
@@ -155,6 +156,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/assistant/interview/Interview.test.tsx` | `apps/studio/src/assistant/interview/Interview.tsx`<br>`apps/studio/src/assistant/interview/conductor.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/assistant/interview/conductor.test.ts` | `apps/studio/src/assistant/interview/conductor.ts` |
 | `apps/studio/src/assistant/interview/persistence.test.ts` | `apps/studio/src/assistant/interview/persistence.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts` |
+| `apps/studio/src/assistant/mentions.test.ts` | `apps/studio/src/assistant/mentions.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/assistant/parts.approval.test.tsx` | `apps/studio/src/assistant/parts.tsx` |
 | `apps/studio/src/assistant/parts.test.tsx` | `apps/studio/src/assistant/parts.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/assistant/pending.test.ts` | `apps/studio/src/assistant/pending.ts`<br>`apps/studio/src/types.ts` |
@@ -308,6 +310,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/diagnostics/DiagnosticsModal.test.tsx` | `apps/studio/src/components/SettingsPanel.tsx`<br>`apps/studio/src/diagnostics/DiagnosticsModal.tsx`<br>`apps/studio/src/onboarding/OnboardingProvider.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/updater/types.ts` |
 | `apps/studio/src/diagnostics/bundle.test.ts` | `apps/studio/src/diagnostics/bundle.ts` |
 | `apps/studio/src/diagnostics/redact.test.ts` | `apps/studio/src/diagnostics/redact.ts` |
+| `apps/studio/src/domain/schedule.test.ts` | `apps/studio/src/domain/schedule.ts` |
 | `apps/studio/src/domain/segmentation.test.ts` | `apps/studio/src/domain/segmentation.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/domain/strategy.test.ts` | `apps/studio/src/domain/segmentation.ts`<br>`apps/studio/src/domain/strategy.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/features/flags.test.ts` | `apps/studio/src/features/flags.ts` |
@@ -324,6 +327,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/dashboard.test.ts` | `apps/studio/src/lib/dashboard.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/download.test.ts` | `apps/studio/src/lib/download.ts` |
 | `apps/studio/src/lib/export.test.ts` | `apps/studio/src/lib/brief.ts`<br>`apps/studio/src/lib/export.ts`<br>`apps/studio/src/types.ts`<br>`apps/studio/src/ui/catalog.ts`<br>`apps/studio/src/ui/protocol.ts` |
+| `apps/studio/src/lib/firstWins.test.ts` | `apps/studio/src/lib/firstWins.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/focus.test.ts` | `apps/studio/src/lib/focus.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/formula.test.ts` | — no direct source pair |
 | `apps/studio/src/lib/greeting.test.ts` | `apps/studio/src/lib/greeting.ts` |
@@ -405,9 +409,11 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/updater/transport.test.ts` | `apps/studio/src/updater/transport.ts`<br>`apps/studio/src/updater/types.ts` |
 | `apps/studio/src/vendor/boundary.test.ts` | `apps/studio/src/assistant/plan.ts`<br>`apps/studio/src/vendor/boundary.ts`<br>`apps/studio/src/vendor/lib/utils.ts` |
 | `apps/studio/src/vendor/components/assistant/code-header.test.tsx` | `apps/studio/src/vendor/components/assistant/code-header.tsx` |
+| `apps/studio/src/vendor/components/assistant/sources.test.tsx` | `apps/studio/src/vendor/components/assistant/sources.tsx` |
 | `apps/studio/src/vendor/components/ui/dialog.test.tsx` | `apps/studio/src/vendor/components/ui/dialog.tsx` |
 | `apps/studio/src/vendor/layering.visual.test.tsx` | — no direct source pair |
 | `apps/studio/src/vendor/ledger.test.ts` | — no direct source pair |
+| `apps/studio/src/vendor/utils/href.test.ts` | `apps/studio/src/vendor/utils/href.ts` |
 | `apps/studio/src/vendor/vendor.test.tsx` | — no direct source pair |
 | `apps/studio-api/tests/test_api.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`packages/core/src/agentic_odi_core/repository.py` |
 | `apps/studio-api/tests/test_app_spa.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/main.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/messages.py`<br>`packages/core/src/agentic_odi_core/repository.py` |
@@ -455,7 +461,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio-api/tests/test_studio_manual_crud.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_studio_marketplace.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/connectors.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/marketplace.py`<br>`packages/connectors/src/agentic_odi_connectors/marketplace.py` |
 | `apps/studio-api/tests/test_studio_mcp_data.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/errors.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/mcp_data.py` |
-| `apps/studio-api/tests/test_studio_memory.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/migrations.py` |
+| `apps/studio-api/tests/test_studio_memory.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/claims.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/migrations.py` |
 | `apps/studio-api/tests/test_studio_model_router.py` | — no direct source pair |
 | `apps/studio-api/tests/test_studio_models.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/probes.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/router.py` |
 | `apps/studio-api/tests/test_studio_observability.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/observability.py` |
@@ -679,6 +685,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_verify_ci_parity.py` | `scripts/verify.py` |
 | `tests/scripts/test_verify_hosted_first_run.py` | — no direct source pair |
 | `tests/scripts/test_version_sync.py` | `apps/cli/src/agentic_odi_cli/_build_info.py`<br>`scripts/check_version_parity.py` |
+| `tests/scripts/test_workflow_action_pins.py` | — no direct source pair |
 | `tests/scripts/test_workflow_triggers.py` | — no direct source pair |
 | `tests/test_adr_index.py` | — no direct source pair |
 | `tests/test_architecture.py` | — no direct source pair |

@@ -18,6 +18,7 @@ const studio = vi.hoisted(() => {
     canvasCached: false,
     openPanel: noop,
     closePanel: noop,
+    recordBriefSaved: noop,
   };
 });
 

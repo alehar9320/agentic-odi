@@ -20,7 +20,7 @@ import { SparkIcon } from "../icons";
  * dialog is open, and `print.css` keeps only the document on the page.
  */
 export function BriefLens() {
-  const { brief, theses, presets } = useStudio();
+  const { brief, theses, presets, recordBriefSaved } = useStudio();
   const { canvas, canvasCached } = useCanvasState();
   const [objection, setObjection] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -75,6 +75,7 @@ export function BriefLens() {
     if (seal.state === "sealed") {
       setSettled(true);
       emitOdiReaction("spark");
+      recordBriefSaved();
     }
     const counts = seal.parts
       .filter((p) => /scored outcome|quote/.test(p))
@@ -88,6 +89,7 @@ export function BriefLens() {
       if (seal.state === "sealed") {
         setSettled(true);
         emitOdiReaction("spark");
+        recordBriefSaved();
       }
       const counts = seal.parts
         .filter((p) => /scored outcome|quote/.test(p))

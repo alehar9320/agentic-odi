@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import pytest
 from agentic_odi_studio_api.studio.claims import (
+    EVIDENCE_NO_LONGER_STORED,
     MAX_EVIDENCE_PER_CLAIM,
     TOO_MANY_EVIDENCE_IDS,
     UNKNOWN_EVIDENCE_ID,
+    ClaimStatus,
     EvidenceIndex,
     EvidenceSnapshot,
     split_claims,
@@ -423,3 +425,15 @@ def test_an_instruction_opening_with_an_imperative_verb_is_exempt(text: str) -> 
 
 def test_a_question_still_ends_the_exemption_check_early() -> None:
     assert split_claims("Review the latency, is it the bottleneck?") == []
+
+
+def test_the_claim_statuses_are_exactly_named() -> None:
+    from typing import get_args
+
+    assert set(get_args(ClaimStatus)) == {
+        "cited",
+        "hypothesis",
+        "uncited",
+        "unavailable",
+    }
+    assert EVIDENCE_NO_LONGER_STORED == "evidence_no_longer_stored"

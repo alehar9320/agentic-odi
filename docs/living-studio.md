@@ -200,6 +200,18 @@ are permanent (`localStorage["studio.guidance"]`), and with nothing useful to sa
 the line does not render at all — a hint system that keeps finding things to say
 becomes the modal it replaced.
 
+### First wins, once each
+
+The studio already measures firsts in its funnel, but it never said so out
+loud. `lib/firstWins.ts` turns the first customer words, the first scored
+outcome, the first complete job map (all eight Universal Job Map phases), and
+the first saved decision brief into one calm line each — rendered through the
+existing toast surface, announced once per workspace, and never replayed after
+a reload. The seen set lives in `localStorage["studio.firsts"]` (versioned,
+defensively parsed); sample rows never count, and an unscored outcome does not
+count as scored. It is local only: no network call, no new dependency, no
+backend change.
+
 ### Without a model
 
 A browser with no model configured is the design working, not a failure. The

@@ -11,6 +11,7 @@ import {
   AttachmentPrimitive,
   AuiIf,
   ComposerPrimitive,
+  unstable_useTriggerPopoverAriaProps,
   useAui,
   useAuiEvent,
   useAuiState,
@@ -48,6 +49,7 @@ import {
 import { ComposerActions, ComposerBar } from "../../vendor/components/assistant/composer";
 import { DraftRestoreBanner } from "./DraftRestoreBanner";
 import { QueueLane } from "./QueueLane";
+import { MentionPopover } from "./MentionPopover";
 import { ModelPicker } from "./ModelPicker";
 import { resolveComposerVisualState, selectComposerRuntimeState } from "./composerState";
 
@@ -159,6 +161,9 @@ function ComposerBody({
 }) {
   const aui = useAui();
   const { llmHealth, canvas, messages, activeTurnId } = useStudio();
+  const triggerAria = unstable_useTriggerPopoverAriaProps();
+  const mentionOpen = Boolean(triggerAria["aria-controls"]);
+  const mentionHasMatch = Boolean(triggerAria["aria-activedescendant"]);
   const history = useComposerHistory();
   const [recall, setRecall] = useState("");
   // A page can mount more than one composer, so every id and description needs
@@ -262,6 +267,10 @@ function ComposerBody({
     // recall history, or send. `keyCode === 229` covers WebKit shells that leave
     // `isComposing` unset on the keydown that commits the candidate.
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+      return;
+    }
+
+    if (mentionOpen && (mentionHasMatch || event.key === "Escape")) {
       return;
     }
 
@@ -379,6 +388,7 @@ function ComposerBody({
           (inputRef.current ?? document.getElementById(inputId))?.focus();
         }}
       />
+      {text !== "" ? <MentionPopover /> : null}
       <ConnectorChips />
       <ContextChip />
       <DraftRestoreBanner />
@@ -442,6 +452,9 @@ function ComposerBody({
             aria-autocomplete="list"
             aria-haspopup="listbox"
             aria-controls={open ? paletteId : undefined}
+            // The library's trigger-popover ARIA is empty when closed and
+            // names the popover listbox and active option when open.
+            {...triggerAria}
             onKeyDown={onKeyDown}
             // This composer owns pasting: the library's built-in handler would
             // preventDefault whenever the clipboard carries a file, which is the
@@ -636,15 +649,17 @@ export function ThreadComposer(props: {
   }
 
   return (
-    <ComposerPrimitive.AttachmentDropzone asChild onDropCapture={handlePreDrop}>
-      <ComposerDropSurface>
-        <ComposerBody
-          {...props}
-          onFiles={attachFiles}
-          attachmentRefusal={refusal}
-          onClearAttachmentRefusal={() => setRefusal(null)}
-        />
-      </ComposerDropSurface>
-    </ComposerPrimitive.AttachmentDropzone>
+    <ComposerPrimitive.TriggerPopoverRoot>
+      <ComposerPrimitive.AttachmentDropzone asChild onDropCapture={handlePreDrop}>
+        <ComposerDropSurface>
+          <ComposerBody
+            {...props}
+            onFiles={attachFiles}
+            attachmentRefusal={refusal}
+            onClearAttachmentRefusal={() => setRefusal(null)}
+          />
+        </ComposerDropSurface>
+      </ComposerPrimitive.AttachmentDropzone>
+    </ComposerPrimitive.TriggerPopoverRoot>
   );
 }
