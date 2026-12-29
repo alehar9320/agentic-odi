@@ -48,7 +48,6 @@ from agentic_odi_core.remote import (
     tool_result_text,
 )
 from agentic_odi_core.steve_jobs import generate_steve_jobs_response
-from fastmcp import Client as McpClient
 from openai import AsyncOpenAI
 
 from agentic_odi_studio_api.studio.approvals import (
@@ -62,6 +61,7 @@ from agentic_odi_studio_api.studio.claims import (
     split_claims,
 )
 from agentic_odi_studio_api.studio.connectors import ConnectorService
+from agentic_odi_studio_api.studio.mcp_data import _client as _mcp_client
 from agentic_odi_studio_api.studio.memory import MAX_TEXT as MAX_OBSERVATION_TEXT
 from agentic_odi_studio_api.studio.memory import (
     OBSERVATION_KINDS,
@@ -678,7 +678,7 @@ PREPARE_SCORE_TOOL: dict[str, Any] = {
 }
 
 
-def _apply_add_connector(
+async def _apply_add_connector(
     arguments: dict[str, Any], service: ConnectorService
 ) -> tuple[str, list[dict[str, Any]]]:
     """Register a connector locally and return SSE event dicts for the stream."""
@@ -686,7 +686,7 @@ def _apply_add_connector(
     preset_id = arguments.get("preset")
     url = arguments.get("url")
     try:
-        config = service.add(name=name, preset_id=preset_id, url=url)
+        config = await service.add(name=name, preset_id=preset_id, url=url)
     except Exception as exc:  # noqa: BLE001
         event = {"event": "connector", "data": {"status": "error", "error": str(exc)}}
         return f"Error: {exc}", [event]
@@ -1352,6 +1352,7 @@ async def _turn_frames(
     approvals: ApprovalRegistry | None = None,
     local_service: ODIService | None = None,
     usage: dict[str, Any] | None = None,
+    resolution: Any | None = None,
 ) -> AsyncIterator[str]:
     """Yield the frames of one turn, raising ``_TurnFailure`` on a fatal error."""
 
@@ -1403,10 +1404,71 @@ async def _turn_frames(
     target_tier = router.resolve_tier(remote_available=healthy, local_available=local_available)
 
     # Report which tier answered so the UI can show an honest indicator.
-    yield frame(
-        "status",
-        {"phase": "tier", "tier": target_tier.value, "local_available": local_available},
-    )
+    tier_payload: dict[str, Any] = {
+        "phase": "tier",
+        "tier": target_tier.value,
+        "local_available": local_available,
+    }
+    if resolution is not None:
+        if target_tier == ModelTier.REMOTE_LLM:
+            tier_payload.update(
+                {
+                    "provider": resolution.provider_id,
+                    "model": resolution.model,
+                    "is_local": resolution.is_local,
+                    "reason": resolution.reason,
+                }
+            )
+        elif target_tier == ModelTier.LOCAL_LLM:
+            if resolution.is_local:
+                tier_payload.update(
+                    {
+                        "provider": resolution.provider_id,
+                        "model": resolution.model,
+                        "is_local": True,
+                        "reason": resolution.reason,
+                    }
+                )
+            else:
+                local_model = router.local_engine.model_name or request.model
+                tier_payload.update(
+                    {
+                        "provider": "local",
+                        "model": local_model,
+                        "is_local": True,
+                        "reason": (
+                            f"{resolution.provider_label} ({resolution.model}) was unreachable; "
+                            "fell back to local tier."
+                        ),
+                        "requested_provider": resolution.provider_id,
+                        "requested_model": resolution.model,
+                    }
+                )
+        else:
+            if resolution.tier == ModelTier.DETERMINISTIC:
+                tier_payload.update(
+                    {
+                        "provider": resolution.provider_id,
+                        "model": resolution.model,
+                        "is_local": False,
+                        "reason": resolution.reason,
+                    }
+                )
+            else:
+                tier_payload.update(
+                    {
+                        "provider": "deterministic",
+                        "model": "deterministic",
+                        "is_local": False,
+                        "reason": (
+                            f"{resolution.provider_label} ({resolution.model}) was unreachable; "
+                            "using the honest deterministic responder."
+                        ),
+                        "requested_provider": resolution.provider_id,
+                        "requested_model": resolution.model,
+                    }
+                )
+    yield frame("status", tier_payload)
 
     if target_tier == ModelTier.REMOTE_LLM and not healthy:
         # A forced remote tier still has to answer when the backend is down:
@@ -1417,6 +1479,9 @@ async def _turn_frames(
             {
                 "phase": "tier_demoted",
                 "tier": target_tier.value,
+                "provider": "deterministic",
+                "model": "deterministic",
+                "is_local": False,
                 "reason": "remote backend unreachable",
             },
         )
@@ -1453,6 +1518,9 @@ async def _turn_frames(
                 {
                     "phase": "tier_demoted",
                     "tier": ModelTier.DETERMINISTIC.value,
+                    "provider": "deterministic",
+                    "model": "deterministic",
+                    "is_local": False,
                     "reason": "local model stopped responding",
                 },
             )
@@ -1504,7 +1572,7 @@ async def _turn_frames(
         if _close_llm is not None:
             stack.push_async_callback(_close_llm)
         try:
-            mcp_client = await stack.enter_async_context(McpClient(request.mcp_url))
+            mcp_client = await stack.enter_async_context(_mcp_client(request.mcp_url))
             mcp_tools = await asyncio.wait_for(
                 mcp_client.list_tools(), timeout=MCP_LIST_TOOLS_TIMEOUT_S
             )
@@ -1668,7 +1736,7 @@ async def _turn_frames(
                     yield frame("tool", {"name": name, "status": "declined", "preview": declined})
                 elif name == "add_connector":
                     yield frame("tool", {"name": name, "status": "start"})
-                    result_str, events = _apply_add_connector(arguments, connector_service)
+                    result_str, events = await _apply_add_connector(arguments, connector_service)
                     for event in events:
                         yield frame(event["event"], event["data"])
                     if result_str.startswith("Error:"):
@@ -1861,6 +1929,7 @@ async def stream_chat(
     request_id: str | None = None,
     approvals: ApprovalRegistry | None = None,
     local_service: ODIService | None = None,
+    resolution: Any | None = None,
 ) -> AsyncIterator[str]:
     """Yield SSE frames: status, conversation, reasoning, delta, tool, approval,
     source, ui, memory, connector, message, error.
@@ -1887,7 +1956,7 @@ async def stream_chat(
     }
     try:
         async for chunk in _turn_frames(
-            request, service, memory, rid, counters, approvals, local_service, usage
+            request, service, memory, rid, counters, approvals, local_service, usage, resolution
         ):
             yield chunk
         outcome = "completed"

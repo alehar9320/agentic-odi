@@ -74,6 +74,18 @@ vi.mock("../onboarding", () => ({
 vi.mock("../assistant/StudioRuntime", () => ({
   StudioRuntimeProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
+vi.mock("../state/canvas/CanvasContext", () => ({
+  useCanvasState: () => ({
+    canvas: null,
+    canvasLoading: false,
+    canvasCached: false,
+    canvasState: { kind: "empty" },
+    canvasError: null,
+  }),
+}));
+vi.mock("../state/notices/NoticesContext", () => ({
+  useNoticesActions: () => ({ pushToast: vi.fn() }),
+}));
 
 import { StudioShell } from "../App";
 import { focusableWithin } from "../lib/useFocusTrap";

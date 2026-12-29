@@ -5,6 +5,7 @@ import {
   encodeSnapshot,
   snapshotPayload,
 } from "../lib/shareSnapshot";
+import { shareUrlFor, currentShareOrigin } from "../lib/shareUrl";
 import type { ShareLink, SharedArtifactPayload } from "../types";
 import { CheckIcon, CopyIcon } from "./icons";
 import { Dialog } from "@/components/ui/dialog";
@@ -17,6 +18,10 @@ import { Dialog } from "@/components/ui/dialog";
  * the URL fragment (`/shared#s=…`) — or downloaded as a self-contained HTML
  * file when it does not fit a link — because a browser with no server has
  * nowhere to mint a token.
+ *
+ * Tauri's webview reports `tauri://localhost` or `http://tauri.localhost`,
+ * neither of which a browser can open. On those origins the sheet offers a
+ * download instead of a link it cannot hand out.
  */
 
 const DURATIONS = [
@@ -34,7 +39,12 @@ interface ShareSheetProps {
   onRevoke?: (id: string) => Promise<void>;
   /** When set, build a serverless URL-fragment snapshot instead of calling the sidecar. */
   snapshotSource?: SharedArtifactPayload | null;
+  /** Download payload offered when the origin cannot produce a shareable link. */
+  payload?: SharedArtifactPayload | null;
 }
+
+const UNSHAREABLE_ORIGIN_NOTICE =
+  "Sharing links need the web Studio or a public URL. You can save this landscape as a file instead.";
 
 export function ShareSheet({
   isOpen,
@@ -42,6 +52,7 @@ export function ShareSheet({
   onCreate,
   onRevoke,
   snapshotSource,
+  payload,
 }: ShareSheetProps) {
   // The body mounts only while open, so each open starts from fresh state
   // without an effect resetting it after the fact.
@@ -51,7 +62,12 @@ export function ShareSheet({
   return snapshotSource ? (
     <SnapshotShareBody onClose={onClose} payload={snapshotSource} />
   ) : (
-    <ShareSheetBody onClose={onClose} onCreate={onCreate} onRevoke={onRevoke} />
+    <ShareSheetBody
+      onClose={onClose}
+      onCreate={onCreate}
+      onRevoke={onRevoke}
+      payload={payload}
+    />
   );
 }
 
@@ -69,11 +85,18 @@ function SnapshotShareBody({
   payload: SharedArtifactPayload;
 }) {
   const [includeEvidence, setIncludeEvidence] = useState(false);
-  const [state, setState] = useState<SnapshotEncodeState>({ status: "encoding" });
+  const [state, setState] = useState<SnapshotEncodeState | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
 
+  const origin = currentShareOrigin();
+  const canShare = shareUrlFor(origin, "/shared/x") !== null;
+  const hasEvidence = (payload.evidence?.length ?? 0) > 0;
+
   useEffect(() => {
+    if (!canShare) {
+      return;
+    }
     let cancelled = false;
 
     encodeSnapshot(payload, { includeEvidence })
@@ -85,7 +108,14 @@ function SnapshotShareBody({
           setState({ status: "tooLarge", length: encoded.length });
           return;
         }
-        const url = `${window.location.origin}/shared#s=${encoded.fragment}`;
+        const url = shareUrlFor(origin, `/shared#s=${encoded.fragment}`);
+        if (url === null) {
+          setState({
+            status: "error",
+            message: "Could not build a shareable URL for this origin.",
+          });
+          return;
+        }
         setState({ status: "ready", url });
         if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
           navigator.clipboard
@@ -112,7 +142,7 @@ function SnapshotShareBody({
     return () => {
       cancelled = true;
     };
-  }, [payload, includeEvidence]);
+  }, [payload, includeEvidence, canShare]);
 
   async function copy(url: string) {
     setCopyError(null);
@@ -123,8 +153,6 @@ function SnapshotShareBody({
       setCopyError("Copying was blocked. Select the link and copy it by hand.");
     }
   }
-
-  const hasEvidence = (payload.evidence?.length ?? 0) > 0;
 
   return (
     <Dialog
@@ -161,7 +189,22 @@ function SnapshotShareBody({
         </p>
       ) : null}
 
-      {state.status === "encoding" ? (
+      {!canShare ? (
+        <>
+          <p className="share-sheet__note" role="status">
+            {UNSHAREABLE_ORIGIN_NOTICE}
+          </p>
+          <button
+            type="button"
+            className="button share-sheet__primary"
+            onClick={() =>
+              downloadSnapshotHtml(snapshotPayload(payload, { includeEvidence }))
+            }
+          >
+            Download as file
+          </button>
+        </>
+      ) : state === null || state.status === "encoding" ? (
         <p className="share-sheet__note" role="status">
           Preparing snapshot…
         </p>
@@ -205,10 +248,12 @@ function ShareSheetBody({
   onClose,
   onCreate,
   onRevoke,
+  payload,
 }: {
   onClose: () => void;
   onCreate: (days: number) => Promise<ShareLink>;
   onRevoke?: (id: string) => Promise<void>;
+  payload?: SharedArtifactPayload | null;
 }) {
   const [days, setDays] = useState(7);
   const [link, setLink] = useState<ShareLink | null>(null);
@@ -216,6 +261,9 @@ function ShareSheetBody({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [revoked, setRevoked] = useState(false);
+
+  const origin = currentShareOrigin();
+  const canCreate = shareUrlFor(origin, "/shared/x") !== null;
 
   async function create() {
     setBusy(true);
@@ -231,12 +279,11 @@ function ShareSheetBody({
   }
 
   async function copy() {
-    if (!link) {
+    if (!link || !shareUrl) {
       return;
     }
-    const url = `${window.location.origin}/shared/${link.token}`;
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
     } catch {
       setError("Copying was blocked. Select the link and copy it by hand.");
@@ -259,7 +306,18 @@ function ShareSheetBody({
     }
   }
 
-  const shareUrl = link ? `${window.location.origin}/shared/${link.token}` : null;
+  let publicUrl: string | null = null;
+  if (link && link.shareable && link.url) {
+    try {
+      const u = new URL(link.url);
+      if (u.protocol === "http:" || u.protocol === "https:") {
+        publicUrl = `${u.origin}/shared/${link.token}`;
+      }
+    } catch {
+      // fall through to shareUrlFor below
+    }
+  }
+  const shareUrl = link ? (publicUrl ?? shareUrlFor(origin, `/shared/${link.token}`)) : null;
 
   return (
     <Dialog
@@ -280,42 +338,59 @@ function ShareSheetBody({
         </p>
       ) : null}
 
-      {shareUrl ? (
-        <div className="share-sheet__result">
-          {link && !link.shareable && (
-            <p className="share-sheet__note">
-              This link only opens on this machine. Set a public URL to share
-              it.
+      {link ? (
+        shareUrl === null ? (
+          <>
+            <p className="share-sheet__note" role="status">
+              {UNSHAREABLE_ORIGIN_NOTICE}
             </p>
-          )}
-          <label className="sr-only" htmlFor="share-url">
-            Shareable link
-          </label>
-          <input id="share-url" className="input" readOnly value={shareUrl} />
-          <button type="button" className="button" onClick={() => void copy()}>
-            {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />} Copy link
-          </button>
-          {onRevoke ? (
-            <button
-              type="button"
-              className="quiet-action quiet-action--danger"
-              disabled={busy}
-              onClick={() => void revoke()}
-            >
-              Revoke link
+            {payload ? (
+              <button
+                type="button"
+                className="button share-sheet__primary"
+                onClick={() => void downloadSnapshotHtml(payload)}
+              >
+                Download as file
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <div className="share-sheet__result">
+            {link && !link.shareable && (
+              <p className="share-sheet__note">
+                This link only opens on this machine. Set a public URL to share
+                it.
+              </p>
+            )}
+            <label className="sr-only" htmlFor="share-url">
+              Shareable link
+            </label>
+            <input id="share-url" className="input" readOnly value={shareUrl} />
+            <button type="button" className="button" onClick={() => void copy()}>
+              {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />} Copy link
             </button>
-          ) : (
-            <p className="share-sheet__note">
-              This link cannot be revoked from this build. It stops working on its own when it
-              expires.
-            </p>
-          )}
-        </div>
+            {onRevoke ? (
+              <button
+                type="button"
+                className="quiet-action quiet-action--danger"
+                disabled={busy}
+                onClick={() => void revoke()}
+              >
+                Revoke link
+              </button>
+            ) : (
+              <p className="share-sheet__note">
+                This link cannot be revoked from this build. It stops working on its own when it
+                expires.
+              </p>
+            )}
+          </div>
+        )
       ) : revoked ? (
         <p className="share-sheet__note" role="status">
           The link no longer works.
         </p>
-      ) : (
+      ) : canCreate ? (
         <div className="share-sheet__create">
           <label className="share-sheet__field" htmlFor="share-duration">
             Link expires
@@ -342,6 +417,23 @@ function ShareSheetBody({
             {busy ? "Creating…" : "Create link"}
           </button>
         </div>
+      ) : payload ? (
+        <>
+          <p className="share-sheet__note" role="status">
+            {UNSHAREABLE_ORIGIN_NOTICE}
+          </p>
+          <button
+            type="button"
+            className="button share-sheet__primary"
+            onClick={() => void downloadSnapshotHtml(payload)}
+          >
+            Download as file
+          </button>
+        </>
+      ) : (
+        <p className="share-sheet__note" role="status">
+          {UNSHAREABLE_ORIGIN_NOTICE}
+        </p>
       )}
     </Dialog>
   );

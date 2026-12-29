@@ -124,6 +124,27 @@ so the event log gains every event of the operation or none, and a
 failed write cannot leave a signal describing a change that never
 landed. Single-event writes keep the plain append path.
 
+### Studio in a browser (browser primary, sidecar when reachable)
+
+The SPA chooses one data port per runtime from the capability probe
+(`apps/studio/src/api/dataPort.ts`). The desktop app, or a browser with any
+`sidecar-*` capability available, keeps the sidecar-first path. A hosted page
+whose sidecar capabilities all answer `unavailable` selects `local` and calls
+`StudioBff` directly, so a create or an update makes zero `/api` data calls and
+the receipt reads "saved on this device". While the probe has not answered
+(`unknown`) the SPA keeps the sidecar-first path, so a slow probe never routes
+work to the wrong store.
+
+```text
+apps/studio SPA (dataPort = local)
+  -> StudioBff -> LocalDataService / LocalMemoryService
+  -> IndexedDB (no outbox row: nothing will sync)
+
+apps/studio SPA (dataPort = sidecar)
+  -> /api/* -> sidecar
+  -> on a transport failure: StudioBff + outbox row (pending)
+```
+
 ### Local CLI
 
 ```text
@@ -447,6 +468,20 @@ its note, and a statement-only edit writes none — so a card can show how a sco
 moved and the reason recorded with it without a server. `fetchOutcomeInterval`
 returns the no-band value locally: a browser records no survey band, and
 inventing one would be a lie.
+
+The catch-up inbox reads the same way. `fetchSignals`, `fetchUnreadSignalCount`,
+`markSignalRead` and `dismissSignal` go through the same `withLocal`/`queuedWrite`
+seam: the sidecar answers when it is reachable, and a browser-only Studio falls
+back to the local BFF. `LocalSignalService` writes one row per fact into the
+`signals` IndexedDB store at the moments `ODIService.record_signal` and
+`_opportunity_crossing` do — a job added, an outcome re-scored, a score crossing
+the underserved line, evidence ingested — reusing the sidecar's titles and
+`isUnderserved`, so the same change reads the same in both modes. Dedupe is by
+the same fact fingerprint, kept as a plain string because the local index cannot
+hash asynchronously. Two sidecar policies do not travel: the daily attention
+budget is a server setting, so `suppressed` is always false locally, and
+`job_map_completed` stays sidecar-only because `StoredStep` carries no stage to
+name.
 
 The alternatives inventory reads the same way. `fetchAlternatives`,
 `fetchOutcomeAlternatives`, `fetchExistingSolution` and `fetchAlternativeLinks`

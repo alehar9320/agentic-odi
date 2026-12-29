@@ -144,4 +144,5 @@ Tests live next to the package they cover (`packages/*/tests`,
   shared studio before each test.
 - **Browser mode** needs Chromium locally: `npx --prefix apps/studio playwright
   install chromium`. The unit suite deliberately ignores `*.visual.test.tsx`;
-  those run under Chromatic on every branch push.
+  those run under the `Chromatic` workflow when a push changes `apps/studio`,
+  with TurboSnap capturing only the tests affected by the change.

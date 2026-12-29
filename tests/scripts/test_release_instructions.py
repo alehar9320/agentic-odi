@@ -279,6 +279,17 @@ def test_manual_install_uses_real_archive_names_when_available():
     section = build_instructions_section("v0.12.0", "alehar9320/agentic-odi", CLI_ARTIFACTS, "")
     assert "tar -xzf odi_0.12.0_linux_x86_64.tar.gz" in section
     assert "Expand-Archive odi_0.12.0_windows_x86_64.zip" in section
+    # The tarball carries an `odi/` root, so the binary is one level down; a
+    # bare `./odi --version` would run a directory.
+    assert "./odi/odi --version" in section
+    assert "\n./odi --version" not in section
+
+
+def test_quarantine_note_targets_the_odi_directory():
+    """`odi` is the enclosing directory now, so the note must clear it recursively."""
+    section = build_instructions_section("v0.12.0", "alehar9320/agentic-odi", CLI_ARTIFACTS, "")
+    assert "xattr -dr com.apple.quarantine odi/`" in section
+    assert "xattr -d com.apple.quarantine odi`" not in section
 
 
 STUDIO_ARTIFACTS = [
@@ -356,3 +367,11 @@ def test_studio_install_command_shell_escapes_spaced_names():
 
     assert shlex.quote(name) in cmd
     assert name in shlex.split(cmd)
+
+
+def test_studio_section_macos_instructions_distinguish_sequoia_from_earlier_versions():
+    section = build_instructions_section("v0.12.0", "alehar9320/agentic-odi", STUDIO_ARTIFACTS, "")
+
+    assert "macOS Sequoia" in section
+    assert "System Settings → Privacy & Security → Open Anyway" in section
+    assert "earlier macOS versions" in section
