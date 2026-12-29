@@ -699,3 +699,113 @@ describe("ChatOrchestrator endpoint malformed tool arguments", () => {
     ).toBe(true);
   });
 });
+
+describe("ChatOrchestrator plain first sentence", () => {
+  function makeBffWithData() {
+    const store = new MemoryLocalStore();
+    const data = new LocalDataService(store);
+    const memory = new LocalMemoryService(store);
+    return { orchestrator: new ChatOrchestrator(store, data, memory), data };
+  }
+
+  const assistantMessages = (events: RawSseEvent[]): string[] =>
+    events.filter((e) => e.event === "message").map((e) => String(e.data.content));
+
+  it("saves a plain first sentence as the first job", async () => {
+    const { orchestrator, data } = makeBffWithData();
+    const createJob = vi.spyOn(data, "createJob");
+    const { events, onEvent } = collectEvents();
+
+    await orchestrator.stream(
+      streamRequest("Reconcile invoices without manual effort every Friday"),
+      onEvent,
+    );
+
+    expect(createJob).toHaveBeenCalledTimes(1);
+    expect(createJob).toHaveBeenCalledWith({
+      name: "Reconcile invoices without manual effort every Friday",
+    });
+    const toolEvents = events.filter((e) => e.event === "tool");
+    for (const name of ["get_canvas", "create_job"]) {
+      expect(toolEvents.some((e) => e.data.name === name && e.data.status === "running")).toBe(true);
+      expect(toolEvents.some((e) => e.data.name === name && e.data.status === "ok")).toBe(true);
+    }
+    expect(events.some((e) => e.event === "canvas_dirty")).toBe(true);
+    const messages = assistantMessages(events);
+    const reply = messages[messages.length - 1];
+    expect(reply).toBe(
+      "Saved \u201cReconcile invoices without manual effort every Friday\u201d as your first job. Next: add a step or capture an outcome when you're ready.",
+    );
+    expect(reply).not.toMatch(/opportunity/i);
+    expect(reply).not.toMatch(/\d/);
+  });
+
+  it("keeps the canvas summary for a question", async () => {
+    const { orchestrator, data } = makeBffWithData();
+    const createJob = vi.spyOn(data, "createJob");
+    const { events, onEvent } = collectEvents();
+
+    await orchestrator.stream(streamRequest("What is the weather tomorrow?"), onEvent);
+
+    expect(createJob).not.toHaveBeenCalled();
+    expect(assistantMessages(events).join("\n")).toContain(
+      "Your canvas has 0 jobs, 0 steps, and 0 outcomes.",
+    );
+  });
+
+  it("keeps the canvas summary for a one-word message", async () => {
+    const { orchestrator, data } = makeBffWithData();
+    const createJob = vi.spyOn(data, "createJob");
+    const { events, onEvent } = collectEvents();
+
+    await orchestrator.stream(streamRequest("Hi"), onEvent);
+
+    expect(createJob).not.toHaveBeenCalled();
+    expect(assistantMessages(events).join("\n")).toContain("canvas has 0 jobs");
+  });
+
+  it("does not create a second job from a plain sentence", async () => {
+    const { orchestrator, data } = makeBffWithData();
+    await orchestrator.stream(streamRequest("add job Onboard customers"), collectEvents().onEvent);
+    const createJob = vi.spyOn(data, "createJob");
+    const { events, onEvent } = collectEvents();
+
+    await orchestrator.stream(
+      streamRequest("Reconcile invoices without manual effort every Friday"),
+      onEvent,
+    );
+
+    expect(createJob).not.toHaveBeenCalled();
+    expect(assistantMessages(events).join("\n")).toContain("canvas has 1 job");
+  });
+
+  it("caps a long first sentence at a word boundary", async () => {
+    const { orchestrator, data } = makeBffWithData();
+    const createJob = vi.spyOn(data, "createJob");
+    const { events, onEvent } = collectEvents();
+
+    const long =
+      "Reconcile every supplier invoice before the monthly close without chasing approvers by email";
+    await orchestrator.stream(streamRequest(long), onEvent);
+
+    expect(createJob).toHaveBeenCalledTimes(1);
+    const name = createJob.mock.calls[0][0].name;
+    expect(name.length).toBeLessThanOrEqual(64);
+    const words = long.split(/\s+/);
+    expect(words).toContain(name.split(/\s+/).pop());
+    expect(assistantMessages(events).join("\n")).toContain(`Saved \u201c${name}\u201d as your first job.`);
+  });
+
+  it("keeps the board reply for a show request", async () => {
+    const { orchestrator, data } = makeBffWithData();
+    const createJob = vi.spyOn(data, "createJob");
+    const { events, onEvent } = collectEvents();
+
+    await orchestrator.stream(streamRequest("Show me the board"), onEvent);
+
+    expect(createJob).not.toHaveBeenCalled();
+    expect(assistantMessages(events).join("\n")).toContain(
+      "Add an outcome first, then I can render the opportunity board.",
+    );
+  });
+});

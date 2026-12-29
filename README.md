@@ -113,13 +113,10 @@ service.
 
 ### Living Studio (Desktop App)
 
-Download the Living Studio desktop app for your platform — each badge links to the
-latest release asset:
-
-[![Download macOS (Universal .dmg)](https://img.shields.io/badge/Download-macOS%20Universal%20.dmg-F38020?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_x86_64.dmg)
-[![Download Windows (.exe)](https://img.shields.io/badge/Download-Windows%20.exe-F38020?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_x64-setup.exe)
-[![Download Linux (.AppImage)](https://img.shields.io/badge/Download-Linux%20.AppImage-F38020?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_x86_64.AppImage)
-[![Download Linux (.deb)](https://img.shields.io/badge/Download-Linux%20.deb-F38020?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_amd64.deb)
+<!-- BEGIN GENERATED: desktop-downloads -->
+Desktop builds for v0.16.0: [Linux (.deb)](https://github.com/alehar9320/agentic-odi/releases/download/v0.16.0/Living.Studio_0.16.0_amd64.deb) · [Linux (.AppImage)](https://github.com/alehar9320/agentic-odi/releases/download/v0.16.0/Living.Studio_0.16.0_amd64.AppImage)
+macOS and Windows desktop builds are not published for v0.16.0 yet. See #89 and #573.
+<!-- END GENERATED: desktop-downloads -->
 
 > The desktop app self-updates in place via the Tauri updater. macOS may quarantine
 > the app bundle (`xattr -d -r com.apple.quarantine '/Applications/Agentic ODI Living Studio.app'`

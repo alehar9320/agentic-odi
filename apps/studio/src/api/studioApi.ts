@@ -1,7 +1,11 @@
 import { apiUrl } from "../bridge/desktopBridge";
 import { LocalAnonymousSession, STUDIO_TOKEN_KEY } from "../bff/auth/session";
 import { getStudioBff } from "../bff/index";
-import { endpointReachability, isPrivateHost } from "../lib/modelEndpoint";
+import {
+  endpointReachability,
+  isEndpointConfigured,
+  isPrivateHost,
+} from "../lib/modelEndpoint";
 import type {
   AddConnectorPayload,
   ScoreSnapshot,
@@ -536,7 +540,17 @@ export async function healthLlm(config: {
         message: "This endpoint is on your machine and cannot be reached from a hosted page.",
       };
     }
-    if (!config.base_url.trim()) {
+    // The shipped sidecar placeholder is not an endpoint the browser may call
+    // directly: it names the local proxy, and a public URL with no key is not
+    // configured either. Say so instead of probing localhost or sending an
+    // unauthenticated request (#1698).
+    if (
+      !isEndpointConfigured({
+        base_url: config.base_url,
+        api_key: config.api_key,
+        model: config.model || "probe",
+      })
+    ) {
       return { healthy: false, message: "No model endpoint configured." };
     }
     const res = await directModelsRequest(config);
@@ -564,7 +578,18 @@ export function fetchModels(config: {
         { ...config, model: "probe" },
         { originClass: browserOriginClass() },
       );
-      if (reachability === "device-only" || !config.base_url.trim()) {
+      if (reachability === "device-only") {
+        return { models: [], error: null };
+      }
+      // Same guard as the health probe: the sidecar placeholder and an
+      // unconfigured public URL must not become a direct request (#1698).
+      if (
+        !isEndpointConfigured({
+          base_url: config.base_url,
+          api_key: config.api_key,
+          model: "probe",
+        })
+      ) {
         return { models: [], error: null };
       }
       const res = await directModelsRequest(config);

@@ -38,6 +38,26 @@ vi.mock("../../state/StudioContext", () => ({
   useStudio: () => harness.state,
 }));
 
+// The canvas slice hooks (#1089) read the same mocked studio, so a component
+// that migrated to `useCanvasState` sees the canvas its test already sets up.
+vi.mock("../../state/canvas/CanvasContext", async () => {
+  const { useStudio } = await import("../../state/StudioContext");
+  const useCanvasState = () => {
+    const studio = useStudio() as unknown as Record<string, unknown>;
+    const canvasState = studio.canvasState as { data?: unknown } | undefined;
+    const canvas = studio.canvas ?? canvasState?.data ?? null;
+    return {
+      canvas,
+      canvasLoading: studio.canvasLoading === true,
+      canvasCached: studio.canvasCached === true,
+      canvasState: canvasState ?? { kind: "ready", data: canvas },
+      canvasError: studio.canvasError ?? null,
+    };
+  };
+  const useCanvasActions = () => useStudio();
+  return { useCanvasState, useCanvasActions };
+});
+
 function nodeOf(spec: unknown): UiNode {
   const parsed = parseUiSpec(spec, catalogManifest());
   if (!parsed.ok) {
@@ -84,6 +104,7 @@ afterEach(() => {
   restoreLayout = null;
   delete (harness.state as Record<string, unknown>).conversationId;
   delete (harness.state as Record<string, unknown>).openConversation;
+  delete (harness.state as Record<string, unknown>).canvas;
   harness.state.capabilities = [];
   harness.state.resumeTurn.mockClear();
   harness.state.sendMessage.mockClear();
@@ -915,6 +936,41 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     } finally {
       harness.state.streaming = false;
     }
+  });
+
+  it("renders word-boundary @id mentions as chips inside the markdown (#426)", async () => {
+    harness.state.canvas = {
+      source: "seed",
+      jobs: [],
+      steps: [],
+      evidence: [],
+      outcomes: [{ id: "OUT-1", job_id: "JOB-1", statement: "Rotate secrets" }],
+    } as never;
+    const { container } = renderTurn([
+      {
+        id: "u-mention-1",
+        parentId: null,
+        role: "user",
+        content: "Review @OUT-1 about **urgent** and @NOPE-9 with alice@example.com",
+      },
+    ]);
+
+    const chip = await waitFor(() => {
+      const node = container.querySelector('[data-slot="directive-text-chip"]');
+      expect(node).not.toBeNull();
+      return node;
+    });
+    expect(chip).toHaveAttribute("data-directive-id", "OUT-1");
+    expect(chip).toHaveTextContent("@OUT-1");
+    expect(chip).toHaveAttribute("aria-label", "Mention @OUT-1");
+
+    const bubble = container.querySelector(".message--user .message__bubble") as HTMLElement;
+    // The text around a chip keeps its markdown, and an id the canvas does not
+    // hold stays plain text.
+    expect(bubble.querySelector("strong")).toHaveTextContent("urgent");
+    expect(bubble.querySelectorAll('[data-directive-id="NOPE-9"]')).toHaveLength(0);
+    expect(bubble.textContent).toContain("@NOPE-9");
+    expect(bubble.textContent).toContain("alice@example.com");
   });
 
   it("renders sent user attachments and prepared thumbnails through AttachmentPrimitive (#859)", async () => {

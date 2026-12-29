@@ -48,7 +48,7 @@ jobs:
       group: deploy-worker-production
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
@@ -62,7 +62,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "lts/*"
           cache: npm
@@ -131,7 +131,7 @@ jobs:
             echo "::notice title=Deploy Worker::No Worker-input files changed in this pull request; skipping preview build."
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: ${{ steps.worker-inputs.outputs.changed == 'true' }}
         with:
           persist-credentials: false
@@ -150,7 +150,7 @@ jobs:
             echo "::notice title=Deploy Worker::Cloudflare credentials are not available to this run, so no preview was deployed. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository secrets (docs/deployment.md)."
           fi
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: ${{ steps.worker-inputs.outputs.changed == 'true' && steps.credentials.outputs.configured == 'true' }}
         with:
           node-version: "lts/*"
@@ -232,7 +232,7 @@ jobs:
       group: deploy-worker-preview-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
@@ -249,7 +249,7 @@ jobs:
             echo "::notice title=Deploy Worker::Cloudflare credentials are not available to this run, so no preview was deleted."
           fi
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: ${{ steps.credentials.outputs.configured == 'true' }}
         with:
           node-version: "lts/*"

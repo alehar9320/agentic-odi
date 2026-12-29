@@ -39,6 +39,7 @@ export const APP_STORAGE_KEYS: readonly string[] = [
   "studio.canvas",
   "studio.composerDrafts.v1",
   "studio.displayName",
+  "studio.firsts",
   "studio.guidance",
   "studio.guidedTour.v1",
   "studio.intro",
@@ -47,6 +48,8 @@ export const APP_STORAGE_KEYS: readonly string[] = [
   "studio.onboarding",
   "studio.palette.recents",
   "studio.profile",
+  "studio.proofTrail.collapsed",
+  "studio.resume.dismissed",
   "studio.session",
   "studio.settings",
   "studio.settings.section",
@@ -149,7 +152,10 @@ export async function storageFacts(store: LocalStore): Promise<StorageFacts> {
     database: durable ? DB_NAME : null,
     bytes: await estimateBytes(),
     records: records.reduce((total, list) => total + list.length, 0),
-    lastWrite: newest([...stamps, ...snapshot.turns.map((turn) => turn.created_at)]),
+    lastWrite: newest([
+      ...stamps,
+      ...snapshot.turns.map((turn) => turn.created_at),
+    ]),
     persistent: await isPersistent(store),
   };
 }

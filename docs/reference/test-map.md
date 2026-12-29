@@ -209,6 +209,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/assistant/interview/Interview.test.tsx` | The interview host's wiring (issue #397). |
 | `apps/studio/src/assistant/interview/conductor.test.ts` | The interview conductor's rules (issue #397). |
 | `apps/studio/src/assistant/interview/persistence.test.ts` | The interview draft's rules (issue #402). |
+| `apps/studio/src/assistant/mentions.test.ts` | — |
 | `apps/studio/src/assistant/parts.approval.test.tsx` | The approval card, exercised directly. |
 | `apps/studio/src/assistant/parts.test.tsx` | — |
 | `apps/studio/src/assistant/pending.test.ts` | The pending-call selector (issue #390). |
@@ -224,6 +225,8 @@ isolation, and coverage rules stay in
 | `apps/studio/src/banners/BannerToasts.test.tsx` | — |
 | `apps/studio/src/banners/catalog.test.ts` | A studio with no model chosen is the product working: the turn is carried |
 | `apps/studio/src/banners/store.test.ts` | — |
+| `apps/studio/src/bff/auth/desktopToken.test.ts` | — |
+| `apps/studio/src/bff/auth/devToken.test.ts` | — |
 | `apps/studio/src/bff/auth/session.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | — |
@@ -279,6 +282,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/canvas/OutcomeCardBand.test.tsx` | — |
 | `apps/studio/src/components/canvas/OutcomeCardNote.test.tsx` | The note is a value, so it must never be parsed as markup. |
 | `apps/studio/src/components/canvas/OutcomeCardSample.test.tsx` | — |
+| `apps/studio/src/components/canvas/ProofTrail.test.tsx` | — |
 | `apps/studio/src/components/canvas/SchedulePanel.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/canvas/ScorePopover.test.tsx` | A consistent record: 8.6 + max(8.6 − 7.2, 0) = 10.0, right on the line. |
 | `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | The id is the row's hover title and its accessible name, never visible text. |
@@ -288,10 +292,10 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/ClaimCitation.test.tsx` | — |
 | `apps/studio/src/components/chat/CommandPalette.test.tsx` | — |
 | `apps/studio/src/components/chat/Composer.test.tsx` | Main replaced the hint row's static local-mode phrase with the |
-| `apps/studio/src/components/chat/Conversation.test.tsx` | The clamp reads real layout, which jsdom does not compute. Each test that |
+| `apps/studio/src/components/chat/Conversation.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | — |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |
-| `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | — |
+| `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/Hero.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/LocalIntelligenceStatus.test.tsx` | — |
 | `apps/studio/src/components/chat/Markdown.test.tsx` | CommonMark keeps the fenced block's own trailing newline. |
@@ -300,12 +304,13 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/PlanPanel.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/ProviderKeysDialog.test.tsx` | — |
 | `apps/studio/src/components/chat/QueueLane.test.tsx` | A turn that only settles when the test says so: everything queued behind it |
+| `apps/studio/src/components/chat/ResumeCard.test.tsx` | Tests for the returning-session card: render, continue, thread, and dismissal. |
 | `apps/studio/src/components/chat/SelectionToolbar.test.tsx` | jsdom has a Range but no layout; assistant-ui only needs a rectangle to |
-| `apps/studio/src/components/chat/Speech.test.tsx` | — |
-| `apps/studio/src/components/chat/StallNotice.test.tsx` | The notice's own polite region, beside the transcript's phase status. */ |
+| `apps/studio/src/components/chat/Speech.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
+| `apps/studio/src/components/chat/StallNotice.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/StarterCards.visual.test.tsx` | The empty-state starter cards, pinned above the composer input. */ |
 | `apps/studio/src/components/chat/SuggestionPills.test.tsx` | Exactly one call: the assistant-ui primitive appends the starter's own |
-| `apps/studio/src/components/chat/ThreadComposer.test.tsx` | `fireEvent`'s `key` and `isComposing` init both land on the native event, so |
+| `apps/studio/src/components/chat/ThreadComposer.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/WorkBlock.test.tsx` | The run row (issue #392). |
 | `apps/studio/src/components/chat/arrivalCount.test.ts` | The arrival arithmetic behind the scroll control. |
 | `apps/studio/src/components/chat/composerState.test.ts` | — |
@@ -314,6 +319,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/interview/InterviewCard.test.tsx` | — |
 | `apps/studio/src/components/interview/answered.test.ts` | The answered record's pure mapping (issue #400). |
 | `apps/studio/src/components/layout/LeftDrawer.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
+| `apps/studio/src/components/layout/OdiHomeButton.test.tsx` | — |
 | `apps/studio/src/components/layout/ShellBar.test.tsx` | Responsive ShellBar chrome: the left toggle is mobile-only (desktop uses the |
 | `apps/studio/src/components/layout/StudioBar.visual.test.tsx` | The build table would otherwise name this `StudioBar.visual` after the file; |
 | `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | — |
@@ -340,6 +346,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/settings/UpdatesSection.test.tsx` | — |
 | `apps/studio/src/components/settings/saves.test.ts` | — |
 | `apps/studio/src/components/settings/sections/AppearanceSection.test.tsx` | `painted` is the palette the provider resolved, which is what the caption may |
+| `apps/studio/src/components/settings/sections/ModelSection.test.tsx` | The endpoint is refused, so no call may carry its key. Blur saves the |
 | `apps/studio/src/components/setup/IntroConversation.test.tsx` | The examples are text, never buttons that could store themselves. |
 | `apps/studio/src/components/setup/IntroConversation.visual.test.tsx` | The build table would otherwise name this `IntroConversation.visual` after |
 | `apps/studio/src/components/setup/StarterReferencePicker.test.tsx` | — |
@@ -355,7 +362,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/workspace/panelContext.test.ts` | — |
 | `apps/studio/src/components/workspace/panels.test.tsx` | `findPanel` returns SETTINGS_PANEL for an id it does not know, so a lens |
 | `apps/studio/src/diagnostics/DiagnosticsModal.test.tsx` | The primitive hides the page behind from assistive technology (and marks |
-| `apps/studio/src/diagnostics/bundle.test.ts` | #800: About and diagnostics must report the same runtime facts, and those |
+| `apps/studio/src/diagnostics/bundle.test.ts` | #1711: the desktop shell seeds localStorage["studio.token"] before React |
 | `apps/studio/src/diagnostics/redact.test.ts` | — |
 | `apps/studio/src/domain/segmentation.test.ts` | Generated by `uv run python scripts/export_domain_fixtures.py segments`. |
 | `apps/studio/src/domain/strategy.test.ts` | Generated by `uv run python scripts/export_domain_fixtures.py strategy`. |
@@ -373,6 +380,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/dashboard.test.ts` | The days really held zero signals, so a flat zero line is honest here — |
 | `apps/studio/src/lib/download.test.ts` | The download helper defers blob-URL revocation (issue #1134). |
 | `apps/studio/src/lib/export.test.ts` | The list item lost its terminal punctuation, so the claim cannot be |
+| `apps/studio/src/lib/firstWins.test.ts` | — |
 | `apps/studio/src/lib/focus.test.ts` | — |
 | `apps/studio/src/lib/formula.test.ts` | The opportunity-score ratchet (issue #1087). |
 | `apps/studio/src/lib/greeting.test.ts` | — |
@@ -381,13 +389,16 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/jobStatement.test.ts` | The fixture is the contract between the Python service and the TypeScript |
 | `apps/studio/src/lib/modelEndpoint.test.ts` | Every shape a person may write it in, including the one docs/local-llm.md |
 | `apps/studio/src/lib/odi.test.ts` | The fixture is the contract between the Python service and the TypeScript |
+| `apps/studio/src/lib/odiReactions.test.ts` | — |
 | `apps/studio/src/lib/offlinePage.test.ts` | #546: the offline shell is a page, not a React route, so the only way to keep |
 | `apps/studio/src/lib/onlineStatus.test.tsx` | jsdom's `navigator.onLine` is a plain property; redefine it per test and put |
 | `apps/studio/src/lib/palette.test.ts` | — |
 | `apps/studio/src/lib/paletteRecents.test.ts` | — |
 | `apps/studio/src/lib/profile.test.ts` | — |
+| `apps/studio/src/lib/proofTrail.test.ts` | A scored outcome would also complete the brief beat, so with none the |
 | `apps/studio/src/lib/records.test.ts` | The shape the person opening the file in a spreadsheet sees: one header, then each |
 | `apps/studio/src/lib/relativeTime.test.ts` | — |
+| `apps/studio/src/lib/resume.test.ts` | Tests for the pure resume-target rules and the per-target dismissal set. |
 | `apps/studio/src/lib/routes.test.ts` | — |
 | `apps/studio/src/lib/sampleLoop.test.ts` | Bundled sample data, never the person's live canvas. |
 | `apps/studio/src/lib/scoreVocabulary.test.ts` | — |
@@ -410,7 +421,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/windowState.test.ts` | #962: the desktop app opens focused, not sprawling, and remembers the size |
 | `apps/studio/src/onboarding/FirstRunWizard.test.tsx` | Render and let the user ask for the tour, the only way it can open. */ |
 | `apps/studio/src/onboarding/LandScene.test.tsx` | Deselect the initially selected sample point; with no hover, nothing is inspected. |
-| `apps/studio/src/onboarding/guidedTour/GuidedTourProvider.test.tsx` | Manual replay still works even after dismissal. |
+| `apps/studio/src/onboarding/guidedTour/GuidedTourProvider.test.tsx` | jsdom has no layout, so every element reports zero client rects. |
 | `apps/studio/src/onboarding/guidedTour/driverAdapter.test.ts` | — |
 | `apps/studio/src/onboarding/machine.test.ts` | The neutral default lead must neither claim connection nor claim unreachability. |
 | `apps/studio/src/onboarding/sampleCleanup.test.ts` | The sample's own leaf records are still removed. |
@@ -600,11 +611,13 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_audit_ignore.py` | The accepted-advisory ledger is the gate's memory (#1090). |
 | `tests/scripts/test_blind_excepts.py` | Every broad ``except`` must say what it swallowed (issue #1091). |
 | `tests/scripts/test_bundle_budget.py` | The cold-start bundle budget gate (#529). |
+| `tests/scripts/test_chromatic_workflow.py` | Chromatic cost guards: TurboSnap, non-Studio skip, and quota fallback. |
 | `tests/scripts/test_ci_label.py` | The CI Label workflow: `ci-pending` while CI runs, and only that label. |
 | `tests/scripts/test_ci_release.py` | — |
 | `tests/scripts/test_cli_docs.py` | Assert that docs/cli.md stays synchronized with registered Typer CLI commands. |
 | `tests/scripts/test_coverage_floor.py` | Unit tests for scripts/coverage_floor.py (issue #88). |
 | `tests/scripts/test_coverage_map.py` | Unit tests for scripts/coverage_map.py (issue #88). |
+| `tests/scripts/test_desktop_downloads.py` | Tests for scripts/desktop_downloads.py. |
 | `tests/scripts/test_dev.py` | — |
 | `tests/scripts/test_dev_main.py` | Tests for the launcher lifecycle: start, poll, and shut down both services. |
 | `tests/scripts/test_doc_check.py` | Unit tests for scripts/doc_check.py (issue #97). |
@@ -634,6 +647,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_pr_guards.py` | Unit tests for scripts/pr_guards.py (issue #86). |
 | `tests/scripts/test_pr_labeler_workflow.py` | The labeler workflows, pinned so the silent failures cannot come back. |
 | `tests/scripts/test_pr_labels.py` | — |
+| `tests/scripts/test_pr_merge_autopilot_workflow.py` | Pin the merge autopilot contract (#1267). |
 | `tests/scripts/test_pr_provenance.py` | — |
 | `tests/scripts/test_pr_ship.py` | Tests for the PR Ship auto-merge engine (``scripts/pr_ship.py``). |
 | `tests/scripts/test_pr_ship_workflow.py` | Contract tests for the PR Ship workflow (``.github/workflows/pr-ship.yml``). |
@@ -653,6 +667,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_verify_ci_parity.py` | The pre-PR gate must account for every job the merge waits on. |
 | `tests/scripts/test_verify_hosted_first_run.py` | The hosted probe: what it must answer, and what a failure must look like. |
 | `tests/scripts/test_version_sync.py` | The released version must be the version the workspace declares. |
+| `tests/scripts/test_workflow_action_pins.py` | External GitHub Actions are pinned to immutable commits. |
 | `tests/scripts/test_workflow_triggers.py` | The release workflows must be triggered by the release itself. |
 | `tests/test_adr_index.py` | The ADR index is the only map of ``docs/architecture/adr/``, and it is written by hand. |
 | `tests/test_architecture.py` | The package diagram is a contract, not an illustration. |
@@ -684,6 +699,7 @@ isolation, and coverage rules stay in
 | `website/tests/test_design_system.py` | The design system: tokens come from the Studio, and nothing hardcodes colour. |
 | `website/tests/test_docs_render.py` | The markdown pipeline: the repository's guides must render faithfully. |
 | `website/tests/test_generated.py` | The build must be deterministic, and generated output must never be tracked. |
+| `website/tests/test_landing_downloads.py` | The landing page's desktop downloads are the ones a release published. |
 | `website/tests/test_make_og.py` | — |
 | `website/tests/test_og_pages.py` | Every page of the site gets its own social card. |
 | `website/tests/test_pages_deploy.py` | Deployment contract for the GitHub Pages site. |

@@ -71,6 +71,7 @@ const stubContext = (overrides: Record<string, unknown> = {}) => ({
   closeCustomize: vi.fn(),
   customizeOpen: false,
   closeSetup: vi.fn(),
+  openSetup: vi.fn(),
   setupOpen: false,
   pushToast: vi.fn(),
   saveSettings: vi.fn(),
@@ -148,21 +149,23 @@ describe("LeftDrawer", () => {
     vi.useRealTimers();
   });
 
-  it("renders the HomeIcon at 18×18, filled on home, and hides the wordmark", () => {
+  it("renders Odi at 32×32, marks home, and hides the wordmark", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext() as never);
     const { container } = render(
       <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />
     );
     const svg = container.querySelector(".brand__mark svg");
-    expect(svg?.getAttribute("width")).toBe("18");
-    expect(svg?.getAttribute("height")).toBe("18");
-    expect(svg?.getAttribute("data-filled")).toBe("true");
+    expect(svg?.getAttribute("width")).toBe("32");
+    expect(svg?.getAttribute("height")).toBe("32");
+    // The mascot is the vector mark, not a filled house glyph.
+    expect(svg?.querySelectorAll("ellipse").length).toBeGreaterThan(0);
+    expect(svg?.getAttribute("data-filled")).toBeNull();
     const homeButton = container.querySelector(".brand--home");
     expect(homeButton?.getAttribute("aria-current")).toBe("page");
     expect(homeButton?.textContent).not.toContain("Living Studio");
   });
 
-  it("renders the outline HomeIcon without aria-current when not on home", () => {
+  it("renders the mascot without aria-current when not on home", () => {
     vi.mocked(useStudio).mockReturnValue(
       stubContext({ messages: [{ id: "m-1", role: "user", content: "hi" }] }) as never,
     );
@@ -170,7 +173,7 @@ describe("LeftDrawer", () => {
       <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />
     );
     const svg = container.querySelector(".brand__mark svg");
-    expect(svg?.getAttribute("data-filled")).toBe("false");
+    expect(svg?.getAttribute("data-filled")).toBeNull();
     const homeButton = container.querySelector(".brand--home");
     expect(homeButton?.getAttribute("aria-current")).toBeNull();
   });
@@ -224,6 +227,20 @@ describe("LeftDrawer", () => {
     expect(whatChanged.compareDocumentPosition(conversations) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(conversations.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(conversations.compareDocumentPosition(studioMenu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("offers Browse problem spaces after the setup entry and opens the intro conversation", () => {
+    const openSetup = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(stubContext({ openSetup }) as never);
+    renderDrawer();
+
+    const setup = screen.getByRole("button", { name: /start with you and your team/i });
+    const browse = screen.getByRole("button", { name: "Browse problem spaces" });
+
+    expect(setup.compareDocumentPosition(browse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(browse);
+    expect(openSetup).toHaveBeenCalledWith();
   });
 
   it("labels the model health control with its state and message", () => {
