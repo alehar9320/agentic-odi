@@ -14,7 +14,7 @@ Regenerate with `uv run python scripts/tour.py`. The cast is committed at
 ```console
 agentic-odi demo load
 Loaded the labelled demo workspace (1 job, 8 steps, 40 outcomes, 12 evidence rows).
-job_id: demo-job-1   (every row carries origin="demo")
+job_id: demo-job-1   (inserted rows carry origin="demo")
 agentic-odi jobs list
 id          name                                           description                                                 
 ----------  ---------------------------------------------  ------------------------------------------------------------

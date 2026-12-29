@@ -98,6 +98,57 @@ def test_connectors_add_mcp_with_session_header(tmp_path: Path) -> None:
     assert "COMPOSIO_API_KEY" in _strip(result.output)
 
 
+def test_connectors_add_mcp_records_a_url_env_reference_without_headers(
+    tmp_path: Path,
+) -> None:
+    """A key in --url is declared in env_vars, so the transport will connect."""
+    config = tmp_path / "connectors.json"
+    result = runner.invoke(
+        app,
+        [
+            "connectors",
+            "add",
+            "mcp",
+            "--name",
+            "exa-direct",
+            "--url",
+            "https://mcp.exa.ai/mcp?exaApiKey=${EXA_API_KEY}",
+            "--config",
+            str(config),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    settings = json.loads(config.read_text(encoding="utf-8"))["connectors"][0]["settings"]
+    assert settings["env_vars"] == ["EXA_API_KEY"]
+
+
+def test_connectors_add_mcp_records_a_url_override_reference_on_a_preset(
+    tmp_path: Path,
+) -> None:
+    """A --url override on a preset declares the variable it interpolates."""
+    config = tmp_path / "connectors.json"
+    result = runner.invoke(
+        app,
+        [
+            "connectors",
+            "add",
+            "mcp",
+            "--preset",
+            "exa",
+            "--url",
+            "https://proxy.internal.example/mcp?k=${PROXY_KEY}",
+            "--config",
+            str(config),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    settings = json.loads(config.read_text(encoding="utf-8"))["connectors"][0]["settings"]
+    assert "PROXY_KEY" in settings["env_vars"]
+    assert "EXA_API_KEY" in settings["env_vars"]
+
+
 def test_connectors_add_mcp_rejects_bad_header(tmp_path: Path) -> None:
     config = tmp_path / "connectors.json"
     result = runner.invoke(

@@ -116,7 +116,15 @@ function DayDivider() {
 }
 
 function AssistantMessage() {
-  const { messages, thinkingPhase, offlineReplyFor, sendMessage, dismissFailedTurn } = useStudio();
+  const {
+    messages,
+    thinkingPhase,
+    offlineReplyFor,
+    sendMessage,
+    dismissFailedTurn,
+    resumeTurn,
+    capabilities,
+  } = useStudio();
   const aui = useAui();
   const id = useAuiState((state) => state.message.id);
   const stamp = useMessageStamp();
@@ -133,6 +141,16 @@ function AssistantMessage() {
   const retryText = useAuiState(
     (state) => state.message.metadata.custom?.retryText as string | undefined,
   );
+  // Only a turn the sidecar can rejoin carries this, and Resume also requires
+  // the sidecar to advertise `chat-resume` (#424).
+  const resumeFrom = useAuiState(
+    (state) => state.message.metadata.custom?.resumeFrom as string | undefined,
+  );
+  const canResume =
+    Boolean(resumeFrom) &&
+    (capabilities ?? []).some(
+      (capability) => capability.id === "chat-resume" && capability.status === "available",
+    );
 
   return (
     <>
@@ -206,7 +224,8 @@ function AssistantMessage() {
           <FailurePanel
             error={error}
             retryText={retryText}
-            onRetry={(text) => void sendMessage(text)}
+            onResume={canResume ? () => void resumeTurn(id) : undefined}
+            onRetry={canResume ? undefined : (text) => void sendMessage(text)}
             onDelete={() => dismissFailedTurn(id)}
           />
         ) : null}

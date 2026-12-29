@@ -9,17 +9,17 @@ const studioDir = path.resolve(__dirname, '..');
 // Versions match what main's apps/studio/package-lock.json locked before the
 // tooling moved out of package.json. Keep them in one place: CI installs this
 // set only in the jobs that need a browser, Chromatic, or the Tauri CLI.
-const PLAYWRIGHT_VERSION = '1.65.1';
-const TAURI_CLI = '@tauri-apps/cli@2.12.6';
+const PLAYWRIGHT_VERSION = '1.66.1';
+const TAURI_CLI = '@tauri-apps/cli@2.13.1';
 const packages = [
   `@playwright/test@${PLAYWRIGHT_VERSION}`,
   `playwright@${PLAYWRIGHT_VERSION}`,
   `playwright-core@${PLAYWRIGHT_VERSION}`,
-  '@axe-core/playwright@4.14.0',
-  '@vitest/browser-playwright@5.1.1',
+  '@axe-core/playwright@4.14.1',
+  '@vitest/browser-playwright@5.1.2',
   'vitest-browser-react@2.3.0',
   'chromatic@18.15.0',
-  '@chromatic-com/vitest@1.0.4',
+  '@chromatic-com/vitest@1.1.3',
   TAURI_CLI,
 ];
 

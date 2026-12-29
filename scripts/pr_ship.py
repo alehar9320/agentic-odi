@@ -30,7 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import subprocess
+import subprocess  # nosec B404 - fixed argv, no shell (see B603 notes)
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -309,9 +309,16 @@ def evaluate_pr(
             reasons=["draft PR"],
             should_disarm=True,
         )
-
     # 2. High-risk classification (diff-first, immune to stripped advisory labels).
     risk_info = classify_risk(facts, protected_files_text=protected_files_text)
+    if not raw_files:
+        return _result(
+            action="skip",
+            risk=str(risk_info["risk"]),
+            reasons=["PR has no file changes (already merged or empty diff)"],
+            should_disarm=True,
+        )
+
     if risk_info["risk"] == "high":
         return _result(
             action="hold_high_risk",
@@ -435,6 +442,16 @@ def evaluate_pr(
 # ---------------------------------------------------------------------------
 
 
+def _update_priority(decision: dict[str, Any]) -> int:
+    """The update ordering key, defaulting only when the field is absent.
+
+    ``0`` is a real priority — the highest — so it must not fall through to the
+    default the way a falsy ``or`` would.
+    """
+    value = decision.get("update_priority")
+    return 9 if value is None else int(value)
+
+
 def plan_train(
     decisions: list[dict[str, Any]],
     *,
@@ -492,7 +509,7 @@ def plan_train(
             update_candidates = sorted(
                 (d for d in decisions if d.get("action") == "update_branch"),
                 key=lambda d: (
-                    int(d.get("update_priority") if d.get("update_priority") is not None else 9),
+                    _update_priority(d),
                     int(d.get("total_lines") or 0),
                     int(d.get("number") or 0),
                 ),
@@ -695,7 +712,11 @@ def _gh_read(args: list[str]) -> subprocess.CompletedProcess[str]:
     """
     delay = _GH_RETRY_SECONDS
     for attempt in range(1, _GH_READ_ATTEMPTS + 1):
-        proc = subprocess.run(["gh", *args], capture_output=True, text=True)
+        proc = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
+            ["gh", *args],
+            capture_output=True,
+            text=True,
+        )
         if proc.returncode == 0:
             return proc
         if attempt == _GH_READ_ATTEMPTS or not _is_transient_gh_error(proc.stderr):
@@ -719,7 +740,7 @@ def _gh_json(args: list[str]) -> Any:
 
 
 def _gh_run(args: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    return subprocess.run(  # nosec B603, B607 - fixed argv, no shell
         ["gh", *args],
         check=True,
         capture_output=True,

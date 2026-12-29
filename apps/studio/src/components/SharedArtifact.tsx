@@ -4,6 +4,7 @@ import { fetchSharedArtifact } from "../api/studioApi";
 import { PRODUCT_NAME } from "../lib/brand";
 import { formatOpportunityScore, isUnderserved } from "../lib/odi";
 import { formatShareExpiry, isShareExpired } from "../lib/share";
+import { decodeSnapshot } from "../lib/shareSnapshot";
 import type { SharedArtifactPayload } from "../types";
 
 /**
@@ -11,10 +12,11 @@ import type { SharedArtifactPayload } from "../types";
  *
  * This page is deliberately not the Studio with controls hidden. It holds no
  * workspace state and reads exactly one thing: the scoped payload a share token
- * returns. There is no rail, no composer, no navigation into the app, and no
- * control that implies the reader can edit — the only action on the page is the
- * browser's own print, which needs no code here. An expired or unknown token
- * shows one sentence and no data.
+ * returns, or the snapshot carried in the link's fragment. There is no rail, no
+ * composer, no navigation into the app, and no control that implies the reader
+ * can edit — the only action on the page is the browser's own print, which
+ * needs no code here. An expired or unknown token shows one sentence and no
+ * data.
  */
 
 type LoadState =
@@ -33,17 +35,28 @@ function isRenderable(payload: SharedArtifactPayload): boolean {
   return payload.kind === "landscape" || payload.kind === "vision";
 }
 
-export function SharedArtifact({ token }: { token: string }) {
+interface SharedArtifactProps {
+  /** The sidecar token in `/shared/:token`. */
+  token?: string;
+  /** The encoded payload in `#s=…`, read without any network call. */
+  snapshot?: string;
+}
+
+export function SharedArtifact({ token, snapshot }: SharedArtifactProps) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
 
   useEffect(() => {
     let cancelled = false;
-    fetchSharedArtifact(token)
+    const load: Promise<SharedArtifactPayload | null> =
+      snapshot !== undefined
+        ? decodeSnapshot(snapshot)
+        : fetchSharedArtifact(token ?? "");
+    load
       .then((payload) => {
         if (cancelled) {
           return;
         }
-        if (!isRenderable(payload)) {
+        if (!payload || !isRenderable(payload)) {
           // A kind this build does not know is not something to guess at.
           setState({ kind: "unavailable" });
           return;
@@ -62,7 +75,7 @@ export function SharedArtifact({ token }: { token: string }) {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, snapshot]);
 
   return (
     <main className="shared-page" tabIndex={-1}>
@@ -79,7 +92,14 @@ export function SharedArtifact({ token }: { token: string }) {
           This shared link is no longer available.
         </p>
       ) : (
-        <SharedBody payload={state.payload} />
+        <>
+          {snapshot ? (
+            <p className="shared-page__status" role="note">
+              This is a copy of the landscape. It won&apos;t update when the sender edits.
+            </p>
+          ) : null}
+          <SharedBody payload={state.payload} />
+        </>
       )}
     </main>
   );

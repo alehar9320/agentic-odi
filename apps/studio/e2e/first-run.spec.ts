@@ -49,9 +49,13 @@ test.describe("the first-run introduction", () => {
 
     await page.getByRole("button", { name: "Looks like me" }).click();
 
-    // The introduction is gone and the brief is already in the conversation.
+    // The introduction is gone, back on the empty stage, and the brief is
+    // saved to edit (its words are asserted in localStorage below; the hero
+    // no longer restates the target user as subtext).
     await expect(page.getByRole("button", { name: "Edit context" })).toBeVisible();
-    await expect(page.getByText(/on-call platform engineer/)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Find what's worth building." }),
+    ).toBeVisible();
 
     const saved = await page.evaluate(() => {
       const raw = window.localStorage.getItem("studio.brief");

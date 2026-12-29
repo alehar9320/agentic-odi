@@ -15,6 +15,7 @@ import argparse
 import json
 import re
 import sys
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -61,9 +62,10 @@ class RfsParser(HTMLParser):
             self._batch_depth = depth
             return
 
-        if tag == "div" and attributes.get("id") and "/" not in attributes["id"]:
+        entry_id = attributes.get("id")
+        if tag == "div" and entry_id and "/" not in entry_id:
             self._finish_entry()
-            self._current = {"slug": attributes["id"], "title": "", "author": "", "description": ""}
+            self._current = {"slug": entry_id, "title": "", "author": "", "description": ""}
             self._entry_depth = depth
             return
 
@@ -135,7 +137,9 @@ def parse(html: str) -> tuple[str | None, list[dict[str, str]]]:
     return parser.batch, parser.items
 
 
-def build_snapshot(html: str, fetched_at: str | None = None) -> dict[str, object]:
+def build_snapshot(
+    html: str, fetched_at: str | None = None
+) -> dict[str, str | list[dict[str, str]]]:
     batch, items = parse(html)
     if not batch:
         raise ValueError("no batch heading found in the RFS page")
@@ -176,8 +180,11 @@ def validate(snapshot: object) -> list[str]:
 def read_html(from_file: str | None) -> str:
     if from_file:
         return Path(from_file).read_text(encoding="utf-8")
+    if urllib.parse.urlsplit(RFS_URL).scheme != "https":
+        raise ValueError(f"refusing a non-https URL: {RFS_URL}")
     request = urllib.request.Request(RFS_URL, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - fixed https URL
+    # Fixed https URL (RFS_URL); scheme is verified immediately above.
+    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310  # nosec B310
         return response.read().decode("utf-8")
 
 
@@ -191,8 +198,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         try:
             snapshot = json.loads(args.out.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            print(f"{args.out}: {error}", file=sys.stderr)
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"{args.out}: {exc}", file=sys.stderr)
             return 1
         errors = validate(snapshot)
         if errors:
@@ -204,8 +211,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         snapshot = build_snapshot(read_html(args.from_file))
-    except (OSError, ValueError) as error:
-        print(f"failed to build snapshot: {error}", file=sys.stderr)
+    except (OSError, ValueError) as exc:
+        print(f"failed to build snapshot: {exc}", file=sys.stderr)
         return 1
     errors = validate(snapshot)
     if errors:

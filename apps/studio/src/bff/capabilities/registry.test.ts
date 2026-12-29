@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { hostPolicyBlockedReason } from "../../lib/blockedReason";
 import { capabilityRegistry } from "./registry";
 
 beforeEach(() => {
@@ -219,6 +220,7 @@ describe("CapabilityRegistry", () => {
             JSON.stringify({
               capabilities: [
                 { id: "sidecar-llm", available: true },
+                { id: "chat-resume", available: true },
                 { id: "sidecar-import", available: true },
               ],
             }),
@@ -232,7 +234,10 @@ describe("CapabilityRegistry", () => {
           });
         }
         if (url.includes("/api/connectors")) {
-          return new Response("", { status: 200 });
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
         }
         return new Response("", { status: 404 });
       }),
@@ -246,6 +251,7 @@ describe("CapabilityRegistry", () => {
     });
     const byId = Object.fromEntries(statuses.map((c) => [c.id, c]));
     expect(byId["sidecar-llm"].status).toBe("available");
+    expect(byId["chat-resume"].status).toBe("available");
     expect(byId["sidecar-connectors"].status).toBe("available");
     expect(byId["sidecar-mcp"].status).toBe("available");
     expect(byId["sidecar-import"].status).toBe("available");
@@ -268,6 +274,7 @@ describe("CapabilityRegistry", () => {
             JSON.stringify({
               capabilities: [
                 { id: "sidecar-llm", available: true },
+                { id: "chat-resume", available: true },
                 { id: "sidecar-import", available: true },
               ],
             }),
@@ -283,7 +290,10 @@ describe("CapabilityRegistry", () => {
           });
         }
         if (url.includes("/api/connectors")) {
-          return new Response("", { status: 200 });
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
         }
         return new Response("", { status: 404 });
       }),
@@ -303,7 +313,38 @@ describe("CapabilityRegistry", () => {
     localStorage.removeItem("studio.token");
   });
 
-  it("returns all eight capability ids", async () => {
+  it("marks sidecar-connectors unavailable when /api/connectors returns 200 text/html (static SPA fallback)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/connectors")) {
+          return new Response("<!doctype html><html><body>SPA</body></html>", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+          });
+        }
+        return new Response("<!doctype html><html></html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        });
+      }),
+    );
+    const statuses = await capabilityRegistry.statuses({
+      base_url: "",
+      api_key: "",
+      model_name: "",
+      mcp_url: "",
+      theme: "dark",
+    });
+    const byId = Object.fromEntries(statuses.map((c) => [c.id, c]));
+    expect(byId["sidecar-connectors"].status).toBe("unavailable");
+    expect(byId["sidecar-llm"].status).toBe("unavailable");
+    expect(byId["sidecar-mcp"].status).toBe("unavailable");
+    expect(byId["sidecar-import"].status).toBe("unavailable");
+  });
+
+  it("returns all capability ids", async () => {
     const statuses = await capabilityRegistry.statuses({
       base_url: "http://localhost:8001/v1",
       api_key: "local",
@@ -320,11 +361,12 @@ describe("CapabilityRegistry", () => {
       "browser-model",
       "endpoint-model",
       "sidecar-llm",
+      "chat-resume",
       "sidecar-connectors",
       "sidecar-mcp",
       "sidecar-import",
     ]);
-    expect(statuses).toHaveLength(9);
+    expect(statuses).toHaveLength(10);
   });
 });
 
@@ -508,5 +550,109 @@ describe("endpoint-model reachability", () => {
       expect(capabilityRegistry.hostPolicyOrigin()).toBeNull();
       expect(byId["endpoint-model"].status).toBe("available");
     });
+  });
+
+  describe("modelOriginRefusal (#1698)", () => {
+    const manifest = (origins: string[]) =>
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes("/api/capabilities")
+          ? new Response(JSON.stringify({ llm_origins: origins }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            })
+          : new Response("", { status: 404 }),
+      );
+
+    beforeEach(() => {
+      setHostname("studio.example.com");
+    });
+
+    it("refuses a public origin the manifest does not allow", async () => {
+      vi.stubGlobal("fetch", manifest(["https://api.openai.com"]));
+
+      await expect(
+        capabilityRegistry.modelOriginRefusal("https://blocked.example/v1"),
+      ).resolves.toBe(hostPolicyBlockedReason("https://blocked.example").sentence);
+    });
+
+    it("allows a public origin the manifest names", async () => {
+      vi.stubGlobal("fetch", manifest(["https://api.openai.com"]));
+
+      await expect(
+        capabilityRegistry.modelOriginRefusal("https://api.openai.com/v1"),
+      ).resolves.toBeNull();
+    });
+
+    it("refuses a public plain-http endpoint on a hosted page", async () => {
+      vi.stubGlobal("fetch", manifest([]));
+
+      await expect(
+        capabilityRegistry.modelOriginRefusal("http://api.example.com/v1"),
+      ).resolves.toBe("A hosted page can only call an https:// model endpoint.");
+    });
+
+    it("refuses a private endpoint a hosted page cannot reach", async () => {
+      vi.stubGlobal("fetch", manifest([]));
+
+      await expect(
+        capabilityRegistry.modelOriginRefusal("http://localhost:11434/v1"),
+      ).resolves.toBe(hostPolicyBlockedReason("http://localhost:11434").sentence);
+    });
+
+    it("does not pre-check a private endpoint on a device page", async () => {
+      setHostname("localhost");
+      vi.stubGlobal("fetch", manifest([]));
+
+      await expect(
+        capabilityRegistry.modelOriginRefusal("http://localhost:11434/v1"),
+      ).resolves.toBeNull();
+    });
+
+    it("refuses a non-http(s) URL instead of guessing", async () => {
+      await expect(
+        capabilityRegistry.modelOriginRefusal("ftp://api.example.com/v1"),
+      ).resolves.toBe("Enter an http:// or https:// URL.");
+    });
+
+    it("returns null for a value that is not a URL", async () => {
+      await expect(capabilityRegistry.modelOriginRefusal("not a url")).resolves.toBeNull();
+    });
+  });
+});
+
+describe("capability groups (#517)", () => {
+  it("assigns every capability id to exactly one group", async () => {
+    const { capabilityGroup } = await import("./registry");
+    expect(capabilityGroup("local-data")).toBe("device");
+    expect(capabilityGroup("local-memory")).toBe("device");
+    expect(capabilityGroup("deterministic-assistant")).toBe("device");
+    expect(capabilityGroup("browser-model")).toBe("model");
+    expect(capabilityGroup("endpoint-model")).toBe("model");
+    expect(capabilityGroup("sidecar-llm")).toBe("sidecar");
+    expect(capabilityGroup("sidecar-connectors")).toBe("sidecar");
+    expect(capabilityGroup("sidecar-mcp")).toBe("sidecar");
+    expect(capabilityGroup("sidecar-import")).toBe("sidecar");
+  });
+
+  it("groups a snapshot in registry order within each group", async () => {
+    const { CAPABILITY_GROUPS, groupCapabilities } = await import("./registry");
+    const caps = [
+      { id: "sidecar-mcp" },
+      { id: "endpoint-model" },
+      { id: "local-data" },
+      { id: "browser-model" },
+    ] as never[];
+    const grouped = groupCapabilities(caps);
+    expect(grouped.map((g) => g.id)).toEqual(["device", "model", "sidecar"]);
+    expect(grouped[0].items.map((c) => c.id)).toEqual(["local-data"]);
+    expect(grouped[1].items.map((c) => c.id)).toEqual(["endpoint-model", "browser-model"]);
+    expect(grouped[2].items.map((c) => c.id)).toEqual(["sidecar-mcp"]);
+    expect(CAPABILITY_GROUPS.device).toMatch(/this device/i);
+  });
+
+  it("drops a group with no rows so no heading stands over an empty list", async () => {
+    const { groupCapabilities } = await import("./registry");
+    const grouped = groupCapabilities([{ id: "local-data" }] as never[]);
+    expect(grouped.map((g) => g.id)).toEqual(["device"]);
   });
 });

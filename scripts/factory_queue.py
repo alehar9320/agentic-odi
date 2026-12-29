@@ -11,7 +11,7 @@ import argparse
 import json
 import math
 import re
-import subprocess
+import subprocess  # nosec B404 - fixed argv, no shell (see B603 notes)
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -346,7 +346,8 @@ def compute_velocity(merged_prs: list[dict[str, Any]], now: datetime) -> dict[st
         for pr, merged_at in rows:
             created_at = _ts(str(pr.get("createdAt") or pr["mergedAt"]))
             durations.append(max(0.0, (merged_at - created_at).total_seconds() / 3600.0))
-            author_obj = pr.get("author") if isinstance(pr.get("author"), dict) else {}
+            raw_author = pr.get("author")
+            author_obj: dict[str, Any] = raw_author if isinstance(raw_author, dict) else {}
             vendor = classify_provenance(
                 pr_user_login=str(author_obj.get("login") or ""),
                 pr_user_type=_author_type(author_obj),
@@ -445,7 +446,7 @@ def _fetch_live_issues(repo: str | None) -> list[dict[str, Any]]:
     ]
     if repo:
         cmd += ["--repo", repo]
-    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)  # nosec B603 - fixed argv, no shell
     if res.returncode != 0:
         return []
     data = json.loads(res.stdout or "[]")
@@ -466,7 +467,7 @@ def _fetch_live_merged(repo: str | None) -> list[dict[str, Any]]:
     ]
     if repo:
         cmd += ["--repo", repo]
-    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)  # nosec B603 - fixed argv, no shell
     if res.returncode != 0:
         return []
     data = json.loads(res.stdout or "[]")
@@ -481,7 +482,7 @@ def _fetch_live_open_prs(
     cmd = ["gh", "pr", "list", "--state", "open", "--limit", str(limit), "--json", bulk_fields]
     if repo:
         cmd += ["--repo", repo]
-    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)  # nosec B603 - fixed argv, no shell
     if res.returncode != 0:
         raise RuntimeError(f"gh pr list failed: {res.stderr.strip()}")
     items: list[dict[str, Any]] = json.loads(res.stdout or "[]")
@@ -514,7 +515,7 @@ def _fetch_live_open_prs(
         view_cmd = ["gh", "pr", "view", str(item["number"]), "--json", "files,statusCheckRollup"]
         if repo:
             view_cmd += ["--repo", repo]
-        view_res = subprocess.run(view_cmd, capture_output=True, text=True, check=False)
+        view_res = subprocess.run(view_cmd, capture_output=True, text=True, check=False)  # nosec B603 - fixed argv, no shell
         if view_res.returncode == 0 and view_res.stdout:
             extra = json.loads(view_res.stdout)
             if isinstance(extra, dict):
@@ -536,6 +537,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, help="write JSON to path instead of stdout")
     args = parser.parse_args(argv)
 
+    raw_open: object
     if args.live:
         raw_open = _fetch_live_open_prs(args.repo, limit=args.limit, enrich_limit=args.enrich_limit)
         merged_nums = fetch_merged_numbers(args.repo)

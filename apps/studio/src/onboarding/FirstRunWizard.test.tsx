@@ -131,7 +131,7 @@ describe("FirstRunWizard", () => {
 
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
     const heading = screen.getByRole("heading", { level: 2 });
-    expect(heading).toHaveTextContent("What do you want to win?");
+    expect(heading).toHaveTextContent("Find what's worth building.");
     expect(heading).toHaveFocus();
   });
 
@@ -372,7 +372,7 @@ describe("FirstRunWizard", () => {
     renderWizard();
 
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "What do you want to win?",
+      "Find what's worth building.",
     );
   });
 
@@ -468,7 +468,7 @@ describe("FirstRunWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Replay tour" }));
 
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "What do you want to win?",
+      "Find what's worth building.",
     );
     await waitFor(() =>
       expect(stored()).toMatchObject({ status: "active", step: 0, goal: null }),
@@ -488,5 +488,73 @@ describe("the starter-problem goal (#1392)", () => {
     // The extra starting point must not cost a wizard step: existing progress
     // guarantees are pinned to four.
     expect(STEPS).toHaveLength(4);
+  });
+});
+
+describe("onboarding readiness lead reads the capability sentence (#517)", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    studio.checkConnections.mockReset();
+    studio.checkConnections.mockResolvedValue({
+      sidecarReachable: true,
+      mcpReachable: true,
+      llmHealthy: true,
+    });
+  });
+
+  it("stays neutral while the model probe is pending or unknown and updates on completion", () => {
+    studio.llmHealth = { healthy: null, message: "" };
+    const { rerender } = renderWizard();
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
+    fireEvent.click(continueButton());
+
+    expect(screen.getByText(/Checking whether a model can answer/i)).toBeInTheDocument();
+    expect(screen.queryByText(/A model is connected/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No model endpoint is reachable/i)).not.toBeInTheDocument();
+
+    studio.llmHealth = { healthy: true, message: "ok" };
+    rerender(
+      <OnboardingProvider enabled>
+        <FirstRunWizard />
+        <TourOpener />
+      </OnboardingProvider>,
+    );
+    expect(screen.getByText(/A model is connected/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Checking whether a model can answer/i)).not.toBeInTheDocument();
+
+    studio.llmHealth = { healthy: false, message: "Connection refused" };
+    rerender(
+      <OnboardingProvider enabled>
+        <FirstRunWizard />
+        <TourOpener />
+      </OnboardingProvider>,
+    );
+    expect(screen.getByText(/No model endpoint is reachable/i)).toBeInTheDocument();
+    expect(screen.queryByText(/A model is connected/i)).not.toBeInTheDocument();
+  });
+
+  it("does not claim the model is unreachable when it answers", async () => {
+    studio.llmHealth = { healthy: true, message: "ok" };
+    renderWizard();
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
+    fireEvent.click(continueButton());
+
+    expect(screen.getByText(/A model is connected/i)).toBeInTheDocument();
+    expect(screen.queryByText(/No model endpoint is reachable/i)).not.toBeInTheDocument();
+  });
+
+  it("states the block in the shared sentence when the model is not reachable", async () => {
+    studio.llmHealth = { healthy: false, message: "Connection refused" };
+    renderWizard();
+
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
+    fireEvent.click(continueButton());
+
+    expect(screen.getByText(/No model endpoint is reachable/i)).toBeInTheDocument();
   });
 });

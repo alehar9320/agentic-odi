@@ -5,6 +5,7 @@ import { FirstRunWizard, OnboardingProvider } from "../onboarding";
 import { UpdateProvider, createUpdateService } from "../updater";
 import type { UpdateTransport } from "../updater/types";
 import { SettingsPanel } from "./SettingsPanel";
+import { EMPTY_CONFIG } from "../state/settings/SettingsContext";
 import { STUDIO_VERSION } from "../lib/version";
 
 // The key control asks the sidecar for a key's state on mount; the panel tests
@@ -165,6 +166,36 @@ describe("SettingsPanel sections", () => {
 
     expect(screen.getByRole("button", { name: "Model" })).toHaveAttribute("aria-current", "true");
     expect(screen.getByLabelText(/^model/i)).toBeInTheDocument();
+  });
+});
+
+describe("SettingsPanel browser mode (#1698)", () => {
+  it("switches Model to tab-only key and Test connection when the sidecar is unreachable", async () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        settings: { ...EMPTY_CONFIG },
+        sidecarReachable: false,
+        surveyConnections: vi.fn().mockResolvedValue({
+          sidecarReachable: false,
+          mcpReachable: false,
+          llmHealthy: false,
+          llmMessage: "The studio sidecar isn't configured.",
+        }),
+      }),
+    );
+
+    renderPanel();
+
+    expect(
+      await screen.findByText(
+        "No model connected - you're using the built-in assistant on this device.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Base URL")).toHaveValue("");
+    expect(screen.getByLabelText(/^Model/)).toHaveValue("");
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save key" })).toBeNull();
   });
 });
 
@@ -371,6 +402,45 @@ describe("SettingsPanel capabilities", () => {
     const llmRow = screen.getByText(/sidecar model proxy/i).closest("li");
     expect(llmRow).toBeInTheDocument();
     expect(llmRow?.textContent).toMatch(/optional \(local service\)/i);
+  });
+
+  it("groups capabilities and explains an unavailable row in one sentence (#517)", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        capabilities: [
+          {
+            id: "local-data",
+            label: "Local canvas data",
+            description: "Jobs, steps, and outcomes stored in your browser.",
+            status: "available",
+          },
+          {
+            id: "endpoint-model",
+            label: "Configured",
+            description: "Calls the model endpoint you configured in Settings directly.",
+            status: "unavailable",
+            reason: "raw probe failure detail",
+          },
+          {
+            id: "sidecar-mcp",
+            label: "Sidecar MCP",
+            description: "Runs MCP servers through the sidecar.",
+            status: "unavailable",
+          },
+        ],
+      }),
+    );
+
+    renderPanel();
+    openSection("Connections");
+
+    expect(screen.getByText(/On this device/i)).toBeInTheDocument();
+    expect(screen.getByText(/Needs a model/i)).toBeInTheDocument();
+    expect(screen.getByText(/Needs the sidecar/i)).toBeInTheDocument();
+
+    const row = screen.getByText("Configured").closest("li");
+    expect(row?.textContent).toMatch(/No model endpoint is reachable/i);
+    expect(row?.textContent).not.toMatch(/raw probe failure detail/i);
   });
 
   it("says a configured endpoint is not checked instead of unavailable (#515)", () => {

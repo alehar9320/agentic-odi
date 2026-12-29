@@ -50,6 +50,12 @@ export function LocalIntelligenceStatus() {
   const { openPanel } = useStudio();
   const snap = useLocalLlmRouter();
   const [popoverOpen, setPopoverOpen] = useState(false);
+  // Mount the popover on its first open and keep it mounted afterwards: the
+  // Radix root owns the trigger ref, so unmounting it on close hands focus
+  // nowhere. Before the first open there is no focus to restore, and an
+  // always-mounted root re-attaches its anchor on every health-poll commit,
+  // which costs the composer a second render it does not budget for (#502).
+  const [popoverMounted, setPopoverMounted] = useState(false);
 
   const isDownloading = snap.warmup.phase === "downloading";
   const pct = Math.round(snap.warmup.progress * 100);
@@ -58,7 +64,7 @@ export function LocalIntelligenceStatus() {
     : snap.shortLabel;
   const triggerClass = `composer__status local-ai-pill${snap.level === 1 ? " is-offline" : ""}`;
 
-  if (!popoverOpen) {
+  if (!popoverMounted) {
     return (
       <button
         type="button"
@@ -67,6 +73,7 @@ export function LocalIntelligenceStatus() {
         aria-haspopup="dialog"
         aria-expanded={false}
         onClick={() => {
+          setPopoverMounted(true);
           setPopoverOpen(true);
           void browserLlmRouter.probeIdle?.();
         }}
@@ -78,7 +85,15 @@ export function LocalIntelligenceStatus() {
   }
 
   return (
-    <Popover.Root open={popoverOpen} onOpenChange={setPopoverOpen}>
+    <Popover.Root
+      open={popoverOpen}
+      onOpenChange={(open) => {
+        setPopoverOpen(open);
+        if (open) {
+          void browserLlmRouter.probeIdle?.();
+        }
+      }}
+    >
       <Popover.Trigger asChild>
         <button type="button" className={triggerClass} aria-live="polite">
           <SignalBars level={snap.level} />
@@ -157,7 +172,10 @@ export function LocalIntelligenceStatus() {
             <button
               type="button"
               className="quiet-action"
-              onClick={() => openPanel("settings")}
+              onClick={() => {
+                setPopoverOpen(false);
+                openPanel("settings");
+              }}
             >
               Connect API provider…
             </button>
