@@ -4774,6 +4774,8 @@ button.message__tag:hover {
     gap: 6px;
   }
 
+  /* The composer controls meet the 44px phone touch rule. The duplicate
+   * .composer__attach base rule below no longer sets a size, so this wins. */
   .composer__attach,
   .composer__mic {
     width: 44px;
@@ -7579,8 +7581,6 @@ details[open] summary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -12664,6 +12664,22 @@ html.theme-light .landscape__view[aria-pressed="true"] {
     left: 0;
     right: auto;
     width: min(280px, calc(100vw - 32px));
+  }
+
+  /* Phone touch-target contract (#1701): the remaining empty-stage controls
+   * clear 44px. Declared here, after their base rules, so they win. */
+  .skip-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .model-picker__trigger {
+    min-height: 44px;
+  }
+
+  .local-ai-pill {
+    min-height: 44px;
   }
 }
 
