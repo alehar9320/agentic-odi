@@ -260,6 +260,24 @@ test("browser mode tests an endpoint without saving the key and never calls loca
       headers: { "access-control-allow-origin": "*" },
     }),
   );
+  // The hosted Worker with no SIDECAR_URL answers the health probe with this
+  // shape, and only that shape lets the panel probe the endpoint directly: a
+  // dead service stays an error rather than becoming a browser probe (#1698).
+  await page.route("**/api/health/llm", (route) =>
+    route.fulfill({
+      status: 502,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: {
+          code: "mcp_unreachable",
+          message: "The studio sidecar isn't configured.",
+          retryable: false,
+          origin: "proxy",
+        },
+      }),
+      headers: { "access-control-allow-origin": "*" },
+    }),
+  );
   await page.route("https://api.openai.com/**", async (route) => {
     if (route.request().method() === "OPTIONS") {
       await route.fulfill({
