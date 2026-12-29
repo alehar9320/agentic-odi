@@ -37,7 +37,7 @@ const KIND_HINT: Record<MentionKind, string> = {
   evidence: "Evidence",
 };
 
-const MENTION_TOKEN_RE = /(^|\s)@([A-Za-z0-9][A-Za-z0-9_-]*)/g;
+const MENTION_TOKEN_RE = /(^|\s)@([A-Za-z0-9](?:[A-Za-z0-9_.:-]*[A-Za-z0-9_-])?)/g;
 
 /** Serializes picked mentions as `@<id>` and parses word-boundary `@<id>` tokens. */
 export const MENTION_DIRECTIVE_FORMATTER: DirectiveFormatter = {

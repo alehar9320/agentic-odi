@@ -114,17 +114,33 @@ export const mdRemarkPlugins = [remarkGfm];
 const INLINE_ELEMENTS = ["p", "strong", "em", "del", "code", "a", "br", "span", "img"];
 
 export function InlineMarkdown({ text }: { text: string }): ReactNode {
+  const clean = hideMarkers(text);
+  // Multi-line segments around a mention may carry lists, headings, or
+  // separate paragraphs; render them as block markdown so structure survives.
+  if (clean.includes("\n")) {
+    return <Markdown source={clean} />;
+  }
+  const leadingSpace = clean.match(/^[ \t]+/)?.[0] ?? "";
+  const trailingSpace = clean.match(/[ \t]+$/)?.[0] ?? "";
+  const trimmed = clean.trim();
+  if (!trimmed) {
+    return clean;
+  }
   // One segment of a larger line: a paragraph is unwrapped so the caller's
-  // text keeps its own flow instead of becoming a block of its own.
+  // text keeps its own flow while surrounding spaces stay intact next to chips.
   return (
-    <ReactMarkdown
-      remarkPlugins={mdRemarkPlugins}
-      components={{ ...mdComponents, p: ({ children }) => <>{children}</> }}
-      allowedElements={INLINE_ELEMENTS}
-      unwrapDisallowed
-    >
-      {hideMarkers(text)}
-    </ReactMarkdown>
+    <>
+      {leadingSpace}
+      <ReactMarkdown
+        remarkPlugins={mdRemarkPlugins}
+        components={{ ...mdComponents, p: ({ children }) => <>{children}</> }}
+        allowedElements={INLINE_ELEMENTS}
+        unwrapDisallowed
+      >
+        {trimmed}
+      </ReactMarkdown>
+      {trailingSpace}
+    </>
   );
 }
 

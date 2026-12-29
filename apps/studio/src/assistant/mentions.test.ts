@@ -100,6 +100,16 @@ describe("toMentionItems (#426)", () => {
     ]);
   });
 
+  it("preserves colons and inner dots in record ids without swallowing trailing punctuation", () => {
+    expect(MENTION_DIRECTIVE_FORMATTER.parse("Check @job:one and @v1.2.")).toEqual([
+      { kind: "text", text: "Check " },
+      { kind: "mention", type: "record", id: "job:one", label: "@job:one" },
+      { kind: "text", text: " and " },
+      { kind: "mention", type: "record", id: "v1.2", label: "@v1.2" },
+      { kind: "text", text: "." },
+    ]);
+  });
+
   it("handles partial canvas objects with omitted collections safely", () => {
     expect(toMentionItems({ source: "seed" } as CanvasData)).toEqual([]);
   });
