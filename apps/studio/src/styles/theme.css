@@ -11245,9 +11245,9 @@ textarea,
   top: 8px;
   right: 8px;
   padding: 3px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--bg-raised);
+  background: var(--muted);
   opacity: 0;
   transition: opacity var(--motion-fast) var(--ease-out);
 }
