@@ -211,7 +211,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/assistant/interview/persistence.test.ts` | The interview draft's rules (issue #402). |
 | `apps/studio/src/assistant/mentions.test.ts` | — |
 | `apps/studio/src/assistant/parts.approval.test.tsx` | The approval card, exercised directly. |
-| `apps/studio/src/assistant/parts.test.tsx` | — |
+| `apps/studio/src/assistant/parts.test.tsx` | Never a broken chip, never a linked citation. |
 | `apps/studio/src/assistant/pending.test.ts` | The pending-call selector (issue #390). |
 | `apps/studio/src/assistant/plan.test.ts` | — |
 | `apps/studio/src/assistant/queue.test.ts` | The follow-up queue sequencing rules (issue #410). |
