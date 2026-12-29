@@ -311,6 +311,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/diagnostics/DiagnosticsModal.test.tsx` | `apps/studio/src/components/SettingsPanel.tsx`<br>`apps/studio/src/diagnostics/DiagnosticsModal.tsx`<br>`apps/studio/src/onboarding/OnboardingProvider.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/updater/types.ts` |
 | `apps/studio/src/diagnostics/bundle.test.ts` | `apps/studio/src/diagnostics/bundle.ts` |
 | `apps/studio/src/diagnostics/redact.test.ts` | `apps/studio/src/diagnostics/redact.ts` |
+| `apps/studio/src/domain/schedule.test.ts` | `apps/studio/src/domain/schedule.ts` |
 | `apps/studio/src/domain/segmentation.test.ts` | `apps/studio/src/domain/segmentation.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/domain/strategy.test.ts` | `apps/studio/src/domain/segmentation.ts`<br>`apps/studio/src/domain/strategy.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/features/flags.test.ts` | `apps/studio/src/features/flags.ts` |
@@ -409,9 +410,11 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/updater/transport.test.ts` | `apps/studio/src/updater/transport.ts`<br>`apps/studio/src/updater/types.ts` |
 | `apps/studio/src/vendor/boundary.test.ts` | `apps/studio/src/assistant/plan.ts`<br>`apps/studio/src/vendor/boundary.ts`<br>`apps/studio/src/vendor/lib/utils.ts` |
 | `apps/studio/src/vendor/components/assistant/code-header.test.tsx` | `apps/studio/src/vendor/components/assistant/code-header.tsx` |
+| `apps/studio/src/vendor/components/assistant/sources.test.tsx` | `apps/studio/src/vendor/components/assistant/sources.tsx` |
 | `apps/studio/src/vendor/components/ui/dialog.test.tsx` | `apps/studio/src/vendor/components/ui/dialog.tsx` |
 | `apps/studio/src/vendor/layering.visual.test.tsx` | — no direct source pair |
 | `apps/studio/src/vendor/ledger.test.ts` | — no direct source pair |
+| `apps/studio/src/vendor/utils/href.test.ts` | `apps/studio/src/vendor/utils/href.ts` |
 | `apps/studio/src/vendor/vendor.test.tsx` | — no direct source pair |
 | `apps/studio-api/tests/test_api.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`packages/core/src/agentic_odi_core/repository.py` |
 | `apps/studio-api/tests/test_app_spa.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/main.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/messages.py`<br>`packages/core/src/agentic_odi_core/repository.py` |
@@ -459,7 +462,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio-api/tests/test_studio_manual_crud.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py` |
 | `apps/studio-api/tests/test_studio_marketplace.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/connectors.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/marketplace.py`<br>`packages/connectors/src/agentic_odi_connectors/marketplace.py` |
 | `apps/studio-api/tests/test_studio_mcp_data.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/errors.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/mcp_data.py` |
-| `apps/studio-api/tests/test_studio_memory.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/migrations.py` |
+| `apps/studio-api/tests/test_studio_memory.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/claims.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/memory.py`<br>`packages/core/src/agentic_odi_core/errors.py`<br>`packages/core/src/agentic_odi_core/migrations.py` |
 | `apps/studio-api/tests/test_studio_model_router.py` | — no direct source pair |
 | `apps/studio-api/tests/test_studio_models.py` | `apps/studio-api/src/agentic_odi_studio_api/app.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/probes.py`<br>`apps/studio-api/src/agentic_odi_studio_api/studio/router.py` |
 | `apps/studio-api/tests/test_studio_observability.py` | `apps/studio-api/src/agentic_odi_studio_api/studio/observability.py` |

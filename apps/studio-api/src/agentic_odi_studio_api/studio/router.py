@@ -8,6 +8,7 @@ import logging
 import shutil
 import sys
 import tempfile
+from collections.abc import Callable
 from datetime import date, datetime, timezone
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
@@ -243,6 +244,18 @@ def _service(request: Request) -> ODIService:
 
 def _uses_mcp(request: Request) -> bool:
     return request.app.state.backend == "mcp"
+
+
+def _evidence_resolver(request: Request) -> Callable[[str], object | None] | None:
+    """Re-check citations against the live store, on a local backend only.
+
+    With the MCP backend the evidence lives on a remote server this process
+    cannot read, so citations keep their stored status rather than being
+    guessed at.
+    """
+    if _uses_mcp(request):
+        return None
+    return _service(request).get_evidence
 
 
 def _require_mcp_url(mcp_url: str) -> str:
@@ -3718,8 +3731,9 @@ def latest_conversation(request: Request) -> LatestConversationResponse:
     if conversation is None:
         return LatestConversationResponse(conversation=None, turns=[])
     turns = memory.list_turns(conversation.id)
+    resolve = _evidence_resolver(request)
     for turn in turns:
-        turn.claims = memory.claims_for_turn(turn)
+        turn.claims = memory.claims_for_turn(turn, resolve=resolve)
     return LatestConversationResponse(
         conversation=conversation.to_dict(),
         turns=[turn.to_dict() for turn in turns],
@@ -3773,7 +3787,7 @@ def conversation_tree(conversation_id: str, request: Request) -> ConversationTre
                 message=f"Conversation {conversation_id} not found",
             )
         )
-    turns = memory.conversation_tree(conversation_id)
+    turns = memory.conversation_tree(conversation_id, resolve=_evidence_resolver(request))
     return ConversationTreeResponse(
         conversation=conversation.to_dict(),
         messages=[

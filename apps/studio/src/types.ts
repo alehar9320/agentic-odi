@@ -504,7 +504,7 @@ export interface McpHealth {
 
 export type ToolStatus = "running" | "ok" | "error" | "declined";
 
-export type ClaimStatus = "cited" | "hypothesis" | "uncited";
+export type ClaimStatus = "cited" | "hypothesis" | "uncited" | "unavailable";
 
 /** The record label a claim carries, snapshotted when the turn was stored. */
 export interface ClaimCitation {
