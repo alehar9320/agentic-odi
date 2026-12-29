@@ -500,8 +500,11 @@ name one of three levels: **Verified** when every asked question was answered,
 (answered count, quote count, and the distinct sources). No confidence number is
 invented: the level is a function of records the store already holds, and a bare
 number with nothing behind it says so rather than borrowing a measured claim's
-look. On the card the indicator is itself the control that reveals the linked
-quotes, through the same reveal path the **Evidence** button drives.
+look. The badge also carries a three-step evidence ladder — the current level
+filled, earlier rungs solid, later rungs hollow — and a line under it names the
+one next rung with the real answer and skip counts. On the card the indicator is
+itself the control that reveals the linked quotes, through the same reveal path
+the **Evidence** button drives.
 
 #### A transcript becomes an interview
 
