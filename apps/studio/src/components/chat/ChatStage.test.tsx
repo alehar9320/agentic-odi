@@ -226,7 +226,7 @@ describe("ChatStage", () => {
     expect(screen.getByRole("combobox", { name: /Choose a model/i })).toBeInTheDocument();
   });
 
-  it("keeps the offline Local guidance indicator visible on an empty stage", () => {
+  it("keeps the offline Built-in assistant indicator visible on an empty stage", () => {
     harness.state.llmHealth = { healthy: false, message: "offline" };
 
     render(
@@ -235,7 +235,7 @@ describe("ChatStage", () => {
       </StudioRuntimeProvider>,
     );
 
-    expect(screen.getByText("Local guidance")).toBeInTheDocument();
+    expect(screen.getByText("Built-in assistant")).toBeInTheDocument();
     expect(screen.queryByText(/for commands/i)).toBeNull();
   });
 
