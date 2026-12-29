@@ -798,6 +798,20 @@ export class IndexedDbLocalStore implements LocalStore {
             value: activeConversationId,
           });
         }
+        const restoredSeq = Math.max(
+          0,
+          ...snapshot.jobs.map((job) => job.seq),
+          ...snapshot.steps.map((step) => step.seq),
+          ...snapshot.outcomes.map((outcome) => outcome.seq),
+          ...(snapshot.evidence ?? []).map((record) => record.seq),
+          ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) => scoreSnapshot.seq),
+          ...(snapshot.signals ?? []).map((signal) => signal.seq),
+          ...(snapshot.alternatives ?? []).map((alternative) => alternative.seq),
+          ...(snapshot.alternative_links ?? []).map((link) => link.seq),
+        );
+        if (restoredSeq > 0) {
+          await tx.objectStore("meta").put({ key: "seq", value: restoredSeq });
+        }
         await Promise.all([
           ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
           ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),

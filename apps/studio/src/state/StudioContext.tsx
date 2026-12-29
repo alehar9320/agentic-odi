@@ -56,9 +56,8 @@ import {
   fetchModels,
   fetchSegments,
   fetchOutcomeEvidence as apiFetchOutcomeEvidence,
-  fetchSignals,
+  fetchSignalInbox,
   fetchStrategy,
-  fetchUnreadSignalCount,
   healthLlm,
   healthMcp,
   isStorageFull,
@@ -1296,28 +1295,29 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     const seq = ++signalRefreshSeqRef.current;
     const portAtStart = currentDataPort();
     try {
-      const [feed, unread] = await Promise.all([
-        fetchSignals(settings.mcp_url, { limit: 50 }),
-        fetchUnreadSignalCount(settings.mcp_url),
-      ]);
-      if (seq !== signalRefreshSeqRef.current || currentDataPort() !== portAtStart) {
-        if (currentDataPort() !== portAtStart) {
-          setServerSignals([]);
-          setUnreadSignalCount(0);
-          setSignalsError(null);
-        }
+      const { signals: feed, unreadCount: unread } = await fetchSignalInbox(settings.mcp_url, {
+        limit: 50,
+      });
+      if (seq !== signalRefreshSeqRef.current) {
+        return;
+      }
+      if (currentDataPort() !== portAtStart) {
+        setServerSignals([]);
+        setUnreadSignalCount(0);
+        setSignalsError(null);
         return;
       }
       setServerSignals(feed);
       setUnreadSignalCount(unread);
       setSignalsError(null);
     } catch (error) {
-      if (seq !== signalRefreshSeqRef.current || currentDataPort() !== portAtStart) {
-        if (currentDataPort() !== portAtStart) {
-          setServerSignals([]);
-          setUnreadSignalCount(0);
-          setSignalsError(null);
-        }
+      if (seq !== signalRefreshSeqRef.current) {
+        return;
+      }
+      if (currentDataPort() !== portAtStart) {
+        setServerSignals([]);
+        setUnreadSignalCount(0);
+        setSignalsError(null);
         return;
       }
       // Keep the last feed on screen: a failed read is not an empty inbox.

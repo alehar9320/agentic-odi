@@ -1378,6 +1378,31 @@ export async function cancelChatStream(assistantId: string): Promise<void> {
  * read the same feed; a browser-only Studio records the same kinds locally
  * instead, so the bell still fills (#1290).
  */
+function buildSignalParams(
+  mcpUrl: string,
+  options: {
+    unreadOnly?: boolean;
+    limit?: number;
+    subjectKind?: string;
+    subjectIds?: string[];
+  } = {},
+): URLSearchParams {
+  const params = new URLSearchParams({ mcp_url: mcpUrl });
+  if (options.unreadOnly) {
+    params.set("unread_only", "true");
+  }
+  if (options.limit !== undefined) {
+    params.set("limit", String(options.limit));
+  }
+  if (options.subjectKind) {
+    params.set("subject_kind", options.subjectKind);
+  }
+  for (const id of options.subjectIds ?? []) {
+    params.append("subject_ids", id);
+  }
+  return params;
+}
+
 export async function fetchSignals(
   mcpUrl: string,
   options: {
@@ -1394,19 +1419,7 @@ export async function fetchSignals(
   }
   return withLocal(
     async () => {
-      const params = new URLSearchParams({ mcp_url: mcpUrl });
-      if (options.unreadOnly) {
-        params.set("unread_only", "true");
-      }
-      if (options.limit !== undefined) {
-        params.set("limit", String(options.limit));
-      }
-      if (options.subjectKind) {
-        params.set("subject_kind", options.subjectKind);
-      }
-      for (const id of options.subjectIds ?? []) {
-        params.append("subject_ids", id);
-      }
+      const params = buildSignalParams(mcpUrl, options);
       const rows = await getJson<Signal[]>(`/api/signals?${params.toString()}`);
       for (const row of rows) {
         signalOrigins.set(row.id, "sidecar");
@@ -1432,6 +1445,41 @@ export async function fetchUnreadSignalCount(mcpUrl: string): Promise<number> {
       return body.count;
     },
     (bff) => bff.signals.unreadCount(),
+  );
+}
+
+/**
+ * Fetch the catch-up feed and its full unread count from one chosen store,
+ * so a partial transport failure never pairs sidecar rows with a local count.
+ */
+export async function fetchSignalInbox(
+  mcpUrl: string,
+  options: { unreadOnly?: boolean; limit?: number } = {},
+): Promise<{ signals: Signal[]; unreadCount: number }> {
+  return withLocal(
+    async () => {
+      const params = buildSignalParams(mcpUrl, options);
+      const [rows, countBody] = await Promise.all([
+        getJson<Signal[]>(`/api/signals?${params.toString()}`),
+        getJson<{ count: number }>(
+          `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
+        ),
+      ]);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "sidecar");
+      }
+      return { signals: rows, unreadCount: countBody.count };
+    },
+    async (bff) => {
+      const [rows, unreadCount] = await Promise.all([
+        bff.signals.list(options),
+        bff.signals.unreadCount(),
+      ]);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "local");
+      }
+      return { signals: rows, unreadCount };
+    },
   );
 }
 

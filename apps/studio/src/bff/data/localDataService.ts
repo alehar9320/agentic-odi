@@ -535,50 +535,61 @@ export class LocalDataService {
       score_method?: "estimate" | "survey" | "import";
     },
   ): Promise<Outcome> {
-    const existing = await this.store.getOutcome(outcomeId);
-    if (!existing) {
-      throw notFound("Outcome", outcomeId);
-    }
-    const importance =
-      input.importance === undefined
-        ? existing.importance
-        : validateScore(input.importance, "Importance");
-    const satisfaction =
-      input.satisfaction === undefined
-        ? existing.satisfaction
-        : validateScore(input.satisfaction, "Satisfaction");
-    const next: StoredOutcome = {
-      ...existing,
-      ...(await this.editor()),
-      statement:
-        input.statement === undefined
-          ? existing.statement
-          : validateName(input.statement, "Outcome statement"),
-      importance,
-      satisfaction,
-      opportunity_score:
-        importance !== null && satisfaction !== null
-          ? opportunityScore(importance, satisfaction)
-          : null,
-      updated_at: nowIso(),
-    };
-    await this.store.putOutcome(next);
-    // A score change is the event a history records; a statement-only edit is not
-    // a score state and writes no snapshot (#1288).
-    const scoreChanged =
-      importance !== existing.importance || satisfaction !== existing.satisfaction;
-    if (scoreChanged) {
-      const changeId = newId();
-      await this.recordScoreSnapshot(
-        next,
-        input.note ?? null,
-        {
-          importance_n: input.importance_n,
-          satisfaction_n: input.satisfaction_n,
-          score_method: input.score_method,
-        },
-        changeId,
-      );
+    const editor = await this.editor();
+    const { existing, next, scoreChanged, changeId } = await this.store.writeTransaction(
+      async (tx) => {
+        const current = await tx.getOutcome(outcomeId);
+        if (!current) {
+          throw notFound("Outcome", outcomeId);
+        }
+        const importance =
+          input.importance === undefined
+            ? current.importance
+            : validateScore(input.importance, "Importance");
+        const satisfaction =
+          input.satisfaction === undefined
+            ? current.satisfaction
+            : validateScore(input.satisfaction, "Satisfaction");
+        const updated: StoredOutcome = {
+          ...current,
+          ...editor,
+          statement:
+            input.statement === undefined
+              ? current.statement
+              : validateName(input.statement, "Outcome statement"),
+          importance,
+          satisfaction,
+          opportunity_score:
+            importance !== null && satisfaction !== null
+              ? opportunityScore(importance, satisfaction)
+              : null,
+          updated_at: nowIso(),
+        };
+        await tx.putOutcome(updated);
+        // A score change is the event a history records; a statement-only edit is not
+        // a score state and writes no snapshot (#1288).
+        const changed =
+          importance !== current.importance || satisfaction !== current.satisfaction;
+        const id = changed ? newId() : null;
+        if (changed && id) {
+          const snapshot: ScoreSnapshot = {
+            id,
+            outcome_id: updated.id,
+            at: updated.updated_at,
+            importance: updated.importance,
+            satisfaction: updated.satisfaction,
+            opportunity_score: updated.opportunity_score,
+            importance_n: input.importance_n ?? null,
+            satisfaction_n: input.satisfaction_n ?? null,
+            score_method: input.score_method ?? "estimate",
+            note: input.note ?? null,
+          };
+          await tx.putScoreSnapshot(snapshot);
+        }
+        return { existing: current, next: updated, scoreChanged: changed, changeId: id };
+      },
+    );
+    if (scoreChanged && changeId) {
       await this.recordSignalSafely(() => this.recordScoreSignal(existing, next, changeId));
     }
     return stripOutcome(next);
@@ -750,7 +761,7 @@ export class LocalDataService {
     onCommit?: (tx: StoreWriteTx, change: PromotionChange) => Promise<void>,
   ): Promise<{ ok: boolean; result: Job | Outcome }> {
     const owned = await this.owned();
-    return this.store.writeTransaction(async (tx) => {
+    const promoted = await this.store.writeTransaction(async (tx) => {
       const evidence = await tx.getEvidence(evidenceId);
       if (!evidence) {
         throw notFound("Evidence", evidenceId);
@@ -774,7 +785,7 @@ export class LocalDataService {
         await tx.putJob(jobRecord);
         const job = stripJob(jobRecord);
         await onCommit?.(tx, { target: "job", job });
-        return { ok: true, result: job };
+        return { ok: true, result: job } as const;
       }
 
       if (payload.target === "outcome") {
@@ -797,7 +808,7 @@ export class LocalDataService {
             evidence_id: evidence.id,
             evidence_linked: evidenceLinked,
           });
-          return { ok: true, result: existing };
+          return { ok: true, result: existing } as const;
         }
         const jobId = payload.job_id || evidence.job_id;
         if (!jobId) {
@@ -873,11 +884,27 @@ export class LocalDataService {
           evidence_id: evidence.id,
           evidence_linked: true,
         });
-        return { ok: true, result: outcome };
+        return { ok: true, result: outcome } as const;
       }
 
       throw validation(`Unknown promotion target: ${payload.target as string}`);
     });
+    if (payload.target === "job") {
+      const job = promoted.result as Job;
+      const jobId = job.id;
+      if (jobId) {
+        await this.recordSignalSafely(() =>
+          this.signals.record({
+            kind: "job_added",
+            title: jobAddedTitle(job.name ?? ""),
+            subjectKind: "job",
+            subjectId: jobId,
+            discriminator: jobId,
+          }),
+        );
+      }
+    }
+    return promoted;
   }
 
   /** The outcome this quote already supports, if any — core's
