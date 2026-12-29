@@ -7,6 +7,10 @@ const studio = vi.hoisted(() => ({
   llmHealth: { healthy: true as boolean | null, message: "ok" },
   brief: null as Record<string, unknown> | null,
   openSetup: vi.fn(),
+  focusSubject: vi.fn(),
+  openConversation: vi.fn(),
+  openPanel: vi.fn(),
+  conversationId: null as string | null,
 }));
 
 // The canvas slice hooks (#1089) read the same mocked studio, so a component
@@ -42,6 +46,11 @@ describe("Hero starter references (#1392)", () => {
     studio.canvas = null;
     studio.brief = null;
     studio.openSetup.mockClear();
+    studio.focusSubject.mockClear();
+    studio.openConversation.mockClear();
+    studio.openPanel.mockClear();
+    studio.conversationId = null;
+    localStorage.clear();
   });
 
   it("shows the three featured references on a first run", () => {
@@ -50,7 +59,9 @@ describe("Hero starter references (#1392)", () => {
     for (const reference of featuredStarterReferences()) {
       expect(screen.getByText(reference.title)).toBeTruthy();
     }
-    expect(screen.getByRole("button", { name: /start with my own context/i })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /start with my own context/i }),
+    ).toBeTruthy();
   });
 
   it("routes a chosen reference into setup", () => {
@@ -58,13 +69,17 @@ describe("Hero starter references (#1392)", () => {
 
     fireEvent.click(screen.getByText(featuredStarterReferences()[0].title));
 
-    expect(studio.openSetup).toHaveBeenCalledWith(featuredStarterReferences()[0].id);
+    expect(studio.openSetup).toHaveBeenCalledWith(
+      featuredStarterReferences()[0].id,
+    );
   });
 
   it("routes the own-context action into setup with no reference", () => {
     render(<Hero />);
 
-    fireEvent.click(screen.getByRole("button", { name: /start with my own context/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /start with my own context/i }),
+    );
 
     expect(studio.openSetup).toHaveBeenCalledWith();
   });
@@ -81,5 +96,47 @@ describe("Hero starter references (#1392)", () => {
     render(<Hero />);
 
     expect(screen.queryByText(featuredStarterReferences()[0].title)).toBeNull();
+  });
+
+  it("shows the resume card for a saved outcome on a returning board", () => {
+    localStorage.setItem(
+      "studio.session",
+      JSON.stringify({
+        schema_version: 1,
+        job_id: null,
+        step_id: null,
+        outcome_id: "O-1",
+      }),
+    );
+    studio.canvas = {
+      jobs: [{ id: "JOB-1", name: "Reconcile the close" }],
+      steps: [],
+      outcomes: [
+        {
+          id: "O-1",
+          job_id: "JOB-1",
+          statement: "Minimize the time it takes to reconcile the close.",
+          opportunity_score: null,
+        },
+      ],
+      evidence: [],
+      source: "local",
+    } as unknown as { jobs: unknown[]; outcomes: unknown[] };
+
+    render(<Hero />);
+
+    expect(screen.getByText("Pick up where you left off")).toBeTruthy();
+    expect(
+      screen.getByText("Minimize the time it takes to reconcile the close."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("One outcome is saved but not scored yet."),
+    ).toBeTruthy();
+  });
+
+  it("hides the resume card on a first run", () => {
+    render(<Hero />);
+
+    expect(screen.queryByText("Pick up where you left off")).toBeNull();
   });
 });

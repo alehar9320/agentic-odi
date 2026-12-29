@@ -299,6 +299,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/PlanPanel.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/ProviderKeysDialog.test.tsx` | — |
 | `apps/studio/src/components/chat/QueueLane.test.tsx` | A turn that only settles when the test says so: everything queued behind it |
+| `apps/studio/src/components/chat/ResumeCard.test.tsx` | Tests for the returning-session card: render, continue, thread, and dismissal. |
 | `apps/studio/src/components/chat/SelectionToolbar.test.tsx` | jsdom has a Range but no layout; assistant-ui only needs a rectangle to |
 | `apps/studio/src/components/chat/Speech.test.tsx` | — |
 | `apps/studio/src/components/chat/StallNotice.test.tsx` | The notice's own polite region, beside the transcript's phase status. */ |
@@ -388,6 +389,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/profile.test.ts` | — |
 | `apps/studio/src/lib/records.test.ts` | The shape the person opening the file in a spreadsheet sees: one header, then each |
 | `apps/studio/src/lib/relativeTime.test.ts` | — |
+| `apps/studio/src/lib/resume.test.ts` | Tests for the pure resume-target rules and the per-target dismissal set. |
 | `apps/studio/src/lib/routes.test.ts` | — |
 | `apps/studio/src/lib/sampleLoop.test.ts` | Bundled sample data, never the person's live canvas. |
 | `apps/studio/src/lib/scoreVocabulary.test.ts` | — |
