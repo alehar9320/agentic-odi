@@ -278,6 +278,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/canvas/OutcomeCardBand.test.tsx` | — |
 | `apps/studio/src/components/canvas/OutcomeCardNote.test.tsx` | The note is a value, so it must never be parsed as markup. |
 | `apps/studio/src/components/canvas/OutcomeCardSample.test.tsx` | — |
+| `apps/studio/src/components/canvas/ProofTrail.test.tsx` | — |
 | `apps/studio/src/components/canvas/SchedulePanel.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/canvas/ScorePopover.test.tsx` | A consistent record: 8.6 + max(8.6 − 7.2, 0) = 10.0, right on the line. |
 | `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | The id is the row's hover title and its accessible name, never visible text. |
@@ -387,6 +388,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/palette.test.ts` | — |
 | `apps/studio/src/lib/paletteRecents.test.ts` | — |
 | `apps/studio/src/lib/profile.test.ts` | — |
+| `apps/studio/src/lib/proofTrail.test.ts` | A scored outcome would also complete the brief beat, so with none the |
 | `apps/studio/src/lib/records.test.ts` | The shape the person opening the file in a spreadsheet sees: one header, then each |
 | `apps/studio/src/lib/relativeTime.test.ts` | — |
 | `apps/studio/src/lib/resume.test.ts` | Tests for the pure resume-target rules and the per-target dismissal set. |
