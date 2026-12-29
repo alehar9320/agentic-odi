@@ -12,6 +12,7 @@ import type {
   StoredEvidence,
   StoredJob,
   StoredOutcome,
+  StoredSignal,
   StoredStep,
   StoredTurn,
 } from "./types";
@@ -23,7 +24,7 @@ export const DB_NAME = "agentic-odi-studio";
  * `MIGRATIONS` entry is caught by `migrations.test.ts`, so a release can never
  * ship a bump that would throw `ConstraintError` on an existing database.
  */
-export const DB_VERSION = 8;
+export const DB_VERSION = 9;
 
 /**
  * How far the identity backfill (#1294) got, recorded in `meta`. A store is
@@ -97,6 +98,11 @@ export interface StudioDb extends DBSchema {
     key: string;
     value: StoredScoreSnapshot;
     indexes: { "by-outcome": string };
+  };
+  signals: {
+    key: string;
+    value: StoredSignal;
+    indexes: { "by-created": string };
   };
   secrets: { key: string; value: SecretRecord };
   alternatives: {
@@ -236,6 +242,13 @@ export const MIGRATIONS: Record<number, Migration> = {
     // this device. The value is ciphertext under a non-extractable key in
     // `meta`, so a database dump never reveals the plaintext.
     db.createObjectStore("secrets", { keyPath: "name" });
+  },
+  9: (db) => {
+    // The catch-up inbox, recorded locally when there is no sidecar (#1290).
+    // Indexed by creation time so the feed orders without scanning every row
+    // unnecessarily; `read_at`/`dismissed_at` ride on the row.
+    const signals = db.createObjectStore("signals", { keyPath: "id" });
+    signals.createIndex("by-created", "created_at");
   },
 };
 
