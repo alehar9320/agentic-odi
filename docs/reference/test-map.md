@@ -209,6 +209,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/assistant/interview/Interview.test.tsx` | The interview host's wiring (issue #397). |
 | `apps/studio/src/assistant/interview/conductor.test.ts` | The interview conductor's rules (issue #397). |
 | `apps/studio/src/assistant/interview/persistence.test.ts` | The interview draft's rules (issue #402). |
+| `apps/studio/src/assistant/mentions.test.ts` | — |
 | `apps/studio/src/assistant/parts.approval.test.tsx` | The approval card, exercised directly. |
 | `apps/studio/src/assistant/parts.test.tsx` | — |
 | `apps/studio/src/assistant/pending.test.ts` | The pending-call selector (issue #390). |
@@ -290,10 +291,10 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/ClaimCitation.test.tsx` | — |
 | `apps/studio/src/components/chat/CommandPalette.test.tsx` | — |
 | `apps/studio/src/components/chat/Composer.test.tsx` | Main replaced the hint row's static local-mode phrase with the |
-| `apps/studio/src/components/chat/Conversation.test.tsx` | The clamp reads real layout, which jsdom does not compute. Each test that |
+| `apps/studio/src/components/chat/Conversation.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | — |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |
-| `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | — |
+| `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/Hero.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/LocalIntelligenceStatus.test.tsx` | — |
 | `apps/studio/src/components/chat/Markdown.test.tsx` | CommonMark keeps the fenced block's own trailing newline. |
@@ -304,11 +305,11 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/QueueLane.test.tsx` | A turn that only settles when the test says so: everything queued behind it |
 | `apps/studio/src/components/chat/ResumeCard.test.tsx` | Tests for the returning-session card: render, continue, thread, and dismissal. |
 | `apps/studio/src/components/chat/SelectionToolbar.test.tsx` | jsdom has a Range but no layout; assistant-ui only needs a rectangle to |
-| `apps/studio/src/components/chat/Speech.test.tsx` | — |
-| `apps/studio/src/components/chat/StallNotice.test.tsx` | The notice's own polite region, beside the transcript's phase status. */ |
+| `apps/studio/src/components/chat/Speech.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
+| `apps/studio/src/components/chat/StallNotice.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/StarterCards.visual.test.tsx` | The empty-state starter cards, pinned above the composer input. */ |
 | `apps/studio/src/components/chat/SuggestionPills.test.tsx` | Exactly one call: the assistant-ui primitive appends the starter's own |
-| `apps/studio/src/components/chat/ThreadComposer.test.tsx` | `fireEvent`'s `key` and `isComposing` init both land on the native event, so |
+| `apps/studio/src/components/chat/ThreadComposer.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/WorkBlock.test.tsx` | The run row (issue #392). |
 | `apps/studio/src/components/chat/arrivalCount.test.ts` | The arrival arithmetic behind the scroll control. |
 | `apps/studio/src/components/chat/composerState.test.ts` | — |
