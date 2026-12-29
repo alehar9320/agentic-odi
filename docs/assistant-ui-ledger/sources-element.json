@@ -1,8 +1,8 @@
 {
   "capability": "`sources` Element (and `elements-href` utility)",
   "group": "copy-in-elements",
-  "status": "Adopted",
+  "status": "Partial",
   "file": "apps/studio/src/vendor/components/assistant/sources.tsx",
   "delivered": "#1366",
-  "notes": "Vendored `Sources` element wired through `SourcePart` in `apps/studio/src/assistant/parts.tsx`: document sources keep the Studio `.source-chip` label, title, and filename tooltip; URL sources render as safe external links or non-clickable text for unsafe schemes, with local-first domain-initial icons. The trimmed `href.ts` keeps `safeHref` and `hostOf`, which block `javascript:`, `data:`, `vbscript:`, and other unsafe schemes (`href.test.ts`)."
+  "notes": "Vendored `Sources` element wired through `SourcePart` in `apps/studio/src/assistant/parts.tsx`: document sources keep the Studio `.source-chip` label, title, and filename tooltip; URL-source rendering (safe external links or non-clickable text for unsafe schemes, with local-first domain-initial icons) is wired in `Sources`/`SourcePart` while Studio stream conversion currently emits document sources only. The trimmed `href.ts` keeps `safeHref` and `hostOf`, which block `javascript:`, `data:`, `vbscript:`, and other unsafe schemes (`href.test.ts`)."
 }

@@ -7515,13 +7515,13 @@ details[open] summary {
 }
 
 .source-chip--link:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-hover);
-  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--accent);
+  color: var(--foreground);
 }
 
 .source-chip--link:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
@@ -7536,8 +7536,8 @@ details[open] summary {
   width: 14px;
   height: 14px;
   border-radius: 3px;
-  background: var(--bg-raised);
-  color: var(--muted);
+  background: var(--card);
+  color: var(--muted-foreground);
   font-size: 9.5px;
   font-weight: 600;
   flex: none;
