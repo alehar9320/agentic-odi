@@ -2120,10 +2120,12 @@ describe("StudioContext writes with no sidecar (#523)", () => {
     await bff.store.clearAll();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     writeFails = false;
     setDataPort("sidecar");
     vi.unstubAllGlobals();
+    const bff = await getStudioBff();
+    await bff.store.clearAll();
   });
 
   it("saves through the local store with no API data calls or outbox row when the local port is chosen", async () => {
@@ -2325,6 +2327,57 @@ describe("StudioContext writes with no sidecar (#523)", () => {
     expect(result.current.signals).toEqual([]);
     expect(result.current.unreadSignalCount).toBe(0);
     expect(result.current.signalsError).toBeNull();
+  });
+
+  it("fills the local signal inbox, updates the unread badge, and marks/dismisses locally without /api/signals calls", async () => {
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(
+      (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+        id,
+        label: id,
+        description: id,
+        status: "unavailable" as const,
+      })),
+    );
+    try {
+      const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+
+      vi.mocked(fetch).mockClear();
+      await act(async () => {
+        await result.current.createJob({ name: "Ship local inbox" });
+      });
+
+      await waitFor(() => expect(result.current.unreadSignalCount).toBe(1));
+      expect(result.current.signals).toHaveLength(1);
+      expect(result.current.signals[0]).toMatchObject({
+        kind: "job_added",
+        title: 'Job added: "Ship local inbox"',
+        read_at: null,
+      });
+
+      const signalId = result.current.signals[0].id;
+      await act(async () => {
+        result.current.markSignalAsRead(signalId);
+      });
+
+      await waitFor(() => expect(result.current.unreadSignalCount).toBe(0));
+      expect(result.current.signals[0].read_at).not.toBeNull();
+
+      await act(async () => {
+        result.current.dismissSignal(signalId);
+      });
+
+      await waitFor(() => expect(result.current.signals).toEqual([]));
+      const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+      expect(urls.some((url) => url.startsWith("/api/signals"))).toBe(false);
+    } finally {
+      statuses.mockRestore();
+      setDataPort("sidecar");
+    }
   });
 
   it("saves an outcome on this device and says where it lives, never 'Error'", async () => {

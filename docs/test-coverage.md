@@ -142,7 +142,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/api/modelCatalog.test.ts` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/state/settings/SettingsContext.tsx` |
 | `apps/studio/src/api/sse.test.ts` | `apps/studio/src/api/sse.ts` |
 | `apps/studio/src/api/studioApi.local.test.ts` | `apps/studio/src/api/dataPort.ts`<br>`apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/state/StudioContext.tsx` |
-| `apps/studio/src/api/studioApi.test.ts` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/bff/errors.ts` |
+| `apps/studio/src/api/studioApi.test.ts` | `apps/studio/src/api/dataPort.ts`<br>`apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/index.ts` |
 | `apps/studio/src/assistant/attachments.test.ts` | `apps/studio/src/assistant/attachments.ts` |
 | `apps/studio/src/assistant/claims.test.ts` | `apps/studio/src/assistant/claims.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/assistant/consequence.test.ts` | `apps/studio/src/assistant/consequence.ts` |
@@ -184,7 +184,8 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/bff/chat/webLlmAdapter.test.ts` | `apps/studio/src/bff/chat/webLlmAdapter.ts` |
 | `apps/studio/src/bff/data/alternatives.test.ts` | `apps/studio/src/bff/data/localAlternativesService.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/data/conformance.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
-| `apps/studio/src/bff/data/localDataService.test.ts` | `apps/studio/src/bff/auth/session.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
+| `apps/studio/src/bff/data/localDataService.test.ts` | `apps/studio/src/bff/auth/session.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/data/localSignalService.ts`<br>`apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
+| `apps/studio/src/bff/data/localSignalService.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/data/localSignalService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/data/promote.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/id.ts`<br>`apps/studio/src/bff/store/indexedDbStore.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
 | `apps/studio/src/bff/data/segments.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |

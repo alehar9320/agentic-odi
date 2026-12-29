@@ -28,7 +28,8 @@ vi.mock("./components/customize/CustomizePage", async (importOriginal) => {
   };
 });
 
-vi.mock("./api/studioApi", () => ({
+vi.mock("./api/studioApi", () => {
+  const mockedApi = {
   fetchOutcomeHistory: vi.fn(async () => []),
   fetchOutcomeInterval: vi.fn(async () => ({ outcome_id: "", band: null })),
   fetchOutcomeAlternatives: vi.fn(async () => []),
@@ -145,7 +146,9 @@ vi.mock("./api/studioApi", () => ({
   updateOutcome: vi.fn(async () => ({ ok: true })),
   deleteOutcome: vi.fn(async () => ({ ok: true })),
   fetchMemory: vi.fn(async () => []),
-  fetchSignals: vi.fn(async () => [
+  fetchSignals: vi.fn<
+    (mcpUrl?: string, options?: { limit?: number }) => Promise<unknown[]>
+  >(async () => [
     {
       id: "sig-1",
       kind: "job_added",
@@ -158,7 +161,14 @@ vi.mock("./api/studioApi", () => ({
       fingerprint: "fp-1",
     },
   ]),
-  fetchUnreadSignalCount: vi.fn(async () => 1),
+  fetchUnreadSignalCount: vi.fn<(mcpUrl?: string) => Promise<number>>(async () => 1),
+  fetchSignalInbox: vi.fn(async (mcpUrl: string, options?: { limit?: number }) => {
+    const [signals, unreadCount] = await Promise.all([
+      mockedApi.fetchSignals(mcpUrl, options),
+      mockedApi.fetchUnreadSignalCount(mcpUrl),
+    ]);
+    return { signals, unreadCount };
+  }),
   markSignalRead: vi.fn(async () => ({ id: "sig-1" })),
   dismissSignal: vi.fn(async () => ({ id: "sig-1" })),
   fetchConnectorCatalog: vi.fn(async () => []),
@@ -205,7 +215,9 @@ vi.mock("./api/studioApi", () => ({
       onEvent({ event: "message", data: { content: "Start with the **job**." } });
     },
   ),
-}));
+  };
+  return mockedApi;
+});
 
 const BRIEF = {
   product_name: "Ambient",
