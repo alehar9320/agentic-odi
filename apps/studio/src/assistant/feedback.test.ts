@@ -76,9 +76,11 @@ describe("createFeedbackAdapter", () => {
     expect(onError).toHaveBeenCalledWith("The rating could not be saved on this device.");
   });
 
-  it("does not write when there is no conversation yet", () => {
+  it("does not write when there is no conversation yet", async () => {
     const adapter = createFeedbackAdapter({ conversationId: () => null });
     adapter.submit({ message, type: "positive" });
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(recordFeedback).not.toHaveBeenCalled();
   });
 });

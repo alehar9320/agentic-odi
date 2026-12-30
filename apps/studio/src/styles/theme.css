@@ -8405,7 +8405,7 @@ details[open] summary {
 }
 
 .quiet-action[data-submitted="true"] {
-  color: var(--accent);
+  color: var(--primary);
 }
 
 /* A running tool reads as active, not as another grey line. */

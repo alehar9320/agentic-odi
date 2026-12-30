@@ -3739,6 +3739,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         }
         openingThreadRef.current = null;
         conversationIdRef.current = targetId;
+        setThreadRestoring(false);
         setConversationId(targetId);
         setMessages(turnsToMessages(tree.messages, tree.head_id, ratings));
         if (options?.syncRoute !== false) {
@@ -3786,7 +3787,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const deleteConversation = useCallback(
     async (targetId: string) => {
       const wasOpen = targetId === conversationId;
-      if (wasOpen) {
+      if (wasOpen || targetId === openingThreadRef.current) {
         // Stop the reply before the delete is asked for, not after it answers:
         // a turn that arrives while the sidecar is deleting would be appended
         // to a conversation that is about to be gone.
@@ -3872,6 +3873,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   //      the tour, not the stage, so they wait for idle.
   useEffect(() => {
     let cancelled = false;
+    const bootRequestId = openRequestIdRef.current;
 
     // A restore that never answers must not hide the hero forever: after a
     // bounded wait the home stage owns the screen and a late result is ignored.
@@ -3881,6 +3883,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         setThreadRestoring(false);
       }
     }, RESTORE_TIMEOUT_MS);
+
+    const isStaleRestore = () =>
+      cancelled || restoreAbandoned.current || openRequestIdRef.current !== bootRequestId;
 
     // Capture a legacy key a previous version left in the browser *before*
     // anything else: it must survive a config failure and must not be raced by
@@ -3893,19 +3898,34 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     // first thing painted is the shell and not a render inside a render.
     const loadLocalData = async () => {
       await Promise.resolve();
+      if (isStaleRestore()) {
+        window.clearTimeout(restoreTimer);
+        if (!cancelled) {
+          setThreadRestoring(false);
+        }
+        return;
+      }
       void refreshCanvas();
       void refreshMemory();
       void refreshConversations();
       let storedId = await fetchActiveConversationId().catch(() => null);
       storedId ??= loadConversationId();
-      if (cancelled || restoreAbandoned.current) {
+      if (isStaleRestore()) {
+        window.clearTimeout(restoreTimer);
+        if (!cancelled) {
+          setThreadRestoring(false);
+        }
         return;
       }
       if (storedId) {
         try {
           const tree = await fetchConversationTree(storedId);
           const ratings = await ratingsFor(tree.conversation.id);
-          if (cancelled || restoreAbandoned.current) {
+          if (isStaleRestore()) {
+            window.clearTimeout(restoreTimer);
+            if (!cancelled) {
+              setThreadRestoring(false);
+            }
             return;
           }
           setConversationId(tree.conversation.id);
@@ -3919,17 +3939,26 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           // The preference can outlive its conversation after a data reset.
           saveConversationId(null);
           void apiSetActiveConversationId(null).catch(() => undefined);
-          if (cancelled || restoreAbandoned.current) {
+          if (isStaleRestore()) {
+            window.clearTimeout(restoreTimer);
+            if (!cancelled) {
+              setThreadRestoring(false);
+            }
             return;
           }
         }
       }
       const { conversation } = await fetchLatestConversation();
-      if (cancelled || restoreAbandoned.current) {
+      if (isStaleRestore()) {
+        window.clearTimeout(restoreTimer);
+        if (!cancelled) {
+          setThreadRestoring(false);
+        }
         return;
       }
       if (!conversation) {
         // Nothing to reopen: home paints once, and it is the truth.
+        window.clearTimeout(restoreTimer);
         setThreadRestoring(false);
         return;
       }
@@ -3937,7 +3966,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // must open on the branch that was visible when it was left.
       const tree = await fetchConversationTree(conversation.id);
       const ratings = await ratingsFor(conversation.id);
-      if (cancelled || restoreAbandoned.current) {
+      if (isStaleRestore()) {
+        window.clearTimeout(restoreTimer);
+        if (!cancelled) {
+          setThreadRestoring(false);
+        }
         return;
       }
       // The thread is named only once its turns are in hand: a tree that fails
@@ -3951,7 +3984,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     void loadLocalData().catch((error) => {
       // A restore that fails still paints home; the flag must settle either way.
       window.clearTimeout(restoreTimer);
-      if (cancelled || restoreAbandoned.current) {
+      if (isStaleRestore()) {
+        if (!cancelled) {
+          setThreadRestoring(false);
+        }
         return;
       }
       const problem = asStudioError(error);

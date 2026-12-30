@@ -176,6 +176,49 @@ export interface DrainLease {
   expires_at: number;
 }
 
+const ISO_TIMESTAMP_RE =
+  /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})$/i;
+
+function parseIsoParts(value: string): { baseMs: number; fraction: string } | null {
+  const match = ISO_TIMESTAMP_RE.exec(value.trim());
+  if (!match) {
+    return null;
+  }
+  const [, head, rawFraction = "", tz] = match;
+  const normalizedTz =
+    tz.toUpperCase() === "Z"
+      ? "Z"
+      : tz.includes(":")
+        ? tz
+        : `${tz.slice(0, 3)}:${tz.slice(3)}`;
+  const baseMs = Date.parse(`${head}${normalizedTz}`);
+  if (!Number.isFinite(baseMs)) {
+    return null;
+  }
+  return { baseMs, fraction: rawFraction.padEnd(9, "0").slice(0, 9) };
+}
+
+/**
+ * Compare two ISO-8601 timestamps across `Z` and `+00:00` representations while
+ * preserving sub-millisecond precision (e.g. Python microseconds vs JS ms).
+ */
+export function compareIsoTimestamps(left: string, right: string): number {
+  const a = parseIsoParts(left);
+  const b = parseIsoParts(right);
+  if (a && b) {
+    if (a.baseMs !== b.baseMs) {
+      return a.baseMs - b.baseMs;
+    }
+    return a.fraction < b.fraction ? -1 : a.fraction > b.fraction ? 1 : 0;
+  }
+  const aMs = Date.parse(left);
+  const bMs = Date.parse(right);
+  if (Number.isFinite(aMs) && Number.isFinite(bMs) && aMs !== bMs) {
+    return aMs - bMs;
+  }
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 export function byCreated<T extends { created_at: string; id: string }>(
   left: T,
   right: T,
@@ -434,6 +477,16 @@ export interface LocalStore {
   deleteInterviewDraft(id: string): Promise<void>;
   listFeedback(): Promise<StoredFeedback[]>;
   putFeedback(feedback: StoredFeedback): Promise<void>;
+  /**
+   * Atomically upsert one feedback row keyed by `message_id` (preserving any
+   * existing row's id and removing duplicates). When `requireConversation` is
+   * true, checks conversation existence in the same atomic step and returns
+   * `null` if the conversation is missing.
+   */
+  upsertFeedback(
+    feedback: StoredFeedback,
+    options?: { requireConversation?: boolean },
+  ): Promise<StoredFeedback | null>;
   deleteFeedback(id: string): Promise<void>;
   /** Serialize every stored workspace record for export. */
   snapshot(): Promise<WorkspaceSnapshot>;

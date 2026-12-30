@@ -684,11 +684,43 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putFeedback(feedback: StoredFeedback): Promise<void> {
-    await this.db.put("feedback", feedback);
+    return this.write(async () => {
+      await this.db.put("feedback", feedback);
+    });
+  }
+
+  async upsertFeedback(
+    feedback: StoredFeedback,
+    options?: { requireConversation?: boolean },
+  ): Promise<StoredFeedback | null> {
+    return this.write(async () => {
+      const tx = this.db.transaction(["conversations", "feedback"], "readwrite");
+      if (options?.requireConversation) {
+        const conversation = await tx.objectStore("conversations").get(feedback.conversation_id);
+        if (!conversation) {
+          await tx.done;
+          return null;
+        }
+      }
+      const existing = await tx
+        .objectStore("feedback")
+        .index("by-message")
+        .getAll(feedback.message_id);
+      const id = existing[0]?.id ?? feedback.id;
+      const stored: StoredFeedback = { ...feedback, id };
+      for (const duplicate of existing.slice(1)) {
+        await tx.objectStore("feedback").delete(duplicate.id);
+      }
+      await tx.objectStore("feedback").put(stored);
+      await tx.done;
+      return stored;
+    });
   }
 
   async deleteFeedback(id: string): Promise<void> {
-    await this.db.delete("feedback", id);
+    return this.write(async () => {
+      await this.db.delete("feedback", id);
+    });
   }
 
   async snapshot(): Promise<WorkspaceSnapshot> {

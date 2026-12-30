@@ -553,12 +553,12 @@ export class MemoryLocalStore implements LocalStore {
   async deleteConversation(id: string): Promise<void> {
     return this.write(async () => {
       this.conversations.delete(id);
-      await this.clearTurns(id);
       for (const entry of [...this.feedback.values()]) {
         if (entry.conversation_id === id) {
           this.feedback.delete(entry.id);
         }
       }
+      await this.clearTurns(id);
     });
   }
 
@@ -567,11 +567,36 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async putFeedback(entry: StoredFeedback): Promise<void> {
-    this.feedback.set(entry.id, entry);
+    return this.write(async () => {
+      this.feedback.set(entry.id, entry);
+    });
+  }
+
+  async upsertFeedback(
+    entry: StoredFeedback,
+    options?: { requireConversation?: boolean },
+  ): Promise<StoredFeedback | null> {
+    return this.write(async () => {
+      if (options?.requireConversation && !this.conversations.has(entry.conversation_id)) {
+        return null;
+      }
+      const existing = [...this.feedback.values()].filter(
+        (row) => row.message_id === entry.message_id,
+      );
+      const id = existing[0]?.id ?? entry.id;
+      const stored: StoredFeedback = { ...entry, id };
+      for (const duplicate of existing.slice(1)) {
+        this.feedback.delete(duplicate.id);
+      }
+      this.feedback.set(id, stored);
+      return stored;
+    });
   }
 
   async deleteFeedback(id: string): Promise<void> {
-    this.feedback.delete(id);
+    return this.write(async () => {
+      this.feedback.delete(id);
+    });
   }
 
   async snapshot(): Promise<WorkspaceSnapshot> {

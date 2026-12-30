@@ -121,9 +121,34 @@ def test_a_conversation_lists_its_own_verdicts_newest_first() -> None:
     response = client.get(f"/api/conversations/{conversation_id}/feedback")
     assert response.status_code == 200
     ids = [row["message_id"] for row in response.json()["feedback"]]
-    assert sorted(ids) == ["m-1", "m-2"]
+    assert ids == ["m-2", "m-1"]
 
 
 def test_listing_feedback_for_an_unknown_conversation_is_not_found() -> None:
     client = _client()
     assert client.get("/api/conversations/nope/feedback").status_code == 404
+
+
+def test_clearing_memory_clears_feedback_idempotency_receipts_and_keeps_others() -> None:
+    memory = StudioMemory(":memory:")
+    client = TestClient(create_app(repo=InMemoryRepository(), memory=memory))
+    conversation_id = _conversation(client)
+
+    first = client.post(
+        "/api/feedback",
+        headers={"Idempotency-Key": "fb-key-1"},
+        json={"conversation_id": conversation_id, "message_id": "m-2", "type": "positive"},
+    )
+    assert first.status_code == 200
+    memory.put_idempotency_receipt("POST", "/api/jobs", "job-key-1", 200, b'{"id":"j-1"}', {})
+
+    assert client.delete("/api/memory").status_code == 200
+    assert memory.get_idempotency_receipt("POST", "/api/feedback", "fb-key-1") is None
+    assert memory.get_idempotency_receipt("POST", "/api/jobs", "job-key-1") is not None
+
+    replay = client.post(
+        "/api/feedback",
+        headers={"Idempotency-Key": "fb-key-1"},
+        json={"conversation_id": conversation_id, "message_id": "m-2", "type": "positive"},
+    )
+    assert replay.status_code == 404

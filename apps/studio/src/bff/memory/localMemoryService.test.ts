@@ -472,4 +472,58 @@ describe("LocalMemoryService feedback", () => {
     });
     expect(stored.comment).toHaveLength(500);
   });
+
+  it("normalizes Python +00:00 microseconds and browser Z milliseconds when sorting and summarizing", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-12-01T00:00:00Z");
+
+    await store.putFeedback({
+      id: "f-browser",
+      conversation_id: "c-1",
+      message_id: "m-browser",
+      type: "positive",
+      comment: null,
+      created_at: "2026-12-02T12:00:00.123Z",
+    });
+    await store.putFeedback({
+      id: "f-python",
+      conversation_id: "c-1",
+      message_id: "m-python",
+      type: "negative",
+      comment: null,
+      created_at: "2026-12-02T12:00:00.123500+00:00",
+    });
+    await store.putFeedback({
+      id: "f-boundary",
+      conversation_id: "c-1",
+      message_id: "m-boundary",
+      type: "positive",
+      comment: null,
+      created_at: "2026-12-01T00:00:00.000001+00:00",
+    });
+
+    const listed = await memory.listFeedback("c-1");
+    expect(listed.map((row) => row.message_id)).toEqual(["m-python", "m-browser", "m-boundary"]);
+
+    const summary = await memory.feedbackSummary("2026-12-01T00:00:00.000Z");
+    expect(summary).toEqual({ positive: 2, negative: 1 });
+  });
+
+  it("refuses a late rating if the conversation is deleted before upsert commits", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-01-02T00:00:00Z");
+
+    const originalUpsert = store.upsertFeedback.bind(store);
+    vi.spyOn(store, "upsertFeedback").mockImplementationOnce(async (entry, options) => {
+      await store.deleteConversation("c-1");
+      return originalUpsert(entry, options);
+    });
+
+    await expect(
+      memory.recordFeedback({ conversation_id: "c-1", message_id: "m-1", type: "positive" }),
+    ).rejects.toThrow(/not found/i);
+    expect(await memory.listFeedback()).toEqual([]);
+  });
 });

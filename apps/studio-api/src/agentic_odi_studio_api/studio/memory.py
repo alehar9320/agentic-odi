@@ -1343,6 +1343,10 @@ class StudioMemory:
             self._connection.execute("DELETE FROM observations")
             self._connection.execute("DELETE FROM theses")
             self._connection.execute("DELETE FROM message_feedback")
+            self._connection.execute(
+                "DELETE FROM idempotency_receipts WHERE method = ? AND path = ?",
+                ("POST", "/api/feedback"),
+            )
             self._connection.execute("DELETE FROM conversations")
             # Forget everything means everything: the standing brief (else
             # re-injected into chat context) and every share link (else a

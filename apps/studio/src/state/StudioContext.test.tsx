@@ -4747,6 +4747,79 @@ describe("conversation switching race guard", () => {
     expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript B"]);
     window.history.replaceState({}, "", "/");
   });
+
+  it("ignores a stale conversation load when its feedback fetch finishes after another thread opens", async () => {
+    window.history.replaceState({}, "", "/");
+    let resolveFeedbackA!: (response: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/api/conversations/c-a/tree") {
+          return json({
+            conversation: { ...CONVERSATION, id: "c-a", title: "Thread A" },
+            messages: [
+              {
+                id: "ta-1",
+                parent_id: null,
+                role: "user",
+                content: "Transcript A",
+                created_at: "2026-10-22T10:00:00+00:00",
+              },
+            ],
+            head_id: "ta-1",
+          });
+        }
+        if (url === "/api/conversations/c-a/feedback") {
+          return new Promise<Response>((resolve) => {
+            resolveFeedbackA = resolve;
+          });
+        }
+        if (url === "/api/conversations/c-b/tree") {
+          return json({
+            conversation: { ...CONVERSATION, id: "c-b", title: "Thread B" },
+            messages: [
+              {
+                id: "tb-1",
+                parent_id: null,
+                role: "user",
+                content: "Transcript B",
+                created_at: "2026-10-22T10:01:00+00:00",
+              },
+            ],
+            head_id: "tb-1",
+          });
+        }
+        if (url === "/api/conversations/c-b/feedback") {
+          return json({ feedback: [] });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    let openA!: Promise<void>;
+    act(() => {
+      openA = result.current.openConversation("c-a");
+    });
+    await waitFor(() => expect(resolveFeedbackA).toBeTypeOf("function"));
+
+    await act(async () => {
+      await result.current.openConversation("c-b");
+    });
+    expect(result.current.conversationId).toBe("c-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript B"]);
+
+    await act(async () => {
+      resolveFeedbackA(json({ feedback: [] }));
+      await openA;
+    });
+    expect(result.current.conversationId).toBe("c-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript B"]);
+    window.history.replaceState({}, "", "/");
+  });
 });
 
 describe("turnsToMessages restores a reply's rating", () => {

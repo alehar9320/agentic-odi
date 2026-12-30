@@ -984,6 +984,114 @@ describe("IndexedDbLocalStore", () => {
     ]);
     indexed.close();
   });
+
+  it("upserts feedback atomically by message_id and refuses deleted conversations", async () => {
+    const store = await makeStore();
+    await store.putConversation(conversation("c-1", "2026-01-01T00:00:00Z"));
+    await store.putFeedback({
+      id: "legacy-id",
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+
+    const updated = await store.upsertFeedback(
+      {
+        id: "feedback-m-1",
+        conversation_id: "c-1",
+        message_id: "m-1",
+        type: "negative",
+        comment: "replaced",
+        created_at: "2026-01-02T00:00:00Z",
+      },
+      { requireConversation: true },
+    );
+    expect(updated?.id).toBe("legacy-id");
+    expect(updated?.type).toBe("negative");
+    expect(await store.listFeedback()).toHaveLength(1);
+
+    await store.deleteConversation("c-1");
+    const orphaned = await store.upsertFeedback(
+      {
+        id: "feedback-m-2",
+        conversation_id: "c-1",
+        message_id: "m-2",
+        type: "positive",
+        comment: null,
+        created_at: "2026-01-03T00:00:00Z",
+      },
+      { requireConversation: true },
+    );
+    expect(orphaned).toBeNull();
+    expect(await store.listFeedback()).toEqual([]);
+    store.close();
+  });
+
+  it("routes feedback mutations through StorageWriteGuard in both IndexedDbLocalStore and MemoryLocalStore", async () => {
+    const quotaError = new DOMException("Quota exceeded", "QuotaExceededError");
+    const idbStore = await makeStore();
+    const idbDb = (idbStore as unknown as { db: { put: (...args: unknown[]) => Promise<unknown> } }).db;
+    vi.spyOn(idbDb, "put").mockRejectedValueOnce(quotaError);
+
+    await expect(
+      idbStore.putFeedback({
+        id: "f-1",
+        conversation_id: "c-1",
+        message_id: "m-1",
+        type: "positive",
+        comment: null,
+        created_at: "2026-01-01T00:00:00Z",
+      }),
+    ).rejects.toBeInstanceOf(StorageFullError);
+    expect(idbStore.storageFull).toBe(true);
+    await expect(idbStore.deleteFeedback("f-1")).rejects.toBeInstanceOf(StorageFullError);
+    idbStore.close();
+
+    const memStore = new MemoryLocalStore();
+    const memMap = (memStore as unknown as { feedback: { set: (...args: unknown[]) => unknown } }).feedback;
+    vi.spyOn(memMap, "set").mockImplementationOnce(() => {
+      throw quotaError;
+    });
+    await expect(
+      memStore.putFeedback({
+        id: "f-1",
+        conversation_id: "c-1",
+        message_id: "m-1",
+        type: "positive",
+        comment: null,
+        created_at: "2026-01-01T00:00:00Z",
+      }),
+    ).rejects.toBeInstanceOf(StorageFullError);
+    expect(memStore.storageFull).toBe(true);
+    await expect(memStore.deleteFeedback("f-1")).rejects.toBeInstanceOf(StorageFullError);
+  });
+
+  it("restores older snapshots that omit feedback without failing", async () => {
+    const store = await makeStore();
+    await store.putFeedback({
+      id: "f-old",
+      conversation_id: "c-old",
+      message_id: "m-old",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+
+    await store.restore({
+      version: 1,
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      observations: [],
+      conversations: [],
+      turns: [],
+    });
+    expect(await store.listFeedback()).toEqual([]);
+    store.close();
+  });
 });
 
 function conversation(id: string, updatedAt: string) {

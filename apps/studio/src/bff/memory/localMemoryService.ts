@@ -13,11 +13,11 @@ import type {
 import { LocalAnonymousSession, type AuthSession } from "../auth/session";
 import { notFound, validation } from "../errors";
 import { newId, nowIso } from "../id";
-import type {
-  LocalStore,
-  StoredConversation,
-  StoredFeedback,
-  StoredTurn,
+import {
+  compareIsoTimestamps,
+  type LocalStore,
+  type StoredConversation,
+  type StoredTurn,
 } from "../store/types";
 
 const OBSERVATION_KINDS = new Set<ObservationKind>([
@@ -340,7 +340,7 @@ export class LocalMemoryService {
     const scoped = conversationId
       ? rows.filter((row) => row.conversation_id === conversationId)
       : rows;
-    return scoped.sort((left, right) => right.created_at.localeCompare(left.created_at));
+    return scoped.sort((left, right) => compareIsoTimestamps(right.created_at, left.created_at));
   }
 
   /**
@@ -353,30 +353,25 @@ export class LocalMemoryService {
     type: "positive" | "negative";
     comment?: string | null;
   }): Promise<MessageFeedback> {
-    const conversation = await this.store.getConversation(input.conversation_id);
-    if (!conversation) {
-      throw notFound("Conversation", input.conversation_id);
-    }
     if (input.type !== "positive" && input.type !== "negative") {
       throw validation(`Unknown feedback type: ${String(input.type)}.`);
     }
-    const existing = (await this.store.listFeedback()).find(
-      (row) => row.message_id === input.message_id,
-    );
     const comment = input.comment?.trim() ? input.comment.trim().slice(0, MAX_CONTEXT_TEXT) : null;
-    const feedback: StoredFeedback = {
-      // The id comes from the reply, so two first ratings that race write the
-      // same key and one row wins instead of two rows for one message. An
-      // earlier verdict keeps the id it was stored under.
-      id: existing?.id ?? `feedback-${input.message_id}`,
-      conversation_id: input.conversation_id,
-      message_id: input.message_id,
-      type: input.type,
-      comment,
-      created_at: nowIso(),
-    };
-    await this.store.putFeedback(feedback);
-    return feedback;
+    const stored = await this.store.upsertFeedback(
+      {
+        id: `feedback-${input.message_id}`,
+        conversation_id: input.conversation_id,
+        message_id: input.message_id,
+        type: input.type,
+        comment,
+        created_at: nowIso(),
+      },
+      { requireConversation: true },
+    );
+    if (!stored) {
+      throw notFound("Conversation", input.conversation_id);
+    }
+    return stored;
   }
 
   /** Counts by verdict for the current month, computed from rows only. */
@@ -385,7 +380,7 @@ export class LocalMemoryService {
     const rows = await this.store.listFeedback();
     const summary: FeedbackSummary = { positive: 0, negative: 0 };
     for (const row of rows) {
-      if (row.created_at >= start) {
+      if (compareIsoTimestamps(row.created_at, start) >= 0) {
         summary[row.type] += 1;
       }
     }

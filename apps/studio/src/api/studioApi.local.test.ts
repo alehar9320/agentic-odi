@@ -1498,6 +1498,85 @@ describe("feedback mirror and reconciliation", () => {
     await expect(listFeedback("c-1")).resolves.toEqual([local]);
     expect(bff.store.putFeedback).not.toHaveBeenCalled();
   });
+
+  it("clears mirrored feedback after successful sidecar clearMemory and deleteConversation", async () => {
+    const other = { ...local, id: "feedback-m-9", conversation_id: "c-2", message_id: "m-9" };
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    vi.mocked(bff.store.listFeedback)
+      .mockResolvedValueOnce([local, other])
+      .mockResolvedValueOnce([local, other]);
+
+    await expect(deleteConversation("c-1")).resolves.toEqual({ ok: true });
+    expect(bff.store.deleteFeedback).toHaveBeenCalledWith("feedback-m-1");
+    expect(bff.store.deleteFeedback).not.toHaveBeenCalledWith("feedback-m-9");
+
+    await expect(clearMemory()).resolves.toEqual({ ok: true });
+    expect(bff.store.deleteFeedback).toHaveBeenCalledWith("feedback-m-9");
+  });
+
+  it("reads local feedback directly when the local DataPort is active", async () => {
+    setDataPort("local");
+    vi.mocked(bff.memory.listFeedback).mockResolvedValueOnce([local]);
+
+    await expect(listFeedback("c-1")).resolves.toEqual([local]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("serializes reconciliation with newer submissions so an older browser verdict cannot overwrite a newer rating", async () => {
+    let releaseGet!: (response: Response) => void;
+    const newer = {
+      ...saved,
+      type: "negative" as const,
+      created_at: "2026-01-03T00:00:00Z",
+    };
+    const postedPayloads: Array<{ type: string }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/conversations/c-1/feedback")) {
+          return new Promise<Response>((resolve) => {
+            releaseGet = resolve;
+          });
+        }
+        if (url.endsWith("/api/feedback")) {
+          const parsed = JSON.parse(String(init?.body)) as { type: string };
+          postedPayloads.push(parsed);
+          return Promise.resolve(jsonResponse({ feedback: newer }));
+        }
+        return Promise.resolve(jsonResponse({}));
+      }),
+    );
+
+    const localRows = [{ ...local, type: "positive" as const, created_at: "2026-01-01T00:00:00Z" }];
+    vi.mocked(bff.memory.listFeedback).mockImplementation(async () => [...localRows]);
+    vi.mocked(bff.store.listFeedback).mockImplementation(async () => [...localRows]);
+    vi.mocked(bff.store.putFeedback).mockImplementation(async (entry) => {
+      localRows.splice(0, localRows.length, entry);
+    });
+
+    const listPromise = listFeedback("c-1");
+    await vi.waitFor(() => expect(releaseGet).toBeTypeOf("function"));
+
+    // User submits a newer negative rating while listFeedback is pending.
+    await recordFeedback({
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "negative",
+    });
+
+    // Now the stale GET finishes with [] (before the negative write existed).
+    releaseGet(jsonResponse({ feedback: [] }));
+    const restored = await listPromise;
+
+    expect(restored).toEqual([{ ...newer, id: "feedback-m-1" }]);
+    expect(localRows).toEqual([{ ...newer, id: "feedback-m-1" }]);
+    expect(postedPayloads).toEqual([
+      { conversation_id: "c-1", message_id: "m-1", type: "negative" },
+    ]);
+  });
 });
 
 describe("segments and strategy local fallback", () => {
