@@ -29,10 +29,31 @@ function Label({ underserved }: { underserved: boolean }) {
   );
 }
 
-export function ScoreScene() {
-  const [importance, setImportance] = useState(SAMPLE?.importance ?? 9);
-  const [satisfaction, setSatisfaction] = useState(SAMPLE?.satisfaction ?? 3);
+interface ScoreSceneProps {
+  importance?: number;
+  satisfaction?: number;
+  onChange?: (ratings: { importance: number; satisfaction: number }) => void;
+}
+
+export function ScoreScene({
+  importance: controlledImportance,
+  satisfaction: controlledSatisfaction,
+  onChange,
+}: ScoreSceneProps = {}) {
+  const [localImportance, setLocalImportance] = useState(SAMPLE?.importance ?? 9);
+  const [localSatisfaction, setLocalSatisfaction] = useState(SAMPLE?.satisfaction ?? 3);
+  const importance = controlledImportance ?? localImportance;
+  const satisfaction = controlledSatisfaction ?? localSatisfaction;
   const prefix = useId();
+
+  const setImportance = (next: number) => {
+    setLocalImportance(next);
+    onChange?.({ importance: next, satisfaction });
+  };
+  const setSatisfaction = (next: number) => {
+    setLocalSatisfaction(next);
+    onChange?.({ importance, satisfaction: next });
+  };
 
   const score = opportunityScore(importance, satisfaction);
   const gap = Math.max(importance - satisfaction, 0);
@@ -86,17 +107,19 @@ export function ScoreScene() {
         </div>
       </div>
 
-      <p className="wizard-score__sentence">
-        Importance {importance}, plus the {gap}-point gap, is{" "}
-        <strong className="wizard-score__number">{score}</strong>.
-      </p>
+      <div role="status" aria-live="polite">
+        <p className="wizard-score__sentence">
+          Importance {importance}, plus the {gap}-point gap, is{" "}
+          <strong className="wizard-score__number">{score}</strong>.
+        </p>
 
-      <p className="wizard-score__verdict" role="status" aria-live="polite">
-        <Label underserved={underserved} />
-        <span className="wizard-score__threshold">
-          Above {UNDERSERVED_THRESHOLD} is underserved.
-        </span>
-      </p>
+        <p className="wizard-score__verdict">
+          <Label underserved={underserved} />
+          <span className="wizard-score__threshold">
+            Above {UNDERSERVED_THRESHOLD} is underserved.
+          </span>
+        </p>
+      </div>
     </div>
   );
 }

@@ -26,7 +26,7 @@ const OUTCOME_TEXT =
 const PICKS: Pick[] = [
   {
     id: "workaround",
-    text: "Build a config dashboard so people stop keeping spreadsheets.",
+    text: "Keep a shared spreadsheet tracking which config keys went into each deploy.",
     correction:
       "That is the workaround in the quote — the spreadsheet — not the outcome it implies. Try again.",
   },
@@ -48,6 +48,9 @@ export function HearScene() {
   // The scene heading holds focus, so the number keys are read here.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
       const index = ["1", "2", "3"].indexOf(event.key);
       if (index === -1) {
         return;
@@ -106,16 +109,18 @@ export function HearScene() {
         })}
       </div>
 
-      <p className="wizard-hint" role="status" aria-live="polite">
-        {chosen?.correction ?? (solved ? "" : "Pick one. The numbers come next.")}
-      </p>
-
-      {solved ? (
-        <div className="wizard-hear__reveal">
-          <p className="wizard-hear__reveal-label">The job behind the quote</p>
-          <p className="wizard-hear__reveal-text">{SAMPLE_JOB_NAME}</p>
-        </div>
-      ) : null}
+      <div role="status" aria-live="polite">
+        {solved ? (
+          <div className="wizard-hear__reveal">
+            <p className="wizard-hear__reveal-label">The job behind the quote</p>
+            <p className="wizard-hear__reveal-text">{SAMPLE_JOB_NAME}</p>
+          </div>
+        ) : (
+          <p className="wizard-hint">
+            {chosen?.correction ?? "Pick one. The numbers come next."}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

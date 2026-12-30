@@ -9,9 +9,17 @@ import { LandScene } from "./LandScene";
 import { ScoreScene } from "./ScoreScene";
 import { GoalStep } from "./steps";
 import { planSampleRemovalForCanvas, removeSampleRecords, sampleRecordsIn } from "./sampleCleanup";
-import { sampleRecordsForTour } from "../lib/sampleLoop";
+import {
+  SAMPLE_OUTCOME_ID,
+  SAMPLE_OUTCOMES,
+  sampleRecordsForTour,
+} from "../lib/sampleLoop";
 import { focusableWithin } from "../lib/useFocusTrap";
 import "./onboarding.css";
+
+const DEFAULT_SAMPLE_OUTCOME = SAMPLE_OUTCOMES.find(
+  (outcome) => outcome.id === SAMPLE_OUTCOME_ID,
+);
 
 /**
  * The tour, as a shell around three scenes that do the work rather than
@@ -31,6 +39,10 @@ export function FirstRunWizard() {
   const titleId = useId();
   const leadId = useId();
   const [busyExit, setBusyExit] = useState(false);
+  const [ratings, setRatings] = useState(() => ({
+    importance: DEFAULT_SAMPLE_OUTCOME?.importance ?? 9,
+    satisfaction: DEFAULT_SAMPLE_OUTCOME?.satisfaction ?? 3,
+  }));
 
   const stepIndex = state.step;
   const stepId = stepAt(stepIndex);
@@ -224,8 +236,19 @@ export function FirstRunWizard() {
           {stepId === "goal" ? (
             <GoalStep goal={state.goal} onSelect={(goal: GoalId) => chooseGoal(goal)} />
           ) : null}
-          {stepId === "score" ? <ScoreScene /> : null}
-          {stepId === "land" ? <LandScene /> : null}
+          {stepId === "score" ? (
+            <ScoreScene
+              importance={ratings.importance}
+              satisfaction={ratings.satisfaction}
+              onChange={setRatings}
+            />
+          ) : null}
+          {stepId === "land" ? (
+            <LandScene
+              importance={ratings.importance}
+              satisfaction={ratings.satisfaction}
+            />
+          ) : null}
         </div>
 
         <footer className="wizard-footer">
@@ -233,9 +256,11 @@ export function FirstRunWizard() {
             <button type="button" className="wizard-text-button" onClick={skip}>
               Skip the tour
             </button>
-            <button type="button" className="wizard-text-button" onClick={skipStep}>
-              Skip this scene
-            </button>
+            {stepId !== "land" ? (
+              <button type="button" className="wizard-text-button" onClick={skipStep}>
+                Skip this scene
+              </button>
+            ) : null}
           </div>
           <div className="wizard-footer__actions">
             {stepIndex > 0 && stepId !== "land" ? (

@@ -439,6 +439,23 @@ describe("FirstRunWizard", () => {
       expect(stored()).toMatchObject({ status: "active", step: 0, goal: null }),
     );
   });
+
+  it("carries the ratings chosen in ScoreScene into LandScene and hides Skip this scene on the final scene", () => {
+    renderWizard();
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
+    fireEvent.click(continueButton());
+
+    const satisfaction = screen.getByRole("slider", { name: /Satisfaction today/ });
+    fireEvent.change(satisfaction, { target: { value: "9" } });
+    fireEvent.click(continueButton());
+
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Where it lands.");
+    expect(screen.queryByRole("button", { name: "Skip this scene" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Skip the tour" })).toBeInTheDocument();
+    // 9 importance / 9 satisfaction -> score 9.0 (instead of fixed 9/3 -> 15.0)
+    expect(screen.getByRole("button", { name: /score 9/i })).toBeInTheDocument();
+  });
 });
 
 describe("the starter-problem goal (#1392)", () => {

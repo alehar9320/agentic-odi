@@ -31,7 +31,11 @@ describe("HearScene", () => {
     expect(screen.getByText(/spreadsheet of config keys/)).toBeInTheDocument();
     expect(screen.getByText("Sample")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Build a config dashboard so people stop keeping spreadsheets." }));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Keep a shared spreadsheet tracking which config keys went into each deploy.",
+      }),
+    );
     expect(screen.getByRole("status")).toHaveTextContent("workaround");
     expect(screen.queryByText(/The job behind the quote/)).not.toBeInTheDocument();
   });
@@ -44,15 +48,20 @@ describe("HearScene", () => {
     expect(screen.getByRole("status")).toHaveTextContent("solution");
 
     fireEvent.click(screen.getByRole("button", { name: "Minimize the time it takes to confirm which config keys are live before a deploy." }));
-    expect(screen.getByText(/The job behind the quote/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("The job behind the quote");
   });
 
-  it("takes the number keys as picks", () => {
+  it("takes unmodified number keys as picks and ignores modified shortcuts", () => {
     offline();
     render(<HearScene />);
 
+    fireEvent.keyDown(window, { key: "2", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "2", metaKey: true });
+    fireEvent.keyDown(window, { key: "2", altKey: true });
+    expect(screen.queryByText(/The job behind the quote/)).not.toBeInTheDocument();
+
     fireEvent.keyDown(window, { key: "2" });
-    expect(screen.getByText(/The job behind the quote/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("The job behind the quote");
   });
 });
 
@@ -63,6 +72,7 @@ describe("ScoreScene", () => {
 
     expect(screen.getByText(/plus the 6-point gap, is/)).toBeInTheDocument();
     expect(scoreNumber()).toBe("15");
+    expect(screen.getByRole("status")).toHaveTextContent("15");
     expect(screen.getByRole("status")).toHaveTextContent("Underserved");
   });
 
@@ -74,6 +84,7 @@ describe("ScoreScene", () => {
     fireEvent.change(satisfaction, { target: { value: "9" } });
 
     expect(scoreNumber()).toBe("9");
+    expect(screen.getByRole("status")).toHaveTextContent("9");
     expect(screen.getByRole("status")).toHaveTextContent("Served well enough");
   });
 
@@ -85,5 +96,6 @@ describe("ScoreScene", () => {
     expect(importance).toHaveAttribute("type", "range");
     fireEvent.change(importance, { target: { value: "10" } });
     expect(scoreNumber()).toBe("17");
+    expect(screen.getByRole("status")).toHaveTextContent("17");
   });
 });
