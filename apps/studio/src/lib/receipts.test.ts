@@ -63,6 +63,12 @@ describe("receiptAnnouncement", () => {
       "Outcome saved on this device.",
     );
   });
+
+  it("includes the session-only qualifier when the memory fallback is active", () => {
+    expect(receiptAnnouncement(receipt(), receipt({ state: "saved" }), true, true)).toBe(
+      "Outcome saved on this device. (This session only — export before closing.)",
+    );
+  });
 });
 
 describe("onBoot", () => {

@@ -445,8 +445,9 @@ export interface LocalStore {
   /**
    * Run a multi-store write inside one atomic, serialized transaction. In
    * IndexedDB this spans `meta`, `jobs`, `steps`, `outcomes`, `evidence`,
-   * `score_snapshots`, and `outbox`, so overlapping transactions across tabs
-   * queue rather than interleave and any error rolls back every write.
+   * `score_snapshots`, `outbox`, and `receipts`, so overlapping transactions
+   * across tabs queue rather than interleave and any error rolls back every
+   * write.
    */
   writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T>;
   clearAll(): Promise<void>;
@@ -470,6 +471,9 @@ export interface StoreWriteTx {
   listEvidence(): Promise<StoredEvidence[]>;
   putEvidence(evidence: StoredEvidence): Promise<void>;
   enqueueOutbox(record: OutboxRecord): Promise<void>;
+  getReceipt(recordId: string): Promise<StoredReceipt | undefined>;
+  listReceipts(): Promise<StoredReceipt[]>;
+  putReceipt(receipt: StoredReceipt): Promise<void>;
 }
 
 export function bySeq<T extends { seq: number }>(left: T, right: T): number {

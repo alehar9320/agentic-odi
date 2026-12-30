@@ -7,7 +7,7 @@ import { CONVERSATION_KEY, SESSION_KEY, SESSION_SCHEMA_VERSION } from "../lib/se
 import { queuedUserMessage } from "../assistant/queue";
 import { currentDataPort, recordWriteDestination, setDataPort } from "../api/dataPort";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
-import { getStudioBff } from "../bff/index";
+import { getStudioBff, resetStudioBffForTests } from "../bff/index";
 import {
   CountedStudio,
   expectRenderBudget,
@@ -21,6 +21,7 @@ import { SETTINGS_KEY } from "./settings/SettingsContext";
 import { StudioProvider, useStudio, writeReceipt } from "./StudioContext";
 import type { MarketplaceListing } from "../types";
 import { isSimulatedCanvas, LOCAL_BOARD_NOTE } from "../lib/canvasProvenance";
+import { resetAnnouncer } from "../lib/announce";
 import { useToasts } from "./notices/NoticesContext";
 import { PROBE_BASE_MS, PROBE_JITTER, PROBE_SETTINGS_DEBOUNCE_MS } from "./scheduleProbe";
 
@@ -5305,5 +5306,196 @@ describe("StudioContext starter canvases (#1393)", () => {
 
     expect(result.current.brief).toBeNull();
     expect(result.current.canvas?.jobs.map((j) => j.id)).toEqual(["JOB-USER-1"]);
+  });
+});
+
+describe("StudioContext durable write receipts (#307)", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    document.body.innerHTML = "";
+    resetAnnouncer();
+    setDataPort("sidecar");
+    await resetStudioBffForTests();
+    const bff = await getStudioBff();
+    await bff.store.clearAll();
+  });
+
+  afterEach(async () => {
+    setDataPort("sidecar");
+    vi.unstubAllGlobals();
+    resetAnnouncer();
+    await resetStudioBffForTests();
+  });
+
+  it("records a pending receipt before known-ID updates and increments attempts across retries", async () => {
+    let failUpdate = true;
+    let sawPendingDuringCall = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/api/outcomes/OUT-1" && init?.method === "PATCH") {
+          const inFlight = await (await getStudioBff()).receipts.get("OUT-1");
+          sawPendingDuringCall = inFlight?.state === "pending" && inFlight?.attempts === 1;
+          if (failUpdate) {
+            return new Response(
+              JSON.stringify({
+                error: { code: "validation", message: "Score out of range", retryable: false },
+              }),
+              { status: 422, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          return json({
+            id: "OUT-1",
+            job_id: "JOB-1",
+            statement: "Updated statement",
+            importance: 9,
+            satisfaction: 3,
+            opportunity_score: 15,
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    await act(async () => {
+      await result.current.updateOutcome("OUT-1", { statement: "Updated statement" });
+    });
+
+    expect(sawPendingDuringCall).toBe(true);
+    const failed = await (await getStudioBff()).receipts.get("OUT-1");
+    expect(failed?.state).toBe("failed");
+    expect(failed?.attempts).toBe(1);
+    expect(failed?.error).toContain("Score out of range");
+
+    failUpdate = false;
+    await act(async () => {
+      await result.current.updateOutcome("OUT-1", { statement: "Updated statement" });
+    });
+
+    const saved = await (await getStudioBff()).receipts.get("OUT-1");
+    expect(saved?.state).toBe("saved");
+    expect(saved?.attempts).toBe(2);
+  });
+
+  it("records saved receipts on promoteEvidence and a failed receipt while propagating errors", async () => {
+    let failPromote = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/api/evidence/EV-1/promote" && init?.method === "POST") {
+          if (failPromote) {
+            return new Response(
+              JSON.stringify({
+                error: { code: "validation", message: "Missing job", retryable: false },
+              }),
+              { status: 422, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          return json({
+            ok: true,
+            result: {
+              id: "OUT-PROMOTED",
+              job_id: "JOB-1",
+              statement: "Promoted outcome",
+              importance: 8,
+              satisfaction: 2,
+              opportunity_score: 14,
+            },
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    await act(async () => {
+      await result.current.promoteEvidence("EV-1", {
+        target: "outcome",
+        job_id: "JOB-1",
+        statement: "Promoted outcome",
+        importance: 8,
+        satisfaction: 2,
+      });
+    });
+
+    const bff = await getStudioBff();
+    expect((await bff.receipts.get("EV-1"))?.state).toBe("saved");
+    expect((await bff.receipts.get("OUT-PROMOTED"))?.state).toBe("saved");
+    expect((await bff.receipts.get("OUT-PROMOTED"))?.kind).toBe("outcome");
+
+    failPromote = true;
+    await expect(
+      act(async () => {
+        await result.current.promoteEvidence("EV-1", {
+          target: "outcome",
+          job_id: "JOB-1",
+          statement: "Promoted outcome",
+          importance: 8,
+          satisfaction: 2,
+        });
+      }),
+    ).rejects.toThrow("Missing job");
+
+    const failed = await bff.receipts.get("EV-1");
+    expect(failed?.state).toBe("failed");
+    expect(failed?.error).toContain("Missing job");
+  });
+
+  it("includes the session-only limit in the spoken receipt when memory fallback is active", async () => {
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue([
+      {
+        id: "local-data",
+        label: "Local board",
+        description: "Session only",
+        status: "unknown",
+      },
+      ...(["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map(
+        (id) => ({
+          id,
+          label: id,
+          description: id,
+          status: "unavailable" as const,
+        }),
+      ),
+    ]);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({ jobs: [], steps: [], outcomes: [], evidence: [], source: "browser" });
+        }
+        return route(input, init);
+      }),
+    );
+
+    try {
+      const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(result.current.boardStoredLocally).toBe(true);
+
+      await act(async () => {
+        await result.current.createJob({ name: "Session job" });
+      });
+
+      await waitFor(() => {
+        expect(document.querySelector("#studio-announcer")?.textContent).toBe(
+          "Job saved on this device. (This session only — export before closing.)",
+        );
+      });
+    } finally {
+      statuses.mockRestore();
+    }
   });
 });

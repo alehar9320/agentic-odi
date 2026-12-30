@@ -1221,3 +1221,68 @@ describe("IndexedDbLocalStore persistence ask (#519)", () => {
     }
   });
 });
+
+describe("receipt mutations respect StorageWriteGuard", () => {
+  const receipt = {
+    recordId: "o-1",
+    kind: "outcome" as const,
+    state: "pending" as const,
+    attempts: 1,
+    error: null,
+    at: "2026-01-01T00:00:00Z",
+    seq: 1,
+  };
+
+  it("pauses IndexedDbLocalStore and notifies subscribers when putReceipt hits quota", async () => {
+    const store = await makeStore();
+    const onFull = vi.fn();
+    store.subscribeStorageFull(onFull);
+
+    const putSpy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+      throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    });
+    const deleteSpy = vi.spyOn(IDBObjectStore.prototype, "delete");
+
+    try {
+      await expect(store.putReceipt(receipt)).rejects.toBeInstanceOf(StorageFullError);
+      expect(store.storageFull).toBe(true);
+      expect(onFull).toHaveBeenCalledTimes(1);
+
+      // Paused store refuses subsequent receipt mutations before touching IDB.
+      await expect(store.putReceipt(receipt)).rejects.toBeInstanceOf(StorageFullError);
+      await expect(store.deleteReceipt("o-1")).rejects.toBeInstanceOf(StorageFullError);
+      expect(putSpy).toHaveBeenCalledTimes(1);
+      expect(deleteSpy).not.toHaveBeenCalled();
+    } finally {
+      putSpy.mockRestore();
+      deleteSpy.mockRestore();
+      store.close();
+    }
+  });
+
+  it("pauses MemoryLocalStore on quota errors and blocks later receipt mutations", async () => {
+    const store = new MemoryLocalStore();
+    const onFull = vi.fn();
+    store.subscribeStorageFull(onFull);
+
+    const setSpy = vi.spyOn(Map.prototype, "set").mockImplementationOnce(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    const deleteSpy = vi.spyOn(Map.prototype, "delete");
+
+    try {
+      await expect(store.putReceipt(receipt)).rejects.toBeInstanceOf(StorageFullError);
+      expect(store.storageFull).toBe(true);
+      expect(onFull).toHaveBeenCalledTimes(1);
+
+      await expect(store.putReceipt(receipt)).rejects.toBeInstanceOf(StorageFullError);
+      await expect(store.deleteReceipt("o-1")).rejects.toBeInstanceOf(StorageFullError);
+      expect(setSpy).toHaveBeenCalledTimes(1);
+      expect(deleteSpy).not.toHaveBeenCalled();
+    } finally {
+      setSpy.mockRestore();
+      deleteSpy.mockRestore();
+      store.close();
+    }
+  });
+});

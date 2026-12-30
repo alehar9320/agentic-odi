@@ -6,6 +6,14 @@
  */
 
 let region: HTMLElement | null = null;
+let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelPending(): void {
+  if (pendingTimer !== null) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+}
 
 function ensureRegion(): HTMLElement | null {
   if (typeof document === "undefined") {
@@ -41,13 +49,21 @@ export function announce(message: string | null | undefined): void {
   if (!node) {
     return;
   }
-  // Clear first: a live region only re-reads text that actually changed, so the
-  // same sentence twice in a row needs the empty pass between them.
+  cancelPending();
+  // Clear synchronously and restore on a later task: a live region only re-reads
+  // text that actually changed, so assistive technology needs an observable
+  // empty state between repeated identical sentences.
   node.textContent = "";
-  node.textContent = message;
+  pendingTimer = setTimeout(() => {
+    pendingTimer = null;
+    if (node.isConnected) {
+      node.textContent = message;
+    }
+  }, 0);
 }
 
-/** Test seam: forget the cached region so a fresh document starts clean. */
+/** Test seam: forget the cached region and cancel any pending restore. */
 export function resetAnnouncer(): void {
+  cancelPending();
   region = null;
 }

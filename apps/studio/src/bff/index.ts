@@ -61,6 +61,7 @@ export class StudioBff {
   async init(): Promise<void> {
     // Forces the store to open eagerly so later calls are not awaiting open.
     await this.store.nextSeq().catch(() => undefined);
+    await this.receipts.recoverOnBoot().catch(() => undefined);
   }
 
   async fetchCanvas(): Promise<CanvasData> {

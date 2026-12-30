@@ -34,17 +34,20 @@ export function receiptAnnouncement(
   previous: WriteReceipt | undefined,
   next: WriteReceipt,
   local = false,
+  sessionOnly = false,
 ): string | null {
   if (previous && previous.state === next.state) {
     return null;
   }
   const label = RECEIPT_LABEL[next.state];
   const where = local ? " on this device" : "";
+  const sessionNote =
+    sessionOnly && next.state === "saved" ? " (This session only — export before closing.)" : "";
   switch (next.state) {
     case "pending":
       return `Saving ${next.kind}…`;
     case "saved":
-      return `${capitalise(next.kind)} saved${where}.`;
+      return `${capitalise(next.kind)} saved${where}.${sessionNote}`;
     case "failed":
       return `${capitalise(next.kind)} not saved${where}${next.error ? `: ${next.error}` : ""}.`;
     case "changed":

@@ -415,11 +415,15 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putReceipt(receipt: StoredReceipt): Promise<void> {
-    await this.db.put("receipts", receipt);
+    return this.write(async () => {
+      await this.db.put("receipts", receipt);
+    });
   }
 
   async deleteReceipt(recordId: string): Promise<void> {
-    await this.db.delete("receipts", recordId);
+    return this.write(async () => {
+      await this.db.delete("receipts", recordId);
+    });
   }
 
   async listObservations(): Promise<Observation[]> {
@@ -884,7 +888,7 @@ export class IndexedDbLocalStore implements LocalStore {
   async writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T> {
     return this.write(async () => {
       const tx = this.db.transaction(
-        ["meta", "jobs", "steps", "outcomes", "evidence", "score_snapshots", "outbox"],
+        ["meta", "jobs", "steps", "outcomes", "evidence", "score_snapshots", "outbox", "receipts"],
         "readwrite",
       );
       const done = tx.done;
@@ -923,6 +927,14 @@ export class IndexedDbLocalStore implements LocalStore {
         },
         enqueueOutbox: async (record) => {
           await tx.objectStore("outbox").put(record);
+        },
+        getReceipt: (recordId) => tx.objectStore("receipts").get(recordId),
+        listReceipts: async () => {
+          const rows = await tx.objectStore("receipts").getAll();
+          return rows.sort(bySeq);
+        },
+        putReceipt: async (receipt) => {
+          await tx.objectStore("receipts").put(receipt);
         },
       };
       try {
