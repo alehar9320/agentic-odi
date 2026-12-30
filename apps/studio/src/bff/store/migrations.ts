@@ -110,7 +110,6 @@ export interface StudioDb extends DBSchema {
     value: StoredSignal;
     indexes: { "by-created": string };
   };
-  };
   secrets: { key: string; value: SecretRecord };
   alternatives: {
     key: string;
