@@ -641,7 +641,7 @@ a {
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
