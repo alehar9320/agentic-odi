@@ -35,7 +35,7 @@ function memoryStorage(seed: Record<string, string> = {}): OnboardingStorage & {
 }
 
 describe("onboarding machine", () => {
-  it("starts pending on the welcome step with no goal", () => {
+  it("starts pending on the first scene with no goal", () => {
     expect(createOnboardingState()).toEqual({
       status: "pending",
       step: 0,
@@ -140,15 +140,15 @@ describe("onboarding storage", () => {
   });
 });
 
-describe("onboarding copy reads the capability model (#517)", () => {
-  it("keys the readiness lead to the endpoint-model blocked sentence", async () => {
+describe("the tour rehearses three moves (#315)", () => {
+  it("has a scene for hearing, scoring, and placing, and no describing slides", async () => {
     const { STEPS } = await import("./content");
-    const { blockedReason } = await import("../lib/blockedReason");
-    const readiness = STEPS.find((step) => step.id === "readiness");
-    expect(readiness?.blockedLead).toContain(blockedReason("endpoint-model").sentence);
-    expect(readiness?.connectedLead).toMatch(/A model is connected/i);
-    // The neutral default lead must neither claim connection nor claim unreachability.
-    expect(readiness?.lead).not.toMatch(/A model is connected/i);
-    expect(readiness?.lead).not.toMatch(/No model endpoint is reachable/i);
+    expect(STEPS.map((step) => step.id)).toEqual(["hear", "goal", "score", "land"]);
+  });
+
+  it("has no connection checklist or credential copy", async () => {
+    const { STEPS } = await import("./content");
+    const copy = STEPS.map((step) => `${step.title} ${step.lead}`).join(" ");
+    expect(copy).not.toMatch(/API key|Base URL|instrument|Not reachable/i);
   });
 });

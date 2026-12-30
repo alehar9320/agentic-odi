@@ -22,6 +22,7 @@ import { CaptureSheet } from "./components/mobile/CaptureSheet";
 import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
+import { PeekDrawer } from "./components/workspace/PeekDrawer";
 import { SearchBox } from "./components/search/SearchBox";
 import { PanelBoundary } from "./components/workspace/PanelBoundary";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
@@ -97,6 +98,8 @@ function StudioShell() {
     unreadSignalCount,
     migrationError,
     retryLegacyMigration,
+    peek,
+    setPeek,
     activePanel,
     briefSavedCount,
   } = useStudio();
@@ -393,6 +396,12 @@ function StudioShell() {
           stopStreaming();
           return;
         }
+        // The peek drawer sits over the lens, so it takes the first Escape:
+        // closing it must not also close the lens behind it.
+        if (peek) {
+          setPeek(null);
+          return;
+        }
         if (detail || rightDrawerOpen) {
           closeRightDrawer();
           return;
@@ -408,7 +417,7 @@ function StudioShell() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [detail, rightDrawerOpen, closeRightDrawer, stageView, closeStageView, streaming, stopStreaming, showShortcuts, leftDrawerOpen, isRightDrawerOpen, newThread, openPanel, toggleFocusMode, toggleLeftDrawer, toggleRightDrawer]);
+  }, [detail, rightDrawerOpen, closeRightDrawer, peek, setPeek, stageView, closeStageView, streaming, stopStreaming, showShortcuts, leftDrawerOpen, isRightDrawerOpen, newThread, openPanel, toggleFocusMode, toggleLeftDrawer, toggleRightDrawer]);
 
   // Capture the install prompt as early as possible so the browser's
   // beforeinstallprompt event is not missed before Settings is opened.
@@ -594,6 +603,11 @@ function StudioShell() {
           onMore={toggleLeftDrawer}
         />
       </div>
+      {/* The drawer belongs to a lens, so it renders only while one is open: a
+          peek left over from a closed lens must not sit over the thread. */}
+      {peek && activePanel && !isMobile ? (
+        <PeekDrawer target={peek} onClose={() => setPeek(null)} />
+      ) : null}
       <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       <KeyboardShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
