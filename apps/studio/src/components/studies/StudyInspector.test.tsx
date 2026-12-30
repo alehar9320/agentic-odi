@@ -2,11 +2,13 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CanvasData, Signal, Study } from "../../types";
-import { StudyInspector } from "./StudyInspector";
+import { SUBJECT_SIGNAL_LIMIT, StudyInspector } from "./StudyInspector";
 
 const api = vi.hoisted(() => ({
   fetchStudies: vi.fn<() => Promise<unknown>>(),
-  fetchSignals: vi.fn<() => Promise<unknown>>(),
+  fetchSignals: vi.fn<
+    (url: string, options?: { subjectKind?: string; subjectIds?: string[]; limit?: number }) => Promise<unknown>
+  >(),
   fetchStudyUsage: vi.fn<(mcpUrl: string, studyId: string) => Promise<unknown>>(),
 }));
 
@@ -213,6 +215,37 @@ describe("StudyInspector", () => {
 });
 
 describe("StudyInspector activity timeline (#1148)", () => {
+  it("reads the wave's own subjects instead of the newest page of the feed", async () => {
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalledTimes(2));
+
+    // O-3 belongs to no wave and a job subject is never a wave's history, so
+    // the timeline names the wave's outcomes and the evidence linked to them.
+    expect(api.fetchSignals.mock.calls.map(([, options]) => options)).toEqual([
+      { subjectKind: "outcome", subjectIds: ["O-1", "O-2"], limit: 1000 },
+      { subjectKind: "evidence", subjectIds: ["E-1"], limit: 1000 },
+    ]);
+  });
+
+  it("asks the store for nothing when the wave has no outcomes", async () => {
+    api.fetchStudies.mockResolvedValue([{ ...STUDY, name: "Empty wave" }]);
+    harness.state.canvasState = {
+      kind: "ready",
+      data: { jobs: [], steps: [], outcomes: [], evidence: [], source: "seed" },
+    };
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchStudies).toHaveBeenCalled());
+    expect(api.fetchSignals).not.toHaveBeenCalled();
+    expect(
+      within(screen.getByLabelText("Activity timeline for Empty wave")).getByText(
+        "No signal history recorded for this wave.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("shows the study's markers and only its own signals, in stored time order", async () => {
     api.fetchSignals.mockResolvedValue([
       // A signal about one of this wave's outcomes.
@@ -319,9 +352,10 @@ describe("StudyInspector activity timeline (#1148)", () => {
   });
 
   it("includes the stored closed_at marker for a closed wave", async () => {
+    // The same wave, closed: it keeps its outcomes, so the timeline still
+    // reads its subjects and adds the stored closed marker.
     const closed: Study = {
       ...STUDY,
-      id: "STUDY-CLOSED",
       name: "Closed sweep",
       status: "closed",
       closed_at: "2026-11-10T12:00:00Z",
@@ -357,6 +391,104 @@ describe("StudyInspector activity timeline (#1148)", () => {
     expect(
       within(timeline).queryByText("No signal history recorded for this wave."),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows a loading state instead of empty history while switching to another wave", async () => {
+    const second: Study = { ...STUDY, id: "STUDY-2", name: "Follow-up sweep", wave: 2 };
+    api.fetchStudies.mockResolvedValue([STUDY, second]);
+    harness.state.canvasState = {
+      kind: "ready",
+      data: {
+        ...CANVAS,
+        outcomes: [
+          ...CANVAS.outcomes,
+          {
+            id: "O-4",
+            job_id: "JOB-1",
+            study_id: "STUDY-2",
+            statement: "Minimize follow-up delays",
+            importance: 7,
+            satisfaction: 3,
+            opportunity_score: 11,
+          },
+        ],
+      },
+    };
+
+    let resolveWave2!: (value: Signal[]) => void;
+    api.fetchSignals.mockImplementation((_url, options) => {
+      if (options?.subjectIds?.includes("O-4")) {
+        return new Promise<Signal[]>((resolve) => {
+          resolveWave2 = resolve;
+        });
+      }
+      if (options?.subjectKind === "outcome") {
+        return Promise.resolve([
+          signal({
+            id: "S-W1",
+            title: "Wave 1 scored",
+            subject_kind: "outcome",
+            subject_id: "O-1",
+            created_at: "2026-11-02T10:00:00Z",
+          }),
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<StudyInspector />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Wave 1 scored")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Follow-up sweep · Wave 2" }));
+
+    const timeline = screen.getByLabelText("Activity timeline for Follow-up sweep");
+    expect(within(timeline).getByText("Loading signal history…")).toBeInTheDocument();
+    expect(
+      within(timeline).queryByText("No signal history recorded for this wave."),
+    ).not.toBeInTheDocument();
+    expect(within(timeline).queryByText("Wave 1 scored")).not.toBeInTheDocument();
+
+    resolveWave2([
+      signal({
+        id: "S-W2",
+        title: "Wave 2 scored",
+        subject_kind: "outcome",
+        subject_id: "O-4",
+        created_at: "2026-11-08T10:00:00Z",
+      }),
+    ]);
+
+    await waitFor(() =>
+      expect(within(timeline).getByText("Wave 2 scored")).toBeInTheDocument(),
+    );
+    expect(within(timeline).queryByText("Loading signal history…")).not.toBeInTheDocument();
+  });
+
+  it("reports incomplete wave history when a subject read reaches SUBJECT_SIGNAL_LIMIT", async () => {
+    const cappedSignals = Array.from({ length: SUBJECT_SIGNAL_LIMIT }, (_, index) =>
+      signal({
+        id: `S-${index}`,
+        title: `Outcome event ${index}`,
+        subject_kind: "outcome",
+        subject_id: "O-1",
+        created_at: "2026-11-02T10:00:00Z",
+      }),
+    );
+    api.fetchSignals.mockImplementation((_url, options) =>
+      Promise.resolve(options?.subjectKind === "outcome" ? cappedSignals : []),
+    );
+
+    render(<StudyInspector />);
+
+    await waitFor(() => expect(api.fetchSignals).toHaveBeenCalledTimes(2));
+
+    const timeline = screen.getByLabelText("Activity timeline for Reconciliation sweep");
+    expect(
+      within(timeline).getByText(/Signal history may be incomplete/),
+    ).toBeInTheDocument();
   });
 });
 

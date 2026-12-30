@@ -8,6 +8,7 @@ import logging
 import shutil
 import sys
 import tempfile
+from collections.abc import Callable
 from datetime import date, datetime, timezone
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
@@ -24,6 +25,7 @@ from agentic_odi_connectors.registry import (
     DuplicateConnectorError,
 )
 from agentic_odi_core import (
+    BUILTIN_PROVIDERS,
     SCHEMA_VERSION,
     V2MOM,
     CandidateNotFoundError,
@@ -36,6 +38,7 @@ from agentic_odi_core import (
     ImportTarget,
     InvalidOutcomeStatementError,
     JobNotFoundError,
+    ModelRouter,
     NoStrategyEvidenceError,
     OdiError,
     ODIService,
@@ -45,6 +48,7 @@ from agentic_odi_core import (
     ProposalStatus,
     QuoteNotFoundError,
     Rejection,
+    RoutingMode,
     SegmentNotFoundError,
     ServiceImportTarget,
     Step,
@@ -56,6 +60,7 @@ from agentic_odi_core import (
     ValueOutOfRangeError,
     compute_opportunity_score,
     error_status,
+    filter_chat_local_models,
     format_for_name,
     import_outcomes,
     invalid_strategy_request,
@@ -133,6 +138,8 @@ from agentic_odi_studio_api.studio.schemas import (
     BriefResponse,
     CapabilitiesResponse,
     CapabilityItem,
+    CatalogModelItem,
+    CatalogProviderItem,
     ChatRequest,
     ChatStreamCancelResponse,
     ChooseStrategyRequest,
@@ -163,8 +170,10 @@ from agentic_odi_studio_api.studio.schemas import (
     MarketplaceSearchResponse,
     McpHealthRequest,
     MintShareRequest,
+    ModelCatalogResponse,
     ModelKeyRequest,
     ModelListRequest,
+    ModelPreferencesUpdateRequest,
     ObservationCreateRequest,
     ObservationListResponse,
     ObservationResponse,
@@ -175,6 +184,8 @@ from agentic_odi_studio_api.studio.schemas import (
     ProposalOut,
     ProposeOutcomeRequest,
     ProposeStrategyRequest,
+    ProviderKeyStatusResponse,
+    ProviderKeyUpdateRequest,
     RecordBetRequest,
     RecordDecisionRequest,
     RejectProposalRequest,
@@ -212,9 +223,14 @@ from agentic_odi_studio_api.studio.schemas import (
 )
 from agentic_odi_studio_api.studio.secrets import (
     SecretStoreError,
+    delete_provider_key,
+    load_custom_provider_entry,
     load_model_key,
+    load_provider_key,
     model_key_status,
+    provider_keys_status,
     set_model_key,
+    set_provider_key,
 )
 from agentic_odi_studio_api.studio.settings import StudioSettings
 from agentic_odi_studio_api.studio.sharing import (
@@ -233,6 +249,18 @@ def _service(request: Request) -> ODIService:
 
 def _uses_mcp(request: Request) -> bool:
     return request.app.state.backend == "mcp"
+
+
+def _evidence_resolver(request: Request) -> Callable[[str], object | None] | None:
+    """Re-check citations against the live store, on a local backend only.
+
+    With the MCP backend the evidence lives on a remote server this process
+    cannot read, so citations keep their stored status rather than being
+    guessed at.
+    """
+    if _uses_mcp(request):
+        return None
+    return _service(request).get_evidence
 
 
 def _require_mcp_url(mcp_url: str) -> str:
@@ -490,11 +518,14 @@ def save_config(body: SaveConfigRequest) -> dict:
     # Invalidate the probe cache so subsequent probes see the new settings
     invalidate_probe_cache()
 
-    return {"ok": True, "saved": merged}
+    # The merged profile may carry a pre-existing or just-supplied key; like
+    # GET /config, the response reports the saved settings with the key
+    # blanked — the value lives only in the profile file the CLI reads.
+    return {"ok": True, "saved": {**merged, "api_key": ""}}
 
 
 @router.get("/diagnostics")
-def get_diagnostics(request: Request) -> dict[str, Any]:
+async def get_diagnostics(request: Request) -> dict[str, Any]:
     """Return diagnostic metadata only; never return database paths or records."""
     service = _service(request)
     repository = service.repo
@@ -532,6 +563,9 @@ def get_diagnostics(request: Request) -> dict[str, Any]:
         "observations": len(_memory(request).list_observations(include_dismissed=True)),
     }
     capabilities = get_capabilities(request).capabilities
+    state = await _resolve_model_state(_settings(request))
+    resolution = state["resolution"]
+    configured_map = state["configured_map"]
     return {
         "version": studio_version,
         "python": sys.version.split()[0],
@@ -540,6 +574,16 @@ def get_diagnostics(request: Request) -> dict[str, Any]:
             "size_bytes": size_bytes,
             "integrity": getattr(request.app.state, "db_integrity", "unknown"),
             "counts": counts,
+        },
+        "model_routing": {
+            "mode": resolution.mode,
+            "tier": resolution.tier.value,
+            "provider_id": resolution.provider_id,
+            "model": resolution.model,
+            "is_local": resolution.is_local,
+            "reason": resolution.reason,
+            "priority_order": resolution.priority_order,
+            "configured_providers": [pid for pid, ok in configured_map.items() if ok],
         },
         "migrations": {"events": "current"},
         "capabilities": [capability.model_dump(mode="json") for capability in capabilities],
@@ -708,15 +752,20 @@ def _with_stored_key(value: str, base_url: str) -> str:
     origin; otherwise only a key supplied in the request is used, so a caller
     cannot harvest the stored key by pointing ``base_url`` at a server it
     controls.
+
+    The literal ``"local"`` is the shipped placeholder a browser may still
+    send after a reload; it means "no key here", so it takes the fill path
+    like an empty value instead of short-circuiting it. On a foreign origin
+    it is returned exactly as supplied — nothing filled, nothing leaked.
     """
-    if value:
+    if value and value != "local":
         return value
     # Both credentials the sidecar holds -- the key the browser wrote to the
     # write-only store and the key an operator configured -- obey one rule, so
     # neither can be harvested by pointing ``base_url`` at a server the caller
     # controls. A custom or foreign origin gets only what the request supplies.
     if _origin(base_url) != _configured_provider_origin():
-        return ""
+        return value
     try:
         stored = load_model_key()
     except SecretStoreError:
@@ -749,6 +798,344 @@ async def post_models(body: ModelListRequest) -> dict:
     return {"models": models, "error": error}
 
 
+_MANAGED_PROVIDER_IDS = frozenset({p.id for p in BUILTIN_PROVIDERS} | {"custom"})
+
+
+def _validate_provider_id(provider_id: str) -> str:
+    if provider_id not in _MANAGED_PROVIDER_IDS:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message=f"Unknown provider '{provider_id}'.",
+                suggestion="Choose one of the supported providers or 'custom'.",
+            ),
+            status_code=422,
+        )
+    return provider_id
+
+
+async def _resolve_model_state(
+    settings_store: StudioSettings,
+    *,
+    selection_override: str | None = None,
+) -> dict[str, Any]:
+    prefs = settings_store.get_model_preferences()
+    all_ids = [p.id for p in BUILTIN_PROVIDERS] + ["custom"]
+    try:
+        key_statuses = provider_keys_status(all_ids)
+    except SecretStoreError:
+        key_statuses = {pid: {"configured": False, "set_at": None} for pid in all_ids}
+
+    configured_map = {pid: bool(st.get("configured")) for pid, st in key_statuses.items()}
+    local_base = defaults().get("base_url") or DEFAULT_BASE_URL
+    local_default = defaults().get("model_name") or "local-tools-model"
+    local_models, local_error = await list_models(local_base, defaults().get("api_key", "local"))
+    local_available = len(local_models) > 0 or is_endpoint_reachable(local_base, timeout=0.2)
+
+    resolution = ModelRouter(mode=RoutingMode.AUTO).resolve_model(
+        selection=selection_override if selection_override is not None else prefs["selection"],
+        configured_providers=configured_map,
+        priority_order=prefs["provider_priority"],
+        local_models=local_models,
+        local_base_url=local_base,
+        local_default_model=local_default,
+        local_available=local_available,
+        custom_provider=prefs["custom_provider"],
+    )
+    return {
+        "prefs": prefs,
+        "key_statuses": key_statuses,
+        "configured_map": configured_map,
+        "local_base": local_base,
+        "local_models": local_models,
+        "local_error": local_error,
+        "local_available": local_available,
+        "resolution": resolution,
+    }
+
+
+async def _build_model_catalog(settings_store: StudioSettings) -> ModelCatalogResponse:
+    state = await _resolve_model_state(settings_store)
+    prefs = state["prefs"]
+    key_statuses = state["key_statuses"]
+    local_base = state["local_base"]
+    local_models = state["local_models"]
+    local_error = state["local_error"]
+    local_available = state["local_available"]
+    resolution = state["resolution"]
+
+    providers: list[CatalogProviderItem] = []
+    for spec in BUILTIN_PROVIDERS:
+        st = key_statuses.get(spec.id, {"configured": False, "set_at": None})
+        configured = bool(st.get("configured"))
+        providers.append(
+            CatalogProviderItem(
+                id=spec.id,
+                label=spec.label,
+                configured=configured,
+                key_configured=configured,
+                set_at=st.get("set_at"),
+                is_local=False,
+                is_custom=False,
+                base_url=spec.base_url,
+                models=[
+                    CatalogModelItem(
+                        id=m.id,
+                        full_id=f"{spec.id}:{m.id}",
+                        name=m.name,
+                        description=m.description,
+                        is_default=m.is_default,
+                    )
+                    for m in spec.models
+                ],
+            )
+        )
+
+    custom_cfg = prefs["custom_provider"]
+    custom_st = key_statuses.get("custom", {"configured": False, "set_at": None})
+    custom_ready = bool(custom_cfg.get("base_url") and custom_cfg.get("model"))
+    providers.append(
+        CatalogProviderItem(
+            id="custom",
+            label=custom_cfg.get("label") or "Custom",
+            configured=custom_ready,
+            key_configured=bool(custom_st.get("configured")),
+            set_at=custom_st.get("set_at"),
+            is_local=False,
+            is_custom=True,
+            base_url=custom_cfg.get("base_url") or "",
+            models=(
+                [
+                    CatalogModelItem(
+                        id=custom_cfg["model"],
+                        full_id=f"custom:{custom_cfg['model']}",
+                        name=custom_cfg["model"],
+                        description="Custom OpenAI-compatible endpoint",
+                        is_default=True,
+                    )
+                ]
+                if custom_ready
+                else []
+            ),
+        )
+    )
+
+    chat_local_models = filter_chat_local_models(local_models)
+    local_configured = local_available and (len(chat_local_models) > 0 or len(local_models) == 0)
+    providers.append(
+        CatalogProviderItem(
+            id="local",
+            label="Local",
+            configured=local_configured,
+            key_configured=False,
+            set_at=None,
+            is_local=True,
+            is_custom=False,
+            base_url=local_base,
+            models=[
+                CatalogModelItem(
+                    id=m,
+                    full_id=f"local:{m}",
+                    name=m,
+                    description="Local OpenAI-compatible model",
+                    is_default=(m == resolution.model and resolution.is_local),
+                )
+                for m in chat_local_models
+            ],
+            error=local_error,
+        )
+    )
+
+    return ModelCatalogResponse(
+        selection=prefs["selection"],
+        priority_order=resolution.priority_order,
+        active=resolution.model_dump(),
+        providers=providers,
+    )
+
+
+@router.get("/models/catalog", response_model=ModelCatalogResponse)
+async def get_models_catalog(request: Request) -> ModelCatalogResponse:
+    """Return curated providers, local availability, and the active Auto/manual resolution."""
+    return await _build_model_catalog(_settings(request))
+
+
+@router.put("/models/preferences", response_model=ModelCatalogResponse)
+async def put_models_preferences(
+    body: ModelPreferencesUpdateRequest, request: Request
+) -> ModelCatalogResponse:
+    """Update model selection, provider priority order, or custom endpoint atomically with optional key."""
+    settings_store = _settings(request)
+    cleaned_custom_key: str | None = None
+    if body.custom_api_key is not None:
+        cleaned_custom_key = body.custom_api_key.strip()
+        if not cleaned_custom_key:
+            raise StudioHTTPError(
+                StudioError(
+                    code=StudioErrorCode.VALIDATION,
+                    message="An API key cannot be empty.",
+                    suggestion="Paste a valid API key, or omit it to keep no key.",
+                ),
+                status_code=422,
+            )
+
+    custom_payload: dict[str, str] | None = None
+    if body.custom_provider is not None:
+        base_url = body.custom_provider.base_url.strip()
+        model = body.custom_provider.model.strip()
+        label = (body.custom_provider.label or "Custom").strip() or "Custom"
+        if base_url:
+            parsed = urlparse(base_url)
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                raise StudioHTTPError(
+                    StudioError(
+                        code=StudioErrorCode.VALIDATION,
+                        message="Custom provider Base URL must be an http(s) URL with a host.",
+                        suggestion="Enter a URL starting with https:// or http://.",
+                    ),
+                    status_code=422,
+                )
+            if not model:
+                raise StudioHTTPError(
+                    StudioError(
+                        code=StudioErrorCode.VALIDATION,
+                        message="Custom provider requires both a Base URL and a Model name.",
+                    ),
+                    status_code=422,
+                )
+        elif model:
+            raise StudioHTTPError(
+                StudioError(
+                    code=StudioErrorCode.VALIDATION,
+                    message="Custom provider requires both a Base URL and a Model name.",
+                ),
+                status_code=422,
+            )
+        custom_payload = {"base_url": base_url, "model": model, "label": label}
+
+        old_custom = settings_store.get_model_preferences()["custom_provider"]
+        old_origin = _origin(old_custom.get("base_url", "")) if old_custom.get("base_url") else ""
+        new_origin = _origin(base_url) if base_url else ""
+
+        prev_val, prev_origin = load_custom_provider_entry()
+        secret_changed = False
+        try:
+            if cleaned_custom_key is not None:
+                set_provider_key("custom", cleaned_custom_key, origin=new_origin)
+                secret_changed = True
+            elif new_origin != old_origin:
+                if delete_provider_key("custom"):
+                    secret_changed = True
+        except SecretStoreError:
+            raise StudioHTTPError(
+                StudioError(
+                    code=StudioErrorCode.INTERNAL,
+                    message="The secret store is not writable, so the custom provider was not saved.",
+                    suggestion="Check permissions on your profile directory, then try again.",
+                )
+            ) from None
+
+        try:
+            settings_store.update_model_preferences(
+                selection=body.selection,
+                provider_priority=body.provider_priority,
+                custom_provider=custom_payload,
+            )
+        except Exception:
+            if secret_changed:
+                try:
+                    if prev_val is not None:
+                        set_provider_key("custom", prev_val, origin=prev_origin)
+                    else:
+                        delete_provider_key("custom")
+                except SecretStoreError:
+                    logging.warning(
+                        "Failed to roll back custom provider key after settings write error"
+                    )
+            raise
+    else:
+        if cleaned_custom_key is not None:
+            cur_base = settings_store.get_model_preferences()["custom_provider"].get("base_url", "")
+            origin = _origin(cur_base) if cur_base else ""
+            try:
+                set_provider_key("custom", cleaned_custom_key, origin=origin)
+            except SecretStoreError:
+                raise StudioHTTPError(
+                    StudioError(
+                        code=StudioErrorCode.INTERNAL,
+                        message="The secret store is not writable, so the key was not saved.",
+                        suggestion="Check permissions on your profile directory, then try again.",
+                    )
+                ) from None
+        settings_store.update_model_preferences(
+            selection=body.selection,
+            provider_priority=body.provider_priority,
+        )
+
+    invalidate_probe_cache()
+    return await _build_model_catalog(settings_store)
+
+
+@router.put("/providers/{provider_id}/key", response_model=ProviderKeyStatusResponse)
+def put_provider_key(
+    provider_id: str, body: ProviderKeyUpdateRequest, request: Request
+) -> ProviderKeyStatusResponse:
+    """Store a write-only API key for a named provider."""
+    pid = _validate_provider_id(provider_id)
+    value = body.value.strip()
+    if not value:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.VALIDATION,
+                message="An API key cannot be empty.",
+                suggestion="Paste a valid API key.",
+            ),
+            status_code=422,
+        )
+    origin: str | None = None
+    if pid == "custom":
+        cur_base = _settings(request).get_model_preferences()["custom_provider"].get("base_url", "")
+        origin = _origin(cur_base) if cur_base else ""
+    try:
+        set_at = set_provider_key(pid, value, origin=origin)
+    except SecretStoreError:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.INTERNAL,
+                message="The secret store is not writable, so the key was not saved.",
+                suggestion="Check permissions on your profile directory, then try again.",
+            )
+        ) from None
+    invalidate_probe_cache()
+    return ProviderKeyStatusResponse(provider_id=pid, configured=True, set_at=set_at)
+
+
+@router.delete("/providers/{provider_id}/key", response_model=ProviderKeyStatusResponse)
+def delete_provider_key_route(provider_id: str, request: Request) -> ProviderKeyStatusResponse:
+    """Remove a stored API key and revert active selection to Auto if it targeted this provider."""
+    pid = _validate_provider_id(provider_id)
+    try:
+        delete_provider_key(pid)
+        effective = provider_keys_status([pid])[pid]
+    except SecretStoreError:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.INTERNAL,
+                message="The secret store is not writable, so the key was not removed.",
+            )
+        ) from None
+    settings_store = _settings(request)
+    prefs = settings_store.get_model_preferences()
+    if prefs["selection"].startswith(f"{pid}:"):
+        settings_store.update_model_preferences(selection="auto")
+    invalidate_probe_cache()
+    return ProviderKeyStatusResponse(
+        provider_id=pid,
+        configured=bool(effective.get("configured")),
+        set_at=effective.get("set_at"),
+    )
+
+
 @router.get("/connectors/catalog")
 def get_connectors_catalog(request: Request) -> list[dict[str, Any]]:
     return _connectors(request).catalog()
@@ -767,13 +1154,13 @@ def _marketplace(request: Request) -> StudioMarketplace:
 
 
 @router.get("/marketplace/servers", response_model=MarketplaceSearchResponse)
-def search_marketplace(
+async def search_marketplace(
     request: Request,
     q: str = Query("", description="Substring to match against name, title, or summary."),
     area: str | None = Query(None, description="Capability area filter."),
     limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
 ) -> MarketplaceSearchResponse:
-    listings, cached = _marketplace(request).search(q, area, limit)
+    listings, cached = await _marketplace(request).search(q, area, limit)
     return MarketplaceSearchResponse(
         listings=[MarketplaceListingOut.from_listing(item) for item in listings],
         areas=_marketplace(request).catalog_areas(),
@@ -783,11 +1170,11 @@ def search_marketplace(
 
 
 @router.get("/marketplace/featured", response_model=MarketplaceSearchResponse)
-def featured_marketplace(
+async def featured_marketplace(
     request: Request,
     limit: int = Query(6, ge=1, le=MAX_LIMIT),
 ) -> MarketplaceSearchResponse:
-    listings = _marketplace(request).featured(limit)
+    listings = await _marketplace(request).featured(limit)
     return MarketplaceSearchResponse(
         listings=[MarketplaceListingOut.from_listing(item) for item in listings],
         areas=_marketplace(request).catalog_areas(),
@@ -827,9 +1214,9 @@ def list_connectors(request: Request) -> list[ConnectorListItem]:
 
 
 @router.post("/connectors")
-def add_connector(body: AddConnectorRequest, request: Request) -> ConnectorOperationResponse:
+async def add_connector(body: AddConnectorRequest, request: Request) -> ConnectorOperationResponse:
     try:
-        config = _connectors(request).add(
+        config = await _connectors(request).add(
             name=body.name,
             preset_id=body.preset,
             url=body.url,
@@ -2293,20 +2680,39 @@ async def get_signals(
     request: Request,
     unread_only: bool = Query(False),
     limit: int = Query(50, ge=1, le=1000),
+    subject_kind: str | None = Query(None),
+    # ``Annotated`` keeps the repeated `subject_ids` a query parameter without a
+    # call in its default, which the lint rules forbid for a mutable container.
+    subject_ids: Annotated[list[str] | None, Query()] = None,
     mcp_url: str | None = Query(None),
 ) -> list[dict[str, Any]]:
-    """The signal feed, newest first. Same facts under both backends."""
+    """The signal feed, newest first. Same facts under both backends.
+
+    ``subject_kind``/``subject_ids`` read one subject's history instead of the
+    whole feed: the filter applies before the page, so a subject whose signals
+    are older than the newest page still has its own complete read.
+    """
     if _uses_mcp(request):
+        arguments: dict[str, Any] = {"unread_only": unread_only, "limit": limit}
+        if subject_kind is not None:
+            arguments["subject_kind"] = subject_kind
+        if subject_ids is not None:  # [] matches nothing, so never drop it
+            arguments["subject_ids"] = subject_ids
         result = await call_mcp_tool(
             _require_mcp_url(mcp_url or ""),
             ToolName.LIST_SIGNALS.value,
-            {"unread_only": unread_only, "limit": limit},
+            arguments,
         )
         parsed = _json_or_raw(result)
         return parsed if isinstance(parsed, list) else []
     return [
         signal.model_dump(mode="json")
-        for signal in _service(request).list_signals(unread_only=unread_only, limit=limit)
+        for signal in _service(request).list_signals(
+            unread_only=unread_only,
+            limit=limit,
+            subject_kind=subject_kind,
+            subject_ids=subject_ids,
+        )
     ]
 
 
@@ -3330,8 +3736,9 @@ def latest_conversation(request: Request) -> LatestConversationResponse:
     if conversation is None:
         return LatestConversationResponse(conversation=None, turns=[])
     turns = memory.list_turns(conversation.id)
+    resolve = _evidence_resolver(request)
     for turn in turns:
-        turn.claims = memory.claims_for_turn(turn)
+        turn.claims = memory.claims_for_turn(turn, resolve=resolve)
     return LatestConversationResponse(
         conversation=conversation.to_dict(),
         turns=[turn.to_dict() for turn in turns],
@@ -3385,7 +3792,7 @@ def conversation_tree(conversation_id: str, request: Request) -> ConversationTre
                 message=f"Conversation {conversation_id} not found",
             )
         )
-    turns = memory.conversation_tree(conversation_id)
+    turns = memory.conversation_tree(conversation_id, resolve=_evidence_resolver(request))
     return ConversationTreeResponse(
         conversation=conversation.to_dict(),
         messages=[
@@ -3535,9 +3942,40 @@ async def post_chat(request: Request, body: ChatRequest) -> StreamingResponse:
     # server minted), never one the body claims, so the id in the frames, the
     # header, and the log line are always the same one.
     request_id = request_id_for(request)
-    # The browser no longer holds the model key, so an empty one is filled from
-    # the sidecar's write-only store before the turn is streamed.
-    body = body.model_copy(update={"api_key": _with_stored_key(body.api_key, body.base_url)})
+    resolution = None
+    if body.model_selection is not None:
+        state = await _resolve_model_state(
+            _settings(request), selection_override=body.model_selection
+        )
+        resolution = state["resolution"]
+        if resolution.provider_id == "deterministic":
+            resolved_key = ""
+        elif resolution.provider_id == "local":
+            resolved_key = _with_stored_key(
+                body.api_key, resolution.base_url or state["local_base"]
+            )
+        elif resolution.provider_id == "custom":
+            resolved_key = (
+                load_provider_key(
+                    "custom",
+                    expected_origin=_origin(resolution.base_url),
+                    configured_origin=_configured_provider_origin(),
+                )
+                or ""
+            )
+        else:
+            resolved_key = load_provider_key(resolution.provider_id) or ""
+        body = body.model_copy(
+            update={
+                "base_url": resolution.base_url or body.base_url,
+                "model": resolution.model or body.model,
+                "api_key": resolved_key,
+            }
+        )
+    else:
+        # The browser no longer holds the model key, so an empty one is filled from
+        # the sidecar's write-only store before the turn is streamed.
+        body = body.model_copy(update={"api_key": _with_stored_key(body.api_key, body.base_url)})
     frames = stream_chat(
         body,
         service=request.app.state.connectors,
@@ -3545,6 +3983,7 @@ async def post_chat(request: Request, body: ChatRequest) -> StreamingResponse:
         request_id=request_id,
         approvals=request.app.state.approvals,
         local_service=request.app.state.service,
+        resolution=resolution,
     )
     # With an assistant id the turn also lands in a resumable buffer (#344):
     # a dropped socket can replay what it missed instead of losing the turn.
@@ -3631,6 +4070,12 @@ def get_capabilities(request: Request) -> CapabilitiesResponse:
                 id="sidecar-llm",
                 label="Sidecar model proxy",
                 description="Streams model responses through this sidecar.",
+                available=True,
+            ),
+            CapabilityItem(
+                id="chat-resume",
+                label="Resume a dropped reply",
+                description="Rejoins a dropped reply from the last event it received.",
                 available=True,
             ),
             CapabilityItem(

@@ -22,13 +22,17 @@ from typing import Any, Literal
 
 log = logging.getLogger(__name__)
 
-ClaimStatus = Literal["cited", "hypothesis", "uncited"]
+ClaimStatus = Literal["cited", "hypothesis", "uncited", "unavailable"]
 
 #: One sentence may rest on a few records, never on a pile of them.
 MAX_EVIDENCE_PER_CLAIM = 3
 
 #: Why a cited claim was downgraded. Stable, so the client can explain it.
 UNKNOWN_EVIDENCE_ID = "unknown_evidence_id"
+
+#: Why a cited claim reads as unavailable: it was grounded when written, but the
+#: record it named is no longer in the store. Decided on read, never persisted.
+EVIDENCE_NO_LONGER_STORED = "evidence_no_longer_stored"
 
 #: A sentence named more records than it may carry; the first three stand.
 TOO_MANY_EVIDENCE_IDS = "too_many_evidence_ids"
@@ -501,6 +505,7 @@ def split_claims(text: str, index: EvidenceIndex | None = None) -> list[Claim]:
 
 __all__ = [
     "EVIDENCE_TOOLS",
+    "EVIDENCE_NO_LONGER_STORED",
     "MAX_EVIDENCE_PER_CLAIM",
     "UNKNOWN_EVIDENCE_ID",
     "TOO_MANY_EVIDENCE_IDS",

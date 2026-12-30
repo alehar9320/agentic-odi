@@ -79,7 +79,7 @@ describe("hostPolicyBlock", () => {
   it("explains the block in one sentence naming the rejected origin", () => {
     const reason = hostPolicyBlockedReason("https://example-llm.invalid");
     expect(reason.sentence).toBe(
-      "This hosted page can only call approved model providers. https://example-llm.invalid isn't one of them.",
+      "This page's security policy can only call approved model providers. https://example-llm.invalid isn't one of them.",
     );
     expect(reason.action).toEqual({ label: "Use a supported provider", kind: "add-model" });
   });

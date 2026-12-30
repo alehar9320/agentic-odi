@@ -57,6 +57,21 @@ def test_validate_schedule_expression_rejects_invalid():
         validate_schedule_expression("25 25 * * *")
 
 
+@pytest.mark.parametrize(
+    "expression,expected",
+    [
+        ("20260601", _utc(2026, 6, 1, 0)),
+        ("20260601T100000", _utc(2026, 6, 1, 10)),
+        ("2026-06-01T10:00:00+02", _utc(2026, 6, 1, 8)),
+    ],
+    ids=["basic-date", "basic-timestamp", "hour-only-offset"],
+)
+def test_iso_forms_311_accepts_parse_the_same_on_every_python(expression, expected):
+    # `fromisoformat` only accepts these from 3.11; the schedule fixture is
+    # generated on one interpreter and replayed against a sidecar on another.
+    assert compute_next_run(expression, now=_utc(2026, 1, 1, 0)) == expected
+
+
 def test_a_past_iso_timestamp_names_the_real_problem():
     now = _utc(2026, 1, 1, 0)
 
@@ -186,3 +201,9 @@ def test_cron_converts_non_utc_now_before_stepping():
     now_est = datetime(2026, 1, 1, 23, 30, tzinfo=est)  # 2026-01-02 04:30 UTC
     assert compute_next_run("0 5 * * *", now=now_est) == _utc(2026, 1, 2, 5, 0)
     assert compute_next_run("0 0 * * *", now=now_est) == _utc(2026, 1, 3, 0, 0)
+
+
+@pytest.mark.parametrize("expression", ["20260601", "2026-06-01"])
+def test_bare_iso_dates_do_not_treat_day_as_timezone_offset(expression):
+    now = _utc(2026, 1, 1, 0, 0)
+    assert compute_next_run(expression, now=now) == _utc(2026, 6, 1, 0, 0)

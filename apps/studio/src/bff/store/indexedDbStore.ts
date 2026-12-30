@@ -27,6 +27,7 @@ import {
   type StoredFeedback,
   type StoredJob,
   type StoredOutcome,
+  type StoredSignal,
   type StoredStep,
   type StoredTurn,
   type WorkspaceSnapshot,
@@ -252,6 +253,57 @@ export class IndexedDbLocalStore implements LocalStore {
     });
   }
 
+  async putSignal(signal: StoredSignal): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("signals", signal);
+    });
+  }
+
+  async listSignals(
+    options: { unreadOnly?: boolean; limit?: number; includeDismissed?: boolean } = {},
+  ): Promise<StoredSignal[]> {
+    const rows = await this.db.getAll("signals");
+    const filtered = rows
+      .filter(
+        (signal) =>
+          !signal.suppressed &&
+          (options.includeDismissed || signal.dismissed_at == null) &&
+          (!options.unreadOnly || signal.read_at == null),
+      )
+      .sort(
+        (left, right) =>
+          right.created_at.localeCompare(left.created_at) || right.seq - left.seq,
+      );
+    return options.limit === undefined ? filtered : filtered.slice(0, options.limit);
+  }
+
+  async getSignal(id: string): Promise<StoredSignal | undefined> {
+    return this.db.get("signals", id);
+  }
+
+  async stampSignal(
+    id: string,
+    field: "read_at" | "dismissed_at",
+    at: string,
+  ): Promise<StoredSignal | undefined> {
+    return this.write(async () => {
+      const tx = this.db.transaction("signals", "readwrite");
+      const existing = await tx.store.get(id);
+      if (!existing) {
+        await tx.done;
+        return undefined;
+      }
+      const next: StoredSignal = {
+        ...existing,
+        read_at: existing.read_at ?? at,
+        dismissed_at:
+          field === "dismissed_at" ? (existing.dismissed_at ?? at) : existing.dismissed_at,
+      };
+      await tx.store.put(next);
+      await tx.done;
+      return next;
+    });
+  }
   async listAlternatives(jobId?: string): Promise<StoredAlternative[]> {
     const rows = jobId
       ? await this.db.getAllFromIndex("alternatives", "by-job", jobId)
@@ -649,6 +701,7 @@ export class IndexedDbLocalStore implements LocalStore {
       conversations,
       scoreSnapshots,
       feedback,
+      signals,
       alternatives,
       alternativeLinks,
     ] = await Promise.all([
@@ -660,6 +713,7 @@ export class IndexedDbLocalStore implements LocalStore {
       this.listConversations(),
       this.db.getAll("score_snapshots"),
       this.listFeedback(),
+      this.db.getAll("signals"),
       this.db.getAll("alternatives"),
       this.db.getAll("alternative_links"),
     ]);
@@ -678,6 +732,7 @@ export class IndexedDbLocalStore implements LocalStore {
       turns,
       score_snapshots: scoreSnapshots.sort((left, right) => left.seq - right.seq),
       feedback,
+      signals: signals.sort(bySeq),
       alternatives: alternatives.sort(bySeq),
       alternative_links: alternativeLinks.sort(bySeq),
     };
@@ -706,6 +761,7 @@ export class IndexedDbLocalStore implements LocalStore {
         snapshot.turns,
         snapshot.score_snapshots ?? [],
         snapshot.feedback ?? [],
+        snapshot.signals ?? [],
         snapshot.alternatives ?? [],
         snapshot.alternative_links ?? [],
       ]) {
@@ -730,6 +786,7 @@ export class IndexedDbLocalStore implements LocalStore {
           "interview_drafts",
           "score_snapshots",
           "feedback",
+          "signals",
           "alternatives",
           "alternative_links",
         ],
@@ -757,6 +814,7 @@ export class IndexedDbLocalStore implements LocalStore {
           tx.objectStore("turns").clear(),
           tx.objectStore("interview_drafts").clear(),
           tx.objectStore("score_snapshots").clear(),
+          tx.objectStore("signals").clear(),
           tx.objectStore("alternatives").clear(),
           tx.objectStore("alternative_links").clear(),
           tx.objectStore("feedback").clear(),
@@ -766,6 +824,20 @@ export class IndexedDbLocalStore implements LocalStore {
             key: "preference:active_conversation_id",
             value: activeConversationId,
           });
+        }
+        const restoredSeq = Math.max(
+          0,
+          ...snapshot.jobs.map((job) => job.seq),
+          ...snapshot.steps.map((step) => step.seq),
+          ...snapshot.outcomes.map((outcome) => outcome.seq),
+          ...(snapshot.evidence ?? []).map((record) => record.seq),
+          ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) => scoreSnapshot.seq),
+          ...(snapshot.signals ?? []).map((signal) => signal.seq),
+          ...(snapshot.alternatives ?? []).map((alternative) => alternative.seq),
+          ...(snapshot.alternative_links ?? []).map((link) => link.seq),
+        );
+        if (restoredSeq > 0) {
+          await tx.objectStore("meta").put({ key: "seq", value: restoredSeq });
         }
         await Promise.all([
           ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
@@ -783,6 +855,9 @@ export class IndexedDbLocalStore implements LocalStore {
           ...snapshot.turns.map((turn) => tx.objectStore("turns").put(turn)),
           ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
             tx.objectStore("score_snapshots").put(scoreSnapshot),
+          ),
+          ...(snapshot.signals ?? []).map((signal) =>
+            tx.objectStore("signals").put(signal),
           ),
           ...(snapshot.alternatives ?? []).map((alternative) =>
             tx.objectStore("alternatives").put(alternative),
@@ -896,6 +971,8 @@ export class IndexedDbLocalStore implements LocalStore {
           "interview_drafts",
           "score_snapshots",
           "feedback",
+          "signals",
+          "secrets",
           "alternatives",
           "alternative_links",
         ],
@@ -914,6 +991,10 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("interview_drafts").clear(),
         tx.objectStore("score_snapshots").clear(),
         tx.objectStore("feedback").clear(),
+        tx.objectStore("signals").clear(),
+        // `meta` held the wrapping key for these, so ciphertext left behind
+        // here could never be decrypted again (#1285).
+        tx.objectStore("secrets").clear(),
         tx.objectStore("alternatives").clear(),
         tx.objectStore("alternative_links").clear(),
       ]);

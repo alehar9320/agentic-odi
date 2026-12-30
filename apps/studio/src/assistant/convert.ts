@@ -158,7 +158,11 @@ export function toThreadMessageLike(message: ChatMessage): ThreadMessageLike {
           },
         }
       : {}),
-    ...(failed || message.retryText || message.rating || message.createdAt
+    ...(failed ||
+    message.retryText ||
+    message.rating ||
+    message.resumeFrom ||
+    message.createdAt
       ? {
           metadata: {
             ...(message.rating
@@ -167,6 +171,7 @@ export function toThreadMessageLike(message: ChatMessage): ThreadMessageLike {
             custom: {
               ...(message.error ? { error: message.error } : {}),
               ...(message.retryText ? { retryText: message.retryText } : {}),
+              ...(message.resumeFrom ? { resumeFrom: message.resumeFrom } : {}),
               // The moment travels with the message so a branch switch or an
               // edit, which round-trip through the runtime, does not lose the
               // clock the transcript reads (#737).
@@ -298,6 +303,7 @@ export function toChatMessage(
     ...(attachments ? { attachments } : {}),
     ...(custom.error ? { error: custom.error as StudioError } : {}),
     ...(custom.retryText ? { retryText: String(custom.retryText) } : {}),
+    ...(custom.resumeFrom ? { resumeFrom: String(custom.resumeFrom) } : {}),
     ...(custom.createdAt ? { createdAt: String(custom.createdAt) } : {}),
   };
 }

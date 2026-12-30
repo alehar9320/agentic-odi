@@ -166,6 +166,60 @@ describe("IndexedDbLocalStore on a full disk", () => {
     put.mockRestore();
     store.close();
   });
+
+  it("routes putSignal and stampSignal through the storage-full guard", async () => {
+    const store = await IndexedDbLocalStore.open();
+    await store.putSignal({
+      id: "sig-1",
+      kind: "job_added",
+      title: "Job added",
+      detail: null,
+      subject_kind: "job",
+      subject_id: "j-1",
+      severity: "info",
+      created_at: "2026-01-01T00:00:00Z",
+      read_at: null,
+      dismissed_at: null,
+      suppressed: false,
+      fingerprint: "fp-1",
+      seq: 1,
+    });
+    const listener = vi.fn();
+    store.subscribeStorageFull(listener);
+
+    const db = (store as unknown as { db: { put: (store: string, value: unknown) => Promise<unknown> } })
+      .db;
+    const put = vi.spyOn(db, "put").mockRejectedValue(quotaError("QuotaExceededError", 22));
+
+    await expect(
+      store.putSignal({
+        id: "sig-2",
+        kind: "job_added",
+        title: "Job 2",
+        detail: null,
+        subject_kind: "job",
+        subject_id: "j-2",
+        severity: "info",
+        created_at: "2026-01-01T00:00:01Z",
+        read_at: null,
+        dismissed_at: null,
+        suppressed: false,
+        fingerprint: "fp-2",
+        seq: 2,
+      }),
+    ).rejects.toBeInstanceOf(StorageFullError);
+    expect(store.storageFull).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // Subsequent signal writes fail fast without touching IndexedDB.
+    await expect(store.stampSignal("sig-1", "read_at", "2026-01-01T00:00:02Z")).rejects.toBeInstanceOf(
+      StorageFullError,
+    );
+    expect(put).toHaveBeenCalledTimes(1);
+
+    put.mockRestore();
+    store.close();
+  });
 });
 
 describe("MemoryLocalStore", () => {
@@ -176,5 +230,31 @@ describe("MemoryLocalStore", () => {
     const unsubscribe = store.subscribeStorageFull(listener);
     unsubscribe();
     expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("routes putSignal and stampSignal through the storage-full guard in MemoryLocalStore", async () => {
+    const store = new MemoryLocalStore();
+    const guard = (store as unknown as { guard: { run: <T>(fn: () => Promise<T>) => Promise<T> } }).guard;
+    const spy = vi.spyOn(guard, "run");
+
+    await store.putSignal({
+      id: "sig-1",
+      kind: "job_added",
+      title: "Job added",
+      detail: null,
+      subject_kind: "job",
+      subject_id: "j-1",
+      severity: "info",
+      created_at: "2026-01-01T00:00:00Z",
+      read_at: null,
+      dismissed_at: null,
+      suppressed: false,
+      fingerprint: "fp-1",
+      seq: 1,
+    });
+    await store.stampSignal("sig-1", "read_at", "2026-01-01T00:00:02Z");
+
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
   });
 });

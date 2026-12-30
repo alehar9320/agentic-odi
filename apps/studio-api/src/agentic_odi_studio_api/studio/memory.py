@@ -17,6 +17,7 @@ import re
 import sqlite3
 import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,6 +30,7 @@ from agentic_odi_core.migrations import Migration, current_version, migrate
 from agentic_odi_core.paths import default_studio_db_path
 
 from agentic_odi_studio_api.studio.claims import (
+    EVIDENCE_NO_LONGER_STORED,
     Claim,
     EvidenceSnapshot,
     split_claims,
@@ -834,21 +836,52 @@ class StudioMemory:
                     ),
                 )
 
-    def citations_for_turn(self, turn_id: int) -> list[TurnCitation]:
+    def citations_for_turn(
+        self,
+        turn_id: int,
+        resolve: Callable[[str], object | None] | None = None,
+    ) -> list[TurnCitation]:
+        """Stored citations, re-checked against the live store when asked.
+
+        Classification is read-only: a citation whose evidence is gone reads as
+        ``unavailable`` for this response only. The row is never rewritten,
+        because the evidence may come back (a restored backup, a re-import).
+        """
         with self._lock:
             rows = self._connection.execute(
                 "SELECT * FROM turn_citations WHERE turn_id = ? ORDER BY claim_index ASC",
                 (turn_id,),
             ).fetchall()
-        return [self._citation_from_row(row) for row in rows]
+        citations = [self._citation_from_row(row) for row in rows]
+        if resolve is None:
+            return citations
+        return [self._reclassify(citation, resolve) for citation in citations]
 
-    def claims_for_turn(self, turn: Turn) -> list[Claim]:
+    @staticmethod
+    def _reclassify(
+        citation: TurnCitation, resolve: Callable[[str], object | None]
+    ) -> TurnCitation:
+        if citation.status != "cited":
+            return citation
+        if all(resolve(snapshot.id) is not None for snapshot in citation.evidence):
+            return citation
+        return TurnCitation(
+            turn_id=citation.turn_id,
+            claim_index=citation.claim_index,
+            status="unavailable",
+            evidence=citation.evidence,
+            reason=EVIDENCE_NO_LONGER_STORED,
+        )
+
+    def claims_for_turn(
+        self, turn: Turn, resolve: Callable[[str], object | None] | None = None
+    ) -> list[Claim]:
         """Attach stored citations to a turn by splitting its content again.
 
         A mismatch in counts means the content and its citations disagree; the
         citations are dropped rather than attached to the wrong sentence.
         """
-        rows = self.citations_for_turn(turn.id)
+        rows = self.citations_for_turn(turn.id, resolve=resolve)
         if not rows:
             return []
         claims = split_claims(turn.content)
@@ -983,7 +1016,11 @@ class StudioMemory:
             raise ConversationNotFoundError(conversation_id)
         return conversation
 
-    def conversation_tree(self, conversation_id: str) -> list[Turn]:
+    def conversation_tree(
+        self,
+        conversation_id: str,
+        resolve: Callable[[str], object | None] | None = None,
+    ) -> list[Turn]:
         """Turns in insertion order, with a linear chain synthesized for old rows.
 
         Rows written before message ids existed have no ``message_id``; they are
@@ -997,7 +1034,7 @@ class StudioMemory:
                 turn.message_id = f"turn-{turn.id}"
                 turn.parent_id = previous
             previous = turn.message_id
-            turn.claims = self.claims_for_turn(turn)
+            turn.claims = self.claims_for_turn(turn, resolve=resolve)
         return turns
 
     # -- brief -------------------------------------------------------------

@@ -1,7 +1,7 @@
 import type { DBSchema, IDBPDatabase } from "idb";
 
 import type { Observation } from "../../types";
-import type { StoredScoreSnapshot } from "./types";
+import type { SecretRecord, StoredScoreSnapshot } from "./types";
 import type {
   DrainLease,
   InterviewDraft,
@@ -13,6 +13,7 @@ import type {
   StoredFeedback,
   StoredJob,
   StoredOutcome,
+  StoredSignal,
   StoredStep,
   StoredTurn,
 } from "./types";
@@ -24,7 +25,7 @@ export const DB_NAME = "agentic-odi-studio";
  * `MIGRATIONS` entry is caught by `migrations.test.ts`, so a release can never
  * ship a bump that would throw `ConstraintError` on an existing database.
  */
-export const DB_VERSION = 8;
+export const DB_VERSION = 10;
 
 /**
  * How far the identity backfill (#1294) got, recorded in `meta`. A store is
@@ -38,7 +39,13 @@ export interface IdentityBackfillState {
   stores: string[];
 }
 
-export type MetaValue = number | string | DrainLease | IdentityBackfillState;
+export type MetaValue =
+  | number
+  | string
+  | DrainLease
+  | IdentityBackfillState
+  // The non-extractable wrapping key for browser-held secrets (#1285).
+  | CryptoKey;
 
 /**
  * The database shape, in one place: the store reads it and the migration
@@ -93,6 +100,12 @@ export interface StudioDb extends DBSchema {
     value: StoredScoreSnapshot;
     indexes: { "by-outcome": string };
   };
+  signals: {
+    key: string;
+    value: StoredSignal;
+    indexes: { "by-created": string };
+  };
+  secrets: { key: string; value: SecretRecord };
   alternatives: {
     key: string;
     value: StoredAlternative;
@@ -231,6 +244,19 @@ export const MIGRATIONS: Record<number, Migration> = {
     links.createIndex("by-seq", "seq");
   },
   8: (db) => {
+    // Browser-held secrets (#1285): a model key a web-only user can keep on
+    // this device. The value is ciphertext under a non-extractable key in
+    // `meta`, so a database dump never reveals the plaintext.
+    db.createObjectStore("secrets", { keyPath: "name" });
+  },
+  9: (db) => {
+    // The catch-up inbox, recorded locally when there is no sidecar (#1290).
+    // Indexed by creation time so the feed orders without scanning every row
+    // unnecessarily; `read_at`/`dismissed_at` ride on the row.
+    const signals = db.createObjectStore("signals", { keyPath: "id" });
+    signals.createIndex("by-created", "created_at");
+  },
+  10: (db) => {
     // A verdict on a reply is its own store so it survives a reload (#414).
     // `by-message` lets the adapter find the verdict for one reply without
     // reading every row.
