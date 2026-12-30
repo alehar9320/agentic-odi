@@ -62,7 +62,7 @@ const MATRIX_POINT_LIMIT = 200;
 const SEARCH_PAGE_SIZE = 50;
 
 export function OpportunityLandscape() {
-  const { deleteThesis, openPanel, theses, focusedSubject, focusSubject, settings } =
+  const { deleteThesis, openPanel, setPeek, theses, focusedSubject, focusSubject, settings } =
     useStudio();
   const { canvasState, canvasCached } = useCanvasState();
   const { refreshCanvas } = useCanvasActions();
@@ -440,8 +440,12 @@ export function OpportunityLandscape() {
     setSelectedOutcomeId(next);
     if (next) {
       focusSubject("outcome", next);
+      // Selecting a card peeks its detail over the canvas rather than reflowing
+      // the grid, and the selection is stored so reopening the lens restores it.
+      setPeek({ kind: "card", id: next });
     } else {
       setScoringOutcomeId(null);
+      setPeek(null);
     }
   }
 
@@ -881,7 +885,12 @@ export function OpportunityLandscape() {
       ) : (
         <div className="landscape-cards">
           {sortedOutcomes.map((outcome, index) => (
-            <OutcomeCard outcome={outcome} sample={sample} key={outcome.id ?? index} />
+            <OutcomeCard
+              outcome={outcome}
+              sample={sample}
+              key={outcome.id ?? index}
+              onSelect={(id) => toggleOutcome(id)}
+            />
           ))}
         </div>
       )}

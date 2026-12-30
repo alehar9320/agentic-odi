@@ -725,6 +725,13 @@ export interface FocusSubject {
   id: string;
 }
 
+/** What a card selection peeks: a drawer over the canvas that never reflows it. */
+export interface PeekTarget {
+  kind: "card";
+  id: string;
+  label?: string;
+}
+
 /**
  * A record the sidecar can read back from its own store.
  *

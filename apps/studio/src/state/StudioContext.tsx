@@ -161,6 +161,7 @@ import type {
   MarketplaceSearch,
   Observation,
   Outcome,
+  PeekTarget,
   Segment,
   Signal,
   SignalSubjectKind,
@@ -682,6 +683,9 @@ export interface StudioContextValue {
   /** The verbatim evidence behind one outcome, read live from the store. */
   fetchOutcomeEvidence: (outcomeId: string) => Promise<Evidence[]>;
   activePanel: WorkspacePanelId | null;
+  /** What a card selection peeks: the detail overlay's target, or null. */
+  peek: PeekTarget | null;
+  setPeek: (target: PeekTarget | null) => void;
   openPanel: (panel: WorkspacePanelId) => void;
   closePanel: () => void;
   /**
@@ -1087,6 +1091,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [strategy, setStrategy] = useState<Strategy | null>(null);
   const [segmentsError, setSegmentsError] = useState<StudioError | null>(null);
   const [focusedSubject, setFocusedSubject] = useState<FocusSubject | null>(loadFocusedSubject);
+  // What a card selection peeks. Stored rather than derived: the selection
+  // outlives the lens, so reopening it restores the drawer.
+  const [peek, setPeek] = useState<PeekTarget | null>(null);
   const [focusedEvidenceId, setFocusedEvidenceId] = useState<string | null>(null);
 
   /**
@@ -4329,6 +4336,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       activePanel,
       openPanel,
       closePanel,
+      peek,
+      setPeek,
       ask,
       pushToast,
       dismissToast,
@@ -4491,6 +4500,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       activePanel,
       openPanel,
       closePanel,
+      peek,
+      setPeek,
       ask,
       pushToast,
       dismissToast,
