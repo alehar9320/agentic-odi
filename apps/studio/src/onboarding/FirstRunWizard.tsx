@@ -3,79 +3,51 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useStudio } from "../state/StudioContext";
 import { useOnboarding } from "./context";
 import { STEPS, goalById, type GoalId } from "./content";
-import { LAST_STEP_INDEX, stepAt } from "./machine";
+import { stepAt } from "./machine";
+import { HearScene } from "./HearScene";
 import { LandScene } from "./LandScene";
+import { ScoreScene } from "./ScoreScene";
+import { GoalStep } from "./steps";
 import { planSampleRemovalForCanvas, removeSampleRecords, sampleRecordsIn } from "./sampleCleanup";
-import { sampleRecordsForTour } from "../lib/sampleLoop";
-import { focusableWithin } from "../lib/useFocusTrap";
 import {
-  GoalStep,
-  ReadinessStep,
-  WelcomeStep,
-  type ConnectionDraft,
-} from "./steps";
+  SAMPLE_OUTCOME_ID,
+  SAMPLE_OUTCOMES,
+  sampleRecordsForTour,
+} from "../lib/sampleLoop";
+import { focusableWithin } from "../lib/useFocusTrap";
 import "./onboarding.css";
 
+const DEFAULT_SAMPLE_OUTCOME = SAMPLE_OUTCOMES.find(
+  (outcome) => outcome.id === SAMPLE_OUTCOME_ID,
+);
+
+/**
+ * The tour, as a shell around three scenes that do the work rather than
+ * describe it. The shell owns the dialog, the focus trap, Escape, the scene
+ * dots, and the two skip controls; each scene owns its own interaction and
+ * needs no network, no model, and no credential.
+ */
 export function FirstRunWizard() {
   const { enabled, open, state, chooseGoal, advance, skipStep, back, complete, skip } =
     useOnboarding();
-  const {
-    settings,
-    saveSettings,
-    sidecarReachable,
-    mcpReachable,
-    llmHealth,
-    checkConnections,
-    openPanel,
-    openSetup,
-    closeSetup,
-    sendMessage,
-    canvasState,
-    deleteEvidence,
-    deleteJob,
-    deleteOutcome,
-    deleteStep,
-  } = useStudio();
+  const { openPanel, openSetup, closeSetup, sendMessage, canvasState, deleteEvidence, deleteJob, deleteOutcome, deleteStep } =
+    useStudio();
 
   const panelRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const leadId = useId();
-
-  // The quick-connect fields start from the live config and only diverge once
-  // the user edits them, so no effect has to copy state around.
-  const [edits, setEdits] = useState<Partial<ConnectionDraft>>({});
-  const draft: ConnectionDraft = {
-    base_url: edits.base_url ?? settings.base_url,
-    model_name: edits.model_name ?? settings.model_name,
-    api_key: edits.api_key ?? settings.api_key,
-  };
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
   const [busyExit, setBusyExit] = useState(false);
+  const [ratings, setRatings] = useState(() => ({
+    importance: DEFAULT_SAMPLE_OUTCOME?.importance ?? 9,
+    satisfaction: DEFAULT_SAMPLE_OUTCOME?.satisfaction ?? 3,
+  }));
 
   const stepIndex = state.step;
   const stepId = stepAt(stepIndex);
   const step = STEPS[stepIndex];
   const activeGoal = goalById(state.goal);
-
-  // Probe only what we have not already learned.
-  useEffect(() => {
-    if (!open || stepId !== "readiness") {
-      return;
-    }
-    if (llmHealth.healthy !== null && sidecarReachable !== null) {
-      return;
-    }
-    void checkConnections().catch(() => undefined);
-  }, [
-    open,
-    stepId,
-    checkConnections,
-    llmHealth.healthy,
-    sidecarReachable,
-  ]);
 
   // Remember where focus came from, and give it back when the dialog closes.
   useEffect(() => {
@@ -116,7 +88,7 @@ export function FirstRunWizard() {
     return () => window.removeEventListener("keydown", onWindowKeyDown);
   }, [open, skip]);
 
-  // Each step announces itself by moving focus to its heading.
+  // Each scene announces itself by moving focus to its heading.
   useEffect(() => {
     if (open) {
       headingRef.current?.focus();
@@ -138,7 +110,7 @@ export function FirstRunWizard() {
     const active = document.activeElement;
     const inside = active instanceof HTMLElement && nodes.includes(active);
 
-    // The step heading holds the initial focus; a Tab from there must not
+    // The scene heading holds the initial focus; a Tab from there must not
     // escape the dialog either.
     if (!inside) {
       event.preventDefault();
@@ -154,49 +126,7 @@ export function FirstRunWizard() {
     }
   }, []);
 
-  async function saveAndTest() {
-    const next = {
-      ...settings,
-      base_url: draft.base_url.trim(),
-      model_name: draft.model_name.trim(),
-      api_key: draft.api_key.trim(),
-    };
-    saveSettings(next);
-    setBusy(true);
-    setMessage(null);
-    try {
-      const result = await checkConnections(next);
-      setEdits({});
-      setMessage(
-        result.llmHealthy
-          ? "The model answered. You are ready."
-          : "No answer yet. The studio still works by hand.",
-      );
-    } catch {
-      setMessage("Could not reach the studio service. Is it running?");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function retry() {
-    setBusy(true);
-    setMessage(null);
-    try {
-      const result = await checkConnections();
-      const allAnswered =
-        result.sidecarReachable && result.mcpReachable && result.llmHealthy;
-      setMessage(
-        allAnswered ? "All instruments answered." : "Some instruments did not answer yet.",
-      );
-    } catch {
-      setMessage("Could not reach the studio service. Is it running?");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  /** Send the person into the work they chose in scene one. */
+  /** Send the person into the work they chose in the starting-point scene. */
   function enterGoalDestination() {
     if (!activeGoal) {
       openPanel("landscape");
@@ -215,7 +145,7 @@ export function FirstRunWizard() {
   }
 
   /**
-   * "Start your own job" leaves the sample behind. Only the records the tour
+   * "Start with my own" leaves the sample behind. Only the records the tour
    * created are removed; a job a person made is never in the plan.
    */
   async function startOwn() {
@@ -224,8 +154,6 @@ export function FirstRunWizard() {
     }
     setBusyExit(true);
     try {
-      // Remove the records the tour made, whether they live only in the
-      // rendered sample or reached a canvas a build wrote them to.
       const records = planSampleRemovalForCanvas(
         canvasState.data,
         sampleRecordsForTour(),
@@ -257,18 +185,6 @@ export function FirstRunWizard() {
   if (!enabled || !open) {
     return null;
   }
-
-  // The readiness lead follows the model probe (#517): stay neutral while
-  // pending (null), confirm connection only on true, and state the shared
-  // blocked sentence on false.
-  const lead =
-    stepId === "readiness"
-      ? llmHealth.healthy === true && step.connectedLead
-        ? step.connectedLead
-        : llmHealth.healthy === false && step.blockedLead
-          ? step.blockedLead
-          : step.lead
-      : step.lead;
 
   return (
     <div className="wizard-backdrop">
@@ -305,7 +221,7 @@ export function FirstRunWizard() {
         </ol>
 
         <p className="sr-only">
-          Step {stepIndex + 1} of {STEPS.length}: {step.label}
+          Scene {stepIndex + 1} of {STEPS.length}: {step.label}
         </p>
 
         <div className="wizard-body" key={stepId}>
@@ -313,52 +229,42 @@ export function FirstRunWizard() {
             {step.title}
           </h2>
           <p className="wizard-lead" id={leadId}>
-            {lead}
+            {step.lead}
           </p>
 
-          {stepId === "welcome" ? <WelcomeStep /> : null}
+          {stepId === "hear" ? <HearScene /> : null}
           {stepId === "goal" ? (
             <GoalStep goal={state.goal} onSelect={(goal: GoalId) => chooseGoal(goal)} />
           ) : null}
-          {stepId === "readiness" ? (
-            <ReadinessStep
-              status={{
-                sidecar: sidecarReachable,
-                mcp: mcpReachable,
-                model: llmHealth.healthy,
-              }}
-              modelMessage={llmHealth.message}
-              draft={draft}
-              onChange={(patch) => setEdits((prev) => ({ ...prev, ...patch }))}
-              onSaveAndTest={() => void saveAndTest()}
-              onRetry={() => void retry()}
-              busy={busy}
-              message={message}
+          {stepId === "score" ? (
+            <ScoreScene
+              importance={ratings.importance}
+              satisfaction={ratings.satisfaction}
+              onChange={setRatings}
             />
           ) : null}
-          {stepId === "land" ? <LandScene /> : null}
+          {stepId === "land" ? (
+            <LandScene
+              importance={ratings.importance}
+              satisfaction={ratings.satisfaction}
+            />
+          ) : null}
         </div>
 
         <footer className="wizard-footer">
           <div className="wizard-footer__skips">
-            {stepIndex < LAST_STEP_INDEX ? (
-              <>
-                <button type="button" className="wizard-text-button" onClick={skip}>
-                  Skip the tour
-                </button>
-                <button type="button" className="wizard-text-button" onClick={skipStep}>
-                  Skip this step
-                </button>
-              </>
+            <button type="button" className="wizard-text-button" onClick={skip}>
+              Skip the tour
+            </button>
+            {stepId !== "land" ? (
+              <button type="button" className="wizard-text-button" onClick={skipStep}>
+                Skip this scene
+              </button>
             ) : null}
           </div>
           <div className="wizard-footer__actions">
             {stepIndex > 0 && stepId !== "land" ? (
-              <button
-                type="button"
-                className="button button--ghost"
-                onClick={back}
-              >
+              <button type="button" className="button button--ghost" onClick={back}>
                 Back
               </button>
             ) : null}
@@ -371,7 +277,7 @@ export function FirstRunWizard() {
                   onClick={keepSample}
                   disabled={busyExit}
                 >
-                  Keep the sample to poke at
+                  See the full landscape
                 </button>
                 <button
                   type="button"
@@ -379,7 +285,7 @@ export function FirstRunWizard() {
                   onClick={() => void startOwn()}
                   disabled={busyExit}
                 >
-                  Start your own job
+                  Start with my own
                 </button>
               </>
             ) : (
