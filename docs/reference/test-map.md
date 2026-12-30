@@ -496,6 +496,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_bets.py` | Pin the bet contract (E1/ALH-46). |
 | `packages/core/tests/test_brief.py` | Pin the factual brief renderer (C1) and its deterministic argument (C1.2). |
 | `packages/core/tests/test_brief_strategy_selection.py` | The brief shows the one strategy the decision is about, and says nothing otherwise. |
+| `packages/core/tests/test_briefing.py` | The briefing names what changed and the record behind every line. |
 | `packages/core/tests/test_candidate_decision.py` | Accepting a candidate keeps the sentence that produced it — ALH-191. |
 | `packages/core/tests/test_candidate_merge.py` | Duplicate candidates are suggested, then absorbed into one accepted outcome. |
 | `packages/core/tests/test_capability_manifest.py` | Drift tests for the generated capability manifest. |
