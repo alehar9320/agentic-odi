@@ -661,7 +661,7 @@ describe("first-run tour", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Find what's worth building.",
+      "Start with one quote.",
     );
   });
 
@@ -678,11 +678,9 @@ describe("first-run tour", () => {
     fireEvent.click(screen.getByRole("button", { name: /My boss handed me a priority/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(
-      await screen.findByText("A quick look at your instruments."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Two numbers, one score.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start with my own" }));
 
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
@@ -704,9 +702,9 @@ describe("first-run tour", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     fireEvent.click(screen.getByRole("button", { name: /Help me find the next one/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByText("A quick look at your instruments.");
+    await screen.findByText("Two numbers, one score.");
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start with my own" }));
 
     expect(
       await screen.findByText(/I need to find the next opportunity worth chasing/),
