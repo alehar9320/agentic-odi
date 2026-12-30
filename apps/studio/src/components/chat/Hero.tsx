@@ -2,16 +2,22 @@ import { useMemo } from "react";
 
 import { greetingCandidates } from "../../lib/greeting";
 import { isUnderserved } from "../../lib/odi";
+import { loadConversationId, loadSession } from "../../lib/session";
+import { resolveResumeTarget } from "../../lib/resume";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
+import { ResumeCard } from "./ResumeCard";
 
 /**
  * The empty state.
  *
- * One still sentence, a quiet aside, and nothing else: secondary navigation
- * lives in LeftDrawer, and starter prompts live below the composer.
+ * One still sentence and nothing else: secondary navigation lives in
+ * LeftDrawer, starter prompts live below the composer, and the problem-space
+ * picker lives in the intro conversation behind "Browse problem spaces".
  */
 export function Hero() {
-  const { displayName, canvas, llmHealth, brief } = useStudio();
+  const { displayName, llmHealth, brief } = useStudio();
+  const { canvas } = useCanvasState();
 
   const jobs = canvas?.jobs.length ?? 0;
   const outcomes = canvas?.outcomes.length ?? 0;
@@ -46,15 +52,17 @@ export function Hero() {
   // deciding what to say is the opposite of focus.
   const current = candidates[0];
 
+  const resume = resolveResumeTarget({
+    session: loadSession(),
+    conversationId: loadConversationId(),
+    canvas,
+  });
+
   return (
     <div className="hero">
       {brief?.product_name ? <p className="hero__eyebrow">{brief.product_name}</p> : null}
-      <h1 className="hero__line">{current?.text ?? "What do you want to win?"}</h1>
-      <p className="hero__sub">
-        {brief?.target_user
-          ? `For ${brief.target_user}. Tell me where they get stuck.`
-          : "One sentence is enough. I'll help you test whether it's worth chasing."}
-      </p>
+      <h1 className="hero__line">{current?.text ?? "Find what's worth building."}</h1>
+      {resume ? <ResumeCard key={resume.id} target={resume} /> : null}
     </div>
   );
 }

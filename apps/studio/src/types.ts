@@ -7,6 +7,8 @@ export interface Job {
   description?: string;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** True when the sidecar rejected a queued write with 409 Conflict. */
+  conflict?: boolean;
 }
 
 export interface Step {
@@ -14,8 +16,11 @@ export interface Step {
   job_id?: string;
   name?: string;
   order?: number;
+  stage?: string | null;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** True when the sidecar rejected a queued write with 409 Conflict. */
+  conflict?: boolean;
 }
 
 /** A question put to the person that they did not answer, and why not. */
@@ -48,6 +53,8 @@ export interface OutcomeAlignment {
 export interface Outcome {
   id?: string;
   job_id?: string;
+  /** The step the outcome was measured under, when the server links one. */
+  step_id?: string | null;
   statement?: string;
   /** The study wave this outcome was measured in, or null for a row predating studies. */
   study_id?: string | null;
@@ -71,6 +78,8 @@ export interface Outcome {
   trace?: OutcomeAlignment[];
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** True when the sidecar rejected a queued write with 409 Conflict. */
+  conflict?: boolean;
 }
 
 /**
@@ -170,6 +179,11 @@ export interface Evidence {
   outcome_id?: string | null;
   /** True while the write is queued locally and the sidecar has not acknowledged it. */
   pending?: boolean;
+  /** True when the sidecar rejected a queued write with 409 Conflict. */
+  conflict?: boolean;
+  /** Whether the person confirmed the record (`verified`) or merely asserted it
+   * (`claimed`). Promotion discounts claimed inputs; core defaults to `claimed`. */
+  confidence?: "verified" | "claimed";
 }
 
 export interface Thesis {
@@ -194,16 +208,21 @@ export type SegmentVerdict = "underserved" | "overserved" | "appropriately_serve
  * guessing. No demographic field exists here by design.
  *
  * `people_inferred` is the provenance of the group itself: true when `people`
- * was derived from the outcomes rather than supplied, which the board words as
- * a candidate segment. The `basis` field (#475) will name the derivation more
- * precisely; it is deliberately not added here.
+ * was derived from the outcomes rather than supplied. `basis` (#475) names what
+ * the group actually rests on: `job_step_inference` for a hypothesis grouped by
+ * job step, `research_evidence` only when every outcome carries a stored,
+ * non-fixture evidence row and the people were supplied. Core derives it; no
+ * surface re-derives it here, and an absent value reads as the inference default.
  */
+export type SegmentBasis = "job_step_inference" | "research_evidence";
+
 export interface Segment {
   id: string;
   job_id?: string | null;
   name: string;
   people: string;
   people_inferred?: boolean;
+  basis?: SegmentBasis;
   job_statement: string;
   outcome_ids: string[];
   verdict?: SegmentVerdict | null;
@@ -240,6 +259,32 @@ export interface Study {
   method_notes?: string | null;
 }
 
+/** One recorded model run against a wave. A missing half is `null`, never 0. */
+export interface StudyUsage {
+  id: string;
+  study_id: string;
+  model: string;
+  provider: string;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  duration_ms: number | null;
+  turn_id: string | null;
+  created_at: string;
+}
+
+/** Totals that are only reported when every run carries both token halves. */
+export interface StudyUsageTotals {
+  runs: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  complete: boolean;
+}
+
+export interface StudyUsageReport {
+  records: StudyUsage[];
+  totals: StudyUsageTotals;
+}
+
 export type StrategyKind = "differentiated" | "disruptive" | "new_market";
 export interface RejectedPath {
   kind: StrategyKind;
@@ -254,6 +299,7 @@ export interface Strategy {
   id: string;
   kind: StrategyKind;
   segment_id?: string | null;
+  basis?: SegmentBasis;
   thesis: string;
   bets: string[];
   rejected: RejectedPath[];
@@ -282,6 +328,13 @@ export interface CanvasProvenance {
    * because the sidecar was unreachable, so the board says who holds the record.
    */
   kept_by_browser?: boolean;
+  /** Number of queued writes that conflicted with the sidecar (409). */
+  sync_conflicts?: number;
+  /**
+   * Curated starter reference ID when this seed canvas came from a starter
+   * reference, so edits or deletions stay tied to that reference across refreshes.
+   */
+  reference_id?: string;
 }
 
 export interface CanvasData {
@@ -349,7 +402,7 @@ export interface SharedArtifactPayload {
   kind: SharedArtifactKind;
   expires_at: string;
   generated_at: string;
-  source: "local" | "mcp" | "seed";
+  source: CanvasData["source"];
   /** The job context a landscape names; absent for a vision. */
   jobs?: Job[];
   outcomes?: Outcome[];
@@ -383,6 +436,55 @@ export interface StudioConfig {
   model_name: string;
   mcp_url: string;
   theme?: StudioThemePreference;
+  model_selection?: string;
+}
+
+export interface ModelResolution {
+  mode: "auto" | "manual";
+  tier: "deterministic" | "local" | "remote";
+  provider_id: string;
+  provider_label: string;
+  model: string;
+  base_url: string;
+  is_local: boolean;
+  reason: string;
+  task_type?: string | null;
+  priority_order: string[];
+  candidates_considered: string[];
+}
+
+export interface CatalogModelItem {
+  id: string;
+  full_id: string;
+  name: string;
+  description: string;
+  is_default: boolean;
+}
+
+export interface CatalogProviderItem {
+  id: string;
+  label: string;
+  configured: boolean;
+  key_configured?: boolean;
+  set_at: string | null;
+  is_local: boolean;
+  is_custom: boolean;
+  base_url: string;
+  models: CatalogModelItem[];
+  error?: string | null;
+}
+
+export interface CustomProviderConfig {
+  base_url: string;
+  model: string;
+  label?: string;
+}
+
+export interface ModelCatalog {
+  selection: string;
+  priority_order: string[];
+  active: ModelResolution;
+  providers: CatalogProviderItem[];
 }
 
 export interface LlmHealth {
@@ -402,7 +504,7 @@ export interface McpHealth {
 
 export type ToolStatus = "running" | "ok" | "error" | "declined";
 
-export type ClaimStatus = "cited" | "hypothesis" | "uncited";
+export type ClaimStatus = "cited" | "hypothesis" | "uncited" | "unavailable";
 
 /** The record label a claim carries, snapshotted when the turn was stored. */
 export interface ClaimCitation {
@@ -506,6 +608,11 @@ export interface ChatMessage {
   /** The question this turn answered, kept so a failed turn can be retried. */
   retryText?: string;
   /**
+   * Assistant turns only: the last stream event applied before a drop, when the
+   * sidecar can rejoin the turn. Its presence is what makes Resume honest.
+   */
+  resumeFrom?: string;
+  /**
    * When the turn was written, ISO 8601. Optional because a thread saved before
    * this field existed replays without it: the transcript then shows no clock
    * rather than an invented one.
@@ -529,6 +636,14 @@ export interface V2Mom {
   measures?: string[];
 }
 
+export interface StarterReferenceMeta {
+  id: string;
+  title: string;
+  source_label: string;
+  source_url: string;
+  batch: string;
+}
+
 export interface StudioBrief {
   product_name: string;
   product_url?: string;
@@ -542,6 +657,10 @@ export interface StudioBrief {
   /** What they already have to work from: calls, tickets, threads. */
   evidence_at_hand?: string[];
   job_id?: string;
+  /** When the brief was started from a starter reference, its provenance —
+   * shown in a reference-mode strip so the person always knows they are in
+   * reference mode. */
+  starter_reference?: StarterReferenceMeta;
   v2mom?: V2Mom;
 }
 
@@ -606,6 +725,13 @@ export interface FocusSubject {
   id: string;
 }
 
+/** What a card selection peeks: a drawer over the canvas that never reflows it. */
+export interface PeekTarget {
+  kind: "card";
+  id: string;
+  label?: string;
+}
+
 /**
  * A record the sidecar can read back from its own store.
  *
@@ -631,6 +757,8 @@ export interface Signal {
   /** Past the daily attention budget: recorded, but never surfaced or counted. */
   suppressed: boolean;
   fingerprint: string;
+  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  pending?: boolean;
 }
 
 export interface ChatStreamRequest {
@@ -638,6 +766,7 @@ export interface ChatStreamRequest {
   api_key: string;
   model: string;
   mcp_url: string;
+  model_selection?: string | null;
   messages: ChatMessage[];
   brief?: StudioBrief | null;
   /** What this client can render. Omitted by clients that only read prose. */
@@ -652,6 +781,8 @@ export interface ChatStreamRequest {
   assistant_id?: string | null;
   /** The record the person has selected, as a pointer and nothing more. */
   focus?: FocusPointer | null;
+  /** The wave this turn works on, when started from a study inspector. */
+  study_id?: string | null;
 }
 
 /** One turn in a persisted conversation, as the branch tree exposes it. */
@@ -743,11 +874,6 @@ export interface Conversation {
   head_id?: string | null;
   /** An archived thread is still readable; only a delete loses it. */
   archived?: boolean;
-}
-
-/** A conversation as the history list shows it: enough to name it and size it. */
-export interface ConversationSummary extends Conversation {
-  turn_count: number;
 }
 
 /** A conversation as the history list shows it: enough to name it and size it. */
@@ -942,6 +1068,9 @@ export interface MarketplaceListing {
   repository: string | null;
   docs: string | null;
   env_vars: string[];
+  //: Env vars from `env_vars` not set where the local service runs, so the
+  //: studio never offers an action that cannot connect.
+  missing_env_vars: string[];
   headers: Record<string, string>;
   auth: "none" | "oauth";
   installable: boolean;

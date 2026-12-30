@@ -6,6 +6,7 @@ import { WALK_THE_JOB_INTENT } from "../../lib/commands";
 import { useStudio } from "../../state/StudioContext";
 import { FailurePanel } from "../FailurePanel";
 import { GhostJobSteps } from "../Skeletons";
+import { ProofTrail } from "./ProofTrail";
 
 /** Spread any number of steps across the eight phases, wrapping by order. */
 function phaseIndexFor(order: number, stepCount: number): number {
@@ -30,6 +31,7 @@ export function JobMap() {
     focusedJobId,
     focusSubject,
     sendMessage,
+    brief,
   } = useStudio();
   const canvas = canvasState.data;
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
@@ -171,6 +173,7 @@ export function JobMap() {
   return (
     <section className="fade-in">
       <p className="section-title">Universal Job Map (8 Process Phases)</p>
+      <ProofTrail canvas={canvas} brief={brief} />
       <p className="caption">
         Ulwick Universal Job Steps: Define ➔ Locate ➔ Prepare ➔ Confirm ➔ Execute ➔ Monitor ➔ Modify
         ➔ Conclude
@@ -242,9 +245,9 @@ export function JobMap() {
                     ? "rgba(255, 255, 255, 0.04)"
                     : "rgba(255, 255, 255, 0.01)",
                 border: isSelected
-                  ? "1px solid var(--studio-indigo)"
+                  ? "1px solid var(--primary)"
                   : hasSteps
-                    ? "1px solid var(--studio-border)"
+                    ? "1px solid var(--border)"
                     : "1px dashed rgba(255, 255, 255, 0.05)",
                 borderRadius: 8,
                 padding: "10px 12px",
@@ -259,7 +262,7 @@ export function JobMap() {
                   display: "block",
                   fontSize: "0.78rem",
                   fontWeight: 700,
-                  color: hasSteps ? "var(--studio-text)" : "var(--studio-muted)",
+                  color: hasSteps ? "var(--foreground)" : "var(--muted-foreground)",
                 }}
               >
                 {phase.name}
@@ -268,7 +271,7 @@ export function JobMap() {
                 style={{
                   display: "block",
                   fontSize: "0.7rem",
-                  color: "var(--studio-muted)",
+                  color: "var(--muted-foreground)",
                   marginTop: 2,
                   height: 28,
                   overflow: "hidden",
@@ -289,7 +292,7 @@ export function JobMap() {
                   style={{
                     padding: "2px 6px",
                     background: hasSteps ? "rgba(129, 140, 248, 0.15)" : "transparent",
-                    color: hasSteps ? "var(--studio-indigo)" : "rgba(255,255,255,0.2)",
+                    color: hasSteps ? "var(--primary)" : "rgba(255,255,255,0.2)",
                   }}
                 >
                   {bucket.steps.length} {bucket.steps.length === 1 ? "step" : "steps"}
@@ -404,8 +407,8 @@ export function JobMap() {
                   alignItems: "center",
                   justifyContent: "space-between",
                   gap: 12,
-                  background: "var(--studio-surface)",
-                  border: "1px solid var(--studio-border)",
+                  background: "var(--muted)",
+                  border: "1px solid var(--border)",
                   borderRadius: 8,
                   padding: "10px 14px",
                 }}
@@ -447,17 +450,17 @@ export function JobMap() {
                   <>
                     <div>
                       <span
-                        style={{ color: "var(--studio-indigo)", fontWeight: 700, marginRight: 8 }}
+                        style={{ color: "var(--primary)", fontWeight: 700, marginRight: 8 }}
                       >
                         Step {order}
                       </span>
-                      <span style={{ color: "var(--studio-text)" }}>{step.name ?? ""}</span>
+                      <span style={{ color: "var(--foreground)" }}>{step.name ?? ""}</span>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                       <span
                         style={{
                           fontSize: "0.78rem",
-                          color: "var(--studio-muted)",
+                          color: "var(--muted-foreground)",
                           fontStyle: "italic",
                         }}
                       >

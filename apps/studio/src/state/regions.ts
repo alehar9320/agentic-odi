@@ -29,12 +29,17 @@ export interface Detail {
 }
 
 export interface RegionState {
+  stageView: WorkspacePanelId | null;
   detail: Detail | null;
   drawerOpen: boolean;
   collapsed: boolean;
 }
 
 export type RegionAction =
+  | { type: "open-stage"; panel: WorkspacePanelId }
+  | { type: "close-stage" }
+  | { type: "dock-stage-to-right" }
+  | { type: "promote-detail-to-stage" }
   | { type: "open-detail"; panel: WorkspacePanelId; subject?: DetailSubject }
   | { type: "close-detail" }
   | { type: "open-drawer" }
@@ -43,6 +48,7 @@ export type RegionAction =
   | { type: "set-collapsed"; collapsed: boolean };
 
 export const INITIAL_REGIONS: RegionState = {
+  stageView: null,
   detail: null,
   drawerOpen: false,
   collapsed: false,
@@ -53,12 +59,47 @@ export const INITIAL_REGIONS: RegionState = {
  *
  * `open-detail` closes nothing else: the drawer is a region, not an overlay, so
  * opening a detail never dismisses the work list beside it. There is one detail
- * slot, so no state exists in which two regions show the same subject.
+ * slot and one center-stage slot, and the same panel never occupies both.
  */
 export function regionReducer(state: RegionState, action: RegionAction): RegionState {
   switch (action.type) {
+    case "open-stage": {
+      const clearSameDetail = state.detail?.panel === action.panel;
+      if (state.stageView === action.panel && !clearSameDetail) {
+        return state;
+      }
+      return {
+        ...state,
+        stageView: action.panel,
+        detail: clearSameDetail ? null : state.detail,
+      };
+    }
+    case "close-stage":
+      return state.stageView === null ? state : { ...state, stageView: null };
+    case "dock-stage-to-right":
+      if (state.stageView === null) {
+        return state;
+      }
+      return {
+        ...state,
+        stageView: null,
+        detail: { panel: state.stageView },
+      };
+    case "promote-detail-to-stage":
+      if (state.detail === null) {
+        return state;
+      }
+      return {
+        ...state,
+        stageView: state.detail.panel,
+        detail: null,
+      };
     case "open-detail":
-      return { ...state, detail: { panel: action.panel, ...(action.subject ? { subject: action.subject } : {}) } };
+      return {
+        ...state,
+        stageView: state.stageView === action.panel ? null : state.stageView,
+        detail: { panel: action.panel, ...(action.subject ? { subject: action.subject } : {}) },
+      };
     case "close-detail":
       return state.detail === null ? state : { ...state, detail: null };
     case "open-drawer":
@@ -76,6 +117,11 @@ export function regionReducer(state: RegionState, action: RegionAction): RegionS
 
 /** The region surface `StudioContext` re-exports. */
 export interface RegionSurface {
+  stageView: WorkspacePanelId | null;
+  openStageView: (panel: WorkspacePanelId) => void;
+  closeStageView: () => void;
+  dockStageToRight: () => void;
+  promoteDetailToStage: () => void;
   detail: Detail | null;
   openDetail: (panel: WorkspacePanelId, subject?: DetailSubject) => void;
   closeDetail: () => void;
@@ -90,6 +136,16 @@ export interface RegionSurface {
 export function useRegionState(): RegionSurface {
   const [state, dispatch] = useReducer(regionReducer, INITIAL_REGIONS);
 
+  const openStageView = useCallback(
+    (panel: WorkspacePanelId) => dispatch({ type: "open-stage", panel }),
+    [],
+  );
+  const closeStageView = useCallback(() => dispatch({ type: "close-stage" }), []);
+  const dockStageToRight = useCallback(() => dispatch({ type: "dock-stage-to-right" }), []);
+  const promoteDetailToStage = useCallback(
+    () => dispatch({ type: "promote-detail-to-stage" }),
+    [],
+  );
   const openDetail = useCallback(
     (panel: WorkspacePanelId, subject?: DetailSubject) =>
       dispatch({ type: "open-detail", panel, ...(subject ? { subject } : {}) }),
@@ -105,6 +161,11 @@ export function useRegionState(): RegionSurface {
   );
 
   return {
+    stageView: state.stageView,
+    openStageView,
+    closeStageView,
+    dockStageToRight,
+    promoteDetailToStage,
     detail: state.detail,
     openDetail,
     closeDetail,

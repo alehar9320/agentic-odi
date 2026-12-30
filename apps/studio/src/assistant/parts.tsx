@@ -28,6 +28,7 @@ import {
 } from "./claims";
 import { CLAIMS_PART, SURFACE_PART, isArguments } from "./convert";
 import { describeConsequence } from "./consequence";
+import { Sources } from "../vendor/components/assistant/sources";
 
 /** Prose. Rendered by the assistant-ui markdown primitive, so the transcript
  * reads through the library's own engine with the shared class vocabulary. */
@@ -50,7 +51,7 @@ export function TextPart() {
  * sentence the agent could not ground keeps its place and says so.
  */
 export function ClaimText({ content, claims }: { content: string; claims: Claim[] }) {
-  const { canvas, closePanel, focusEvidence } = useStudio();
+  const { canvas, closeDetail, focusEvidence } = useStudio();
   const seeded = canvas?.source === "seed";
   const blocks = useMemo(() => buildClaimBlocks(content, claims), [content, claims]);
   const ordinals = useMemo(() => {
@@ -98,6 +99,22 @@ export function ClaimText({ content, claims }: { content: string; claims: Claim[
           </span>
         );
       }
+      if (claim.status === "unavailable") {
+        return (
+          <span
+            key={index}
+            className="claim claim--unavailable"
+            title="This sentence was grounded when written, but its record is no longer in the store."
+          >
+            {claim.text}{" "}
+            <span className="claim-tag">evidence no longer in the store</span>
+            <span className="sr-only">
+              This sentence was grounded when written, but its evidence is no longer in the
+              store.
+            </span>
+          </span>
+        );
+      }
       return (
         <span key={index} className="claim claim--cited">
           {claim.text}
@@ -129,7 +146,7 @@ export function ClaimText({ content, claims }: { content: string; claims: Claim[
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Escape") {
-                    closePanel();
+                    closeDetail();
                   }
                 }}
               >
@@ -283,14 +300,7 @@ export function SourcePart() {
   if (!source) {
     return null;
   }
-  const title = source.sourceType === "url" ? (source.title ?? source.url) : source.title;
-  const filename = source.sourceType === "document" ? source.filename : undefined;
-  return (
-    <span className="source-chip" title={filename ?? title}>
-      <span className="source-chip__label">Source</span>
-      <span className="source-chip__title">{title}</span>
-    </span>
-  );
+  return <Sources {...source} />;
 }
 
 /** An agent-composed ODI surface, validated before it ever reached React. */

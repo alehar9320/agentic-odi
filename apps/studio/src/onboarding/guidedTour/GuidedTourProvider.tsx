@@ -13,8 +13,17 @@ import { isFeatureEnabled } from "../../features/flags";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { createDriverJsAdapter } from "./driverAdapter";
 import { FIRST_RUN_TOUR_STEPS } from "./steps";
-import { readGuidedTourStatus, writeGuidedTourStatus } from "./storage";
+import { writeGuidedTourStatus } from "./storage";
 import type { GuidedTourStep, TourAdapter, TourSession } from "./types";
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function focusableControls(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (element) => element.getClientRects().length > 0,
+  );
+}
 
 export interface GuidedTourController {
   enabled: boolean;
@@ -41,9 +50,6 @@ const defaultAdapter = createDriverJsAdapter();
 export interface GuidedTourProviderProps {
   children: ReactNode;
   enabled?: boolean;
-  autoStart?: boolean;
-  blocked?: boolean;
-  delayMs?: number;
   steps?: readonly GuidedTourStep[];
   adapter?: TourAdapter;
 }
@@ -51,9 +57,6 @@ export interface GuidedTourProviderProps {
 export function GuidedTourProvider({
   children,
   enabled,
-  autoStart = false,
-  blocked = false,
-  delayMs = 450,
   steps = FIRST_RUN_TOUR_STEPS,
   adapter = defaultAdapter,
 }: GuidedTourProviderProps) {
@@ -61,19 +64,37 @@ export function GuidedTourProvider({
   const reducedMotion = useReducedMotion();
   const [active, setActive] = useState(false);
   const sessionRef = useRef<TourSession | null>(null);
-  const autoStartedRef = useRef(false);
+  const openerRef = useRef<HTMLElement | null>(null);
 
-  const stopSession = useCallback(() => {
+  const destroySession = useCallback(() => {
     sessionRef.current?.destroy();
     sessionRef.current = null;
     setActive(false);
   }, []);
 
+  const restoreOpener = useCallback(() => {
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (opener && typeof document !== "undefined" && document.contains(opener)) {
+      opener.focus();
+    }
+  }, []);
+
+  const stopSession = useCallback(() => {
+    destroySession();
+    restoreOpener();
+  }, [destroySession, restoreOpener]);
+
   const launch = useCallback(() => {
     if (!featureEnabled) {
       return;
     }
-    stopSession();
+    const opener =
+      typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    destroySession();
+    openerRef.current = opener;
     const session = adapter.start(
       steps,
       { reducedMotion },
@@ -82,17 +103,19 @@ export function GuidedTourProvider({
           writeGuidedTourStatus("completed");
           sessionRef.current = null;
           setActive(false);
+          restoreOpener();
         },
         onDismiss: () => {
           writeGuidedTourStatus("dismissed");
           sessionRef.current = null;
           setActive(false);
+          restoreOpener();
         },
       },
     );
     sessionRef.current = session;
     setActive(session.isActive());
-  }, [adapter, featureEnabled, reducedMotion, steps, stopSession]);
+  }, [adapter, destroySession, featureEnabled, reducedMotion, restoreOpener, steps]);
 
   const dismissGuidedTour = useCallback(() => {
     writeGuidedTourStatus("dismissed");
@@ -100,22 +123,70 @@ export function GuidedTourProvider({
   }, [stopSession]);
 
   useEffect(() => {
-    if (!featureEnabled || !autoStart || blocked || autoStartedRef.current) {
+    if (!active) {
       return;
     }
-    if (readGuidedTourStatus() !== null) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      if (typeof document !== "undefined" && document.querySelector('[role="dialog"]')) {
+    const popover = () => document.querySelector<HTMLElement>(".driver-popover");
+    const moveFocusIn = () => {
+      const element = popover();
+      if (!element) {
         return;
       }
-      autoStartedRef.current = true;
-      launch();
-    }, delayMs);
-
-    return () => window.clearTimeout(timer);
-  }, [autoStart, blocked, delayMs, featureEnabled, launch]);
+      const first = focusableControls(element)[0];
+      if (first) {
+        first.focus();
+        return;
+      }
+      element.tabIndex = -1;
+      element.focus();
+    };
+    const raf = window.requestAnimationFrame(moveFocusIn);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        dismissGuidedTour();
+        return;
+      }
+      if (event.key !== "Tab") {
+        return;
+      }
+      const element = popover();
+      if (!element) {
+        return;
+      }
+      const controls = focusableControls(element);
+      if (controls.length === 0) {
+        if (!element.contains(document.activeElement)) {
+          element.tabIndex = -1;
+          element.focus();
+        }
+        event.preventDefault();
+        return;
+      }
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (!element.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+        return;
+      }
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+        return;
+      }
+      if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [active, dismissGuidedTour]);
 
   useEffect(() => stopSession, [stopSession]);
 
