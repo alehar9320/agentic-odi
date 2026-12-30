@@ -379,6 +379,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/commands.test.ts` | — |
 | `apps/studio/src/lib/cspViolation.test.ts` | — |
 | `apps/studio/src/lib/dashboard.test.ts` | The days really held zero signals, so a flat zero line is honest here — |
+| `apps/studio/src/lib/desktopSplash.test.ts` | #963: the desktop splash is a window and a page, neither of which vitest can |
 | `apps/studio/src/lib/download.test.ts` | The download helper defers blob-URL revocation (issue #1134). |
 | `apps/studio/src/lib/export.test.ts` | The list item lost its terminal punctuation, so the claim cannot be |
 | `apps/studio/src/lib/firstWins.test.ts` | — |
@@ -410,6 +411,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/shareSnapshot.test.ts` | Incompressible text, so the encoded length is a real bound rather than a |
 | `apps/studio/src/lib/shareUrl.test.ts` | — |
 | `apps/studio/src/lib/shortcuts.test.ts` | — |
+| `apps/studio/src/lib/splash.test.ts` | — |
 | `apps/studio/src/lib/starterCanvases.test.ts` | — |
 | `apps/studio/src/lib/starterReferences.test.ts` | — |
 | `apps/studio/src/lib/swRouting.test.ts` | A request that never settles: the timeout is the only way out. |
