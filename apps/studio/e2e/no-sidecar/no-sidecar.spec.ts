@@ -26,8 +26,8 @@ import {
 
 const JOB = "Get a service from commit to production";
 const STATEMENT = "Minimize the time it takes to rotate deployment secrets";
-/** What `writeReceipt` says when a write landed in the browser store. */
-const PENDING_RECEIPT = "Saved on this device · will sync";
+/** What `writeReceipt` says when a browser-primary write landed on this device. */
+const LOCAL_RECEIPT = /Job created: .*saved on this device/i;
 /** The browser store the BFF owns (`bff/store/migrations.ts`). */
 const CANVAS_DB = "agentic-odi-studio";
 
@@ -96,6 +96,27 @@ async function stored(
   );
 }
 
+/** Number of pending outbox rows in the browser store. */
+async function outboxCount(page: Page): Promise<number> {
+  return page.evaluate(async (dbName) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(dbName);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<number>((resolve, reject) => {
+        const transaction = db.transaction("outbox", "readonly");
+        const request = transaction.objectStore("outbox").count();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  }, CANVAS_DB);
+}
+
 test("runs with no sidecar process on 8100", async ({ request }) => {
   // The acceptance contract is a harness, not a demo: if a developer leaves the
   // sidecar running, the suite must fail rather than quietly test the old path.
@@ -127,6 +148,27 @@ test("answers from the built-in assistant", async ({ page }) => {
   await expect(reply).toContainText(/built-in assistant/i);
   // The built-in assistant answers about this canvas rather than inventing one.
   await expect(reply).toContainText("Your canvas has 0 jobs");
+});
+
+test("saves a plain first sentence as the first job and keeps it after reload", async ({
+  page,
+}) => {
+  await deadApi(page, 503);
+  await openStudio(page);
+
+  await sendMessage(page, "Reconcile invoices without manual effort every Friday");
+
+  const reply = assistantReplies(page).last();
+  await expect(reply).toContainText(/built-in assistant/i);
+  await expect(reply).toContainText(
+    "Saved \u201cReconcile invoices without manual effort every Friday\u201d as your first job.",
+  );
+
+  await page.reload();
+  await waitForStudioReady(page);
+  await expect
+    .poll(async () => await stored(page, "jobs", "name"))
+    .toContain("Reconcile invoices without manual effort every Friday");
 });
 
 test("answers the hosted Worker's 502 the same way", async ({ page }) => {
@@ -169,11 +211,22 @@ test("captures a job and an outcome, then keeps them across a reload", async ({ 
   const panel = openLens(page);
   await expect(panel).toBeVisible();
 
+  const allowedApiPaths = new Set(["/api/capabilities", "/api/build", "/api/deploy"]);
+  const unexpectedApiRequests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/") && !allowedApiPaths.has(path)) {
+      unexpectedApiRequests.push(path);
+    }
+  });
+
   // A job first: an outcome is always a metric for a job.
   await panel.getByLabel("Job name").fill(JOB);
   await panel.getByRole("button", { name: "Add job" }).click();
-  // A browser-only write is acknowledged as a local save, not as a sidecar ack.
-  await expect(page.getByText(PENDING_RECEIPT).first()).toBeVisible();
+  // Browser-primary writes save straight to this device with no pending sync.
+  const receipt = page.getByText(LOCAL_RECEIPT).first();
+  await expect(receipt).toBeVisible();
+  await expect(receipt).not.toContainText("will sync");
 
   await panel.getByLabel("Desired outcome").fill(STATEMENT);
   await panel.getByRole("button", { name: "Record outcome" }).click();
@@ -181,6 +234,8 @@ test("captures a job and an outcome, then keeps them across a reload", async ({ 
   // than on a receipt a sidecar would have produced.
   await expect.poll(async () => await stored(page, "jobs", "name")).toContain(JOB);
   await expect.poll(async () => await stored(page, "outcomes", "statement")).toContain(STATEMENT);
+  await expect.poll(async () => await outboxCount(page)).toBe(0);
+  expect(unexpectedApiRequests).toEqual([]);
   await expect(banners(page).filter({ hasText: "That write was rejected" })).toHaveCount(0);
 
   await page.reload();
@@ -195,4 +250,161 @@ test("captures a job and an outcome, then keeps them across a reload", async ({ 
   const landscape = openLens(page);
   await expect(landscape).toBeVisible();
   await expect(landscape).toContainText(STATEMENT);
+});
+
+test("browser mode tests an endpoint without saving the key and never calls localhost (#1698)", async ({
+  page,
+}) => {
+  const requests: Array<{ url: string; headers: Record<string, string> }> = [];
+  const browserRequests: typeof requests = [];
+  let browserMode = false;
+  page.on("request", (request) => {
+    const entry = { url: request.url(), headers: request.headers() };
+    requests.push(entry);
+    // Before the survey answers the panel renders the sidecar UI and may probe
+    // the key endpoint there; that window is not browser mode. Count key
+    // requests only once the page is actually in browser mode.
+    if (browserMode) {
+      browserRequests.push(entry);
+    }
+  });
+
+  await deadApi(page, 503);
+  // The manifest is the Worker's allowlist, not a sidecar answer: the page can
+  // still ask it which public providers its policy permits. Last registered
+  // route wins, so this overrides the dead /api/** handler for this one path.
+  await page.route("**/api/capabilities", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ capabilities: [], llm_origins: ["https://api.openai.com"] }),
+      headers: { "access-control-allow-origin": "*" },
+    }),
+  );
+  // The hosted Worker with no SIDECAR_URL answers the health probe with this
+  // shape, and only that shape lets the panel probe the endpoint directly: a
+  // dead service stays an error rather than becoming a browser probe (#1698).
+  await page.route("**/api/health/llm", (route) =>
+    route.fulfill({
+      status: 502,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: {
+          code: "mcp_unreachable",
+          message: "The studio sidecar isn't configured.",
+          retryable: false,
+          origin: "proxy",
+        },
+      }),
+      headers: { "access-control-allow-origin": "*" },
+    }),
+  );
+  await page.route("https://api.openai.com/**", async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          "access-control-allow-origin": "*",
+          "access-control-allow-headers": "*",
+        },
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ data: [{ id: "gpt-test" }] }),
+      headers: { "access-control-allow-origin": "*" },
+    });
+  });
+
+  await openStudio(page);
+  const composer = page.getByRole("textbox", { name: COMPOSER });
+  await composer.fill("/settings");
+  await composer.press("Enter");
+  // The panel opens on Model, but the index is explicit: the test must not
+  // depend on the remembered section.
+  await page
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "Model", exact: true })
+    .click();
+
+  // The survey answered "no sidecar", so Model is in browser mode: empty
+  // endpoint fields, a tab-only key, and a Test connection button.
+  await expect(page.getByLabel("Base URL")).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: /^Model/ })).toHaveValue("");
+  await expect(
+    page.getByText(
+      "No model connected - you're using the built-in assistant on this device.",
+    ),
+  ).toBeVisible();
+  browserMode = true;
+
+  // A public origin the manifest does not allow is refused before any request.
+  await page.getByLabel("Base URL").fill("https://blocked.example/v1");
+  await page.getByLabel("Base URL").press("Tab");
+  await page.getByRole("textbox", { name: /^Model/ }).fill("m");
+  await page.getByRole("textbox", { name: /^Model/ }).press("Tab");
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText(/isn't one of them/)).toBeVisible();
+  expect(requests.some((request) => new URL(request.url).hostname === "blocked.example")).toBe(
+    false,
+  );
+
+  // An allowed public endpoint is tested directly with the key, which stays
+  // in the tab and is never written to storage.
+  await page.getByLabel("Base URL").fill("https://api.openai.com/v1");
+  await page.getByLabel("Base URL").press("Tab");
+  await page.getByRole("textbox", { name: /^Model/ }).fill("gpt-test");
+  await page.getByRole("textbox", { name: /^Model/ }).press("Tab");
+  await page.getByLabel("API key").fill("sk-test");
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText("The model answered.")).toBeVisible();
+
+  const modelRequest = requests.find(
+    (request) => request.url === "https://api.openai.com/v1/models",
+  );
+  expect(modelRequest).toBeDefined();
+  const authorization =
+    modelRequest?.headers.Authorization ?? modelRequest?.headers.authorization;
+  expect(authorization).toBe("Bearer sk-test");
+
+  const storage = await page.evaluate(() => ({
+    local: { ...localStorage },
+    session: { ...sessionStorage },
+  }));
+  expect(JSON.stringify(storage)).not.toContain("sk-test");
+
+  // Reload: the endpoint and model persist, the key does not, and no probe
+  // falls back to the local sidecar placeholder.
+  await page.reload();
+  // The post-reload boot may render the sidecar UI before the survey answers;
+  // stop counting browser-mode requests until the page is visibly in browser
+  // mode again.
+  browserMode = false;
+  await waitForStudioReady(page);
+  await composer.fill("/settings");
+  await composer.press("Enter");
+  await page
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "Model", exact: true })
+    .click();
+  await expect(page.getByLabel("API key")).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: /^Model/ })).toHaveValue("gpt-test");
+  await expect(
+    page.getByText(
+      "No model connected - you're using the built-in assistant on this device.",
+    ),
+  ).toBeVisible();
+  browserMode = true;
+  expect(
+    browserRequests.some((request) => request.url.includes("/api/settings/model-key")),
+  ).toBe(false);
+  expect(
+    requests.some(
+      (request) =>
+        request.url.startsWith("http://localhost:8001") ||
+        request.url.startsWith("http://127.0.0.1:8001"),
+    ),
+  ).toBe(false);
 });

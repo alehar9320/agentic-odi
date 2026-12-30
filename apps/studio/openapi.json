@@ -822,6 +822,111 @@
         "title": "CapabilityItem",
         "type": "object"
       },
+      "CatalogModelItem": {
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "full_id": {
+            "title": "Full Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_default": {
+            "default": false,
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "full_id",
+          "name"
+        ],
+        "title": "CatalogModelItem",
+        "type": "object"
+      },
+      "CatalogProviderItem": {
+        "properties": {
+          "base_url": {
+            "default": "",
+            "title": "Base Url",
+            "type": "string"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_custom": {
+            "default": false,
+            "title": "Is Custom",
+            "type": "boolean"
+          },
+          "is_local": {
+            "default": false,
+            "title": "Is Local",
+            "type": "boolean"
+          },
+          "key_configured": {
+            "default": false,
+            "title": "Key Configured",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogModelItem"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "set_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set At"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "configured"
+        ],
+        "title": "CatalogProviderItem",
+        "type": "object"
+      },
       "ChatMessage": {
         "properties": {
           "content": {
@@ -949,6 +1054,17 @@
           "model": {
             "title": "Model",
             "type": "string"
+          },
+          "model_selection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Selection"
           },
           "routing_mode": {
             "default": "auto",
@@ -1419,6 +1535,27 @@
           "name"
         ],
         "title": "CreateJobRequest",
+        "type": "object"
+      },
+      "CustomProviderConfig": {
+        "properties": {
+          "base_url": {
+            "default": "",
+            "title": "Base Url",
+            "type": "string"
+          },
+          "label": {
+            "default": "Custom",
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "title": "CustomProviderConfig",
         "type": "object"
       },
       "CustomerValue": {
@@ -2296,6 +2433,13 @@
             "title": "Is Recommended",
             "type": "boolean"
           },
+          "missing_env_vars": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Env Vars",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -2461,6 +2605,41 @@
         "title": "MintShareRequest",
         "type": "object"
       },
+      "ModelCatalogResponse": {
+        "properties": {
+          "active": {
+            "additionalProperties": true,
+            "title": "Active",
+            "type": "object"
+          },
+          "priority_order": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Priority Order",
+            "type": "array"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogProviderItem"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "selection": {
+            "title": "Selection",
+            "type": "string"
+          }
+        },
+        "required": [
+          "selection",
+          "priority_order",
+          "active",
+          "providers"
+        ],
+        "title": "ModelCatalogResponse",
+        "type": "object"
+      },
       "ModelKeyRequest": {
         "additionalProperties": false,
         "description": "A model key on its way to the sidecar's write-only store.\n\nThe value travels in the body and is never echoed back: the response to a\nwrite reports only whether a key is set and when it was set.",
@@ -2494,6 +2673,58 @@
           "base_url"
         ],
         "title": "ModelListRequest",
+        "type": "object"
+      },
+      "ModelPreferencesUpdateRequest": {
+        "properties": {
+          "custom_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Api Key"
+          },
+          "custom_provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomProviderConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider_priority": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Priority"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection"
+          }
+        },
+        "title": "ModelPreferencesUpdateRequest",
         "type": "object"
       },
       "ObservationCreateRequest": {
@@ -2921,6 +3152,51 @@
           }
         },
         "title": "ProposeStrategyRequest",
+        "type": "object"
+      },
+      "ProviderKeyStatusResponse": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "set_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set At"
+          }
+        },
+        "required": [
+          "provider_id",
+          "configured"
+        ],
+        "title": "ProviderKeyStatusResponse",
+        "type": "object"
+      },
+      "ProviderKeyUpdateRequest": {
+        "additionalProperties": false,
+        "description": "Write-only API key update for a named provider.",
+        "properties": {
+          "value": {
+            "minLength": 1,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "ProviderKeyUpdateRequest",
         "type": "object"
       },
       "RecordBetRequest": {
@@ -8201,6 +8477,64 @@
         "summary": "Post Models"
       }
     },
+    "/api/models/catalog": {
+      "get": {
+        "description": "Return curated providers, local availability, and the active Auto/manual resolution.",
+        "operationId": "get_models_catalog_api_models_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCatalogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Models Catalog"
+      }
+    },
+    "/api/models/preferences": {
+      "put": {
+        "description": "Update model selection, provider priority order, or custom endpoint atomically with optional key.",
+        "operationId": "put_models_preferences_api_models_preferences_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelPreferencesUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCatalogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Models Preferences"
+      }
+    },
     "/api/observations": {
       "get": {
         "operationId": "list_store_observations_api_observations_get",
@@ -9810,6 +10144,94 @@
         "summary": "Reject Proposal Api"
       }
     },
+    "/api/providers/{provider_id}/key": {
+      "delete": {
+        "description": "Remove a stored API key and revert active selection to Auto if it targeted this provider.",
+        "operationId": "delete_provider_key_route_api_providers__provider_id__key_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Provider Key Route"
+      },
+      "put": {
+        "description": "Store a write-only API key for a named provider.",
+        "operationId": "put_provider_key_api_providers__provider_id__key_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderKeyUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Provider Key"
+      }
+    },
     "/api/roadmap": {
       "get": {
         "description": "The derived outcome roadmap for a job, from its recorded decisions.\n\nA view over the decision log, not a store: entries are grouped by the\nquarter of the decision date in UTC. Undecided outcomes are excluded and\ncounted, and a baseline nobody measured renders ``not measured`` — never\n``0``. ``today`` pins the window so a caller's view is reproducible.",
@@ -10857,7 +11279,7 @@
     },
     "/api/signals": {
       "get": {
-        "description": "The signal feed, newest first. Same facts under both backends.",
+        "description": "The signal feed, newest first. Same facts under both backends.\n\n``subject_kind``/``subject_ids`` read one subject's history instead of the\nwhole feed: the filter applies before the page, so a subject whose signals\nare older than the newest page still has its own complete read.",
         "operationId": "get_signals_api_signals_get",
         "parameters": [
           {
@@ -10880,6 +11302,41 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subject_kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subject_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject Ids"
             }
           },
           {

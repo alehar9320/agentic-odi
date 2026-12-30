@@ -14,9 +14,11 @@ elsewhere is drift this module exists to prevent.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -24,6 +26,14 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentic_odi_core.errors import ConfigurationError
+
+log = logging.getLogger(__name__)
+_WINDOWS_MIGRATED_CONFIG_FILES = (
+    "studio.json",
+    "studio-secrets.json",
+    "llm_profile.json",
+    "baseline.json",
+)
 
 DEFAULT_MCP_TIMEOUT = 30.0
 DEFAULT_MCP_KEEPALIVE = 15.0
@@ -34,6 +44,13 @@ API_KEY_ENV = "AGENTIC_ODI_API_KEY"
 NO_UPDATE_ENV = "AGENTIC_ODI_NO_UPDATE"
 DISABLE_SPA_ENV = "AGENTIC_ODI_DISABLE_SPA"
 XDG_CONFIG_HOME_ENV = "XDG_CONFIG_HOME"
+APPDATA_ENV = "APPDATA"
+
+#: Installer-only knobs (read by ``scripts/install.sh``, which no Python
+#: process imports): strict signature mode and the minisign binary path.
+#: Declared here so the names have one documented home.
+REQUIRE_SIGNATURE_ENV = "AGENTIC_ODI_REQUIRE_SIGNATURE"  # nosec B105 - env var name
+MINISIGN_ENV = "AGENTIC_ODI_MINISIGN"  # nosec B105 - env var name, not a secret
 
 _TRUE_SPELLINGS = frozenset({"1", "true", "yes", "on"})
 _FALSE_SPELLINGS = frozenset({"0", "false", "no", "off"})
@@ -116,13 +133,99 @@ def disable_spa() -> bool:
     return boolean(DISABLE_SPA_ENV, False)
 
 
+def relocate_private_file(source: Path, target: Path) -> bool:
+    """Relocate ``source`` to ``target`` atomically, owner-only, without overwriting.
+
+    Reads the resolved target of ``source`` (so a relative symlink does not
+    dangle after moving to another directory), writes it into an owner-only
+    (``0o600``) temporary file inside ``target.parent``, fsyncs, and installs it
+    into ``target`` without replacing an existing file. ``source`` is unlinked
+    only after ``target`` is safely in place, and any temporary file is cleaned
+    up on error so no partial or world-readable copy is ever left behind.
+    """
+    if not source.is_file() or target.exists() or target.is_symlink():
+        return False
+    resolved = source.resolve(strict=True)
+    data = resolved.read_bytes()
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with suppress(OSError):
+        os.chmod(target.parent, 0o700)
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=target.name + ".", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    installed = False
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        with suppress(OSError):
+            os.chmod(tmp_path, 0o600)
+        try:
+            os.link(tmp_path, target)
+            installed = True
+            with suppress(OSError):
+                tmp_path.unlink()
+        except FileExistsError:
+            return False
+        except OSError:
+            if target.exists() or target.is_symlink():
+                return False
+            os.replace(tmp_path, target)
+            installed = True
+    finally:
+        if not installed:
+            with suppress(OSError):
+                tmp_path.unlink()
+    source.unlink()
+    return True
+
+
+def _migrate_windows_legacy_config_dir(current: Path) -> None:
+    """Preserve Windows configs written under XDG_CONFIG_HOME or ~/.config/agentic-odi."""
+    candidates: list[Path] = []
+    xdg = _raw(XDG_CONFIG_HOME_ENV)
+    if xdg:
+        candidates.append(Path(xdg) / "agentic-odi")
+    candidates.append(Path.home() / ".config" / "agentic-odi")
+    seen: set[Path] = {current}
+    for legacy in candidates:
+        if legacy in seen:
+            continue
+        seen.add(legacy)
+        for name in _WINDOWS_MIGRATED_CONFIG_FILES:
+            source = legacy / name
+            target = current / name
+            if not source.is_file() or target.exists() or target.is_symlink():
+                continue
+            try:
+                relocate_private_file(source, target)
+            except OSError as exc:
+                log.warning("could not migrate %s to %s: %s", source, target, exc)
+
+
 def config_dir() -> Path:
     """Resolve the per-user config directory for ODI and Studio.
 
-    ``XDG_CONFIG_HOME`` wins when it is set, so a person can relocate the
-    directory the way every other XDG-aware tool expects; otherwise the
-    conventional ``~/.config/agentic-odi`` is used.
+    One directory, resolved once, so a file one writer saves is the file every
+    reader opens: the CLI profile, the core settings, and the Studio profile
+    fallback all resolve through here.
+
+    On Windows ``%APPDATA%\\agentic-odi`` is used, falling back to
+    ``~/AppData/Roaming/agentic-odi``, preserving any existing config files
+    written under the earlier ``XDG_CONFIG_HOME`` or ``~/.config/agentic-odi``
+    location. On POSIX ``XDG_CONFIG_HOME`` wins when it is set, so a person can
+    relocate the directory the way every other XDG-aware tool expects;
+    otherwise the conventional ``~/.config/agentic-odi`` is used.
     """
+    if sys.platform == "win32":
+        app_data = _raw(APPDATA_ENV)
+        current = (
+            Path(app_data) / "agentic-odi"
+            if app_data
+            else Path.home() / "AppData" / "Roaming" / "agentic-odi"
+        )
+        _migrate_windows_legacy_config_dir(current)
+        return current
     xdg = _raw(XDG_CONFIG_HOME_ENV)
     if xdg:
         return Path(xdg) / "agentic-odi"
@@ -172,6 +275,15 @@ def present_variable_names(prefix: str = "AGENTIC_ODI_") -> list[str]:
     so a value can never be logged by accident.
     """
     return sorted(name for name in os.environ if name.startswith(prefix))
+
+
+def missing_env_vars(names: Iterable[str]) -> list[str]:
+    """Return environment variable names that are unset or empty.
+
+    Only the names are returned, so secret values never leave the settings
+    module.
+    """
+    return [name for name in names if not os.environ.get(name)]
 
 
 class MCPConnectionSettings(BaseModel):

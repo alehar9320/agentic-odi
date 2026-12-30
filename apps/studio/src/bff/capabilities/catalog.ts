@@ -15,6 +15,7 @@ export type CapabilityId =
   | "browser-model"
   | "endpoint-model"
   | "sidecar-llm"
+  | "chat-resume"
   | "sidecar-connectors"
   | "sidecar-mcp"
   | "sidecar-import";
@@ -71,6 +72,12 @@ export const CAPABILITY_CATALOG: CapabilityDefinition[] = [
     id: "sidecar-llm",
     label: "Sidecar model proxy",
     description: "Streams model responses through the local Python sidecar.",
+    group: "sidecar",
+  },
+  {
+    id: "chat-resume",
+    label: "Resume a dropped reply",
+    description: "Rejoins a dropped reply from the last event it received.",
     group: "sidecar",
   },
   {

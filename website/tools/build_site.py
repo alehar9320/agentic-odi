@@ -37,6 +37,12 @@ import markdown_render
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 
 ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from desktop_downloads import load_snapshot  # noqa: E402
+
 SITE = ROOT / "website"
 TEMPLATES = SITE / "templates"
 CONTENT = SITE / "content"
@@ -134,6 +140,7 @@ def _tokens_css() -> str:
         "--accent-ink": "#ffffff",
         "--green": "#15803d",
         "--amber": "#b45309",
+        "--red": "#c10007",
         "--line": "rgba(18, 19, 26, 0.1)",
         "--line-strong": "rgba(18, 19, 26, 0.18)",
         "--surface": "rgba(18, 19, 26, 0.035)",
@@ -147,11 +154,30 @@ def _tokens_css() -> str:
         body = "\n".join(f"  {name}: {value};" for name, value in pairs.items())
         return f"{selector} {{\n{body}\n}}"
 
+    legacy_aliases = {
+        "--bg": "var(--background)",
+        "--bg-raised": "var(--card)",
+        "--text": "var(--foreground)",
+        "--muted": "var(--muted-foreground)",
+        "--faint": "var(--muted-foreground)",
+        "--accent": "var(--primary)",
+        "--accent-strong": "var(--primary-strong)",
+        "--green": "var(--success)",
+        "--amber": "var(--warning)",
+        "--red": "var(--destructive)",
+        "--line": "var(--border)",
+        "--line-strong": "var(--border-strong)",
+        "--surface": tokens["--muted"],
+        "--surface-hover": tokens["--accent"],
+        "--font": "var(--font-sans)",
+        "--mono": "var(--font-mono)",
+    }
+
     return (
         "\n\n".join(
             [
                 "/* Generated from apps/studio/src/styles/theme.css. Do not edit by hand. */",
-                block(tokens),
+                block({**tokens, **legacy_aliases}),
                 block(easings),
                 block(site_only),
                 themed_block(':root[data-theme="light"]', light),
@@ -220,6 +246,20 @@ def _load_json(name: str) -> Any:
     if not path.is_file():
         return {}
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _with_desktop_downloads(landing: dict[str, Any]) -> dict[str, Any]:
+    """Attach the release's real desktop downloads to the landing context.
+
+    The landing page must show the desktop assets a release actually published,
+    so its downloads come from ``website/content/desktop_downloads.json`` and not
+    from the hand-written content file.
+    """
+    selected = load_snapshot(ROOT)
+    run = dict(landing.get("run") or {})
+    run["desktop_downloads"] = selected["entries"]
+    run["desktop_missing_note"] = selected["missing_note"]
+    return {**landing, "run": run}
 
 
 def _page_context(**extra: Any) -> dict[str, Any]:
@@ -390,6 +430,7 @@ def _render_docs_index(env: Environment, nav: dict[str, Any], context: dict[str,
 def _render_pages(env: Environment) -> dict[str, str]:
     """Render every page, returning output path -> HTML."""
     landing = _load_json("landing.json")
+    landing = _with_desktop_downloads(landing)
     demo = _load_json("demo.json")
     nav = _load_json("nav.json")
     connectors = extract.read_connectors(CATALOG_PY)
