@@ -41,7 +41,11 @@ uses `~\AppData\Local\agentic-odi\` and copies `.exe` files to
 ## Prebuilt archives
 
 Prefer a direct archive? Pick the build for your machine and expand it. Every
-release carries each of these with a SHA-256 checksum in `checksums.txt`:
+release carries each of these with a SHA-256 checksum in `checksums.txt`. Each
+tarball expands into a single `odi/` directory holding the binary and its
+bundled files, so extraction never litters your current directory. Archives
+published before that change — and the Windows `.zip` — stay flat; `install.sh`
+accepts either layout, so pinning an older version still works:
 
 **Direct download buttons:**
 
@@ -69,6 +73,21 @@ Or grab one directly — each link goes to `releases/latest/download/<asset>`:
 The desktop app is a separate download from the CLI archives: a Tauri bundle
 attached to each [release](https://github.com/alehar9320/agentic-odi/releases/latest),
 self-updating in place via the signed updater manifest.
+
+**Desktop app downloads.** The desktop downloads the current release actually
+publishes are listed in the README section
+[Living Studio (Desktop App)](../README.md#living-studio-desktop-app), which is
+generated from `website/content/desktop_downloads.json` — the single source of
+truth for these links, kept true by `scripts/desktop_downloads.py --check`. macOS
+and Windows desktop builds are not published yet (tracked in #89 and #573), so
+`.dmg` and `.msi` bundles are not offered for the current release. When
+`release-please` opens a release PR, `.github/workflows/release-please.yml` runs
+`python3 scripts/desktop_downloads.py --prepare` to advance the snapshot to the
+new version with an empty `assets` list so the release PR does not require
+unpublished assets. After a release is published, copy the new release's desktop
+asset filenames and version into that snapshot, run
+`python3 scripts/desktop_downloads.py --write`, then run
+`python3 scripts/desktop_downloads.py --check`.
 
 On macOS, download the `.dmg` that matches your Mac (Apple Silicon or Intel)
 from the latest release, open it, and drag **Living Studio** to Applications.
@@ -164,10 +183,13 @@ result with `scripts/verify_bundled_sidecar.sh`.
 
 ## Unsigned binaries
 
-macOS may quarantine downloaded binaries:
-`xattr -d com.apple.quarantine ~/.local/bin/odi` (if needed). Windows SmartScreen
-may show a warning for unsigned binaries; choose "More info → Run anyway" if you
-trust the release.
+macOS bundles are ad-hoc signed (`codesign -s -`) at build time, because Apple
+Silicon refuses to start an unsigned Mach-O binary. `install.sh` also clears the
+Gatekeeper quarantine flag on the installed bundle. If you extracted a tarball
+by hand instead, run
+`xattr -dr com.apple.quarantine odi/` (if needed). Windows SmartScreen may show a
+warning for unsigned binaries; choose "More info → Run anyway" if you trust the
+release.
 
 ## Release automation
 

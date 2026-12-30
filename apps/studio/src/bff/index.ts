@@ -6,6 +6,7 @@ import { authHeaders } from "../api/studioApi";
 import { assertWorkspaceSnapshotShape, type WorkspaceSnapshot } from "./store/types";
 import { openLocalStore } from "./store/openStore";
 import { LocalDataService } from "./data/localDataService";
+import { LocalSignalService } from "./data/localSignalService";
 import { LocalAlternativesService } from "./data/localAlternativesService";
 import { LocalMemoryService } from "./memory/localMemoryService";
 import { ChatOrchestrator } from "./chat/orchestrator";
@@ -25,6 +26,7 @@ interface QueuedWriteInput {
 export class StudioBff {
   readonly store: LocalStore;
   readonly data: LocalDataService;
+  readonly signals: LocalSignalService;
   readonly alternatives: LocalAlternativesService;
   readonly memory: LocalMemoryService;
   readonly chat: ChatOrchestrator;
@@ -33,6 +35,7 @@ export class StudioBff {
   constructor(store: LocalStore) {
     this.store = store;
     this.data = new LocalDataService(store);
+    this.signals = new LocalSignalService(store);
     this.alternatives = new LocalAlternativesService(store);
     this.memory = new LocalMemoryService(store);
     this.chat = new ChatOrchestrator(store, this.data, this.memory);

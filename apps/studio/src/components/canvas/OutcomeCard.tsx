@@ -8,6 +8,7 @@ import {
 } from "../../api/studioApi";
 import {
   existingSolutionLabel,
+  confidenceLadder,
   confidencePill,
   formatAdvances,
   formatBandProvenance,
@@ -30,6 +31,7 @@ export function OutcomeCard({
   sample = false,
   detail = false,
   startEditing = false,
+  onSelect,
 }: {
   outcome: Outcome;
   sample?: boolean;
@@ -37,6 +39,9 @@ export function OutcomeCard({
   /** Opens the score form on mount or when it flips true, so a caller can send
    * the reader straight to the one control that fixes a missing score. */
   startEditing?: boolean;
+  /** Selects this outcome, opening its peek drawer. Provided by the Visual
+   * Cards view; kept separate from the card's own actions. */
+  onSelect?: (id: string) => void;
 }) {
   const {
     ask,
@@ -191,6 +196,34 @@ export function OutcomeCard({
   const check = outcome.claim_check ?? null;
   const confidence = scoreConfidence(outcome, linkedEvidence);
   const confidenceBadge = confidencePill(confidence);
+  const ladder = confidenceLadder(confidence);
+  // The ladder animates once when the level rises while the card is mounted;
+  // a fresh mount at the same level, and any fall, stay still.
+  const [rising, setRising] = useState(false);
+  const previousLevel = useRef<{ id: string | null; filled: number }>({
+    id: null,
+    filled: 0,
+  });
+
+  useEffect(() => {
+    const previous = previousLevel.current;
+    const currentId = outcome.id ?? null;
+    if (previous.id !== currentId) {
+      previousLevel.current = { id: currentId, filled: ladder.filled };
+      setRising(false);
+      return;
+    }
+    if (ladder.filled > previous.filled) {
+      setRising(true);
+    }
+    previousLevel.current = { id: currentId, filled: ladder.filled };
+  }, [outcome.id, ladder.filled]);
+
+  useEffect(() => {
+    if (!rising) return;
+    const timer = window.setTimeout(() => setRising(false), 240);
+    return () => window.clearTimeout(timer);
+  }, [rising]);
   // Sample rows are already badged as not the reader's work; a backing notice
   // belongs to the numbers they are being asked to trust.
   const showConfidence = scored && !sample;
@@ -238,11 +271,29 @@ export function OutcomeCard({
         {showConfidence && (
           <button
             type="button"
-            className={`badge badge--${confidenceBadge.variant} badge--button`}
+            className={`badge badge--${confidenceBadge.variant} badge--button confidence-badge__button`}
             aria-expanded={showEvidence}
+            aria-label={`Evidence level: ${confidence.label}. ${ladder.filled} of 3 steps.`}
             title={`${confidence.label} — ${confidence.basis}. Show the evidence behind this score.`}
             onClick={toggleEvidence}
+            data-rising={rising ? "true" : null}
           >
+            <span
+              className="confidence-pips"
+              aria-hidden="true"
+              onAnimationEnd={() => setRising(false)}
+            >
+              {[0, 1, 2].map((index) => (
+                <span
+                  key={index}
+                  className={
+                    "confidence-pip" +
+                    (index < ladder.filled ? " is-filled" : "") +
+                    (index === ladder.filled - 1 ? " is-current" : "")
+                  }
+                />
+              ))}
+            </span>
             {confidence.label}
           </button>
         )}
@@ -254,7 +305,23 @@ export function OutcomeCard({
             Sample
           </span>
         ) : null}
+        {onSelect && (
+          <button
+            type="button"
+            className="quiet-action"
+            aria-label={`Select ${statement}`}
+            onClick={() => onSelect(outcomeId)}
+          >
+            Select
+          </button>
+        )}
       </header>
+
+      {showConfidence && ladder.nextStep ? (
+        <p className="confidence-next" role="status">
+          {ladder.nextStep}
+        </p>
+      ) : null}
 
       <DetailBlock eyebrow="What's happening">
         <p className="card__statement">{statement}</p>

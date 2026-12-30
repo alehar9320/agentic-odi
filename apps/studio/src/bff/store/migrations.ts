@@ -13,6 +13,7 @@ import type {
   StoredJob,
   StoredNotice,
   StoredOutcome,
+  StoredSignal,
   StoredStep,
   StoredTurn,
 } from "./types";
@@ -103,6 +104,12 @@ export interface StudioDb extends DBSchema {
     key: string;
     value: StoredNotice;
     indexes: { "by-at": string };
+  };
+  signals: {
+    key: string;
+    value: StoredSignal;
+    indexes: { "by-created": string };
+  };
   };
   secrets: { key: string; value: SecretRecord };
   alternatives: {
@@ -250,6 +257,13 @@ export const MIGRATIONS: Record<number, Migration> = {
     // this device. The value is ciphertext under a non-extractable key in
     // `meta`, so a database dump never reveals the plaintext.
     db.createObjectStore("secrets", { keyPath: "name" });
+  },
+  9: (db) => {
+    // The catch-up inbox, recorded locally when there is no sidecar (#1290).
+    // Indexed by creation time so the feed orders without scanning every row
+    // unnecessarily; `read_at`/`dismissed_at` ride on the row.
+    const signals = db.createObjectStore("signals", { keyPath: "id" });
+    signals.createIndex("by-created", "created_at");
   },
 };
 

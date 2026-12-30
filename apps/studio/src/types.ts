@@ -504,7 +504,7 @@ export interface McpHealth {
 
 export type ToolStatus = "running" | "ok" | "error" | "declined";
 
-export type ClaimStatus = "cited" | "hypothesis" | "uncited";
+export type ClaimStatus = "cited" | "hypothesis" | "uncited" | "unavailable";
 
 /** The record label a claim carries, snapshotted when the turn was stored. */
 export interface ClaimCitation {
@@ -725,6 +725,13 @@ export interface FocusSubject {
   id: string;
 }
 
+/** What a card selection peeks: a drawer over the canvas that never reflows it. */
+export interface PeekTarget {
+  kind: "card";
+  id: string;
+  label?: string;
+}
+
 /**
  * A record the sidecar can read back from its own store.
  *
@@ -750,6 +757,8 @@ export interface Signal {
   /** Past the daily attention budget: recorded, but never surfaced or counted. */
   suppressed: boolean;
   fingerprint: string;
+  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  pending?: boolean;
 }
 
 export interface ChatStreamRequest {

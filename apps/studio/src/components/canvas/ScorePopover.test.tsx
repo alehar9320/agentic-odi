@@ -4,6 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ScorePopover } from "./ScorePopover";
 import { opportunityScore } from "../../lib/odi";
 
+const emitOdiReaction = vi.hoisted(() => vi.fn());
+
+vi.mock("../../lib/odiReactions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/odiReactions")>();
+  return { ...actual, emitOdiReaction };
+});
+
 const harness = vi.hoisted(() => ({
   state: {
     updateOutcome: vi.fn(),
@@ -16,6 +23,7 @@ vi.mock("../../state/StudioContext", () => ({
 
 beforeEach(() => {
   harness.state.updateOutcome.mockReset();
+  emitOdiReaction.mockReset();
   harness.state.updateOutcome.mockImplementation(serverRecompute);
 });
 
@@ -85,6 +93,34 @@ describe("ScorePopover arithmetic", () => {
     expect(document.querySelector(".score-popover__spark")).toBeNull();
   });
 
+  it("plays the mascot hop when a save crosses above 10", async () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("Satisfaction slider"), {
+      target: { value: "7.1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+
+    await waitFor(() => expect(emitOdiReaction).toHaveBeenCalledWith("hop"));
+  });
+
+  it("stays quiet when a save does not cross above 10", async () => {
+    render(
+      <ScorePopover
+        outcome={{ ...outcome, importance: 5, satisfaction: 4, opportunity_score: 6 }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Importance slider"), {
+      target: { value: "6" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+
+    await waitFor(() => expect(harness.state.updateOutcome).toHaveBeenCalledTimes(1));
+    expect(emitOdiReaction).not.toHaveBeenCalled();
+  });
+
   it("clamps both inputs to the 1–10 range", () => {
     render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
 
@@ -143,6 +179,39 @@ describe("ScorePopover save", () => {
     expect(screen.getByTestId("score-formula")).toBeInTheDocument();
     expect(screen.getByLabelText("Importance")).toHaveValue(9.9);
     expect(screen.getByText("10.0")).toBeInTheDocument();
+  });
+});
+
+describe("ScorePopover crossing", () => {
+  // outcome: 8.6 + 1.4 = 10.0 — served, right on the line
+  it("shows 'Crossed 10 — underserved' once when a save crosses 10", async () => {
+    render(<ScorePopover outcome={outcome} onClose={vi.fn()} />);
+    expect(screen.queryByText("Crossed 10 — underserved")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Importance"), { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+
+    await waitFor(() =>
+      expect(screen.getByText("Crossed 10 — underserved")).toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(screen.getByText(/This outcome now scores above 10/)).toBeInTheDocument(),
+    );
+    expect(screen.getAllByText(/This outcome now scores above 10/)).toHaveLength(1);
+
+    // A second save that does not cross does not replay the moment.
+    fireEvent.change(screen.getByLabelText("Satisfaction"), { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save scores" }));
+    await waitFor(() =>
+      expect(screen.getByText(/This outcome now scores above 10/)).toBeInTheDocument(),
+    );
+    expect(screen.getAllByText(/This outcome now scores above 10/)).toHaveLength(1);
+  });
+
+  it("never shows the crossing state in read-only mode", () => {
+    render(<ScorePopover outcome={outcome} readOnly onClose={vi.fn()} />);
+    expect(screen.queryByText("Crossed 10 — underserved")).toBeNull();
+    expect(harness.state.updateOutcome).not.toHaveBeenCalled();
   });
 });
 

@@ -37,6 +37,12 @@ import markdown_render
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 
 ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from desktop_downloads import load_snapshot  # noqa: E402
+
 SITE = ROOT / "website"
 TEMPLATES = SITE / "templates"
 CONTENT = SITE / "content"
@@ -242,6 +248,20 @@ def _load_json(name: str) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _with_desktop_downloads(landing: dict[str, Any]) -> dict[str, Any]:
+    """Attach the release's real desktop downloads to the landing context.
+
+    The landing page must show the desktop assets a release actually published,
+    so its downloads come from ``website/content/desktop_downloads.json`` and not
+    from the hand-written content file.
+    """
+    selected = load_snapshot(ROOT)
+    run = dict(landing.get("run") or {})
+    run["desktop_downloads"] = selected["entries"]
+    run["desktop_missing_note"] = selected["missing_note"]
+    return {**landing, "run": run}
+
+
 def _page_context(**extra: Any) -> dict[str, Any]:
     """The context every page receives."""
     context: dict[str, Any] = {
@@ -410,6 +430,7 @@ def _render_docs_index(env: Environment, nav: dict[str, Any], context: dict[str,
 def _render_pages(env: Environment) -> dict[str, str]:
     """Render every page, returning output path -> HTML."""
     landing = _load_json("landing.json")
+    landing = _with_desktop_downloads(landing)
     demo = _load_json("demo.json")
     nav = _load_json("nav.json")
     connectors = extract.read_connectors(CATALOG_PY)

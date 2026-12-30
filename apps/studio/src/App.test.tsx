@@ -28,7 +28,8 @@ vi.mock("./components/customize/CustomizePage", async (importOriginal) => {
   };
 });
 
-vi.mock("./api/studioApi", () => ({
+vi.mock("./api/studioApi", () => {
+  const mockedApi = {
   fetchOutcomeHistory: vi.fn(async () => []),
   fetchOutcomeInterval: vi.fn(async () => ({ outcome_id: "", band: null })),
   fetchOutcomeAlternatives: vi.fn(async () => []),
@@ -145,7 +146,9 @@ vi.mock("./api/studioApi", () => ({
   updateOutcome: vi.fn(async () => ({ ok: true })),
   deleteOutcome: vi.fn(async () => ({ ok: true })),
   fetchMemory: vi.fn(async () => []),
-  fetchSignals: vi.fn(async () => [
+  fetchSignals: vi.fn<
+    (mcpUrl?: string, options?: { limit?: number }) => Promise<unknown[]>
+  >(async () => [
     {
       id: "sig-1",
       kind: "job_added",
@@ -158,7 +161,14 @@ vi.mock("./api/studioApi", () => ({
       fingerprint: "fp-1",
     },
   ]),
-  fetchUnreadSignalCount: vi.fn(async () => 1),
+  fetchUnreadSignalCount: vi.fn<(mcpUrl?: string) => Promise<number>>(async () => 1),
+  fetchSignalInbox: vi.fn(async (mcpUrl: string, options?: { limit?: number }) => {
+    const [signals, unreadCount] = await Promise.all([
+      mockedApi.fetchSignals(mcpUrl, options),
+      mockedApi.fetchUnreadSignalCount(mcpUrl),
+    ]);
+    return { signals, unreadCount };
+  }),
   markSignalRead: vi.fn(async () => ({ id: "sig-1" })),
   dismissSignal: vi.fn(async () => ({ id: "sig-1" })),
   fetchConnectorCatalog: vi.fn(async () => []),
@@ -205,7 +215,9 @@ vi.mock("./api/studioApi", () => ({
       onEvent({ event: "message", data: { content: "Start with the **job**." } });
     },
   ),
-}));
+  };
+  return mockedApi;
+});
 
 const BRIEF = {
   product_name: "Ambient",
@@ -703,27 +715,35 @@ describe("first-run tour", () => {
   });
 });
 
-describe("subtle first-time guided tour", () => {
-  it("auto-starts on a fresh visit without blocking with FirstRunWizard, and persists dismissal", async () => {
+describe("guided tour entry", () => {
+  it("stays quiet on a fresh visit and opens only from the Studio menu, closing on Escape", async () => {
     window.localStorage.removeItem("studio.guidedTour.v1");
     window.localStorage.setItem("studio.flags.guidedTour", "on");
 
     render(<App />);
 
-    await waitFor(
-      () => {
-        expect(document.querySelector(".studio-tour-popover")).toBeInTheDocument();
-      },
-      { timeout: 1500 },
-    );
-    expect(document.querySelector(".wizard-panel")).toBeNull();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    });
+    expect(document.querySelector(".driver-overlay")).toBeNull();
+    expect(document.querySelector(".driver-popover")).toBeNull();
 
-    const closeBtn = document.querySelector<HTMLButtonElement>(".driver-popover-close-btn");
-    closeBtn?.click();
+    fireEvent.pointerDown(await screen.findByRole("button", { name: /^Studio menu/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Quick tour" }));
 
     await waitFor(() => {
-      expect(window.localStorage.getItem("studio.guidedTour.v1")).toBe("dismissed");
+      expect(document.querySelector(".driver-popover")).toBeInTheDocument();
     });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(document.querySelector(".driver-popover")).toBeNull();
+    });
+    expect(window.localStorage.getItem("studio.guidedTour.v1")).toBe("dismissed");
   });
 });
 
@@ -1166,6 +1186,44 @@ describe("composer shortcuts (#692)", () => {
       expect(screen.queryByRole("heading", { name: /where to focus/i })).toBeNull();
     });
     expect(composer).not.toHaveFocus();
+  });
+});
+
+describe("the peek drawer", () => {
+  async function openLandscape() {
+    // The restored session can carry a focused outcome, which the landscape
+    // opens already selected; start from nothing so the click selects it.
+    window.localStorage.removeItem("studio.session");
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /^where to focus, \d/i }));
+    await screen.findByText(/Opportunity Landscape/);
+  }
+
+  it("opens the detail over the canvas when an outcome is selected", async () => {
+    await openLandscape();
+
+    fireEvent.click(screen.getByRole("button", { name: /O-1, Minimize the time/ }));
+
+    const drawer = await screen.findByRole("region", { name: /Peek detail/i });
+    // The drawer takes focus when it opens, so Escape and its close control act
+    // on it rather than on the composer behind it.
+    expect(drawer).toHaveFocus();
+    // It overlays the lens: the grid underneath keeps its width.
+    expect(document.getElementById("studio-workspace-stage")).not.toBeNull();
+  });
+
+  it("closes on the first Escape and leaves the lens open", async () => {
+    await openLandscape();
+    fireEvent.click(screen.getByRole("button", { name: /O-1, Minimize the time/ }));
+    await screen.findByRole("region", { name: /Peek detail/i });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: /Peek detail/i })).toBeNull(),
+    );
+    // Only the drawer closed: the first Escape belongs to it, not to the lens.
+    expect(document.getElementById("studio-workspace-stage")).not.toBeNull();
   });
 });
 

@@ -56,13 +56,15 @@ Functional type never goes below `--text-sm` (0.78rem). Anything a person must r
 | **First minute** | The studio opens on a quiet anchor — *Find what's worth building.* — with the composer already focused and three plain-language starters below it. Nothing covers the stage: no tour, no form, no required step, and no warning about a server nothing you have done needs yet. After the first exchange, at most one quiet line suggests the next thing (add context, or capture the evidence a score is missing). It sits above the composer, never over the thread, and can be dismissed forever. |
 | **Product tour** | An optional four-step tour: what the studio is, which ambition brought you here, the live state of your sidecar/MCP/model (with inline repair when the model is down), and where the outcome lands. The four doors are **I have one in mind**, **My boss handed me a priority**, **Help me find the next one**, and **Pressure-test a bet**; each starts the matching conversation. The last scene plots the scored sample outcome on the landscape beside two comparisons and names the evidence the sample is missing. It ends on one honest choice: **Start your own job** removes every record the tour made (and never a job you made), or **Keep the sample to poke at** leaves the sample marked. It never opens by itself: **Show me around** on the home stage opens it, and **Settings → About → Take the tour** opens it. |
 | **Context conversation** | Opened when you ask for it — the **Start with you and your team** starter, the context hint, `/start`, or Settings. A five-turn introduction in the chat, led by the agent: who you are and your team, who feels the problem first, what they are trying to win, where it breaks, and what you already have. One question at a time, examples shown as muted text, with **Skip this question** and **Explore on my own** always available. The five answers come back as an editable card, in your words; skipping stores nothing, and progress is kept as a draft. |
-| **Hero** | One quiet anchor line above the composer, with generous negative space and no redundant subtext. Secondary navigation (`Start with you and your team`, `Quick tour`, `Show me around`) lives in `LeftDrawer` and the Studio menu. A first run holds a single invitation — *Find what's worth building.* — and never changes while you think. |
+| **Hero** | One quiet anchor line above the composer, with generous negative space and no redundant subtext. Secondary navigation (`Start with you and your team`, `Browse problem spaces`, `Quick tour`, `Show me around`) lives in `LeftDrawer` and the Studio menu. A first run holds a single invitation — *Find what's worth building.* — and never changes while you think. A returning person with a saved job, outcome, or thread sees one calm **Pick up where you left off** card above the composer instead of that anchor; it names the record's own words and one derived next step, hides on a fresh, empty, or sample-only canvas, and is dismissed per saved target. |
 | **Starter cards** | Above the composer, three canvas-aware conversation cards name a situation the person is actually in rather than one of our nouns: **Sort through customer notes**, **Spot where customers get stuck**, and **Test a product idea**. An empty canvas always offers those three, in that order; once the canvas holds outcomes or jobs the second and third swap to **Pressure-test a bet** and **Capture what you heard**. Each card carries a subtitle and the artifact it produces (`artifact` on `StudioSuggestion`), which the card layout (#317) renders. Select one to start that prompt in the thread — the prompt is sent verbatim, and it opens with the material the person brings. **Where to focus** remains a separate, quiet shortcut. |
 | **Composer** | Docked at the bottom of the transcript; its shell and actions row are the vendored assistant-ui `composer` Element (`ComposerBar`/`ComposerActions`), with the Studio's runtime primitives and controls inside. `Enter` sends, `Shift`+`Enter` adds a line, `Cmd/Ctrl`+`K` opens the one command palette from any view, `/` opens the composer's slash palette, and the paperclip attaches a text file or an image. When the draft is empty, the placeholder shows a local, journey-aware hint; while typing a single-line prompt, inline ghost text predicts the rest of the intent — `Tab` inserts it and `Esc` dismisses it. Files can also be dropped anywhere on the composer or pasted from the clipboard (a clipboard carrying both text and a file keeps the text and attaches the file), and each one is shown with a size (and a thumbnail, for images) plus a remove control before it is sent; a file whose format the studio does not accept is refused with the reason instead of becoming a chip that promises content the model will never see, and a file it accepts but cannot turn into content stays on the chip marked *Could not read this file*, with send disabled, until it is removed. The hint row's **Model** control lists the ids the configured backend reports and writes the choice through the same Settings store as the Base URL field. The send button becomes a stop button while a reply streams. Selecting prose in a reply shows **Quote**; one click puts the passage in the composer as a verbatim blockquote attributed to the reply, removable without touching the question you typed, and it is sent as part of the question. On an empty draft `↑` recalls the message you sent last — again for the one before it — and `↓` walks forward and finally restores the draft you were typing; inside a multi-line draft the arrows keep their native caret behavior. |
 | **Command palette** | `Cmd/Ctrl`+`K` opens the same overlay from the thread, a lens, Settings, and Customize. Typing filters the slash-command index, the panel destinations, and conversation titles (up to eight matches under **Conversations**); choosing a conversation closes Customize, setup, or an open center-stage view and opens that thread. `ArrowUp`/`ArrowDown` move the active item, `Enter` opens an enabled one, and `Escape` closes it and returns focus to whatever had it. Command destinations (help, new, start, jobs, status, impact) stay listed but disabled with the reason while the conversation stage is not mounted, so the palette never runs a command against a canvas the person cannot see. It never sends a message to the model and never touches the composer draft. |
 | **Regions** | Three regions, one direction. The **drawer** (left) holds what you are working on, the **mainstage** (middle) holds the work itself — the conversation, or one primary workspace view opened full width by `openStageView(panel)` — and the **right region** holds exactly one detail at a time. `openDetail(panel, subject?)` is the only way into the right region and it is reached from a mainstage element that offers it, so deeper is right and backing out is left; the top bar's settings, health, and version controls may open it directly because the bar is the system region, not a navigation region. Opening a detail closes nothing else, and no state exists in which two regions show the same subject: **Side-by-side** moves the stage's view into the right region, and **Open in center stage** moves a right-region view back into the stage. The contract is declared once in `src/state/regions.ts`. |
 | **Bar** | The only persistent chrome: home, **New thread**, catch-up, **Activity centre**, live model status, **Customize**, and settings. **New thread** shows its words above 720px and is named *Start a new thread* at every width; it is switched off with the reason *This thread is already new.* when there is nothing to leave, asks — *A reply is still coming. Stop it and start a new thread?* — only while a reply is in flight, and otherwise gives the thread back for ten seconds through **Undo** on the toast. Starting one creates no conversation until the first message, and moves nothing on the canvas.  Home starts a new thread (clears the transcript, closes any open surface, returns to the empty stage), with the same mid-stream confirmation and ten-second Undo as the New thread control. The drawer's recent conversations group by day and render through the vendored `threadlist-sidebar` item presentation (`src/vendor/components/assistant/threadlist-sidebar.tsx`, #997): the row frame and title come from the assistant-ui Element, while the title text, the time-and-turns line, the active state and the rename/delete controls are handed in as props, so the drawer's store stays the one authority on ordering and focus. |
-| **Activity centre** | A history of every notice the studio has raised, opened from the clock icon in the bar. It groups entries by day, shows severity (info, success, warning, critical), and **Dismiss** removes an entry from history permanently. **Mark all read** clears the unread count at once. The list is capped at 200 entries; the same (severity, title, detail) raised within 60 seconds is deduped so a flapping condition never fills the log. Entries survive reloads because they are stored in the local IndexedDB store. When the centre is empty it reads *Nothing has happened yet in this workspace.* Focus is trapped while open; `Escape` closes it and returns focus to the clock button. |
+| **Bar** | The only persistent chrome: home, **New thread**, catch-up, live model status, **Customize**, and settings. **New thread** shows its words above 720px and is named *Start a new thread* at every width; it is switched off with the reason *This thread is already new.* when there is nothing to leave, asks — *A reply is still coming. Stop it and start a new thread?* — only while a reply is in flight, and otherwise gives the thread back for ten seconds through **Undo** on the toast. Starting one creates no conversation until the first message, and moves nothing on the canvas.  Home starts a new thread (clears the transcript, closes any open surface, returns to the empty stage), with the same mid-stream confirmation and ten-second Undo as the New thread control. The drawer's recent conversations group by day and render through the vendored `threadlist-sidebar` item presentation (`src/vendor/components/assistant/threadlist-sidebar.tsx`, #997): the row frame and title come from the assistant-ui Element, while the title text, the time-and-turns line, the active state and the rename/delete controls are handed in as props, so the drawer's store stays the one authority on ordering and focus. |
+| **Activity centre** | A history of every notice the studio has raised, opened from the clock icon in the bar. It groups entries by day, shows severity (info, success, warning, critical), and **Dismiss** removes an entry from history permanently. **Mark all read** clears the unread count at once. The list is capped at 200 entries; the same (severity, title, detail) raised within 60 seconds is deduped so a flapping condition never fills the log. Entries survive reloads because they are stored in the local IndexedDB store. When the centre is empty it reads *Nothing has happened yet in this workspace.* Focus is trapped while open; `Escape` closes it and returns focus to the clock button.
+| **Home control** | The drawer's home button carries Odi at 32 px instead of a house glyph, still named *Living Studio, go to home* and still the only home control (the top bar keeps its own). The mascot is decoration (`aria-hidden`) and reacts once, silently, to real work — the first non-sample score, a score crossing above 10, or the first completed job map — with one finite pass from the existing motion tokens. It never plays on load, navigation, or a timer, never repeats on an unchanged canvas, and shows the still mark under `prefers-reduced-motion`.
 | **Customize** | The one place to manage connectors. It replaces the conversation while open (the bar stays, so leaving is one gesture) and shows three bands: what is installed, read from the same `connectors.json` the CLI uses; a handful of curated picks as non-gating examples; and the marketplace, populated from the trusted vendor registry so a listing can be added by id. Capability areas filter the shelf, a listing that needs a token names its environment variable and stores nothing, a listing that cannot be installed says why, and an unreachable marketplace is reported rather than shown as an empty list. A studio with nothing installed suggests a connector when one would help; dismissing the suggestion keeps it dismissed. |
 | **Settings** | Five named sections behind a left-hand index — **Model**, **Connections**, **Data**, **Updates**, **About** — not one long scroll. The index is the only door to a section, and the open one is marked and remembered per browser, so reopening Settings lands where you left off; an id that is no longer a section falls back to Model. The blocks are the ones that used to sit in one column: Model holds the endpoint, key, and model; Connections holds the studio bridge, the service status rows, the capabilities table, the connector list, and the preset catalog; Data holds your context, your name, and the actions that start fresh or sync the canvas; Updates holds the update row, the tour replay, and the install prompt; About holds the build facts, the diagnostics export, and the essay about how the studio works. Each service's status is stated once, and a section is never hidden because the sidecar is down — Connections says what still works without it. |
 | **Rail** | Above the conversation, and only once the thread has produced something: `Records · N`, `Where to focus · N`, `Steps in the job · N`, `Who this is for · N`, `What customers said · N`, `What I know · N`. The names are the plain-language destinations from #637; the panel ids, the slash commands and the older search keywords stay as they were, so nothing a person already learned stops working. Every item is derived from the canvas and the memory, so the strip is a record of the work rather than a fixed menu. |
@@ -97,6 +99,13 @@ selected command, `Esc` closes it. While an input method is composing — Japane
 Chinese, Korean, or any other — its keys are never interpreted: `Enter` and the
 arrows choose a candidate, they do not run, move, dismiss, or send. Commands are
 handled in the SPA and never call the model, so they work when it is offline.
+
+Choosing a destination remembers it: the last eight live in
+`localStorage["studio.palette.recents"]`, newest first, and an empty query leads
+with them before the full index. A stored id that no longer names a destination
+is dropped rather than shown. On a narrow screen the palette is a full-height
+sheet, and **Commands** in the navigation opens it with `/` already typed — an
+unsent draft is kept and comes back when `Esc` closes the palette.
 
 | Command | Effect |
 |---|---|
@@ -199,6 +208,18 @@ Context outranks evidence because it makes every later answer better. Dismissals
 are permanent (`localStorage["studio.guidance"]`), and with nothing useful to say
 the line does not render at all — a hint system that keeps finding things to say
 becomes the modal it replaced.
+
+### First wins, once each
+
+The studio already measures firsts in its funnel, but it never said so out
+loud. `lib/firstWins.ts` turns the first customer words, the first scored
+outcome, the first complete job map (all eight Universal Job Map phases), and
+the first saved decision brief into one calm line each — rendered through the
+existing toast surface, announced once per workspace, and never replayed after
+a reload. The seen set lives in `localStorage["studio.firsts"]` (versioned,
+defensively parsed); sample rows never count, and an unscored outcome does not
+count as scored. It is local only: no network call, no new dependency, no
+backend change.
 
 ### Without a model
 
@@ -472,6 +493,18 @@ line — so the region a point sits in and `isUnderserved` never disagree. The
 pill follows suit: a score the store never computed reads **Not scored**, never
 **Served**.
 
+The Universal Job Map opens with a **proof trail**: four beats derived from the
+records the job actually holds — *Customer words* (an evidence record linked to
+one of its outcomes), *Outcomes* (at least one outcome), *Scored* (at least one
+outcome with a stored opportunity score), and *Brief* (a decision brief with a
+scored, non-sample opportunity). It is recomputed on every render and stored
+nowhere; the count reads *N of 4 beats have records*, and the first incomplete
+beat offers one next action that opens the panel owning it. A sample canvas shows
+a **Sample** chip and counts none of its rows as the person's progress. The
+derivation is `apps/studio/src/lib/proofTrail.ts` and the component is
+`apps/studio/src/components/canvas/ProofTrail.tsx`; a beat that completes while
+the map is mounted gets one shared pop, and nothing animates on a fresh mount.
+
 The score is edited where it is read. **Adjust scores** on the card opens a
 score panel (`ScorePopover`) that holds the two assumptions — importance and
 satisfaction — as a slider and a number each, prints the arithmetic live as
@@ -479,6 +512,14 @@ satisfaction — as a slider and a number each, prints the arithmetic live as
 one `updateOutcome`. The stored score is shown beside the draft, and when it no
 longer matches the inputs it was made from the panel says so and offers
 **Recompute**; it never repairs the record on its own.
+
+When a save carries the stored score from `10` or below to above `10`, the
+panel marks the moment once: the verdict settles into "**Crossed 10 —
+underserved**" beside the score with a one-shot spring pop, and a factual
+sentence — "This outcome now scores above 10 on the importance and satisfaction
+you recorded." — stays for the rest of the dialog's open time. A save that does
+not cross never replays it, a downward move shows no motion and no negative
+copy, and read-only explain panels never show the crossing state.
 
 A score that was computed also says how well it is backed. The card and the
 landscape's **Backed by** column read one derived helper, `scoreConfidence`, over
@@ -489,8 +530,11 @@ name one of three levels: **Verified** when every asked question was answered,
 (answered count, quote count, and the distinct sources). No confidence number is
 invented: the level is a function of records the store already holds, and a bare
 number with nothing behind it says so rather than borrowing a measured claim's
-look. On the card the indicator is itself the control that reveals the linked
-quotes, through the same reveal path the **Evidence** button drives.
+look. The badge also carries a three-step evidence ladder — the current level
+filled, earlier rungs solid, later rungs hollow — and a line under it names the
+one next rung with the real answer and skip counts. On the card the indicator is
+itself the control that reveals the linked quotes, through the same reveal path
+the **Evidence** button drives.
 
 #### A transcript becomes an interview
 

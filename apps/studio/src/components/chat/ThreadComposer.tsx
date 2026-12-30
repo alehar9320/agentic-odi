@@ -11,6 +11,7 @@ import {
   AttachmentPrimitive,
   AuiIf,
   ComposerPrimitive,
+  unstable_useTriggerPopoverAriaProps,
   useAui,
   useAuiEvent,
   useAuiState,
@@ -31,7 +32,7 @@ import { dictationSupported } from "../../assistant/dictation";
 import { recallAnnouncement, useComposerHistory } from "../../assistant/composerHistory";
 import { isSlashCommand, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
 import { buildPaletteItems } from "../../lib/palette";
-import { readPaletteRecents } from "../../lib/paletteRecents";
+import { addPaletteRecent, readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
 import { buildJourneyState, suggestCompletion } from "../../lib/autocomplete";
 import { useStudio } from "../../state/StudioContext";
@@ -48,6 +49,7 @@ import {
 import { ComposerActions, ComposerBar } from "../../vendor/components/assistant/composer";
 import { DraftRestoreBanner } from "./DraftRestoreBanner";
 import { QueueLane } from "./QueueLane";
+import { MentionPopover } from "./MentionPopover";
 import { ModelPicker } from "./ModelPicker";
 import { resolveComposerVisualState, selectComposerRuntimeState } from "./composerState";
 
@@ -159,6 +161,9 @@ function ComposerBody({
 }) {
   const aui = useAui();
   const { llmHealth, canvas, messages, activeTurnId } = useStudio();
+  const triggerAria = unstable_useTriggerPopoverAriaProps();
+  const mentionOpen = Boolean(triggerAria["aria-controls"]);
+  const mentionHasMatch = Boolean(triggerAria["aria-activedescendant"]);
   const history = useComposerHistory();
   const [recall, setRecall] = useState("");
   // A page can mount more than one composer, so every id and description needs
@@ -183,11 +188,14 @@ function ComposerBody({
   // without an effect that writes state on every keystroke.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const [ghostDismissedFor, setGhostDismissedFor] = useState<string | null>(null);
+  // The draft the Commands shortcut replaced with `/`, so cancelling the palette
+  // puts it back instead of eating what the person typed.
+  const seededDraftRef = useRef<string | null>(null);
 
   const offline = llmHealth.healthy === false;
   const runtimeState = useAuiState((state) => selectComposerRuntimeState(state, activeTurnId));
   const visualState = resolveComposerVisualState(runtimeState, offline);
-  const recents = useMemo(() => readPaletteRecents(), []);
+  const [recents, setRecents] = useState(() => readPaletteRecents());
   const paletteItems = useMemo(() => {
     if (!paletteOpenFor(text)) {
       return [];
@@ -220,6 +228,11 @@ function ComposerBody({
   const showGhost = Boolean(suggestion && text !== "" && !isWrapped);
 
   function choose(item: PaletteItem) {
+    if (item.destination.kind === "panel") {
+      addPaletteRecent(item.destination.panel);
+      setRecents(readPaletteRecents());
+    }
+    seededDraftRef.current = null;
     aui.composer.setText("");
     setHighlight(0);
     setDismissedFor("");
@@ -247,13 +260,16 @@ function ComposerBody({
       registerComposer({
         focus: () => document.getElementById(inputId)?.focus(),
         startCommand: () => {
+          // An unsent draft is remembered, not thrown away: `/` seeds the palette
+          // and Escape restores the text (#1182).
+          seededDraftRef.current = text === "" ? null : text;
           aui.composer.setText("/");
           setHighlight(0);
           setDismissedFor("");
           document.getElementById(inputId)?.focus();
         },
       }),
-    [aui, inputId],
+    [aui, inputId, text],
   );
 
   function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -262,6 +278,10 @@ function ComposerBody({
     // recall history, or send. `keyCode === 229` covers WebKit shells that leave
     // `isComposing` unset on the keydown that commits the candidate.
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+      return;
+    }
+
+    if (mentionOpen && (mentionHasMatch || event.key === "Escape")) {
       return;
     }
 
@@ -285,6 +305,12 @@ function ComposerBody({
       }
       if (event.key === "Escape") {
         event.preventDefault();
+        const draft = seededDraftRef.current;
+        if (draft !== null && text === "/") {
+          seededDraftRef.current = null;
+          aui.composer.setText(draft);
+          return;
+        }
         setDismissedFor(text);
         return;
       }
@@ -379,6 +405,7 @@ function ComposerBody({
           (inputRef.current ?? document.getElementById(inputId))?.focus();
         }}
       />
+      {text !== "" ? <MentionPopover /> : null}
       <ConnectorChips />
       <ContextChip />
       <DraftRestoreBanner />
@@ -442,6 +469,9 @@ function ComposerBody({
             aria-autocomplete="list"
             aria-haspopup="listbox"
             aria-controls={open ? paletteId : undefined}
+            // The library's trigger-popover ARIA is empty when closed and
+            // names the popover listbox and active option when open.
+            {...triggerAria}
             onKeyDown={onKeyDown}
             // This composer owns pasting: the library's built-in handler would
             // preventDefault whenever the clipboard carries a file, which is the
@@ -636,15 +666,17 @@ export function ThreadComposer(props: {
   }
 
   return (
-    <ComposerPrimitive.AttachmentDropzone asChild onDropCapture={handlePreDrop}>
-      <ComposerDropSurface>
-        <ComposerBody
-          {...props}
-          onFiles={attachFiles}
-          attachmentRefusal={refusal}
-          onClearAttachmentRefusal={() => setRefusal(null)}
-        />
-      </ComposerDropSurface>
-    </ComposerPrimitive.AttachmentDropzone>
+    <ComposerPrimitive.TriggerPopoverRoot>
+      <ComposerPrimitive.AttachmentDropzone asChild onDropCapture={handlePreDrop}>
+        <ComposerDropSurface>
+          <ComposerBody
+            {...props}
+            onFiles={attachFiles}
+            attachmentRefusal={refusal}
+            onClearAttachmentRefusal={() => setRefusal(null)}
+          />
+        </ComposerDropSurface>
+      </ComposerPrimitive.AttachmentDropzone>
+    </ComposerPrimitive.TriggerPopoverRoot>
   );
 }

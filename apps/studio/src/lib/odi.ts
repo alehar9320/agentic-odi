@@ -114,6 +114,19 @@ export function isUnderserved(score: number | null | undefined): boolean {
   return score != null && score > UNDERSERVED_THRESHOLD;
 }
 
+/** True when a save moves a stored score from not-underserved to underserved:
+ * a `null`, `undefined`, or `<= 10` stored score, and a strictly `> 10` result.
+ * Reuses `isUnderserved` so the strict `>` rule and the threshold constant live
+ * in one place; `crossedThreshold(null | undefined | <=10, >10)` is true,
+ * `(<=10, 10)`, `(>10, >10)` and `(>10, <=10)` are false. A downward move is
+ * never a crossing. */
+export function crossedThreshold(
+  before: number | null | undefined,
+  after: number | null | undefined,
+): boolean {
+  return !isUnderserved(before) && isUnderserved(after);
+}
+
 /** True only when the store actually holds a numeric score for this outcome.
  * A real score of `0` is scored; `null`, `undefined`, and non-finite values are not. */
 export function hasScore(value: unknown): value is number {
@@ -469,6 +482,10 @@ export interface ScoreConfidence {
   quotes: number;
   /** The distinct, non-empty source names those quotes came from. */
   sources: string[];
+  /** How many of the asked questions were answered, skipped, and asked in all. */
+  asked: number;
+  answered: number;
+  skipped: number;
 }
 
 /**
@@ -511,7 +528,16 @@ export function scoreConfidence(
   const label =
     level === "verified" ? "Verified" : level === "partial" ? "Partly verified" : "Hypothesis";
 
-  return { level, label, basis: confidenceBasis(level, check, asked.length, answers.length, skips.length, quotes, sources), quotes, sources };
+  return {
+    level,
+    label,
+    basis: confidenceBasis(level, check, asked.length, answers.length, skips.length, quotes, sources),
+    quotes,
+    sources,
+    asked: asked.length,
+    answered: answers.length,
+    skipped: skips.length,
+  };
 }
 
 function confidenceBasis(
@@ -556,5 +582,29 @@ export function confidencePill(confidence: ScoreConfidence): PillDescriptor {
     return { label: confidence.label, variant: "amber" };
   }
   return { label: confidence.label, variant: "blue" };
+}
+
+/**
+ * The three-step evidence ladder behind a confidence level: how many rungs are
+ * filled and the one line that names the next rung. The counts come from the
+ * same records as the badge, so the copy cannot drift from it.
+ */
+export function confidenceLadder(confidence: ScoreConfidence): {
+  steps: 3;
+  filled: 1 | 2 | 3;
+  nextStep: string | null;
+} {
+  const filled: 1 | 2 | 3 =
+    confidence.level === "verified" ? 3 : confidence.level === "partial" ? 2 : 1;
+
+  let nextStep: string | null = null;
+  if (confidence.level === "hypothesis") {
+    nextStep = "No customer answers are recorded yet — this score is a hypothesis.";
+  } else if (confidence.level === "partial") {
+    const skipped = confidence.skipped > 0 ? ` · ${confidence.skipped} skipped` : "";
+    nextStep = `${confidence.answered} of ${confidence.asked} answered${skipped}. Answer the rest and verify to reach Verified.`;
+  }
+
+  return { steps: 3, filled, nextStep };
 }
 

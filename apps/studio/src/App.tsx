@@ -22,6 +22,7 @@ import { CaptureSheet } from "./components/mobile/CaptureSheet";
 import { ShellBar } from "./components/layout/ShellBar";
 import { SharedArtifact } from "./components/SharedArtifact";
 import { GlobalCommandPalette } from "./components/workspace/GlobalCommandPalette";
+import { PeekDrawer } from "./components/workspace/PeekDrawer";
 import { SearchBox } from "./components/search/SearchBox";
 import { PanelBoundary } from "./components/workspace/PanelBoundary";
 import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
@@ -35,6 +36,7 @@ import { isEditableTarget } from "./lib/commands";
 import { sharedSnapshotFromLocation, sharedTokenFromPath } from "./lib/share";
 import { useMediaQuery } from "./lib/useMediaQuery";
 import { SHELL_MOBILE_QUERY } from "./lib/breakpoints";
+import { useFirstWinNote } from "./lib/firstWins";
 import { isTauri } from "./bridge/desktopBridge";
 import {
   WINDOW_SIZE_STORAGE_KEY,
@@ -43,10 +45,10 @@ import {
   parseStoredWindowSize,
 } from "./lib/windowSize";
 import { FirstRunWizard, OnboardingProvider } from "./onboarding";
-import { useOnboarding } from "./onboarding/context";
 import { GuidedTourProvider } from "./onboarding/guidedTour";
 import { StudioRuntimeProvider } from "./assistant/StudioRuntime";
 import { StudioProvider, useStudio } from "./state/StudioContext";
+import { useCanvasState } from "./state/canvas/CanvasContext";
 import type { WorkspacePanelId } from "./types";
 import type { Detail } from "./state/regions";
 import { UpdateProvider } from "./updater";
@@ -96,9 +98,18 @@ function StudioShell() {
     unreadSignalCount,
     migrationError,
     retryLegacyMigration,
+    peek,
+    setPeek,
     activePanel,
+    briefSavedCount,
   } = useStudio();
   const { view, raise, resolve } = useBanner();
+  const { canvas } = useCanvasState();
+
+  // One calm line the first time the person reaches each milestone: first
+  // customer words, first scored outcome, first complete job map, first saved
+  // brief. Shown once per workspace through the existing toast surface.
+  useFirstWinNote(canvas, briefSavedCount);
   const { onIntent, onAction, onDismiss } = useBannerActionDispatcher();
   const [showChangelog, setShowChangelog] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -385,6 +396,12 @@ function StudioShell() {
           stopStreaming();
           return;
         }
+        // The peek drawer sits over the lens, so it takes the first Escape:
+        // closing it must not also close the lens behind it.
+        if (peek) {
+          setPeek(null);
+          return;
+        }
         if (detail || rightDrawerOpen) {
           closeRightDrawer();
           return;
@@ -400,7 +417,7 @@ function StudioShell() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [detail, rightDrawerOpen, closeRightDrawer, stageView, closeStageView, streaming, stopStreaming, showShortcuts, leftDrawerOpen, isRightDrawerOpen, newThread, openPanel, toggleFocusMode, toggleLeftDrawer, toggleRightDrawer]);
+  }, [detail, rightDrawerOpen, closeRightDrawer, peek, setPeek, stageView, closeStageView, streaming, stopStreaming, showShortcuts, leftDrawerOpen, isRightDrawerOpen, newThread, openPanel, toggleFocusMode, toggleLeftDrawer, toggleRightDrawer]);
 
   // Capture the install prompt as early as possible so the browser's
   // beforeinstallprompt event is not missed before Settings is opened.
@@ -586,6 +603,11 @@ function StudioShell() {
           onMore={toggleLeftDrawer}
         />
       </div>
+      {/* The drawer belongs to a lens, so it renders only while one is open: a
+          peek left over from a closed lens must not sit over the thread. */}
+      {peek && activePanel && !isMobile ? (
+        <PeekDrawer target={peek} onClose={() => setPeek(null)} />
+      ) : null}
       <GlobalCommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       <KeyboardShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
@@ -599,14 +621,8 @@ function StudioShell() {
 export { StudioShell };
 
 function StudioWithTours() {
-  const { messages, setupOpen, customizeOpen, bootError, threadRestoring } = useStudio();
-  const { open: wizardOpen } = useOnboarding();
-  const isNarrowMobile = useMediaQuery("(max-width: 767px)");
-  const autoStart = messages.length === 0 && !threadRestoring && !bootError && !isNarrowMobile;
-  const blocked = wizardOpen || setupOpen || customizeOpen;
-
   return (
-    <GuidedTourProvider autoStart={autoStart} blocked={blocked}>
+    <GuidedTourProvider>
       <StudioShell />
       <FirstRunWizard />
     </GuidedTourProvider>

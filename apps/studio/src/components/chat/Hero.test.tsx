@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const studio = vi.hoisted(() => ({
@@ -7,6 +7,10 @@ const studio = vi.hoisted(() => ({
   llmHealth: { healthy: true as boolean | null, message: "ok" },
   brief: null as Record<string, unknown> | null,
   openSetup: vi.fn(),
+  focusSubject: vi.fn(),
+  openConversation: vi.fn(),
+  openPanel: vi.fn(),
+  conversationId: null as string | null,
 }));
 
 // The canvas slice hooks (#1089) read the same mocked studio, so a component
@@ -36,50 +40,102 @@ vi.mock("../../state/StudioContext", () => ({
 import { featuredStarterReferences } from "../../lib/starterReferences";
 import { Hero } from "./Hero";
 
-describe("Hero starter references (#1392)", () => {
+describe("Hero empty state (#1697)", () => {
   beforeEach(() => {
     studio.displayName = "";
     studio.canvas = null;
     studio.brief = null;
     studio.openSetup.mockClear();
+    studio.focusSubject.mockClear();
+    studio.openConversation.mockClear();
+    studio.openPanel.mockClear();
+    studio.conversationId = null;
+    localStorage.clear();
   });
 
-  it("shows the three featured references on a first run", () => {
+  it("renders no starter shelf, no borrowed problem spaces, and no reference picker", () => {
     render(<Hero />);
 
-    for (const reference of featuredStarterReferences()) {
-      expect(screen.getByText(reference.title)).toBeTruthy();
-    }
-    expect(screen.getByRole("button", { name: /start with my own context/i })).toBeTruthy();
+    expect(document.querySelector(".hero__starters")).toBeNull();
+    expect(screen.queryByText(/Or borrow a problem space/i)).toBeNull();
+    expect(screen.queryByText(/Show 3 more alternatives/i)).toBeNull();
+    expect(screen.queryByText(/Start with my own context/i)).toBeNull();
+    expect(screen.queryByText(featuredStarterReferences()[0].title)).toBeNull();
+    expect(screen.queryByRole("button", { name: /start with my own context/i })).toBeNull();
+    expect(studio.openSetup).not.toHaveBeenCalled();
   });
 
-  it("routes a chosen reference into setup", () => {
+  it("renders one quiet headline with no subtext competing with it", () => {
     render(<Hero />);
 
-    fireEvent.click(screen.getByText(featuredStarterReferences()[0].title));
-
-    expect(studio.openSetup).toHaveBeenCalledWith(featuredStarterReferences()[0].id);
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading.textContent ?? "").toContain("Find what's worth building");
+    expect(document.querySelector(".hero__sub")).toBeNull();
   });
 
-  it("routes the own-context action into setup with no reference", () => {
-    render(<Hero />);
-
-    fireEvent.click(screen.getByRole("button", { name: /start with my own context/i }));
-
-    expect(studio.openSetup).toHaveBeenCalledWith();
-  });
-
-  it("hides the strip once a brief exists", () => {
+  it("keeps the product eyebrow when a brief exists", () => {
     studio.brief = { product_name: "Deploy tool" };
     render(<Hero />);
 
+    expect(screen.getByText("Deploy tool")).toBeTruthy();
     expect(screen.queryByText(featuredStarterReferences()[0].title)).toBeNull();
   });
 
-  it("hides the strip once the canvas holds a job", () => {
+  it("does not hand the empty state a job or a brief starter", () => {
     studio.canvas = { jobs: [{ id: "JOB-1" }], outcomes: [] };
     render(<Hero />);
 
     expect(screen.queryByText(featuredStarterReferences()[0].title)).toBeNull();
+    expect(screen.queryByText(/Show 3 more alternatives/i)).toBeNull();
+  });
+
+  it("does not wire the removed shelf into setup", () => {
+    studio.brief = { product_name: "Deploy tool" };
+    studio.canvas = { jobs: [{ id: "JOB-1" }], outcomes: [] };
+    render(<Hero />);
+
+    expect(studio.openSetup).not.toHaveBeenCalled();
+  });
+
+  it("shows the resume card for a saved outcome on a returning board", () => {
+    localStorage.setItem(
+      "studio.session",
+      JSON.stringify({
+        schema_version: 1,
+        job_id: null,
+        step_id: null,
+        outcome_id: "O-1",
+      }),
+    );
+    studio.canvas = {
+      jobs: [{ id: "JOB-1", name: "Reconcile the close" }],
+      steps: [],
+      outcomes: [
+        {
+          id: "O-1",
+          job_id: "JOB-1",
+          statement: "Minimize the time it takes to reconcile the close.",
+          opportunity_score: null,
+        },
+      ],
+      evidence: [],
+      source: "local",
+    } as unknown as { jobs: unknown[]; outcomes: unknown[] };
+
+    render(<Hero />);
+
+    expect(screen.getByText("Pick up where you left off")).toBeTruthy();
+    expect(
+      screen.getByText("Minimize the time it takes to reconcile the close."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("One outcome is saved but not scored yet."),
+    ).toBeTruthy();
+  });
+
+  it("hides the resume card on a first run", () => {
+    render(<Hero />);
+
+    expect(screen.queryByText("Pick up where you left off")).toBeNull();
   });
 });

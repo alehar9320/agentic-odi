@@ -6,6 +6,7 @@ import { WALK_THE_JOB_INTENT } from "../../lib/commands";
 import { useStudio } from "../../state/StudioContext";
 import { FailurePanel } from "../FailurePanel";
 import { GhostJobSteps } from "../Skeletons";
+import { ProofTrail } from "./ProofTrail";
 
 /** Spread any number of steps across the eight phases, wrapping by order. */
 function phaseIndexFor(order: number, stepCount: number): number {
@@ -30,6 +31,7 @@ export function JobMap() {
     focusedJobId,
     focusSubject,
     sendMessage,
+    brief,
   } = useStudio();
   const canvas = canvasState.data;
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
@@ -171,6 +173,7 @@ export function JobMap() {
   return (
     <section className="fade-in">
       <p className="section-title">Universal Job Map (8 Process Phases)</p>
+      <ProofTrail canvas={canvas} brief={brief} />
       <p className="caption">
         Ulwick Universal Job Steps: Define ➔ Locate ➔ Prepare ➔ Confirm ➔ Execute ➔ Monitor ➔ Modify
         ➔ Conclude

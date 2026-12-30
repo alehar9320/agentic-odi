@@ -142,6 +142,7 @@ let llmTransportFails = false;
 let signalFetches = 0;
 let configHangs = false;
 let configAborts = 0;
+let configUnauthorized = false;
 /** A write-only-store write the sidecar refuses, as an unreachable or unwritable
  *  sidecar would. The migration must keep the browser copy when this is set. */
 let modelKeySaveFails = false;
@@ -332,6 +333,14 @@ function route(
           },
         }),
         { status: 503, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (configUnauthorized) {
+      return new Response(
+        JSON.stringify({
+          error: { code: "unauthorized", message: "Bad token.", retryable: false },
+        }),
+        { status: 401, headers: { "Content-Type": "application/json" } },
       );
     }
     if (configFails) {
@@ -1655,6 +1664,7 @@ describe("StudioContext first run in a browser with no server", () => {
   beforeEach(() => {
     configFails = true;
     configHangs = false;
+    configUnauthorized = false;
     llmUnhealthy = false;
     localStorage.clear();
     chatBody = null;
@@ -1679,6 +1689,7 @@ describe("StudioContext first run in a browser with no server", () => {
 
   afterEach(() => {
     configHangs = false;
+    configUnauthorized = false;
     llmUnhealthy = false;
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -1740,6 +1751,35 @@ describe("StudioContext first run in a browser with no server", () => {
     expect(typeof result.current.sendMessage).toBe("function");
     expect(result.current.settings).toBeDefined();
     expect(result.current.sidecarReachable).toBeNull();
+  });
+
+  it("recovers from a 401 with a token seed and shows the refused state first", async () => {
+    // #1711: a 401 means the browser has no usable sidecar token. The shell
+    // must say so (not "restore failed") and Retry must re-probe after the
+    // desktop shell seeds the token.
+    configUnauthorized = true;
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+
+    await waitFor(() => expect(result.current.sidecarAuthRefused).toBe(true));
+    expect(result.current.restoreFailed).toBe(false);
+
+    // The desktop shell has now seeded the token; the same probe succeeds.
+    configUnauthorized = false;
+    const beforeConnectors = connectorFetches;
+    await act(async () => {
+      await result.current.retrySidecarAuth();
+    });
+
+    expect(result.current.sidecarAuthRefused).toBe(false);
+    expect(result.current.restoreFailed).toBe(false);
+    expect(connectorFetches).toBeGreaterThan(beforeConnectors);
   });
 
   it("answers the first message instead of refusing it", async () => {
@@ -2080,10 +2120,12 @@ describe("StudioContext writes with no sidecar (#523)", () => {
     await bff.store.clearAll();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     writeFails = false;
     setDataPort("sidecar");
     vi.unstubAllGlobals();
+    const bff = await getStudioBff();
+    await bff.store.clearAll();
   });
 
   it("saves through the local store with no API data calls or outbox row when the local port is chosen", async () => {
@@ -2285,6 +2327,57 @@ describe("StudioContext writes with no sidecar (#523)", () => {
     expect(result.current.signals).toEqual([]);
     expect(result.current.unreadSignalCount).toBe(0);
     expect(result.current.signalsError).toBeNull();
+  });
+
+  it("fills the local signal inbox, updates the unread badge, and marks/dismisses locally without /api/signals calls", async () => {
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue(
+      (["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map((id) => ({
+        id,
+        label: id,
+        description: id,
+        status: "unavailable" as const,
+      })),
+    );
+    try {
+      const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(currentDataPort()).toBe("local");
+
+      vi.mocked(fetch).mockClear();
+      await act(async () => {
+        await result.current.createJob({ name: "Ship local inbox" });
+      });
+
+      await waitFor(() => expect(result.current.unreadSignalCount).toBe(1));
+      expect(result.current.signals).toHaveLength(1);
+      expect(result.current.signals[0]).toMatchObject({
+        kind: "job_added",
+        title: 'Job added: "Ship local inbox"',
+        read_at: null,
+      });
+
+      const signalId = result.current.signals[0].id;
+      await act(async () => {
+        result.current.markSignalAsRead(signalId);
+      });
+
+      await waitFor(() => expect(result.current.unreadSignalCount).toBe(0));
+      expect(result.current.signals[0].read_at).not.toBeNull();
+
+      await act(async () => {
+        result.current.dismissSignal(signalId);
+      });
+
+      await waitFor(() => expect(result.current.signals).toEqual([]));
+      const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+      expect(urls.some((url) => url.startsWith("/api/signals"))).toBe(false);
+    } finally {
+      statuses.mockRestore();
+      setDataPort("sidecar");
+    }
   });
 
   it("saves an outcome on this device and says where it lives, never 'Error'", async () => {
