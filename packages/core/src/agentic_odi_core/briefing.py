@@ -85,6 +85,18 @@ class RunResult:
     changes: tuple[RecordChange, ...] = ()
     failure: BriefingItem | None = None
 
+    def __post_init__(self) -> None:
+        if self.failure is not None:
+            if self.failure.kind != "failed":
+                raise ValueError(
+                    f"a run failure item must have kind 'failed', not {self.failure.kind!r}"
+                )
+            if self.failure.record_kind != "scheduled_work":
+                raise ValueError(
+                    "a run failure item must point at 'scheduled_work', "
+                    f"not {self.failure.record_kind!r}"
+                )
+
 
 def _sentence(change: RecordChange) -> str:
     noun = change.record_kind.replace("_", " ")

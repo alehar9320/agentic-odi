@@ -86,6 +86,28 @@ def test_a_failed_run_is_the_last_item_and_points_at_its_scheduled_work() -> Non
     assert briefing.items[-1] == failure
 
 
+def test_a_run_failure_must_have_kind_failed() -> None:
+    wrong_kind = BriefingItem(
+        kind="added",
+        text="New quote: hi",
+        record_id="q-1",
+        record_kind="scheduled_work",
+    )
+    with pytest.raises(ValueError, match="kind 'failed'"):
+        build_briefing(_result(failure=wrong_kind))
+
+
+def test_a_run_failure_must_point_at_scheduled_work() -> None:
+    wrong_record = BriefingItem(
+        kind="failed",
+        text="Import failed",
+        record_id="q-1",
+        record_kind="quote",
+    )
+    with pytest.raises(ValueError, match="scheduled_work"):
+        build_briefing(_result(failure=wrong_record))
+
+
 def test_a_briefing_belongs_to_one_run() -> None:
     with pytest.raises(ValueError, match="one run"):
         build_briefing(RunResult(run_id=" ", created_at=AT))
