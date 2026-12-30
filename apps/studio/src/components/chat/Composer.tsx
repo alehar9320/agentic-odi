@@ -1,8 +1,8 @@
-import { useEffect, useId, useMemo, useState, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 
 import { isCommandDraft, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
 import { buildPaletteItems, paletteOptionId } from "../../lib/palette";
-import { readPaletteRecents } from "../../lib/paletteRecents";
+import { addPaletteRecent, readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
 import { useStudio } from "../../state/StudioContext";
 import { ArrowUpIcon, StopIcon } from "../icons";
@@ -51,9 +51,12 @@ export function Composer({
   // Remember which draft was dismissed, so typing again re-opens the palette
   // without an effect that writes state on every keystroke.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
+  // The draft the Commands shortcut replaced with `/`, so cancelling the palette
+  // puts it back instead of eating what the person typed.
+  const seededDraftRef = useRef<string | null>(null);
 
   const offline = llmHealth.healthy === false;
-  const recents = useMemo(() => readPaletteRecents(), []);
+  const [recents, setRecents] = useState(() => readPaletteRecents());
   const paletteItems = useMemo(() => {
     if (!isCommandDraft(value)) {
       return [];
@@ -61,6 +64,15 @@ export function Composer({
     const query = value.trim().replace(/^\//, "").toLowerCase();
     return buildPaletteItems(query, recents);
   }, [value, recents]);
+  // Clearing the draft clears the dismissal, so retyping the same command
+  // reopens the palette instead of staying closed for that exact text.
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    if (value === "") {
+      setDismissedFor(null);
+    }
+  }
   const paletteOpen = isCommandDraft(value) && dismissedFor !== value;
 
   // Grow with the draft, then scroll once it gets tall.
@@ -86,13 +98,16 @@ export function Composer({
       registerComposer({
         focus: () => inputRef.current?.focus(),
         startCommand: () => {
+          // An unsent draft is remembered, not thrown away: `/` seeds the palette
+          // and Escape restores the text (#1182).
+          seededDraftRef.current = value === "" ? null : value;
           onChange("/");
           setHighlight(0);
           setDismissedFor("");
           inputRef.current?.focus();
         },
       }),
-    [inputRef, onChange],
+    [inputRef, onChange, value],
   );
 
   const canSend = value.trim().length > 0 && !streaming;
@@ -105,6 +120,11 @@ export function Composer({
     : undefined;
 
   function choose(item: PaletteItem) {
+    if (item.destination.kind === "panel") {
+      addPaletteRecent(item.destination.panel);
+      setRecents(readPaletteRecents());
+    }
+    seededDraftRef.current = null;
     onChange("");
     setHighlight(0);
     setDismissedFor("");
@@ -144,6 +164,12 @@ export function Composer({
       }
       if (event.key === "Escape") {
         event.preventDefault();
+        const draft = seededDraftRef.current;
+        if (draft !== null && value === "/") {
+          seededDraftRef.current = null;
+          onChange(draft);
+          return;
+        }
         setDismissedFor(value);
         return;
       }
@@ -166,6 +192,10 @@ export function Composer({
         activeIndex={activeIndex}
         onHover={setHighlight}
         onChoose={choose}
+        onClose={() => {
+          setDismissedFor(value);
+          inputRef.current?.focus();
+        }}
       />
       <ConnectorChips />
       <form
@@ -198,7 +228,7 @@ export function Composer({
             placeholder ??
             (offline
               ? "Model offline — type / for commands, or capture what you know…"
-              : "Start with what's on your mind…")
+              : "Ask anything, or paste notes from a customer…")
           }
           aria-haspopup="listbox"
           aria-controls={paletteOpen ? paletteId : undefined}

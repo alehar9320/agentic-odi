@@ -77,6 +77,21 @@ describe("DataSection (storage)", () => {
     });
   });
 
+  it("omits the recency phrase when no write time is known", async () => {
+    getStorageFacts.mockResolvedValue({
+      kind: "sidecar",
+      path: "agentic-odi-studio",
+      bytes: 10,
+    });
+
+    renderSection();
+
+    await waitFor(() => {
+      expect(screen.getByText(/on this device \(sidecar\)/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/last written/i)).not.toBeInTheDocument();
+  });
+
   it("renders browser store when sidecar is not reachable", async () => {
     getStorageFacts.mockResolvedValue({
       kind: "browser",

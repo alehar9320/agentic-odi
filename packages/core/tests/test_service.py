@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from agentic_odi_core.errors import ValidationError
+from agentic_odi_core.errors import NotFoundError, ValidationError
 from agentic_odi_core.evaluation import classify_opportunity
 from agentic_odi_core.models import (
     BusinessImpactCategory,
@@ -12,8 +12,11 @@ from agentic_odi_core.models import (
     CandidateStatus,
     CustomerValue,
     Direction,
+    EntityType,
     Job,
+    Link,
     Outcome,
+    RelationshipType,
 )
 from agentic_odi_core.repository import InMemoryRepository
 from agentic_odi_core.services import (
@@ -25,6 +28,7 @@ from agentic_odi_core.services import (
     OutcomeNotFoundError,
     StepNotFoundError,
     ValueOutOfRangeError,
+    validate_link_endpoints,
 )
 from agentic_odi_core.sqlite_repository import SQLiteRepository
 
@@ -803,3 +807,75 @@ def test_failed_promotion_leaves_no_partial_state_and_retry_makes_one(
     linked = service.get_evidence(evidence.id)
     assert linked is not None
     assert linked.outcome_id == outcome.id
+
+
+def _link(
+    *,
+    source_type: EntityType,
+    source_id: str,
+    target_type: EntityType,
+    target_id: str,
+    relationship_type: RelationshipType = RelationshipType.RELATES_TO,
+) -> Link:
+    return Link(
+        source_type=source_type,
+        source_id=source_id,
+        target_type=target_type,
+        target_id=target_id,
+        relationship_type=relationship_type,
+    )
+
+
+def test_validate_link_endpoints_accepts_existing_endpoints(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time it takes to onboard a customer when they sign up",
+    )
+
+    link = _link(
+        source_type=EntityType.JOB,
+        source_id=job.id,
+        target_type=EntityType.OUTCOME,
+        target_id=outcome.id,
+    )
+
+    validate_link_endpoints(service.repo, link)
+
+
+def test_validate_link_endpoints_rejects_missing_target(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+
+    link = _link(
+        source_type=EntityType.JOB,
+        source_id=job.id,
+        target_type=EntityType.OUTCOME,
+        target_id="missing-outcome",
+    )
+
+    with pytest.raises(NotFoundError) as exc:
+        validate_link_endpoints(service.repo, link)
+    assert exc.value.resource_id == "missing-outcome"
+    assert exc.value.kind == "outcome endpoint"
+    assert exc.value.hint == "Create it before linking, or check the id from the list tool"
+
+
+def test_validate_link_endpoints_rejects_missing_source(service: ODIService) -> None:
+    job = service.add_job("Onboard customers")
+    outcome = service.add_outcome(
+        job.id,
+        "Minimize the time it takes to onboard a customer when they sign up",
+    )
+
+    link = _link(
+        source_type=EntityType.JOB,
+        source_id="missing-job",
+        target_type=EntityType.OUTCOME,
+        target_id=outcome.id,
+    )
+
+    with pytest.raises(NotFoundError) as exc:
+        validate_link_endpoints(service.repo, link)
+    assert exc.value.resource_id == "missing-job"
+    assert exc.value.kind == "job endpoint"
+    assert exc.value.hint == "Create it before linking, or check the id from the list tool"

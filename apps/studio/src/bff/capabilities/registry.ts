@@ -23,6 +23,7 @@ export type CapabilityId =
   | "browser-model"
   | "endpoint-model"
   | "sidecar-llm"
+  | "chat-resume"
   | "sidecar-connectors"
   | "sidecar-mcp"
   | "sidecar-import";
@@ -64,6 +65,7 @@ const CAPABILITY_GROUP_BY_ID: Record<CapabilityId, CapabilityGroup> = {
   "browser-model": "model",
   "endpoint-model": "model",
   "sidecar-llm": "sidecar",
+  "chat-resume": "sidecar",
   "sidecar-connectors": "sidecar",
   "sidecar-mcp": "sidecar",
   "sidecar-import": "sidecar",
@@ -125,7 +127,7 @@ const localStatuses: Record<CapabilityId, Capability> = {
   },
   "deterministic-assistant": {
     id: "deterministic-assistant",
-    label: "Deterministic assistant",
+    label: "Built-in assistant",
     description: "Answers about your canvas and updates it without a model.",
     status: "available",
   },
@@ -145,6 +147,12 @@ const localStatuses: Record<CapabilityId, Capability> = {
     id: "sidecar-llm",
     label: "Sidecar model proxy",
     description: "Streams model responses through the local Python sidecar.",
+    status: "unavailable",
+  },
+  "chat-resume": {
+    id: "chat-resume",
+    label: "Resume a dropped reply",
+    description: "Rejoins a dropped reply from the last event it received.",
     status: "unavailable",
   },
   "sidecar-connectors": {
@@ -175,7 +183,7 @@ import { browserLlmRouter } from "../chat/localRouter";
  * manifest and the probe only succeeds if that capability is advertised
  * as available. This keeps the Worker's local-only manifest (which marks
  * sidecar capabilities unavailable) from being mistaken for a real sidecar. */
-async function probeSidecar(path: string, capabilityId?: CapabilityId): Promise<boolean> {
+async function probeSidecar(path: string, capabilityId: CapabilityId): Promise<boolean> {
   try {
     const response = await fetch(apiUrl(path), {
       headers: authHeaders(),
@@ -184,13 +192,47 @@ async function probeSidecar(path: string, capabilityId?: CapabilityId): Promise<
     if (!response.ok) {
       return false;
     }
-    if (!capabilityId) {
-      return true;
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    if (contentType && !contentType.includes("json")) {
+      return false;
     }
     const body = (await response.json()) as { capabilities?: Array<{ id: string; available?: boolean }> };
     return body.capabilities?.some(
       (capability) => capability.id === capabilityId && capability.available === true,
     ) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `/api/connectors` returns a JSON array of configured connectors (`[]` when
+ * none are added). Validate the JSON content-type and array shape so a static
+ * SPA host answering `200 text/html` cannot be mistaken for a live sidecar.
+ */
+async function probeConnectors(): Promise<boolean> {
+  try {
+    const response = await fetch(apiUrl("/api/connectors"), {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) {
+      return false;
+    }
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    if (contentType && !contentType.includes("json")) {
+      return false;
+    }
+    const body: unknown = await response.json();
+    return (
+      Array.isArray(body) &&
+      body.every(
+        (item) =>
+          typeof item === "object" &&
+          item !== null &&
+          typeof (item as { name?: unknown }).name === "string",
+      )
+    );
   } catch {
     return false;
   }
@@ -323,10 +365,16 @@ export class CapabilityRegistry {
       check: async () => ({ ok: await probeSidecar("/api/capabilities", "sidecar-llm") }),
     },
     {
+      id: "chat-resume",
+      label: localStatuses["chat-resume"].label,
+      description: localStatuses["chat-resume"].description,
+      check: async () => ({ ok: await probeSidecar("/api/capabilities", "chat-resume") }),
+    },
+    {
       id: "sidecar-connectors",
       label: localStatuses["sidecar-connectors"].label,
       description: localStatuses["sidecar-connectors"].description,
-      check: async () => ({ ok: await probeSidecar("/api/connectors") }),
+      check: async () => ({ ok: await probeConnectors() }),
     },
     {
       id: "sidecar-mcp",
@@ -471,6 +519,40 @@ export class CapabilityRegistry {
     for (const listener of this.hostPolicyListeners) {
       listener(origin);
     }
+  }
+
+  /**
+   * Whether this page may call `baseUrl` directly, and if not, the sentence to
+   * show instead of a request (#1698).
+   *
+   * A private endpoint is device-only from a hosted page; a public endpoint must
+   * be https and appear in the Worker's `llm_origins` list. An unparseable or
+   * non-HTTP(S) value is not a refusal: the caller validates it and shows its
+   * own message, so this answers `null` and lets the normal path decide.
+   */
+  async modelOriginRefusal(baseUrl: string): Promise<string | null> {
+    let url: URL;
+    try {
+      url = new URL(baseUrl.trim());
+    } catch {
+      return null;
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return "Enter an http:// or https:// URL.";
+    }
+    const origin = originOf(url.href);
+    if (origin === null) return null;
+    if (isPrivateHost(url.hostname)) {
+      return isPrivateHost(window.location.hostname)
+        ? null
+        : hostPolicyBlockedReason(origin).sentence;
+    }
+    if (url.protocol !== "https:") {
+      return "A hosted page can only call an https:// model endpoint.";
+    }
+    const sources = await fetchAllowedOrigins();
+    if (sources === null) return null;
+    return originAllowed(origin, sources) ? null : hostPolicyBlockedReason(origin).sentence;
   }
 
   /**

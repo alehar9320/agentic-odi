@@ -33,10 +33,11 @@ import {
 import { useStudio } from "../../state/StudioContext";
 import { useCanvasActions, useCanvasState } from "../../state/canvas/CanvasContext";
 import type { Evidence, Outcome, OutcomeAlternativeLink, StudioError } from "../../types";
+import { clamp } from "../../ui/clamp";
 import { FailurePanel } from "../FailurePanel";
 import { ShareAction } from "../ShareAction";
 import { GhostMetrics, GhostOpportunityCards } from "../Skeletons";
-import { CompassIcon, FileIcon, SearchIcon } from "../icons";
+import { CloseIcon, CompassIcon, FileIcon, SearchIcon } from "../icons";
 import { OutcomeCard } from "./OutcomeCard";
 import { ScorePopover } from "./ScorePopover";
 
@@ -61,7 +62,7 @@ const MATRIX_POINT_LIMIT = 200;
 const SEARCH_PAGE_SIZE = 50;
 
 export function OpportunityLandscape() {
-  const { deleteThesis, openPanel, theses, focusedSubject, focusSubject, settings } =
+  const { deleteThesis, openPanel, setPeek, theses, focusedSubject, focusSubject, settings } =
     useStudio();
   const { canvasState, canvasCached } = useCanvasState();
   const { refreshCanvas } = useCanvasActions();
@@ -72,6 +73,7 @@ export function OpportunityLandscape() {
   const [searchRetryNonce, setSearchRetryNonce] = useState(0);
   const [workaroundOnly, setWorkaroundOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [selectedOutcomeId, setSelectedOutcomeId] = useState<string | null>(
     focusedSubject?.kind === "outcome" ? focusedSubject.id : null,
   );
@@ -438,8 +440,12 @@ export function OpportunityLandscape() {
     setSelectedOutcomeId(next);
     if (next) {
       focusSubject("outcome", next);
+      // Selecting a card peeks its detail over the canvas rather than reflowing
+      // the grid, and the selection is stored so reopening the lens restores it.
+      setPeek({ kind: "card", id: next });
     } else {
       setScoringOutcomeId(null);
+      setPeek(null);
     }
   }
 
@@ -646,10 +652,13 @@ export function OpportunityLandscape() {
             only appears when a filter is actually narrowing the board. */}
         {canvasState.kind === "error" ? null : (
           <div className="landscape-controls">
-          <label className="landscape-search" htmlFor="opportunity-search">
+          <div className="landscape-search">
             <SearchIcon size={15} aria-hidden="true" />
-            <span className="sr-only">Search outcomes</span>
+            <label className="sr-only" htmlFor="opportunity-search">
+              Search outcomes
+            </label>
             <input
+              ref={searchInputRef}
               id="opportunity-search"
               type="text"
               className="landscape-search__input"
@@ -661,7 +670,21 @@ export function OpportunityLandscape() {
                 setSearchPage(0);
               }}
             />
-          </label>
+            {searchQuery ? (
+              <button
+                type="button"
+                className="landscape-search__clear"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearchQuery("");
+                  setSearchPage(0);
+                  searchInputRef.current?.focus();
+                }}
+              >
+                <CloseIcon size={12} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
           <div className="landscape-filters" role="group" aria-label="Filters">
             <label
               className="landscape-filter landscape-filter--select"
@@ -862,7 +885,12 @@ export function OpportunityLandscape() {
       ) : (
         <div className="landscape-cards">
           {sortedOutcomes.map((outcome, index) => (
-            <OutcomeCard outcome={outcome} sample={sample} key={outcome.id ?? index} />
+            <OutcomeCard
+              outcome={outcome}
+              sample={sample}
+              key={outcome.id ?? index}
+              onSelect={(id) => toggleOutcome(id)}
+            />
           ))}
         </div>
       )}
@@ -1103,8 +1131,8 @@ export function OpportunityPlot({
         // Map (satisfaction, importance) into the 500x360 viewBox. The
         // transform clamps to the 0..10 axes; the stored ratings stay
         // unclamped on the plot for the aria label and sr-only list.
-        cx: plotX(Math.min(Math.max(satisfaction, 0), 10)),
-        cy: plotY(Math.min(Math.max(importance, 0), 10)),
+        cx: plotX(clamp(satisfaction, 0, 10)),
+        cy: plotY(clamp(importance, 0, 10)),
       };
     });
 

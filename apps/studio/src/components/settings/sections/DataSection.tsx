@@ -4,6 +4,7 @@ import { useStudio } from "../../../state/StudioContext";
 import { getDataStatus, getStorageFacts, exportWorkspace, importWorkspace } from "../../../api/studioApi";
 import { downloadFile } from "../../../lib/download";
 import { exportFilename } from "../../../lib/export";
+import { formatRelativeTime } from "../../../lib/relativeTime";
 import type { DataStoreStatus } from "../../../api/studioApi";
 
 interface DataSectionProps {
@@ -21,29 +22,6 @@ function formatBytes(bytes?: number | null): string {
     return `${(bytes / 1024).toFixed(1)} KB`;
   }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatRelativeTime(dateString?: string | null): string {
-  if (!dateString) {
-    return "—";
-  }
-  const date = new Date(dateString);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / 60000);
-  const diffHours = Math.floor(diffMs / 3600000);
-  const diffDays = Math.floor(diffMs / 86400000);
-
-  if (diffMins < 1) {
-    return "just now";
-  }
-  if (diffMins < 60) {
-    return `${diffMins} min ago`;
-  }
-  if (diffHours < 24) {
-    return `${diffHours} h ago`;
-  }
-  return `${diffDays} d ago`;
 }
 
 export function DataSection({ sidecarReachable }: DataSectionProps) {
@@ -175,16 +153,16 @@ export function DataSection({ sidecarReachable }: DataSectionProps) {
         <div className="settings__storage-facts">
           <p className="settings__storage-summary">
             {storeLabel}{storePath}{storeSize}
-            {/* Every visible time is a <time>; an unknown one says so plainly
-                rather than wearing a relative phrase that reads as a record. */}
-            {" · last written "}
+            {/* Every visible time is a <time>; when the write time is unknown
+                the phrase is omitted rather than reading as a record. */}
             {facts.lastWrittenAt ? (
-              <time dateTime={facts.lastWrittenAt}>
-                {formatRelativeTime(facts.lastWrittenAt)}
-              </time>
-            ) : (
-              "—"
-            )}
+              <>
+                {" · last written "}
+                <time dateTime={facts.lastWrittenAt}>
+                  {formatRelativeTime(facts.lastWrittenAt)}
+                </time>
+              </>
+            ) : null}
           </p>
           <p className="settings__storage-exclusions">
             This file does not contain uploads, connector tokens, or provider API keys.

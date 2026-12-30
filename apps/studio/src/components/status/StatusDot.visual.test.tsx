@@ -27,7 +27,7 @@ const TONE_LABEL: Record<StatusTone, string> = {
  */
 function Fixture() {
   return (
-    <div style={{ width: 420, padding: 24, background: "var(--bg)" }}>
+    <div style={{ width: 420, padding: 24, background: "var(--background)" }}>
       <ul className="connection-list" style={{ listStyle: "none", margin: 0, padding: 0 }}>
         {TONES.map((tone) => (
           <li key={tone}>

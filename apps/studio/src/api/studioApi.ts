@@ -1,7 +1,11 @@
 import { apiUrl } from "../bridge/desktopBridge";
 import { LocalAnonymousSession, STUDIO_TOKEN_KEY } from "../bff/auth/session";
 import { getStudioBff } from "../bff/index";
-import { endpointReachability, isPrivateHost } from "../lib/modelEndpoint";
+import {
+  endpointReachability,
+  isEndpointConfigured,
+  isPrivateHost,
+} from "../lib/modelEndpoint";
 import type {
   AddConnectorPayload,
   ScoreSnapshot,
@@ -62,6 +66,7 @@ import { createSseParser, type RawSseEvent } from "./sse";
 import { recordStudioError } from "../diagnostics/bundle";
 import { BffError } from "../bff/errors";
 import { applyPendingWrites } from "../bff/pending";
+import { currentDataPort, hasSyncTarget, recordWriteDestination, type DataPort } from "./dataPort";
 
 /** A failure the sidecar reported, kept whole so the UI can show it. */
 export class StudioApiError extends Error {
@@ -80,9 +85,11 @@ export class StudioApiError extends Error {
 }
 
 let workerHasNoSidecar = false;
+const signalOrigins = new Map<string, DataPort>();
 
 export function resetSidecarPresenceForTests(): void {
   workerHasNoSidecar = false;
+  signalOrigins.clear();
 }
 
 /** Network or sidecar-proxy failures are transport failures; application errors are not. */
@@ -327,6 +334,11 @@ async function withLocal<T>(
   sidecar: () => Promise<T>,
   local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<T>,
 ): Promise<T> {
+  // The port is chosen once per runtime, so a hosted page with no sidecar never
+  // pays for a doomed `/api` call before falling back.
+  if (currentDataPort() === "local") {
+    return local(await getStudioBff());
+  }
   try {
     return await sidecar();
   } catch (error) {
@@ -346,16 +358,26 @@ async function withLocal<T>(
  *
  * The returned record carries `pending: true` when the write was queued rather
  * than acknowledged, so the caller can show a receipt that says where the change
- * lives. A sidecar that answers with an application error (400/401/409) is a real
- * failure and is rethrown untouched — the fallback is for a sidecar that is not
- * there, not for one that refused.
+ * lives. When the selected port is `local` there is nothing to sync to, so the
+ * write is stored directly and returns `pending: false`. A sidecar that answers
+ * with an application error (400/401/409) is a real failure and is rethrown
+ * untouched — the fallback is for a sidecar that is not there, not for one that
+ * refused.
  */
 async function queuedWrite<T>(
   sidecar: () => Promise<T>,
   local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<T>,
+  options: { queueable?: boolean } = {},
 ): Promise<T> {
+  const queueable = options.queueable ?? true;
+  // Nothing will sync when the browser is primary, so the write is not queued
+  // and the receipt must not promise a sync that can never happen.
+  if (currentDataPort() === "local") {
+    const record = await local(await getStudioBff());
+    return recordWriteDestination({ ...record, pending: false } as T, "local");
+  }
   try {
-    return await sidecar();
+    return recordWriteDestination(await sidecar(), "sidecar");
   } catch (error) {
     if (!isTransportFailure(error)) {
       throw error;
@@ -364,12 +386,24 @@ async function queuedWrite<T>(
     const record = await local(bff);
     // `pending` rides along on the record so the caller's receipt can say where
     // the change lives; it is not part of the entity the sidecar returns.
-    return { ...record, pending: true } as T;
+    // Writes with no outbox entity (`queueable: false`, such as local signal
+    // read/dismiss) stay local-only and must never report `pending: true`.
+    const destination: DataPort = queueable && hasSyncTarget() ? "sidecar" : "local";
+    return recordWriteDestination(
+      { ...record, pending: destination === "sidecar" } as T,
+      destination,
+    );
   }
 }
 
 /** Overlay the writes still queued on this device onto a canvas read. */
 async function overlayPending(canvas: CanvasData): Promise<CanvasData> {
+  // When there is no sync target, the local store already holds the
+  // authoritative canvas; overlaying retained outbox rows from an earlier
+  // sidecar session would resurrect locally deleted records.
+  if (!hasSyncTarget()) {
+    return canvas;
+  }
   const bff = await getStudioBff();
   return applyPendingWrites(canvas, await bff.listOutbox());
 }
@@ -515,7 +549,17 @@ export async function healthLlm(config: {
         message: "This endpoint is on your machine and cannot be reached from a hosted page.",
       };
     }
-    if (!config.base_url.trim()) {
+    // The shipped sidecar placeholder is not an endpoint the browser may call
+    // directly: it names the local proxy, and a public URL with no key is not
+    // configured either. Say so instead of probing localhost or sending an
+    // unauthenticated request (#1698).
+    if (
+      !isEndpointConfigured({
+        base_url: config.base_url,
+        api_key: config.api_key,
+        model: config.model || "probe",
+      })
+    ) {
       return { healthy: false, message: "No model endpoint configured." };
     }
     const res = await directModelsRequest(config);
@@ -543,7 +587,18 @@ export function fetchModels(config: {
         { ...config, model: "probe" },
         { originClass: browserOriginClass() },
       );
-      if (reachability === "device-only" || !config.base_url.trim()) {
+      if (reachability === "device-only") {
+        return { models: [], error: null };
+      }
+      // Same guard as the health probe: the sidecar placeholder and an
+      // unconfigured public URL must not become a direct request (#1698).
+      if (
+        !isEndpointConfigured({
+          base_url: config.base_url,
+          api_key: config.api_key,
+          model: "probe",
+        })
+      ) {
         return { models: [], error: null };
       }
       const res = await directModelsRequest(config);
@@ -556,6 +611,37 @@ export function fetchModels(config: {
         : [];
       return { models, error: null };
     },
+  );
+}
+
+export function fetchModelCatalog(): Promise<import("../types").ModelCatalog> {
+  return getJson<import("../types").ModelCatalog>("/api/models/catalog");
+}
+
+export function updateModelPreferences(patch: {
+  selection?: string;
+  provider_priority?: string[];
+  custom_provider?: import("../types").CustomProviderConfig;
+  custom_api_key?: string;
+}): Promise<import("../types").ModelCatalog> {
+  return putJson<import("../types").ModelCatalog>("/api/models/preferences", patch);
+}
+
+export function saveProviderKey(
+  providerId: string,
+  value: string,
+): Promise<{ provider_id: string; configured: boolean; set_at: string | null }> {
+  return putJson<{ provider_id: string; configured: boolean; set_at: string | null }>(
+    `/api/providers/${encodeURIComponent(providerId)}/key`,
+    { value },
+  );
+}
+
+export function deleteProviderKey(
+  providerId: string,
+): Promise<{ provider_id: string; configured: boolean; set_at: string | null }> {
+  return deleteJson<{ provider_id: string; configured: boolean; set_at: string | null }>(
+    `/api/providers/${encodeURIComponent(providerId)}/key`,
   );
 }
 
@@ -1008,7 +1094,7 @@ export async function streamChat(
   onEvent: ChatEventHandler,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (workerHasNoSidecar && !request.base_url.trim()) {
+  if (currentDataPort() === "local" || (workerHasNoSidecar && !request.base_url.trim())) {
     const bff = await getStudioBff();
     await bff.chat.stream(request, onEvent, signal);
     return;
@@ -1115,6 +1201,7 @@ export async function streamChat(
         emit({
           event: "error",
           data: {
+            transport_exhausted: true,
             error: {
               code: "internal",
               message: "That reply could not be resumed.",
@@ -1206,6 +1293,68 @@ export async function streamChat(
 }
 
 /**
+ * Rejoin a turn from the last event the client received (#424). It is a GET,
+ * never a second POST: the sidecar replays only the frames after `lastEventId`,
+ * so the accumulated answer continues instead of starting over.
+ */
+export async function resumeChatStream(
+  assistantId: string,
+  lastEventId: string,
+  onEvent: ChatEventHandler,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(assistantId)}`), {
+    headers: {
+      Accept: "text/event-stream",
+      "Last-Event-ID": lastEventId,
+      ...authHeaders(),
+    },
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    throw await studioError(response);
+  }
+  ensureApiPayload(response);
+  const parser = createSseParser();
+  const decoder = new TextDecoder();
+  const reader = response.body.getReader();
+  let sawTerminal = false;
+  const emit = (event: RawSseEvent) => {
+    if (event.event === "message" || event.event === "error") {
+      sawTerminal = true;
+    }
+    onEvent(event);
+  };
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      for (const event of parser.push(decoder.decode(value, { stream: true }))) {
+        emit(event);
+      }
+    }
+    for (const event of parser.push(decoder.decode())) {
+      emit(event);
+    }
+    for (const event of parser.end()) {
+      emit(event);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
+    if (!isTransportFailure(error) || !sawTerminal) {
+      throw error;
+    }
+    for (const event of parser.end()) {
+      emit(event);
+    }
+  }
+}
+
+/**
  * Tell the sidecar to cancel a running resumable turn after an explicit user Stop.
  * Never called on passive socket drops so stream resumption stays intact (#344).
  */
@@ -1226,12 +1375,18 @@ export async function cancelChatStream(assistantId: string): Promise<void> {
 }
 /**
  * The signal inbox. Signals live in the shared store, so the CLI and the Studio
- * read the same feed; there is no browser-side copy to diverge into.
+ * read the same feed; a browser-only Studio records the same kinds locally
+ * instead, so the bell still fills (#1290).
  */
-export async function fetchSignals(
+function buildSignalParams(
   mcpUrl: string,
-  options: { unreadOnly?: boolean; limit?: number } = {},
-): Promise<Signal[]> {
+  options: {
+    unreadOnly?: boolean;
+    limit?: number;
+    subjectKind?: string;
+    subjectIds?: string[];
+  } = {},
+): URLSearchParams {
   const params = new URLSearchParams({ mcp_url: mcpUrl });
   if (options.unreadOnly) {
     params.set("unread_only", "true");
@@ -1239,34 +1394,141 @@ export async function fetchSignals(
   if (options.limit !== undefined) {
     params.set("limit", String(options.limit));
   }
-  return getJson<Signal[]>(`/api/signals?${params.toString()}`);
+  if (options.subjectKind) {
+    params.set("subject_kind", options.subjectKind);
+  }
+  for (const id of options.subjectIds ?? []) {
+    params.append("subject_ids", id);
+  }
+  return params;
+}
+
+export async function fetchSignals(
+  mcpUrl: string,
+  options: {
+    unreadOnly?: boolean;
+    limit?: number;
+    /** Narrow to one kind of subject, so a page reads one history. */
+    subjectKind?: string;
+    /** Read only these subjects; the filter applies before the page. */
+    subjectIds?: string[];
+  } = {},
+): Promise<Signal[]> {
+  if (options.subjectIds !== undefined && options.subjectIds.length === 0) {
+    return [];
+  }
+  return withLocal(
+    async () => {
+      const params = buildSignalParams(mcpUrl, options);
+      const rows = await getJson<Signal[]>(`/api/signals?${params.toString()}`);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "sidecar");
+      }
+      return rows;
+    },
+    async (bff) => {
+      const rows = await bff.signals.list(options);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "local");
+      }
+      return rows;
+    },
+  );
 }
 
 export async function fetchUnreadSignalCount(mcpUrl: string): Promise<number> {
-  const body = await getJson<{ count: number }>(
-    `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return withLocal(
+    async () => {
+      const body = await getJson<{ count: number }>(
+        `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      );
+      return body.count;
+    },
+    (bff) => bff.signals.unreadCount(),
   );
-  return body.count;
+}
+
+/**
+ * Fetch the catch-up feed and its full unread count from one chosen store,
+ * so a partial transport failure never pairs sidecar rows with a local count.
+ */
+export async function fetchSignalInbox(
+  mcpUrl: string,
+  options: { unreadOnly?: boolean; limit?: number } = {},
+): Promise<{ signals: Signal[]; unreadCount: number }> {
+  return withLocal(
+    async () => {
+      const params = buildSignalParams(mcpUrl, options);
+      const [rows, countBody] = await Promise.all([
+        getJson<Signal[]>(`/api/signals?${params.toString()}`),
+        getJson<{ count: number }>(
+          `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
+        ),
+      ]);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "sidecar");
+      }
+      return { signals: rows, unreadCount: countBody.count };
+    },
+    async (bff) => {
+      const [rows, unreadCount] = await Promise.all([
+        bff.signals.list(options),
+        bff.signals.unreadCount(),
+      ]);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "local");
+      }
+      return { signals: rows, unreadCount };
+    },
+  );
+}
+
+async function writeSignalState(
+  signalId: string,
+  sidecar: () => Promise<Signal>,
+  local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<Signal>,
+): Promise<Signal> {
+  if (signalOrigins.get(signalId) === "local") {
+    const bff = await getStudioBff();
+    const record = await local(bff);
+    return recordWriteDestination({ ...record, pending: false }, "local");
+  }
+  return queuedWrite(sidecar, local, { queueable: false });
 }
 
 export async function markSignalRead(signalId: string, mcpUrl: string): Promise<Signal> {
-  return sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/read`, {
-    mcp_url: mcpUrl,
-  });
+  return writeSignalState(
+    signalId,
+    () =>
+      sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/read`, {
+        mcp_url: mcpUrl,
+      }),
+    (bff) => bff.signals.markRead(signalId),
+  );
 }
 
 export async function dismissSignal(signalId: string, mcpUrl: string): Promise<Signal> {
-  return sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/dismiss`, {
-    mcp_url: mcpUrl,
-  });
+  return writeSignalState(
+    signalId,
+    () =>
+      sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/dismiss`, {
+        mcp_url: mcpUrl,
+      }),
+    (bff) => bff.signals.dismiss(signalId),
+  );
 }
 
 export async function fetchSegments(mcpUrl: string, jobId?: string): Promise<Segment[]> {
-  const params = new URLSearchParams({ mcp_url: mcpUrl });
-  if (jobId) {
-    params.set("job_id", jobId);
-  }
-  return getJson<Segment[]>(`/api/segments?${params.toString()}`);
+  return withLocal(
+    () => {
+      const params = new URLSearchParams({ mcp_url: mcpUrl });
+      if (jobId) {
+        params.set("job_id", jobId);
+      }
+      return getJson<Segment[]>(`/api/segments?${params.toString()}`);
+    },
+    (bff) => bff.data.listSegments(jobId),
+  );
 }
 
 /** The opened studies, or an empty list before any study has been opened. */
@@ -1299,15 +1561,24 @@ export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme
 
 /** The recorded Stage 6 path, or null when no strategy has been proposed yet. */
 export async function fetchStrategy(mcpUrl: string): Promise<Strategy | null> {
-  const params = new URLSearchParams({ mcp_url: mcpUrl });
-  return getJson<Strategy | null>(`/api/strategy?${params.toString()}`);
+  return withLocal(
+    () => {
+      const params = new URLSearchParams({ mcp_url: mcpUrl });
+      return getJson<Strategy | null>(`/api/strategy?${params.toString()}`);
+    },
+    (bff) => bff.data.getStrategy(),
+  );
 }
 
 export async function proposeStrategy(mcpUrl: string, jobId?: string): Promise<Strategy> {
-  return sendJson<Strategy>("POST", "/api/strategy/propose", {
-    mcp_url: mcpUrl,
-    job_id: jobId ?? null,
-  });
+  return withLocal(
+    () =>
+      sendJson<Strategy>("POST", "/api/strategy/propose", {
+        mcp_url: mcpUrl,
+        job_id: jobId ?? null,
+      }),
+    (bff) => bff.data.proposeStrategy(jobId),
+  );
 }
 
 
@@ -1397,6 +1668,7 @@ export async function clearMemory(): Promise<{ ok: boolean }> {
     () => deleteJson<{ ok: boolean }>("/api/memory"),
     async (bff) => bff.memory.clearMemory(),
   );
+  localBriefRevision += 1;
   try {
     globalThis.localStorage?.removeItem(LOCAL_BRIEF_KEY);
     globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
@@ -1439,39 +1711,101 @@ export function saveSettings(payload: {
 }
 
 const LOCAL_BRIEF_KEY = "agentic_odi_studio_brief_v1";
+const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
+let localBriefRevision = 0;
+
+function readLocalBrief(): StudioBrief | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY);
+    return raw ? (JSON.parse(raw) as StudioBrief) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The brief the CLI and MCP server also read; `localStorage` holds it in standalone web mode. */
 export async function fetchBrief(): Promise<StudioBrief | null> {
   return withLocal(
     async () => {
-      const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
-      return body.brief ? toBrief(body.brief) : null;
-    },
-    async () => {
+      let pending: boolean;
       try {
-        const raw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY);
-        return raw ? (JSON.parse(raw) as StudioBrief) : null;
+        pending = globalThis.localStorage?.getItem(LOCAL_BRIEF_PENDING_KEY) === "1";
       } catch {
-        return null;
+        pending = false;
       }
+      if (pending) {
+        let capturedRaw: string | null;
+        try {
+          capturedRaw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY) ?? null;
+        } catch {
+          capturedRaw = null;
+        }
+        const capturedRevision = localBriefRevision;
+        const localBrief = readLocalBrief();
+        if (localBrief) {
+          try {
+            const synced = await putJson<{ brief: StoredBrief | null }>("/api/brief", localBrief);
+            let currentRaw: string | null;
+            try {
+              currentRaw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY) ?? null;
+            } catch {
+              currentRaw = null;
+            }
+            if (localBriefRevision === capturedRevision && currentRaw === capturedRaw) {
+              try {
+                globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+              } catch {
+                /* best-effort cleanup */
+              }
+              return synced.brief ? toBrief(synced.brief) : localBrief;
+            }
+            return readLocalBrief();
+          } catch {
+            return readLocalBrief() ?? localBrief;
+          }
+        }
+      }
+      const capturedRevision = localBriefRevision;
+      const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
+      const remote = body.brief ? toBrief(body.brief) : null;
+      let pendingAfterGet: boolean;
+      try {
+        pendingAfterGet = globalThis.localStorage?.getItem(LOCAL_BRIEF_PENDING_KEY) === "1";
+      } catch {
+        pendingAfterGet = false;
+      }
+      if (localBriefRevision !== capturedRevision || pendingAfterGet) {
+        return pendingAfterGet ? (readLocalBrief() ?? remote) : remote;
+      }
+      if (remote) {
+        try {
+          globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(remote));
+        } catch {
+          /* best-effort local cache */
+        }
+      }
+      return remote;
     },
+    async () => readLocalBrief(),
   );
 }
 
-const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
-
 export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
+  const capturedRevision = localBriefRevision;
   return withLocal(
     () =>
       putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) => {
-        try {
-          globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
-        } catch {
-          /* best-effort cleanup */
+        if (localBriefRevision === capturedRevision) {
+          try {
+            globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+          } catch {
+            /* best-effort cleanup */
+          }
         }
         return body.brief ? toBrief(body.brief) : null;
       }),
     async () => {
+      localBriefRevision += 1;
       try {
         globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(brief));
         globalThis.localStorage?.setItem(LOCAL_BRIEF_PENDING_KEY, "1");
@@ -1527,7 +1861,7 @@ export async function fetchConversation(conversationId: string): Promise<Convers
       return {
         conversation: tree.conversation,
         messages: tree.messages.map((turn) => ({
-          id: turn.id,
+          id: turn.message_id ?? turn.id,
           parent_id: turn.parent_id ?? null,
           role: turn.role,
           content: turn.content,
@@ -1576,7 +1910,7 @@ export async function fetchConversationTree(conversationId: string): Promise<Con
       return {
         conversation: tree.conversation,
         messages: tree.messages.map((turn) => ({
-          id: turn.id,
+          id: turn.message_id ?? turn.id,
           parent_id: turn.parent_id ?? null,
           role: turn.role,
           content: turn.content,

@@ -312,6 +312,117 @@ describe("OutcomeCard claim check", () => {
   });
 });
 
+describe("OutcomeCard confidence ladder", () => {
+  const asked = ["How often?", "What today?", "What does it cost?"];
+
+  const partial = {
+    ...outcome,
+    claim_check: {
+      asked,
+      answers: ["Every week, on every new account."],
+      skips: [{ question: asked[2], reason: "never measured" }],
+      verified: true,
+    },
+  };
+
+  const verified = {
+    ...outcome,
+    claim_check: {
+      asked: asked.slice(0, 2),
+      answers: ["Every week.", "A script."],
+      skips: [],
+      verified: true,
+    },
+  };
+
+  it("fills the rungs up to the current level and names it in the accessible name", () => {
+    const { container } = render(<OutcomeCard outcome={partial} />);
+    const indicator = screen.getByRole("button", { name: /Evidence level: Partly verified/ });
+
+    expect(indicator).toHaveAttribute(
+      "aria-label",
+      "Evidence level: Partly verified. 2 of 3 steps.",
+    );
+    const pips = container.querySelectorAll(".confidence-pip");
+    expect(pips).toHaveLength(3);
+    expect(container.querySelectorAll(".confidence-pip.is-filled")).toHaveLength(2);
+    expect(pips[0]).toHaveClass("is-filled");
+    expect(pips[1]).toHaveClass("is-filled", "is-current");
+    expect(pips[2]).not.toHaveClass("is-filled");
+  });
+
+  it("names the next rung with the real answer and skip counts", () => {
+    render(<OutcomeCard outcome={partial} />);
+
+    expect(
+      screen.getByText(
+        "1 of 3 answered · 1 skipped. Answer the rest and verify to reach Verified.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no next rung and fills all three rungs once verified", () => {
+    const { container } = render(<OutcomeCard outcome={verified} />);
+
+    expect(
+      screen.queryByText(/Answer the rest and verify to reach Verified\./),
+    ).toBeNull();
+    expect(container.querySelectorAll(".confidence-pip.is-filled")).toHaveLength(3);
+    expect(
+      screen.getByRole("button", { name: "Evidence level: Verified. 3 of 3 steps." }),
+    ).toBeInTheDocument();
+  });
+
+  it("explains a hypothesis when no answers are recorded", () => {
+    render(<OutcomeCard outcome={outcome} />);
+
+    expect(
+      screen.getByText(
+        "No customer answers are recorded yet — this score is a hypothesis.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Evidence level: Hypothesis. 1 of 3 steps." }),
+    ).toBeInTheDocument();
+  });
+
+  it("plays one pop when the level rises and not on a fresh mount", async () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(<OutcomeCard outcome={partial} />);
+      const button = screen.getByRole("button", { name: /Evidence level: Partly verified/ });
+      expect(button).not.toHaveAttribute("data-rising");
+
+      rerender(<OutcomeCard outcome={verified} />);
+      expect(
+        screen.getByRole("button", { name: /Evidence level: Verified/ }),
+      ).toHaveAttribute("data-rising", "true");
+
+      await act(async () => {
+        vi.advanceTimersByTime(240);
+      });
+      expect(
+        screen.getByRole("button", { name: /Evidence level: Verified/ }),
+      ).not.toHaveAttribute("data-rising");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not animate when the level falls", () => {
+    const { rerender } = render(<OutcomeCard outcome={verified} />);
+    expect(
+      screen.getByRole("button", { name: /Evidence level: Verified/ }),
+    ).not.toHaveAttribute("data-rising");
+
+    rerender(<OutcomeCard outcome={partial} />);
+
+    expect(
+      screen.getByRole("button", { name: /Evidence level: Partly verified/ }),
+    ).not.toHaveAttribute("data-rising");
+  });
+});
+
 describe("OutcomeCard advances link", () => {
   it("names the objective an outcome advances, with the field", () => {
     const linked = {
