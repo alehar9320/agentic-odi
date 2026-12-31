@@ -1071,6 +1071,16 @@ describe("ThreadComposer Element shell", () => {
     expect(actions?.querySelector('button[aria-label="Send message"]')).not.toBeNull();
   });
 
+  it("declares the Enter shortcut on Send and avoids misattributing Meta+K to the composer", () => {
+    const input = renderComposer();
+
+    expect(input).not.toHaveAttribute("aria-keyshortcuts");
+    expect(screen.getByRole("button", { name: "Send message" })).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Enter",
+    );
+  });
+
   it("keeps the visual state on the Element shell", () => {
     renderComposer();
     expect(document.querySelector("[data-slot='composer-bar']")).toHaveAttribute(

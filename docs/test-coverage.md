@@ -177,6 +177,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/bff/auth/desktopToken.test.ts` | `apps/studio/src/bff/auth/desktopToken.ts`<br>`apps/studio/src/bridge/desktopBridge.ts` |
 | `apps/studio/src/bff/auth/devToken.test.ts` | `apps/studio/devToken.ts` |
 | `apps/studio/src/bff/auth/session.test.ts` | `apps/studio/src/bff/auth/session.ts` |
+| `apps/studio/src/bff/capabilities/catalog.test.ts` | `apps/studio/src/bff/capabilities/catalog.ts` |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | `apps/studio/src/bff/capabilities/registry.ts`<br>`apps/studio/src/lib/blockedReason.ts` |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | `apps/studio/src/bff/chat/browserModel.ts` |
 | `apps/studio/src/bff/chat/consent.test.ts` | `apps/studio/src/bff/chat/consent.ts`<br>`apps/studio/src/bff/chat/toolSpecs.generated.json` |
@@ -206,6 +207,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/bff/sync/startOutboxSync.test.ts` | `apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/bff/sync/startOutboxSync.ts`<br>`apps/studio/src/bff/sync/types.ts` |
 | `apps/studio/src/bridge/desktopBridge.test.ts` | `apps/studio/src/bridge/desktopBridge.ts` |
 | `apps/studio/src/bridge/runtime.test.ts` | `apps/studio/src/bridge/runtime.ts` |
+| `apps/studio/src/components/Announcer.test.tsx` | `apps/studio/src/components/Announcer.tsx`<br>`apps/studio/src/lib/announce.ts` |
 | `apps/studio/src/components/BlockedReasonNote.test.tsx` | `apps/studio/src/components/BlockedReasonNote.tsx` |
 | `apps/studio/src/components/BootFailurePage.test.tsx` | `apps/studio/src/components/BootFailurePage.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/ChangelogModal.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/components/ChangelogModal.tsx`<br>`apps/studio/src/lib/changelogRead.ts` |
@@ -241,6 +243,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | `apps/studio/src/components/canvas/SegmentBoard.tsx`<br>`apps/studio/src/lib/odi.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/canvas/ThesisAction.test.tsx` | `apps/studio/src/components/canvas/OutcomeCard.tsx` |
 | `apps/studio/src/components/canvas/opportunityLandscape.perf.test.tsx` | `apps/studio/src/components/canvas/OpportunityLandscape.tsx`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/components/capabilities/CapabilityPopover.test.tsx` | `apps/studio/src/bff/capabilities/registry.ts`<br>`apps/studio/src/components/capabilities/CapabilityPopover.tsx`<br>`apps/studio/src/lib/capabilityWording.ts` |
 | `apps/studio/src/components/chat/ChatStage.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/bff/capabilities/registry.ts`<br>`apps/studio/src/components/chat/ChatStage.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/chat/ClaimCitation.test.tsx` | `apps/studio/src/components/chat/ClaimCitation.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/chat/CommandPalette.test.tsx` | `apps/studio/src/components/chat/Composer.tsx`<br>`apps/studio/src/lib/paletteRecents.ts`<br>`apps/studio/src/state/StudioContext.tsx` |
@@ -727,6 +730,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/test_underserved_threshold_parity.py` | `packages/core/src/agentic_odi_core/evaluation.py` |
 | `tests/test_worker_build_route.py` | — no direct source pair |
 | `tests/test_worker_capabilities_route.py` | — no direct source pair |
+| `tests/test_worker_capability_catalog.py` | — no direct source pair |
 | `tests/test_worker_csp_rationale.py` | — no direct source pair |
 | `tests/test_worker_deploy_route.py` | — no direct source pair |
 | `tests/test_worker_deploy_workflow.py` | — no direct source pair |

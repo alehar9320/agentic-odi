@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   detectBrowserModel,
+  probeBrowserModel,
   streamBrowserModelPrompt,
   warmBrowserModel,
 } from "./browserModel";
@@ -172,5 +173,92 @@ describe("browserModel", () => {
     );
     expect(deltas).toEqual(["Single shot reply"]);
     expect(full).toBe("Single shot reply");
+  });
+});
+
+describe("probeBrowserModel", () => {
+  afterEach(() => {
+    delete (globalThis as Record<string, unknown>).LanguageModel;
+    delete (globalThis as Record<string, unknown>).ai;
+    vi.unstubAllGlobals();
+  });
+
+  it("maps modern availability values for the capability row", async () => {
+    for (const [value, status] of [
+      ["available", "available"],
+      ["readily", "available"],
+      ["downloadable", "downloadable"],
+      ["after-download", "downloadable"],
+      ["downloading", "downloadable"],
+      ["unavailable", "unavailable"],
+    ] as const) {
+      (globalThis as Record<string, unknown>).LanguageModel = {
+        availability: vi.fn().mockResolvedValue(value),
+        create: vi.fn(),
+      };
+      const result = await probeBrowserModel();
+      expect(result.status).toBe(status);
+      if (status === "downloadable") {
+        expect(result.reason).toBeTruthy();
+      }
+    }
+  });
+
+  it("accepts the native function-valued LanguageModel interface", async () => {
+    class FakeLanguageModel {
+      static create() {
+        return Promise.resolve({});
+      }
+      static availability() {
+        return "downloadable";
+      }
+    }
+    (globalThis as Record<string, unknown>).LanguageModel = FakeLanguageModel;
+    const result = await probeBrowserModel();
+    expect(result.status).toBe("downloadable");
+    expect(result.reason).toBeTruthy();
+  });
+
+  it("maps the legacy ai.languageModel capabilities()", async () => {
+    (globalThis as Record<string, unknown>).ai = {
+      languageModel: {
+        capabilities: vi.fn().mockResolvedValue({ available: "readily" }),
+        create: vi.fn(),
+      },
+    };
+    await expect(probeBrowserModel()).resolves.toEqual({ status: "available" });
+  });
+
+  it("names WebGPU and claims no model when only navigator.gpu is present", async () => {
+    vi.stubGlobal("navigator", { gpu: {} });
+    const result = await probeBrowserModel();
+    expect(result.status).toBe("unavailable");
+    expect(result.reason).toMatch(/WebGPU/);
+  });
+
+  it("resolves a throwing availability() to unavailable with the error, never rejects", async () => {
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: () => {
+        throw new Error("boom");
+      },
+      create: vi.fn(),
+    };
+    await expect(probeBrowserModel()).resolves.toEqual({
+      status: "unavailable",
+      reason: "boom",
+    });
+  });
+
+  it("reports an unknown availability value as unavailable", async () => {
+    (globalThis as Record<string, unknown>).LanguageModel = {
+      availability: vi.fn().mockResolvedValue("maybe"),
+      create: vi.fn(),
+    };
+    const result = await probeBrowserModel();
+    expect(result.status).toBe("unavailable");
+  });
+
+  it("returns unavailable with no reason when no browser AI global exists", async () => {
+    await expect(probeBrowserModel()).resolves.toEqual({ status: "unavailable" });
   });
 });

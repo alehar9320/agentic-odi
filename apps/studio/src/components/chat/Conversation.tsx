@@ -12,6 +12,7 @@ import {
   lazy,
   Suspense,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -33,6 +34,7 @@ import {
 
 import { formatFileSize, preparedAttachmentById } from "../../assistant/attachments";
 import { CLAIMS_PART, SURFACE_PART } from "../../assistant/convert";
+import { announce } from "../../lib/announce";
 import {
   AssistantAvatar,
   ClaimsPart,
@@ -144,6 +146,15 @@ function AssistantMessage() {
   const stamp = useMessageStamp();
   const running = useAuiState((state) => state.message.status?.type === "running");
   const copied = useAuiState((state) => state.message.isCopied);
+  // The clipboard write belongs to the library; `isCopied` flips only after it
+  // succeeds, so the sentence is spoken after the fact, never on the click.
+  const announcedCopy = useRef(false);
+  useEffect(() => {
+    if (copied && !announcedCopy.current) {
+      announce("Reply copied");
+    }
+    announcedCopy.current = copied;
+  }, [copied]);
   const parts = useAuiState((state) => state.message.parts);
   const hasText = useAuiState((state) =>
     state.message.content.some((part) => part.type === "text" && part.text.trim().length > 0),
@@ -447,6 +458,13 @@ function UserMessage() {
   const { displayName = "", userProfile = DEFAULT_USER_PROFILE } = useStudio();
   const messageId = useAuiState((state) => state.message.id);
   const copied = useAuiState((state) => state.message.isCopied);
+  const announcedCopy = useRef(false);
+  useEffect(() => {
+    if (copied && !announcedCopy.current) {
+      announce("Message copied");
+    }
+    announcedCopy.current = copied;
+  }, [copied]);
   const stamp = useMessageStamp();
   // One name source: the same `displayName` the greeting and settings use.
   // Nobody has named themselves yet, so the turn says "You" rather than

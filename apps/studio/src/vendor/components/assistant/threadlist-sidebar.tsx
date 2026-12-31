@@ -1,4 +1,4 @@
-// vendored: https://r.assistant-ui.com/thread-list.json — MIT — retrieved 2026-12-21 from the assistant-ui registry (issue #997) — local edits: only the item presentation is kept (the list item root, its trigger, the title line, the running spinner, and a slot for the row's own actions); the Element's search box, day grouping, skeleton, load-more, rename input, and more-menu are dropped because the Studio drawer already owns grouping, rename, delete and ordering through its own store and `ThreadListPrimitive`; shadcn/tailwind classes are replaced with the drawer's existing `bar__history-*` and `drawer__thread-*` classes so it styles through `mainstage.css`; the title, the meta line, the active state, the trigger ref and the actions arrive as props rather than being read from the runtime, so the Studio store stays the one authority on which thread is current.
+// vendored: https://r.assistant-ui.com/thread-list.json — MIT — retrieved 2026-12-21 from the assistant-ui registry (issue #997) — local edits: only the item presentation is kept (the list item root, its trigger, the title line, the running spinner, and a slot for the row's own actions); the Element's search box, day grouping, skeleton, load-more, rename input, and more-menu are dropped because the Studio drawer already owns grouping, rename, delete and ordering through its own store and `ThreadListPrimitive`; shadcn/tailwind classes are replaced with the drawer's existing `bar__history-*` and `drawer__thread-*` classes so it styles through `mainstage.css`; the title, the meta line, the active state, the trigger ref and the actions arrive as props rather than being read from the runtime, so the Studio store stays the one authority on which thread is current; the meta line is a React node so a caller can render a semantic <time>.
 // Ledger entry: apps/studio/vendor.lock.json. Refresh with the assistant-ui CLI,
 // then restore the dropped sections; src/vendor/ledger.test.ts fails if the two
 // drift apart.
@@ -19,8 +19,8 @@ import { ThreadListItemPrimitive } from "@assistant-ui/react";
 export type ThreadListSidebarItemProps = {
   /** The row's visible title. */
   title: string;
-  /** A second line of quiet detail (the drawer's "time · turns"). */
-  meta?: string | null;
+  /** A second line of quiet detail (the drawer's time and turn count). */
+  meta?: React.ReactNode;
   /** Whether this row is the thread on screen. */
   current?: boolean;
   /** The ref the drawer focuses when the list opens on the active thread. */
