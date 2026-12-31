@@ -624,6 +624,7 @@ function ComposerBody({
             <ComposerPrimitive.Send
               className="composer__send"
               aria-label="Send message"
+              aria-keyshortcuts="Enter"
               aria-describedby={readBlocked ? readBlockHelpId : undefined}
               disabled={readBlocked}
             >
