@@ -93,6 +93,7 @@ const api = vi.hoisted(() => ({
   }),
   markSignalRead: vi.fn(async () => ({ id: "sig-1" })),
   dismissSignal: vi.fn(async () => ({ id: "sig-1" })),
+  fetchLatestBriefing: vi.fn(async () => null),
   fetchModelCatalog: vi.fn(async () => ({
     selection: "auto",
     priority_order: ["local"],

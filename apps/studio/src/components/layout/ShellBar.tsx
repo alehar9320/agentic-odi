@@ -2,8 +2,9 @@ import { useState, type RefObject } from "react";
 
 import { shortcutHint } from "../../lib/shortcuts";
 import { useStudio } from "../../state/StudioContext";
-import { AlertIcon, PanelLeftIcon, PanelRightIcon, SearchIcon } from "../icons";
+import { AlertIcon, PanelLeftIcon, PanelRightIcon, SearchIcon, SparkIcon } from "../icons";
 import { ActivityCentre } from "../activity/ActivityCentre";
+import { CapabilityPopover } from "../capabilities/CapabilityPopover";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { ViewsMenu } from "./ViewsMenu";
 
@@ -32,11 +33,18 @@ export function ShellBar({
   const {
     unreadSignalCount,
     openSearch,
+    capabilities = [],
+    deviceStatus,
+    closeCustomize,
+    openPanel,
+    openSetup,
+    recheckConnections,
   } = useStudio();
   const [activityOpen, setActivityOpen] = useState(false);
   // On desktop the toggle lives in the drawer rail so Home and the toggle keep
   // one place; the bar only carries it where there is no rail.
   const showLeftToggle = isMobile;
+  const [capabilityOpen, setCapabilityOpen] = useState(false);
 
   return (
     <header className="bar bar--minimal">
@@ -98,6 +106,33 @@ export function ShellBar({
         >
           <AlertIcon size={17} />
         </button>
+        <button
+          type="button"
+          className="studio-pill pill-works"
+          onClick={() => setCapabilityOpen((open) => !open)}
+          aria-label="What works here"
+          aria-haspopup="dialog"
+          aria-expanded={capabilityOpen}
+          title="What works here — one answer for this device"
+        >
+          <SparkIcon size={15} />
+          What works here
+        </button>
+        <CapabilityPopover
+          capabilities={capabilities}
+          checkedAt={deviceStatus ? deviceStatus.checkedAt : null}
+          isOpen={capabilityOpen}
+          onClose={() => setCapabilityOpen(false)}
+          onOpenSettings={() => openPanel("settings")}
+          onStartLocalService={() => {
+            closeCustomize();
+            openSetup();
+          }}
+          onRecheck={() => {
+            void recheckConnections();
+          }}
+        />
+
         <UpdateIndicator />
         {!isMobile && (
           <>
