@@ -22,8 +22,12 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # `github.ref` is `refs/heads/main` for every scheduled sweep, so a group
+  # keyed on it put every pull request in one group and `cancel-in-progress`
+  # killed all but one of them (issue #1267, RC2). Key on the pull request, the
+  # commit a `workflow_run` names, or the run itself, and never cancel.
+  group: pr-ai-merge-${{ github.event.pull_request.number || github.event.workflow_run.head_sha || github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -88,8 +92,10 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             echo "${{ github.event.pull_request.number }}" > "$RUNNER_TEMP/pr-numbers.txt"
           else
+            # `gh pr list` caps at 30 rows without `--limit`; a pull request
+            # outside the first page would otherwise never be re-evaluated.
             gh pr list --repo "$REPO" --base main \
-              --state open --json number -q '.[].number' \
+              --state open --limit 1000 --json number -q '.[].number' \
               > "$RUNNER_TEMP/pr-numbers.txt"
           fi
 
