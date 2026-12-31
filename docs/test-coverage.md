@@ -331,6 +331,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/commands.test.ts` | `apps/studio/src/lib/commands.ts` |
 | `apps/studio/src/lib/cspViolation.test.ts` | `apps/studio/src/lib/blockedReason.ts`<br>`apps/studio/src/lib/cspViolation.ts` |
 | `apps/studio/src/lib/dashboard.test.ts` | `apps/studio/src/lib/dashboard.ts`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/lib/desktopSplash.test.ts` | `apps/studio/src/lib/brand.ts` |
 | `apps/studio/src/lib/download.test.ts` | `apps/studio/src/lib/download.ts` |
 | `apps/studio/src/lib/export.test.ts` | `apps/studio/src/lib/brief.ts`<br>`apps/studio/src/lib/export.ts`<br>`apps/studio/src/types.ts`<br>`apps/studio/src/ui/catalog.ts`<br>`apps/studio/src/ui/protocol.ts` |
 | `apps/studio/src/lib/firstWins.test.ts` | `apps/studio/src/lib/firstWins.ts`<br>`apps/studio/src/types.ts` |
@@ -362,6 +363,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/shareSnapshot.test.ts` | `apps/studio/src/lib/share.ts`<br>`apps/studio/src/lib/shareSnapshot.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/shareUrl.test.ts` | `apps/studio/src/lib/shareUrl.ts` |
 | `apps/studio/src/lib/shortcuts.test.ts` | `apps/studio/src/lib/shortcuts.ts` |
+| `apps/studio/src/lib/splash.test.ts` | `apps/studio/src/lib/splash.ts` |
 | `apps/studio/src/lib/starterCanvases.test.ts` | `apps/studio/src/lib/brief.ts`<br>`apps/studio/src/lib/canvasProvenance.ts`<br>`apps/studio/src/lib/odi.ts`<br>`apps/studio/src/lib/starterCanvases.ts`<br>`apps/studio/src/lib/starterReferences.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/starterReferences.test.ts` | `apps/studio/src/data/yc-rfs.snapshot.json`<br>`apps/studio/src/lib/intro.ts`<br>`apps/studio/src/lib/starterReferences.ts` |
 | `apps/studio/src/lib/swRouting.test.ts` | `apps/studio/src/lib/swRouting.ts` |
