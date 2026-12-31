@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { announce, resetAnnouncer } from "./announce";
+import { announce, resetAnnouncer, subscribeToAnnouncements } from "./announce";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -9,7 +9,43 @@ afterEach(() => {
 });
 
 describe("announce", () => {
-  it("clears synchronously and restores the message on a later task", () => {
+  it("hands a sentence to the subscribed region", () => {
+    const heard = vi.fn();
+    subscribeToAnnouncements(heard);
+    announce("Copied");
+    expect(heard).toHaveBeenCalledWith("Copied");
+  });
+
+  it("trims and ignores an empty sentence", () => {
+    const heard = vi.fn();
+    subscribeToAnnouncements(heard);
+    announce("   ");
+    announce(null);
+    announce("  Saved  ");
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenCalledWith("Saved");
+  });
+
+  it("stops delivering to a subscriber after cleanup", () => {
+    const heard = vi.fn();
+    const unsubscribe = subscribeToAnnouncements(heard);
+    unsubscribe();
+    announce("too late");
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("does not let a stale cleanup disconnect the current region", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const unsubscribeFirst = subscribeToAnnouncements(first);
+    subscribeToAnnouncements(second);
+    unsubscribeFirst();
+    announce("still heard");
+    expect(second).toHaveBeenCalledWith("still heard");
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it("clears synchronously and restores the message on a later task when no subscriber is mounted", () => {
     vi.useFakeTimers();
 
     announce("Saved.");
@@ -22,7 +58,6 @@ describe("announce", () => {
     vi.runAllTimers();
     expect(regions[0].textContent).toBe("Saved.");
 
-    // Repeating the same sentence clears first so assistive tech sees a change.
     announce("Saved.");
     expect(regions[0].textContent).toBe("");
 
@@ -54,7 +89,7 @@ describe("announce", () => {
     expect(region?.textContent).toBe("");
   });
 
-  it("does nothing for an empty message", () => {
+  it("does nothing for an empty message without a subscriber", () => {
     announce(null);
     expect(document.querySelector("#studio-announcer")).toBeNull();
   });

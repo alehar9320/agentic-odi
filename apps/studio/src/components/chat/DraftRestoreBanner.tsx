@@ -57,7 +57,11 @@ export function DraftRestoreBanner() {
   return (
     <DraftRestore
       draft={pendingDraft.text}
-      savedAt={formatRelativeTime(pendingDraft.savedAt)}
+      savedAt={
+        <time dateTime={pendingDraft.savedAt}>
+          {formatRelativeTime(pendingDraft.savedAt)}
+        </time>
+      }
       onRestore={() => {
         aui.composer.setText(pendingDraft.text);
         setPendingDraft(null);

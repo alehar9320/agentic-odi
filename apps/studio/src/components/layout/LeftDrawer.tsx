@@ -362,8 +362,11 @@ export function LeftDrawer({
 
   const exportConversation = useCallback(() => {
     const exportedAt = new Date();
-    downloadMarkdown(conversationToMarkdown(messages, exportedAt), exportFilename(exportedAt));
-    pushToast("success", "Conversation exported as Markdown.");
+    const filename = exportFilename(exportedAt);
+    downloadMarkdown(conversationToMarkdown(messages, exportedAt), filename);
+    // The confirmation names the file that was written, so the toast and the
+    // download folder agree without the person opening the folder to check.
+    pushToast("success", `Exported ${filename}`);
     if (isMobile) {
       onClose();
     }
@@ -374,6 +377,10 @@ export function LeftDrawer({
   // the shortcut is inert, and a dialog owns its own keys.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      // A held key repeats; one press is one export, not a download per repeat.
+      if (event.repeat) {
+        return;
+      }
       const modifier = event.metaKey || event.ctrlKey;
       if (!modifier || !event.shiftKey || event.altKey) {
         return;
@@ -585,6 +592,7 @@ export function LeftDrawer({
           type="button"
           className="drawer__item"
           disabled={!hasActiveComposer}
+          aria-keyshortcuts="/"
           title="Open the command palette"
           onClick={() => {
             if (isMobile) {
@@ -691,11 +699,16 @@ export function LeftDrawer({
                                 // A thread with no turns has nothing to count, so
                                 // it says nothing rather than "0 turns".
                                 meta={
-                                  conversation.turn_count > 0
-                                    ? `${formatRelativeTime(conversation.updated_at)} · ${
-                                        conversation.turn_count
-                                      } ${conversation.turn_count === 1 ? "turn" : "turns"}`
-                                    : null
+                                  conversation.turn_count > 0 ? (
+                                    <>
+                                      <time dateTime={conversation.updated_at}>
+                                        {formatRelativeTime(conversation.updated_at)}
+                                      </time>
+                                      {` · ${conversation.turn_count} ${
+                                        conversation.turn_count === 1 ? "turn" : "turns"
+                                      }`}
+                                    </>
+                                  ) : null
                                 }
                                 current={current}
                                 triggerRef={current ? activeHistoryRef : undefined}
@@ -853,6 +866,7 @@ export function LeftDrawer({
                   className="drawer__popover-item"
                   disabled={messages.length === 0}
                   onSelect={exportConversation}
+                  aria-keyshortcuts="Control+Shift+E Meta+Shift+E"
                 >
                   <FileIcon size={15} />
                   <span className="drawer__popover-label">Export → Markdown</span>

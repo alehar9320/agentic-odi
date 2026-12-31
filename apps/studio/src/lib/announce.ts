@@ -1,10 +1,16 @@
 /**
- * One polite live region for the whole app. Every write receipt, and anything
- * else that needs to say a thing happened, routes through here so a burst of
- * writes is a sentence each rather than one per render — a second region would
- * let two announcements race and read in the wrong order.
+ * One polite live region for the whole app.
+ *
+ * When `<Announcer />` is mounted at the root, `announce` hands each sentence
+ * to its single queued `aria-live="polite"` region so bursts read in order
+ * without talking over one another. When no React `<Announcer />` is subscribed
+ * (e.g. headless store/receipt callers or isolated tests), it falls back to a
+ * single shared `#studio-announcer` DOM node so write receipts are still heard.
  */
 
+type Listener = (message: string) => void;
+
+let listener: Listener | null = null;
 let region: HTMLElement | null = null;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -16,7 +22,7 @@ function cancelPending(): void {
 }
 
 function ensureRegion(): HTMLElement | null {
-  if (typeof document === "undefined") {
+  if (typeof document === "undefined" || !document.body) {
     return null;
   }
   if (region && region.isConnected) {
@@ -38,11 +44,18 @@ function ensureRegion(): HTMLElement | null {
 }
 
 /**
- * Announce one sentence. An empty message is a no-op, so a caller can pass the
- * result of `receiptAnnouncement` without guarding it.
+ * Say one sentence. An empty/nullish message is a no-op.
  */
 export function announce(message: string | null | undefined): void {
   if (!message) {
+    return;
+  }
+  const sentence = message.trim();
+  if (!sentence) {
+    return;
+  }
+  if (listener) {
+    listener(sentence);
     return;
   }
   const node = ensureRegion();
@@ -57,13 +70,28 @@ export function announce(message: string | null | undefined): void {
   pendingTimer = setTimeout(() => {
     pendingTimer = null;
     if (node.isConnected) {
-      node.textContent = message;
+      node.textContent = sentence;
     }
   }, 0);
 }
 
-/** Test seam: forget the cached region and cancel any pending restore. */
+/**
+ * Make `next` the region that hears announcements. Returns the cleanup that
+ * gives the slot back — and only if this listener still holds it, so an
+ * unmounting region cannot disconnect the one that replaced it.
+ */
+export function subscribeToAnnouncements(next: Listener): () => void {
+  listener = next;
+  return () => {
+    if (listener === next) {
+      listener = null;
+    }
+  };
+}
+
+/** Test seam: forget the cached region/listener and cancel any pending restore. */
 export function resetAnnouncer(): void {
   cancelPending();
   region = null;
+  listener = null;
 }
