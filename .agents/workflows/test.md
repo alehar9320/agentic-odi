@@ -8,7 +8,7 @@ Pick the smallest tier that matches your time budget. CI owns the full matrix; a
 
 | Tier | Command | When | Notes |
 |---|---|---|---|
-| `--changed` (fast gate) | `uv run python scripts/verify.py --changed` | **Bar for opening a PR.** Run before opening or updating a PR. Fits inside a 10–30 minute agent budget. | Ruff check and format on touched paths, version parity, the generated docs blocks, the docs drift check, bandit for touched Python trees, pytest for selected packages, the brand render, Studio lint + typecheck, website pytest. Prints elapsed seconds and the CI-job coverage table. Fails if the diff selects no check. |
+| `--changed` (fast gate) | `uv run python scripts/verify.py --changed` | **Bar for opening a PR.** Run before opening or updating a PR. Fits inside a 10–30 minute agent budget. | Ruff check and format on touched paths, version parity, the generated docs blocks, the docs drift check, bandit for touched Python trees, pytest for selected packages, the brand render, Studio lint + typecheck (run `npm --prefix apps/studio run tooling:install` once after `npm ci` so `tsconfig.e2e.json` and `tsconfig.visual.json` resolve), website pytest. Prints elapsed seconds and the CI-job coverage table. Fails if the diff selects no check. |
 | `--default` | `uv run python scripts/verify.py --default` | Before asking for merge review. | Adds repo-wide `mypy`, Studio units + build + bundle budget, and the site build. Still not a substitute for CI. |
 | `--full` | `uv run python scripts/verify.py --full` | **CI's job.** Do not run by default in agent runs. | Runs the whole local matrix (Python, website, Studio, docs, bandit, mypy). E2E, Tauri, and the dependency audit stay CI-only; the coverage table says why. Per-job budgets are 5–20 minutes in CI. |
 
@@ -91,6 +91,7 @@ toolchain, and they are CI's job.
 ## 3. Full tier — CI's job
 
 ```bash
+npm --prefix apps/studio run tooling:install  # Playwright, Chromatic, Tauri CLI
 npm --prefix apps/studio run build
 npm --prefix apps/studio run test:e2e
 npm --prefix apps/studio run test:e2e:smoke

@@ -106,7 +106,9 @@ from agentic_odi_studio_api.studio.marketplace import StudioMarketplace
 from agentic_odi_studio_api.studio.mcp_data import call_mcp_tool, fetch_canvas, fetch_local_canvas
 from agentic_odi_studio_api.studio.memory import (
     ConversationNotFoundError,
+    MemoryError,
     ObservationNotFoundError,
+    ScorePlanNotFoundError,
     StudioMemory,
 )
 from agentic_odi_studio_api.studio.memory import (
@@ -153,6 +155,10 @@ from agentic_odi_studio_api.studio.schemas import (
     CreateJobRequest,
     DecideCandidateRequest,
     EvidenceUpdateResponse,
+    FeedbackListResponse,
+    FeedbackRequest,
+    FeedbackResponse,
+    FeedbackSummaryResponse,
     ImportInterviewRequest,
     ImportInterviewResponse,
     LatestConversationResponse,
@@ -185,10 +191,12 @@ from agentic_odi_studio_api.studio.schemas import (
     RecordDecisionRequest,
     RejectProposalRequest,
     RenderMemoRequest,
+    ResolveScorePlanRequest,
     ReviewDecisionRequest,
     SaveConfigRequest,
     ScheduleWorkRequest,
     ScoreItem,
+    ScorePlanResponse,
     SearchResponseOut,
     SetOutcomeValueRequest,
     SettingsResponse,
@@ -3852,6 +3860,102 @@ def patch_conversation(
             StudioError(code=StudioErrorCode.VALIDATION, message=str(exc))
         ) from exc
     return ConversationResponse(conversation=conversation.to_dict())
+
+
+def _month_start() -> str:
+    """Midnight UTC on the first of the current month, as an ISO string."""
+    now = datetime.now(timezone.utc)
+    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
+
+
+@router.post("/feedback", response_model=FeedbackResponse)
+def record_feedback(body: FeedbackRequest, request: Request) -> FeedbackResponse:
+    """Store one verdict on one reply. A later verdict on the same reply replaces it."""
+    memory = _memory(request)
+    if memory.get_conversation(body.conversation_id) is None:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.NOT_FOUND,
+                message=f"Conversation {body.conversation_id} not found",
+            )
+        )
+    try:
+        feedback = memory.record_feedback(
+            conversation_id=body.conversation_id,
+            message_id=body.message_id,
+            type=body.type,
+            comment=body.comment,
+        )
+    except MemoryError as exc:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.VALIDATION, message=str(exc))
+        ) from exc
+    return FeedbackResponse(feedback=feedback.to_dict())
+
+
+@router.get("/conversations/{conversation_id}/feedback", response_model=FeedbackListResponse)
+def list_conversation_feedback(conversation_id: str, request: Request) -> FeedbackListResponse:
+    """The stored verdicts for one conversation, newest first."""
+    memory = _memory(request)
+    if memory.get_conversation(conversation_id) is None:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.NOT_FOUND,
+                message=f"Conversation {conversation_id} not found",
+            )
+        )
+    return FeedbackListResponse(
+        feedback=[row.to_dict() for row in memory.list_feedback(conversation_id)]
+    )
+
+
+@router.get("/feedback/summary", response_model=FeedbackSummaryResponse)
+def feedback_summary(request: Request) -> FeedbackSummaryResponse:
+    """Counts by verdict for the current month, computed from stored rows only."""
+    counts = _memory(request).feedback_summary(since=_month_start())
+    return FeedbackSummaryResponse(
+        positive=counts.get("positive", 0),
+        negative=counts.get("negative", 0),
+    )
+
+
+@router.get("/score-plans/{plan_id}", response_model=ScorePlanResponse)
+def get_score_plan(plan_id: str, request: Request) -> ScorePlanResponse:
+    plan = _memory(request).get_score_plan(plan_id)
+    if plan is None:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.NOT_FOUND,
+                message=f"Score plan {plan_id} not found",
+            )
+        )
+    return ScorePlanResponse(plan=plan.to_dict())
+
+
+@router.post("/score-plans/{plan_id}", response_model=ScorePlanResponse)
+def resolve_score_plan(
+    plan_id: str, body: ResolveScorePlanRequest, request: Request
+) -> ScorePlanResponse:
+    """Answer or skip a score plan. Answering writes nothing here — the score is
+    filed on the next ``add_outcome``, which now carries the resolved basis."""
+    memory = _memory(request)
+    try:
+        if body.skip_reason is not None:
+            plan = memory.skip_score_plan(plan_id, body.skip_reason)
+        else:
+            plan = memory.answer_score_plan(plan_id, body.answers)
+    except ScorePlanNotFoundError as exc:
+        raise StudioHTTPError(
+            StudioError(
+                code=StudioErrorCode.NOT_FOUND,
+                message=f"Score plan {plan_id} not found",
+            )
+        ) from exc
+    except ValueError as exc:
+        raise StudioHTTPError(
+            StudioError(code=StudioErrorCode.VALIDATION, message=str(exc))
+        ) from exc
+    return ScorePlanResponse(plan=plan.to_dict())
 
 
 @router.post("/approvals/{approval_id}", response_model=ApprovalDecisionResponse)
