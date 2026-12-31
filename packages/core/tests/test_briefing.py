@@ -9,6 +9,7 @@ from agentic_odi_core.briefing import (
     BriefingItem,
     RecordChange,
     RunResult,
+    briefing_from_dict,
     build_briefing,
 )
 
@@ -128,3 +129,27 @@ def test_the_briefing_surface_is_exported_from_the_package() -> None:
     assert core.Briefing is Briefing
     for name in ("Briefing", "BriefingItem", "RecordChange", "RunResult", "build_briefing"):
         assert name in core.__all__
+
+
+def test_a_briefing_survives_a_store_round_trip() -> None:
+    """The payload an event carries rebuilds the same record, ids and all."""
+    briefing = build_briefing(
+        _result(
+            RecordChange("added", "q-1", "quote", "hi"),
+            RecordChange("changed", "O-12", "outcome", "rose to 14.2"),
+        )
+    )
+
+    payload = briefing.as_dict()
+    rebuilt = briefing_from_dict(payload)
+
+    assert payload["created_at"] == AT.isoformat()
+    assert rebuilt == briefing
+    assert [item.record_id for item in rebuilt.items] == ["q-1", "O-12"]
+
+
+def test_an_empty_briefing_round_trips_as_an_empty_night() -> None:
+    rebuilt = briefing_from_dict(build_briefing(RunResult(run_id="run-1", created_at=AT)).as_dict())
+
+    assert rebuilt.is_empty
+    assert rebuilt.run_id == "run-1"

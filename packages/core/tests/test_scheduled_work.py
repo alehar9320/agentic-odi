@@ -216,7 +216,9 @@ def test_complete_run_stores_one_briefing_per_run_and_keeps_the_latest():
             run_id="run-1",
             created_at=datetime.fromisoformat("2026-11-04T02:00:00+00:00"),
             changes=(
-                RecordChange(kind="changed", record_id="O-12", record_kind="outcome", subject="rose to 14.2"),
+                RecordChange(
+                    kind="changed", record_id="O-12", record_kind="outcome", subject="rose to 14.2"
+                ),
             ),
         )
     )

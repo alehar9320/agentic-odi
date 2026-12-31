@@ -531,7 +531,6 @@ __all__ = [
     "Study",
     "StudyNotFoundError",
     "StudyStatus",
-    "build_briefing",
     "StudyUsage",
     "Theme",
     "ThemeNotFoundError",
