@@ -21,6 +21,7 @@ from agentic_odi_core import (
     SignalKind,
     SignalNotFoundError,
 )
+from agentic_odi_core.errors import ConfigurationError
 from agentic_odi_core.repository import Repository
 from agentic_odi_core.services import _opportunity_crossing
 from agentic_odi_core.sqlite_repository import SQLiteRepository
@@ -344,7 +345,10 @@ def test_the_budget_reads_the_environment_when_not_given_one(
     assert second.suppressed is True
 
     monkeypatch.setenv("AGENTIC_ODI_SIGNAL_BUDGET", "not-a-number")
-    assert SignalBudget.from_env().daily_cap == 20
+    with pytest.raises(ConfigurationError) as exc_info:
+        SignalBudget.from_env()
+
+    assert "AGENTIC_ODI_SIGNAL_BUDGET" in str(exc_info.value)
 
 
 def test_read_and_dismiss_move_the_badge_and_the_feed() -> None:

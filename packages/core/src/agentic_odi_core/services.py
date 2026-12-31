@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
-import os
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -142,6 +141,7 @@ from agentic_odi_core.segmentation import (
     suggest_segment_candidates,
     unclustered_outcomes,
 )
+from agentic_odi_core.settings import DEFAULT_SIGNAL_DAILY_CAP, SignalBudgetSettings
 from agentic_odi_core.similarity import DUPLICATE_THRESHOLD, find_duplicate_groups, normalize
 from agentic_odi_core.stats import DEFAULT_SEED, opportunity_interval
 from agentic_odi_core.strategy import propose_strategy as build_strategy
@@ -322,8 +322,6 @@ class NoStrategyEvidenceError(ValidationError):
     """
 
 
-DEFAULT_SIGNAL_DAILY_CAP = 20
-
 _SEVERITY_RANK: dict[str, int] = {"info": 0, "notice": 1, "urgent": 2}
 
 #: Cross-artifact search bounds (#538). A group never returns more than
@@ -404,12 +402,7 @@ class SignalBudget:
 
     @classmethod
     def from_env(cls) -> SignalBudget:
-        raw = os.environ.get("AGENTIC_ODI_SIGNAL_BUDGET", "")
-        try:
-            cap = int(raw) if raw else DEFAULT_SIGNAL_DAILY_CAP
-        except ValueError:
-            cap = DEFAULT_SIGNAL_DAILY_CAP
-        return cls(daily_cap=max(cap, 0))
+        return cls(daily_cap=SignalBudgetSettings.from_env().daily_cap)
 
     def surfaces(self, severity: str, surfaced_today: int) -> bool:
         if severity == "urgent":

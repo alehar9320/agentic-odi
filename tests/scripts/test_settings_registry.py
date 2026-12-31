@@ -44,7 +44,6 @@ DIRECT_READ_ALLOWLIST = {
     "packages/core/src/agentic_odi_core/logging.py",
     "packages/core/src/agentic_odi_core/paths.py",
     "packages/core/src/agentic_odi_core/recovery.py",
-    "packages/core/src/agentic_odi_core/services.py",
     "packages/core/src/agentic_odi_core/sqlite_repository.py",
 }
 
@@ -93,6 +92,10 @@ def test_every_documented_variable_is_declared() -> None:
 
 def test_settings_module_declares_the_mcp_variables() -> None:
     assert {"AGENTIC_ODI_MCP_TIMEOUT", "AGENTIC_ODI_MCP_KEEPALIVE"} <= declared_variables()
+
+
+def test_settings_module_declares_the_signal_budget_variable() -> None:
+    assert "AGENTIC_ODI_SIGNAL_BUDGET" in declared_variables()
 
 
 def test_only_the_settings_module_reads_the_environment_in_core() -> None:
