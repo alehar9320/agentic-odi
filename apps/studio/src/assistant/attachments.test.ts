@@ -389,4 +389,43 @@ describe("adapter-level attachment guards (#859)", () => {
       `d.md exceeds the ${MAX_ATTACHMENTS}-file attachment limit.`,
     );
   });
+
+  it("does not double-count a reading attachment once its running row is published", async () => {
+    const publishedIds: string[] = Array.from(
+      { length: MAX_ATTACHMENTS - 2 },
+      (_, idx) => `existing-${idx}`,
+    );
+    const adapter = createAttachmentAdapter({
+      getAttachmentIds: () => publishedIds,
+    });
+
+    const first = adapter.add({ file: fileOf("a.md", "text/markdown") });
+    expect(Symbol.asyncIterator in first).toBe(true);
+    if (!(Symbol.asyncIterator in first)) {
+      throw new Error("expected async generator");
+    }
+    const firstYield = await first.next();
+    expect(firstYield.done).toBe(false);
+    if (!firstYield.done) {
+      expect(firstYield.value.status.type).toBe("running");
+      // Simulates assistant-ui publishing the running row into composer.attachments
+      // while `first` is still in flight.
+      publishedIds.push(firstYield.value.id);
+    }
+
+    // One slot remains (MAX_ATTACHMENTS - 1 active): adding a second file must succeed.
+    const secondStates = await addedStates(adapter, fileOf("b.md", "text/markdown"));
+    expect(secondStates.at(-1)?.status.type).toBe("requires-action");
+    publishedIds.push(secondStates[0]!.id);
+
+    // All slots are now filled: a third file must be rejected.
+    await expect(addedStates(adapter, fileOf("c.md", "text/markdown"))).rejects.toThrow(
+      `c.md exceeds the ${MAX_ATTACHMENTS}-file attachment limit.`,
+    );
+
+    // Finish draining the first generator cleanly.
+    while (!(await first.next()).done) {
+      // drain
+    }
+  });
 });

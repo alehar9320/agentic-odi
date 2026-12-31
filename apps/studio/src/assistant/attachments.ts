@@ -274,10 +274,12 @@ export async function prepareAttachment(file: File): Promise<ChatAttachment> {
 export interface AttachmentAdapterOptions {
   maxAttachments?: number;
   getAttachmentCount?: () => number;
+  getAttachmentIds?: () => readonly string[];
 }
 
 export interface StudioAttachmentAdapter extends AttachmentAdapter {
   setAttachmentCountReader: (reader: (() => number) | null) => void;
+  setAttachmentIdsReader: (reader: (() => readonly string[]) | null) => void;
 }
 
 /**
@@ -294,7 +296,15 @@ export function createAttachmentAdapter(
 ): StudioAttachmentAdapter {
   const maxAttachments = options.maxAttachments ?? MAX_ATTACHMENTS;
   let getAttachmentCount = options.getAttachmentCount;
-  let inFlight = 0;
+  let getAttachmentIds = options.getAttachmentIds;
+  const inFlightIds = new Set<string>();
+
+  const activeAttachmentCount = (): number => {
+    if (getAttachmentIds) {
+      return new Set([...getAttachmentIds(), ...inFlightIds]).size;
+    }
+    return (getAttachmentCount?.() ?? 0) + inFlightIds.size;
+  };
 
   return {
     accept: ATTACHMENT_ACCEPT,
@@ -303,17 +313,21 @@ export function createAttachmentAdapter(
       getAttachmentCount = reader ?? options.getAttachmentCount;
     },
 
+    setAttachmentIdsReader(reader) {
+      getAttachmentIds = reader ?? options.getAttachmentIds;
+    },
+
     async *add({ file }): AsyncGenerator<PendingAttachment, void> {
       const rejection = attachmentRejection(file);
       if (rejection) {
         throw new Error(rejection);
       }
-      if ((getAttachmentCount?.() ?? 0) + inFlight >= maxAttachments) {
+      if (activeAttachmentCount() >= maxAttachments) {
         throw new Error(tooManyMessage(file.name, maxAttachments));
       }
 
-      inFlight += 1;
       const id = crypto.randomUUID();
+      inFlightIds.add(id);
       const chip = (status: PendingAttachment["status"]): PendingAttachment => ({
         id,
         type: isImageLike(file.type) ? "image" : file.type ? "document" : "file",
@@ -328,9 +342,9 @@ export function createAttachmentAdapter(
       // uses the same state, so a turn cannot go out carrying a name and no
       // text. The id is the one every later state reuses, so the row that
       // starts as `running` is the row that ends ready or refused.
-      yield chip({ type: "running", reason: "uploading", progress: 0 });
-
       try {
+        yield chip({ type: "running", reason: "uploading", progress: 0 });
+
         let ready: ChatAttachment | null = null;
         let failedStatus: PendingAttachment["status"] | null = null;
         try {
@@ -357,11 +371,12 @@ export function createAttachmentAdapter(
           yield chip(failedStatus);
         }
       } finally {
-        inFlight = Math.max(0, inFlight - 1);
+        inFlightIds.delete(id);
       }
     },
 
-    async remove(): Promise<void> {
+    async remove(attachment): Promise<void> {
+      inFlightIds.delete(attachment.id);
       // Nothing to release: the file never left the browser.
     },
 

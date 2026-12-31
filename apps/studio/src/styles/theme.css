@@ -8424,20 +8424,20 @@ details[open] summary {
 
 /* The state word, so a row says what it is doing without colour alone. */
 .attachment-chip__state {
-  color: var(--faint);
-  font-size: 10.5px;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
   flex: none;
 }
 
 .attachment-chip__state[data-state="reading"] {
-  color: var(--muted);
+  color: var(--foreground);
 }
 
 .attachment-chip__retry {
   border: 0;
   background: transparent;
-  color: var(--accent);
-  font-size: 10.5px;
+  color: var(--primary);
+  font-size: var(--text-sm);
   cursor: pointer;
   padding: 0;
   flex: none;
