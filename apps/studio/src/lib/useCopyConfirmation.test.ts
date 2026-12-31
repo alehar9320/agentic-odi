@@ -84,4 +84,33 @@ describe("useCopyConfirmation", () => {
     });
     expect(result.current.failed).toBe(false);
   });
+
+  it("clears feedback when the scope changes and ignores stale async completions", async () => {
+    let resolveFirst!: () => void;
+    writeText.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+
+    const { result, rerender } = renderHook(({ scope }: { scope: string }) => useCopyConfirmation(scope), {
+      initialProps: { scope: "error-a" },
+    });
+
+    let firstPromise!: Promise<boolean>;
+    act(() => {
+      firstPromise = result.current.copy("error-a");
+    });
+
+    rerender({ scope: "error-b" });
+
+    await act(async () => {
+      resolveFirst();
+      await firstPromise;
+    });
+
+    expect(result.current.copied).toBe(false);
+    expect(result.current.failed).toBe(false);
+  });
 });

@@ -34,7 +34,8 @@ export function FailurePanel({
   onDelete?: () => void;
   id?: string;
 }) {
-  const { copied, failed, copy } = useCopyConfirmation();
+  const payload = failureText(error);
+  const { copied, failed, copy } = useCopyConfirmation(payload);
   // Nothing beyond the message is worth copying, so the control is absent
   // rather than present and empty.
   const hasDetail = Boolean(error.detail || error.request_id);
@@ -61,7 +62,7 @@ export function FailurePanel({
             type="button"
             className="quiet-action failure__copy"
             aria-label={copied ? "Details copied" : failed ? "Copy failed" : "Copy details"}
-            onClick={() => void copy(failureText(error))}
+            onClick={() => void copy(payload)}
           >
             {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
             {copied ? "Copied" : failed ? "Copy failed" : "Copy details"}

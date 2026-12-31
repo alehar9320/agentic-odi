@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, isValidElement } from "react";
 import type { ComponentPropsWithoutRef, ElementType, JSX, ReactNode } from "react";
 import {
   memoizeMarkdownComponents,
@@ -88,9 +88,35 @@ const baseComponents = {
   a: MarkdownLink,
 };
 
+function extractCodeText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractCodeText).join("");
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractCodeText(node.props.children);
+  }
+  return "";
+}
+
+function MarkdownPre({ node, children, className }: TagProps<"pre">) {
+  void node;
+  // CommonMark keeps a single trailing newline on fenced blocks; trim it so
+  // copying a snippet matches what the author typed rather than adding a blank line.
+  const code = extractCodeText(children).replace(/\n$/, "");
+  return (
+    <CopyableCode code={code} className={className ? `md-pre ${className}` : "md-pre"}>
+      {children}
+    </CopyableCode>
+  );
+}
+
 /** The one class vocabulary every markdown surface renders through. */
 export const mdComponents: Components = {
   ...baseComponents,
+  pre: MarkdownPre,
   code: mdElement("code", "md-code"),
 };
 
@@ -115,13 +141,19 @@ export const mdRemarkPlugins = [remarkGfm];
  * from it — and writes the exact code, so a snippet can be taken without
  * selecting it by hand. The tick holds for the shared confirmation window.
  */
-export function CopyableCode({ code, className = "md-pre" }: { code: string; className?: string }) {
-  const { copied, failed, copy } = useCopyConfirmation();
+export function CopyableCode({
+  code,
+  className = "md-pre",
+  children,
+}: {
+  code: string;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const { copied, failed, copy } = useCopyConfirmation(code);
   return (
     <div className="code-block">
-      <pre className={className}>
-        <code>{code}</code>
-      </pre>
+      <pre className={className}>{children ?? <code>{code}</code>}</pre>
       <button
         type="button"
         className="code-block__copy quiet-action"

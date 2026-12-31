@@ -65,4 +65,49 @@ describe("FailurePanel copy details", () => {
     );
     expect(await screen.findByRole("button", { name: "Details copied" })).toBeInTheDocument();
   });
+
+  it("resets copy feedback immediately when the error payload changes", async () => {
+    const { rerender } = render(
+      <FailurePanel error={{ ...baseError, detail: "first error", request_id: "req-1" }} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy details" }));
+    expect(await screen.findByRole("button", { name: "Details copied" })).toBeInTheDocument();
+
+    rerender(
+      <FailurePanel error={{ ...baseError, detail: "second error", request_id: "req-2" }} />,
+    );
+
+    expect(screen.getByRole("button", { name: "Copy details" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Details copied" })).toBeNull();
+    expect(screen.queryByText("Copied")).toBeNull();
+  });
+
+  it("ignores a pending copy from a previous error payload after replacement", async () => {
+    let resolvePending!: () => void;
+    writeText.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvePending = resolve;
+        }),
+    );
+
+    const { rerender } = render(
+      <FailurePanel error={{ ...baseError, detail: "first error", request_id: "req-1" }} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy details" }));
+
+    rerender(
+      <FailurePanel error={{ ...baseError, detail: "second error", request_id: "req-2" }} />,
+    );
+
+    resolvePending();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.getByRole("button", { name: "Copy details" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Details copied" })).toBeNull();
+    expect(screen.queryByText("Copied")).toBeNull();
+  });
 });
