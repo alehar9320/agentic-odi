@@ -138,6 +138,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_approvals.py` | The write-approval gate: it resolves once, expires, and never leaks. |
 | `apps/studio-api/tests/test_studio_auth.py` | Authentication requirements for the Living Studio sidecar API (``/api/*``). |
 | `apps/studio-api/tests/test_studio_brief.py` | The user's onboarding context must reach the model and the offline fallback. |
+| `apps/studio-api/tests/test_studio_briefing_route.py` | The one read route for the latest briefing: 204 when none, else the record. |
 | `apps/studio-api/tests/test_studio_candidate_review.py` | Router tests for candidate review decisions (A5.1a) and merges (A5.1b). |
 | `apps/studio-api/tests/test_studio_capabilities.py` | Tests for the sidecar capabilities manifest. |
 | `apps/studio-api/tests/test_studio_chat_branches.py` | Branch tests for the streaming tool loop in ``studio.chat``. |
@@ -232,6 +233,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/auth/desktopToken.test.ts` | — |
 | `apps/studio/src/bff/auth/devToken.test.ts` | — |
 | `apps/studio/src/bff/auth/session.test.ts` | — |
+| `apps/studio/src/bff/capabilities/catalog.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
 | `apps/studio/src/bff/capture.test.ts` | A sidecar that stores each capture once, keyed by its idempotency key. |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | — |
@@ -298,6 +300,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | The id is the row's hover title and its accessible name, never visible text. |
 | `apps/studio/src/components/canvas/ThesisAction.test.tsx` | The card lists the records captured against its outcome; give it an |
 | `apps/studio/src/components/canvas/opportunityLandscape.perf.test.tsx` | The third cold-open segment: the SPA's first interactive render on the |
+| `apps/studio/src/components/capabilities/CapabilityPopover.test.tsx` | — |
 | `apps/studio/src/components/chat/ChatStage.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/ClaimCitation.test.tsx` | — |
 | `apps/studio/src/components/chat/CommandPalette.test.tsx` | — |
@@ -337,6 +340,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | — |
 | `apps/studio/src/components/layout/ViewsMenu.test.tsx` | — |
 | `apps/studio/src/components/mobile/CaptureSheet.test.tsx` | Nothing about the recording travels with the quote. |
+| `apps/studio/src/components/notifications/BriefingCard.test.tsx` | agent_work cannot be opened, so only the two openable lines render. |
 | `apps/studio/src/components/notifications/CatchUpFeed.test.tsx` | Point the mocked store at a feed; `unread` defaults to what the feed shows. |
 | `apps/studio/src/components/notifications/noFabricatedSignals.test.ts` | The signal inbox is evidence-first: every card is a change the store |
 | `apps/studio/src/components/profile/ProfileMenu.test.tsx` | — |
@@ -711,6 +715,7 @@ isolation, and coverage rules stay in
 | `tests/test_underserved_threshold_parity.py` | The boundary between "served" and "underserved" is one number, not two. |
 | `tests/test_worker_build_route.py` | `/api/build` tells a support thread which release the hosted Studio runs. |
 | `tests/test_worker_capabilities_route.py` | `/api/capabilities` states its method, like the two routes beside it. |
+| `tests/test_worker_capability_catalog.py` | The Worker and the SPA must share one capability catalog (#801). |
 | `tests/test_worker_csp_rationale.py` | The one relaxed CSP directive carries a recorded reason, and stays the only one. |
 | `tests/test_worker_deploy_route.py` | `/api/deploy` tells a probe which commit and which bundle this artifact is. |
 | `tests/test_worker_deploy_workflow.py` | The hosted Worker deploys from GitHub Actions, not Cloudflare Workers Builds. |

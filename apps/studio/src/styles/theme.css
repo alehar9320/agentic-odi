@@ -74,6 +74,10 @@
   --warning: #f0b34a;
   --border: rgba(255, 255, 255, 0.12);
   --border-strong: rgba(255, 255, 255, 0.22);
+  --text: var(--foreground);
+  --line: var(--border);
+  --line-strong: var(--border-strong);
+  --surface-hover: var(--accent);
   --input: #737373;
   --ring: #8b8cf8;
   --scrim: rgba(0, 0, 0, 0.72);
@@ -265,6 +269,10 @@ html.theme-light {
   --warning: #9a4a06;
   --border: rgba(10, 10, 10, 0.12);
   --border-strong: rgba(10, 10, 10, 0.22);
+  --text: var(--foreground);
+  --line: var(--border);
+  --line-strong: var(--border-strong);
+  --surface-hover: var(--accent);
   --input: #828282;
   --ring: #4a4ac0;
   --scrim: rgba(10, 10, 10, 0.45);
@@ -623,6 +631,114 @@ a {
   border-radius: 10px;
   background: var(--card);
   box-shadow: 0 18px 40px color-mix(in srgb, var(--shadow-color) 45%, transparent);
+}
+
+/* The bar's "what works here" control (#509): a quiet pill that names the
+   question, never the answer. The popover opens in the shared Dialog. */
+.pill-works {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+.pill-works:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.capability-popover__subtitle {
+  margin: 0 0 8px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.capability-popover__body {
+  padding: 2px 0;
+}
+
+.capability-popover__empty {
+  margin: 0;
+  padding: 8px 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.capability-popover__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.capability-popover__row + .capability-popover__row {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.capability-popover__word {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.capability-popover__label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.capability-popover__description {
+  margin: 4px 0 0 17px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.capability-popover__state {
+  margin: 4px 0 0 17px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.capability-popover__reason {
+  margin: 2px 0 0 17px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  font-style: italic;
+}
+
+.capability-popover__action {
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.capability-popover__action:hover {
+  background: var(--surface-hover);
+}
+
+.capability-popover__action--ghost {
+  background: transparent;
+}
+
+.capability-popover__action:not(.capability-popover__action--ghost) {
+  background: var(--accent);
+  color: var(--accent-contrast, var(--text));
+  border-color: transparent;
 }
 
 .bar__menu-item {
@@ -4828,6 +4944,68 @@ button.message__tag:hover {
 
 .metric__value--accent {
   color: var(--primary);
+}
+
+.briefing-card {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--primary) 6%, transparent) 0%,
+    transparent 100%
+  );
+  border-color: color-mix(in srgb, var(--primary) 22%, transparent);
+}
+
+.briefing-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.briefing-card__time {
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+
+.briefing-card__items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.briefing-card__item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.briefing-card__link {
+  background: none;
+  border: none;
+  color: var(--primary);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.briefing-card__link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.briefing-card__text {
+  color: var(--foreground);
+}
+
+.briefing-card__empty {
+  color: var(--muted-foreground);
+  margin: 12px 0 0;
 }
 
 .catchup-empty {

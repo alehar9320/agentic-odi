@@ -3647,6 +3647,28 @@
         }
       }
     },
+    "/api/briefings/latest": {
+      "get": {
+        "summary": "Get Latest Briefing",
+        "description": "The latest run's briefing, or 204 when no run has ever finished.\n\nA briefing lives in the local store the completion point wrote it to; there\nis no MCP tool for it, so this reads the local service under both backends.\nAn empty ``items`` list is a real briefing \u2014 the honest \"nothing changed\" \u2014\nand is returned as 200, not 204.",
+        "operationId": "get_latest_briefing_api_briefings_latest_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingResponse"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No run has ever finished"
+          }
+        }
+      }
+    },
     "/api/studies": {
       "get": {
         "summary": "Get Studies",
@@ -8072,6 +8094,66 @@
         "type": "object",
         "title": "BriefResponse",
         "description": "The standing brief, or null before anything was saved."
+      },
+      "BriefingItemOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "added",
+              "changed",
+              "failed"
+            ],
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "record_id": {
+            "type": "string",
+            "title": "Record Id"
+          },
+          "record_kind": {
+            "type": "string",
+            "title": "Record Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "text",
+          "record_id",
+          "record_kind"
+        ],
+        "title": "BriefingItemOut",
+        "description": "One briefing line and the coordinates of the record behind it."
+      },
+      "BriefingResponse": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "created_at"
+        ],
+        "title": "BriefingResponse",
+        "description": "The latest run's briefing. An empty ``items`` list is a real briefing."
       },
       "BusinessImpactCategory": {
         "type": "string",

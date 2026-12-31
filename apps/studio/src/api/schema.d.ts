@@ -1249,6 +1249,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/briefings/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Briefing
+         * @description The latest run's briefing, or 204 when no run has ever finished.
+         *
+         *     A briefing lives in the local store the completion point wrote it to; there
+         *     is no MCP tool for it, so this reads the local service under both backends.
+         *     An empty ``items`` list is a real briefing — the honest "nothing changed" —
+         *     and is returned as 200, not 204.
+         */
+        get: operations["get_latest_briefing_api_briefings_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/studies": {
         parameters: {
             query?: never;
@@ -2716,6 +2741,35 @@ export interface components {
             brief?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * BriefingItemOut
+         * @description One briefing line and the coordinates of the record behind it.
+         */
+        BriefingItemOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "added" | "changed" | "failed";
+            /** Text */
+            text: string;
+            /** Record Id */
+            record_id: string;
+            /** Record Kind */
+            record_kind: string;
+        };
+        /**
+         * BriefingResponse
+         * @description The latest run's briefing. An empty ``items`` list is a real briefing.
+         */
+        BriefingResponse: {
+            /** Run Id */
+            run_id: string;
+            /** Created At */
+            created_at: string;
+            /** Items */
+            items?: components["schemas"]["BriefingItemOut"][];
         };
         /**
          * BusinessImpactCategory
@@ -7221,6 +7275,33 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_latest_briefing_api_briefings_latest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefingResponse"];
+                };
+            };
+            /** @description No run has ever finished */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
