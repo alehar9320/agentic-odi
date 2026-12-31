@@ -18,8 +18,10 @@ import pytest
 import yaml
 
 from scripts.audit_ignore import (
+    EXPIRY_WARNING_DAYS,
     MAX_DAYS,
     Entry,
+    expiring_soon,
     load,
     main,
     parse_ledger,
@@ -142,6 +144,41 @@ def test_a_duplicate_id_fails() -> None:
     issues = validate([_entry(), _entry()], TODAY)
 
     assert issues and "more than once" in issues[0]
+
+
+def test_an_expiring_entry_is_warned_before_it_blocks_the_build() -> None:
+    soon = _entry(id="GHSA-soon", expires=TODAY + timedelta(days=EXPIRY_WARNING_DAYS))
+    later = _entry(id="GHSA-later", expires=TODAY + timedelta(days=EXPIRY_WARNING_DAYS + 1))
+
+    warnings = expiring_soon([soon, later], TODAY)
+
+    assert warnings == [
+        f"GHSA-soon: expires {soon.expires.isoformat()} (within {EXPIRY_WARNING_DAYS} days)"
+    ]
+
+
+def test_an_already_expired_entry_is_an_error_not_only_a_warning() -> None:
+    expired = _entry(id="GHSA-old", expires=TODAY - timedelta(days=1))
+
+    assert expiring_soon([expired], TODAY) == []
+    assert validate([expired], TODAY)
+
+
+def test_check_prints_a_warning_but_still_passes_inside_the_window(tmp_path: Path, capsys) -> None:
+    ledger = tmp_path / "audit-ignore.toml"
+    expires = TODAY + timedelta(days=3)
+    ledger.write_text(
+        '[[ignore]]\nid = "GHSA-soon"\npackage = "example"\nreason = "why"\n'
+        f'expires = "{expires.isoformat()}"\n',
+        encoding="utf-8",
+    )
+
+    assert main(["--ledger", str(ledger), "--check", "--today", TODAY.isoformat()]) == 0
+
+    captured = capsys.readouterr()
+    assert "GHSA-soon" in captured.err
+    assert "within" in captured.err
+    assert "OK: 1 accepted advisories" in captured.out
 
 
 def _npm_report(name: str, severity: str, advisory: str) -> str:

@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { StudioContextValue } from "../../state/StudioContext";
+import { PALETTE_RECENTS_KEY } from "../../lib/paletteRecents";
 import { Composer } from "./Composer";
 
 vi.mock("../../state/StudioContext", () => ({
@@ -141,6 +142,34 @@ describe("Composer command palette", () => {
     }
   });
 
+  it("dismisses the palette from its Close commands button and returns focus to the textarea", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext);
+    const inputRef = createRef<HTMLTextAreaElement>();
+    render(<Composer {...baseProps} inputRef={inputRef} value="/" />);
+
+    const closeBtn = screen.getByRole("button", { name: "Close commands" });
+    closeBtn.focus();
+    expect(closeBtn).toHaveFocus();
+
+    fireEvent.click(closeBtn);
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveFocus();
+  });
+
+  it("reopens the palette when the same command is retyped after clearing a dismissed draft", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext);
+    const { rerender } = render(<Composer {...baseProps} value="/" />);
+
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    rerender(<Composer {...baseProps} value="" />);
+    rerender(<Composer {...baseProps} value="/" />);
+
+    expect(screen.getByRole("listbox", { name: "Commands" })).toBeInTheDocument();
+  });
+
   it("reaches the records lens by typing its name", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext);
     const onCommand = vi.fn();
@@ -153,5 +182,22 @@ describe("Composer command palette", () => {
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
 
     expect(onCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "records" }));
+  });
+
+  it("records the chosen destination and leads the next empty-query palette with it", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext);
+    window.localStorage.clear();
+
+    const first = render(<Composer {...baseProps} value="/rec" />);
+    fireEvent.click(screen.getByRole("option", { name: /records/i }));
+
+    expect(JSON.parse(window.localStorage.getItem(PALETTE_RECENTS_KEY) ?? "[]")).toEqual([
+      "records",
+    ]);
+    first.unmount();
+
+    render(<Composer {...baseProps} value="/" />);
+    expect(screen.getAllByRole("option")[0]).toHaveTextContent("Records");
+    expect(screen.getByText("Recents")).toBeInTheDocument();
   });
 });

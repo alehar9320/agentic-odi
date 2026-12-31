@@ -1,11 +1,13 @@
 """Conversational helper with offline fallbacks and a streaming tool loop.
 
-The loop fans the MCP tools and three local tools — ``render_ui``,
-``remember``, and ``add_connector`` — into the completion. Local tools are
-intercepted rather than forwarded: ``render_ui`` validates its spec against the
-catalog the client sent and streams a ``ui`` event, ``remember`` stores a
-proposed observation and streams a ``memory`` event, and ``add_connector``
-writes the shared connector registry and streams a ``connector`` event.
+The loop fans the MCP tools and four local tools — ``render_ui``,
+``remember``, ``add_connector``, and ``prepare_score`` — into the completion.
+Local tools are intercepted rather than forwarded: ``render_ui`` validates its
+spec against the catalog the client sent and streams a ``ui`` event,
+``remember`` stores a proposed observation and streams a ``memory`` event,
+``add_connector`` writes the shared connector registry and streams a
+``connector`` event, and ``prepare_score`` opens the plan that must resolve
+before a score is written and streams a ``score_plan`` event.
 
 The conversation is persisted when a memory store is supplied, in the same
 event-sourced store the canvas uses, so a PM can leave and come back to the
@@ -22,9 +24,21 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from typing import Any
+from urllib.parse import urlparse
 
 import openai
-from agentic_odi_core import Brief, ModelRouter, ModelTier, ODIService, Outcome, RoutingMode
+from agentic_odi_core import (
+    MAX_TOOL_ROUNDS,
+    Brief,
+    ModelRouter,
+    ModelTier,
+    OdiError,
+    ODIService,
+    Outcome,
+    RoutingMode,
+    StudyNotFoundError,
+    tool_rounds_exhausted_note,
+)
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect, ToolSpec
 from agentic_odi_core.funnel import FIRST_MESSAGE, count_milestone
 from agentic_odi_core.remote import (
@@ -34,7 +48,6 @@ from agentic_odi_core.remote import (
     tool_result_text,
 )
 from agentic_odi_core.steve_jobs import generate_steve_jobs_response
-from fastmcp import Client as McpClient
 from openai import AsyncOpenAI
 
 from agentic_odi_studio_api.studio.approvals import (
@@ -48,8 +61,14 @@ from agentic_odi_studio_api.studio.claims import (
     split_claims,
 )
 from agentic_odi_studio_api.studio.connectors import ConnectorService
+from agentic_odi_studio_api.studio.mcp_data import _client as _mcp_client
 from agentic_odi_studio_api.studio.memory import MAX_TEXT as MAX_OBSERVATION_TEXT
-from agentic_odi_studio_api.studio.memory import OBSERVATION_KINDS, StudioMemory, Turn
+from agentic_odi_studio_api.studio.memory import (
+    OBSERVATION_KINDS,
+    ScorePlan,
+    StudioMemory,
+    Turn,
+)
 from agentic_odi_studio_api.studio.observability import log_turn
 from agentic_odi_studio_api.studio.probes import check_llm_health, is_endpoint_reachable
 from agentic_odi_studio_api.studio.schemas import (
@@ -64,13 +83,15 @@ from agentic_odi_studio_api.studio.ui_spec import RENDER_UI_TOOL, UiCatalog
 
 log = logging.getLogger(__name__)
 
-#: A rejected surface is corrected in the same reply, but a model that keeps
-#: missing must not be able to loop forever.
-MAX_TOOL_ROUNDS = 3
+#: Bounds on MCP calls inside a turn (#1421): a hung server must surface a
+#: clean error frame instead of pinning the SSE stream forever.
+MCP_LIST_TOOLS_TIMEOUT_S = 10.0
+MCP_TOOL_CALL_TIMEOUT_S = 30.0
 
-#: Local tools deliberately handled without a write approval: rendering a UI
-#: and suggesting a memory observation retain their existing conversation flow.
-_LOCAL_UNGATED_TOOLS = frozenset({"remember", RENDER_UI_TOOL})
+#: Local tools deliberately handled without a write approval: rendering a UI,
+#: suggesting a memory observation, and opening a score plan retain their
+#: existing conversation flow.
+_LOCAL_UNGATED_TOOLS = frozenset({"remember", RENDER_UI_TOOL, "prepare_score"})
 
 #: Attachments are context, not a corpus: five files (MAX_ATTACHMENTS,
 #: single-sourced in schemas where the parse bound lives), bounded slices.
@@ -105,6 +126,58 @@ def _records_usage(base_url: str) -> bool:
     return base_url not in _USAGE_UNSUPPORTED
 
 
+def _provider_from_base_url(base_url: str) -> str:
+    """The endpoint family a run used, read from its URL — never a key."""
+    try:
+        return urlparse(base_url).hostname or "unknown"
+    except ValueError:
+        return "unknown"
+
+
+def _record_study_usage(
+    *,
+    service: ODIService,
+    request: ChatRequest,
+    prompt_tokens: int | None,
+    completion_tokens: int | None,
+    duration_ms: int,
+    turn_id: str,
+) -> None:
+    """Record one completed turn against the wave it worked on.
+
+    A provider that reported no token counts writes nothing: a run with
+    nothing measured is not a zero. A wave that lives only in a remote MCP
+    server is not this sidecar's store, so it is left there rather than
+    duplicated here.
+    """
+    study_id = request.study_id
+    if study_id is None:
+        return
+    try:
+        service.record_study_usage(
+            study_id,
+            model=request.model,
+            provider=_provider_from_base_url(request.base_url),
+            input_tokens=prompt_tokens,
+            output_tokens=completion_tokens,
+            duration_ms=duration_ms,
+            turn_id=turn_id,
+        )
+    except StudyNotFoundError:
+        # The wave is not in this store (a remote MCP target); there is no
+        # local row to attribute the run to, and nothing invented to say so.
+        return
+    except OdiError as exc:
+        # The answer itself succeeded; a ledger that refuses to write must not
+        # fail it, but it must not fail silently either.
+        log.warning(
+            "failed to record study usage for study=%s turn=%s: %s",
+            study_id,
+            turn_id,
+            type(exc).__name__,
+        )
+
+
 def is_mutating_tool(name: str) -> bool:
     """Whether a tool call changes stored data and should be confirmed."""
     if name in _LOCAL_UNGATED_TOOLS:
@@ -121,8 +194,8 @@ How to work:
 1. Start with the person and the stakes. Ask what opportunity they are chasing, who it is for, and what winning would change. One good question at a time.
 2. Mirror their words back, then offer a sharp hypothesis they can correct.
 3. When they give you context worth keeping — a career goal, a constraint, a stakeholder, a belief — call `remember` with the smallest useful observation. Do not ask permission first; the UI lets them confirm, edit, or dismiss it.
-4. Use ODI when it earns its keep: a job statement clarifies, a desired outcome sharpens, an opportunity score compares. Never lead with the framework or lecture about stages.
-5. Opportunity Score = Importance + max(Importance - Satisfaction, 0). Above 10 means underserved. Before either number, put three questions to the PM about the claim — four when it is broad — and record their replies as the answers; never answer your own question and count it. A skip with a reason is honest, a guess is not.
+4. Use ODI when it earns its keep: a job statement clarifies, a desired outcome sharpens, an opportunity score compares. Never lead with the framework or lecture about stages. When the PM describes a job conversationally, rewrite it into the form [Verb] + [Object] + [Contextual Clarifier] — e.g. 'Pass on life lessons to children' — instead of copying a conversational sentence verbatim, and keep an already-formatted statement as-is; keep their own words in the description when they add context.
+5. Opportunity Score = Importance + max(Importance - Satisfaction, 0). Above 10 means underserved. Before either number, put three questions to the PM about the claim — four when it is broad — and record their replies as the answers; never answer your own question and count it. A skip with a reason is honest, a guess is not. Call `prepare_score` first with the job_id, the statement, your two proposed numbers, and the questions; the Studio will refuse a score with no resolved plan, so wait for the person to answer or skip before you file the outcome.
 6. When a surface carries the evidence better than a paragraph, call `render_ui` once, then write one short sentence. Never describe in prose what a card can already show. A card's action is one of two things: an `intent` comes back to you as the user's next message, while a `detail` opens the record it names in the right-hand panel and sends nothing. Use a detail action when the next useful move is to inspect the record the card is about; use an intent when the next move is more conversation.
 7. The conversation is the product: every surface you render lands in the thread the PM is already reading. Never tell them to open a panel, a tab, or a view to see something you can show inline.
 8. Capture and simulation are conversations, not forms: ask for the customer's words or the bet in plain language, render the card that carries it, and offer the next move as an action on that card.
@@ -204,6 +277,203 @@ def _error_frame(problem: StudioError, request_id: str) -> str:
     """Render the terminal ``error`` event for a fatal turn failure."""
     body = problem.model_copy(update={"request_id": request_id or problem.request_id})
     return _sse("error", {"error": body.model_dump(mode="json"), "request_id": request_id})
+
+
+#: Stream resumption (#344): a turn runs into a per-assistant ring buffer so a
+#: client whose socket drops can replay the frames it missed instead of
+#: losing the turn. In-process only — a sidecar restart loses the buffer, and
+#: the resume endpoint then says so honestly rather than inventing frames.
+RESUME_RETRY_MS = 1500
+RESUME_BUFFER_MAX_BYTES = 512 * 1024
+RESUME_BUFFER_TTL_SECONDS = 120.0
+
+
+class TurnStreamBuffer:
+    """Frames of one turn, addressable by sequence number for replay."""
+
+    def __init__(self, assistant_id: str) -> None:
+        self.assistant_id = assistant_id
+        self.frames: list[tuple[int, str]] = []
+        self._last_seq = 0
+        self.nbytes = 0
+        self.done = False
+        self.expired = False
+        self.finished_at: float | None = None
+        self.task: asyncio.Task[None] | None = None
+        self._changed = asyncio.Condition()
+        self._subscribers: set[asyncio.Queue[tuple[int, str] | None]] = set()
+
+    @property
+    def last_seq(self) -> int:
+        return self._last_seq
+
+    async def append(self, seq: int, rendered: str) -> None:
+        async with self._changed:
+            self._last_seq = seq
+            if not self.expired:
+                self.frames.append((seq, rendered))
+                self.nbytes += len(rendered.encode())
+                if self.nbytes > RESUME_BUFFER_MAX_BYTES:
+                    # Retention bound: past it the turn is no longer resumable,
+                    # and the resume endpoint must say so instead of replaying
+                    # a partial history as if it were whole — while live
+                    # readers keep receiving every remaining frame.
+                    self.expired = True
+                    self.frames = []
+                    self.nbytes = 0
+            for subscriber in self._subscribers:
+                subscriber.put_nowait((seq, rendered))
+
+    async def finish(self) -> None:
+        async with self._changed:
+            if not self.done:
+                self.done = True
+                self.finished_at = time.monotonic()
+                for subscriber in self._subscribers:
+                    subscriber.put_nowait(None)
+
+    def is_expired(self, now: float | None = None) -> bool:
+        if self.expired:
+            return True
+        if self.done and self.finished_at is not None:
+            return (now or time.monotonic()) - self.finished_at > RESUME_BUFFER_TTL_SECONDS
+        return False
+
+
+async def pump_turn(buffer: TurnStreamBuffer, frames: AsyncIterator[str]) -> None:
+    """Drain one turn's frames into its buffer, stamping ``id``/``retry`` lines.
+
+    ``stream_chat`` already renders failures as ``error`` frames, so anything
+    escaping here is machinery failure: log it and finish the buffer so
+    drainers end instead of hanging.
+    """
+    seq = 0
+    try:
+        async for frame in frames:
+            seq += 1
+            rendered = frame
+            if seq == 1:
+                rendered = f"retry: {RESUME_RETRY_MS}\n" + rendered
+            rendered = f"id: {buffer.assistant_id}:{seq}\n" + rendered
+            await buffer.append(seq, rendered)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        log.warning(
+            "turn pump failed (assistant_id=%s, error=%s)",
+            buffer.assistant_id,
+            type(exc).__name__,
+        )
+    finally:
+        await buffer.finish()
+
+
+async def drain_turn(buffer: TurnStreamBuffer, after_seq: int = 0) -> AsyncIterator[str]:
+    """Yield buffered frames with ``seq > after_seq``, then tail until done."""
+    queue: asyncio.Queue[tuple[int, str] | None] = asyncio.Queue()
+    async with buffer._changed:
+        initial = [(seq, text) for seq, text in buffer.frames if seq > after_seq]
+        cursor = initial[-1][0] if initial else after_seq
+        already_done = buffer.done
+        if not already_done:
+            buffer._subscribers.add(queue)
+    try:
+        for _seq, text in initial:
+            yield text
+        if already_done:
+            return
+        while True:
+            item = await queue.get()
+            if item is None:
+                return
+            seq, text = item
+            if seq > cursor:
+                cursor = seq
+                yield text
+    finally:
+        buffer._subscribers.discard(queue)
+
+
+_TURN_STREAMS: dict[str, TurnStreamBuffer] = {}
+
+
+def get_turn_stream(assistant_id: str) -> TurnStreamBuffer | None:
+    """The live or retained buffer for a turn, purging it once expired."""
+    buffer = _TURN_STREAMS.get(assistant_id)
+    if buffer is None:
+        return None
+    if buffer.is_expired():
+        del _TURN_STREAMS[assistant_id]
+        return None
+    return buffer
+
+
+def purge_expired_turn_streams(now: float | None = None) -> None:
+    """Drop finished buffers past their TTL so retention stays bounded.
+
+    ``get_turn_stream`` only drops the id it is asked for, so without a sweep a
+    long-lived sidecar would keep every finished turn's frames (up to
+    ``RESUME_BUFFER_MAX_BYTES`` each) until the process exits.
+    """
+    for assistant_id, buffer in list(_TURN_STREAMS.items()):
+        if buffer.is_expired(now):
+            del _TURN_STREAMS[assistant_id]
+
+
+def start_turn_stream(assistant_id: str, frames: AsyncIterator[str]) -> TurnStreamBuffer:
+    """Start pumping a turn into a fresh buffer registered under its id."""
+    purge_expired_turn_streams()
+    buffer = TurnStreamBuffer(assistant_id)
+    _TURN_STREAMS[assistant_id] = buffer
+    buffer.task = asyncio.create_task(pump_turn(buffer, frames))
+    return buffer
+
+
+async def cancel_turn_stream(assistant_id: str) -> bool:
+    """Cancel a running resumable turn task and mark its buffer non-resumable."""
+    buffer = _TURN_STREAMS.get(assistant_id)
+    if buffer is None:
+        return False
+    async with buffer._changed:
+        buffer.expired = True
+        buffer.frames = []
+        buffer.nbytes = 0
+    task = buffer.task
+    if task is None or task.done():
+        _TURN_STREAMS.pop(assistant_id, None)
+        return False
+    task.cancel()
+    try:
+        await asyncio.wait_for(asyncio.shield(task), timeout=2.0)
+    except (asyncio.TimeoutError, TimeoutError, asyncio.CancelledError):
+        pass
+    _TURN_STREAMS.pop(assistant_id, None)
+    return True
+
+
+def parse_last_event_seq(header: str | None, assistant_id: str) -> int:
+    """Sequence in a ``Last-Event-ID: {assistant_id}:{seq}`` header, else 0."""
+    if not header:
+        return 0
+    prefix = f"{assistant_id}:"
+    if header.startswith(prefix):
+        tail = header[len(prefix) :]
+        if tail.isascii() and tail.isdigit() and len(tail) <= 18:
+            return int(tail)
+    return 0
+
+
+def not_resumable_frame(request_id: str = "") -> str:
+    """The one error frame an unknown or expired stream id answers with."""
+    return _error_frame(
+        StudioError(
+            code=StudioErrorCode.INTERNAL,
+            message="That reply is no longer resumable — it may have finished or expired.",
+            suggestion="Ask again — your question is still here.",
+            retryable=True,
+        ),
+        request_id,
+    )
 
 
 def _attachment_block(attachments: list[AttachmentRef]) -> str:
@@ -359,7 +629,56 @@ REMEMBER_TOOL: dict[str, Any] = {
 }
 
 
-def _apply_add_connector(
+PREPARE_SCORE_TOOL: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "prepare_score",
+        "description": (
+            "Open the questions that must be answered before an opportunity score is "
+            "written. Call this before add_outcome whenever the outcome carries an "
+            "importance or satisfaction number: the Studio will refuse a score with no "
+            "resolved plan in this conversation. Provide the outcome statement, the two "
+            "numbers you propose (they are shown as 'not recorded' until the person "
+            "answers), and three to five distinct questions, at least one about the "
+            "current workaround or what it costs. The person answers or skips with a "
+            "reason on the card that appears, and only then does the score become "
+            "writable."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "statement": {
+                    "type": "string",
+                    "description": "The desired-outcome statement the score belongs to.",
+                },
+                "questions": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Three to five distinct questions to put to the person.",
+                },
+                "importance": {
+                    "type": "number",
+                    "description": "Proposed importance, 1-10. Not recorded until resolved.",
+                },
+                "satisfaction": {
+                    "type": "number",
+                    "description": "Proposed satisfaction, 1-10. Not recorded until resolved.",
+                },
+                "job_id": {
+                    "type": "string",
+                    "description": (
+                        "The job the outcome belongs to. Required, and must match the "
+                        "job_id passed to add_outcome."
+                    ),
+                },
+            },
+            "required": ["job_id", "statement", "questions"],
+        },
+    },
+}
+
+
+async def _apply_add_connector(
     arguments: dict[str, Any], service: ConnectorService
 ) -> tuple[str, list[dict[str, Any]]]:
     """Register a connector locally and return SSE event dicts for the stream."""
@@ -367,7 +686,7 @@ def _apply_add_connector(
     preset_id = arguments.get("preset")
     url = arguments.get("url")
     try:
-        config = service.add(name=name, preset_id=preset_id, url=url)
+        config = await service.add(name=name, preset_id=preset_id, url=url)
     except Exception as exc:  # noqa: BLE001
         event = {"event": "connector", "data": {"status": "error", "error": str(exc)}}
         return f"Error: {exc}", [event]
@@ -418,6 +737,202 @@ def _apply_remember(
     )
 
 
+def _apply_prepare_score(
+    arguments: dict[str, Any],
+    memory: StudioMemory | None,
+    conversation_id: str | None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Open the questions that must be answered before this score is written.
+
+    The proposed numbers travel with the plan but are *not recorded*: they reach
+    the canvas only after the person answers or skips and the model files the
+    outcome again with the resolved basis.
+    """
+    if memory is None or conversation_id is None:
+        return "Score planning is not available in this conversation.", None
+
+    statement = str(arguments.get("statement", ""))
+    questions = arguments.get("questions")
+    if not isinstance(questions, list):
+        return "prepare_score needs a 'questions' list of three to five questions.", None
+    job_id = arguments.get("job_id")
+    if not isinstance(job_id, str) or not job_id.strip():
+        return "prepare_score needs the job_id of the outcome it will score.", None
+    try:
+        plan = memory.open_score_plan(
+            conversation_id=conversation_id,
+            statement=statement,
+            questions=[str(question) for question in questions],
+            importance=arguments.get("importance"),
+            satisfaction=arguments.get("satisfaction"),
+            job_id=job_id.strip(),
+        )
+    except ValueError as exc:
+        return f"Could not prepare the score: {exc}", None
+    return (
+        "Asked the questions. Record the score only after the person answers or skips.",
+        plan.to_dict(),
+    )
+
+
+def _resolved_plan_for(
+    memory: StudioMemory | None, conversation_id: str | None, arguments: dict[str, Any]
+) -> ScorePlan | None:
+    """The resolved score plan backing this scored write, if any."""
+    if memory is None or conversation_id is None:
+        return None
+    statement = arguments.get("statement")
+    if not isinstance(statement, str) or not statement.strip():
+        return None
+    job_id = arguments.get("job_id")
+    clean_job = (
+        job_id.strip() or None
+        if isinstance(job_id, str)
+        else (str(job_id) if job_id is not None else None)
+    )
+    # Answers belong to a job: two jobs can share an outcome statement, and the
+    # first job's answers may not unlock the second job's score.
+    return memory.resolved_score_plan(conversation_id, statement, clean_job)
+
+
+#: The tools whose arguments can carry a score. The gate covers both, or a model
+#: could score by updating an existing outcome instead of filing a new one.
+#: Three questions opened when a scored write is refused before the model asked
+#: any: the person still gets a visible card with an answer and a skip exit.
+FALLBACK_SCORE_QUESTIONS: tuple[str, ...] = (
+    "Who feels this problem most sharply, and when does it bite?",
+    "What workaround do they use today instead?",
+    "What does that workaround cost them in time or money?",
+)
+
+
+SCORED_TOOLS: frozenset[str] = frozenset({"add_outcome", "update_outcome"})
+
+
+def _open_fallback_score_plan(
+    arguments: dict[str, Any],
+    memory: StudioMemory | None,
+    conversation_id: str | None,
+) -> dict[str, Any] | None:
+    """Leave a visible plan when a scored write arrives before any questions.
+
+    A live plan for the statement and job is re-emitted so the card can come
+    back after a reload. Otherwise three fallback questions are opened with the
+    proposed numbers, labelled not recorded until the person answers or skips.
+    Failure here is silent: the gate refusal is the primary result and the
+    model can still call ``prepare_score`` with its own questions.
+    """
+    if memory is None or conversation_id is None:
+        return None
+    statement = arguments.get("statement")
+    job_id = arguments.get("job_id")
+    if not isinstance(statement, str) or not statement.strip():
+        return None
+    if not isinstance(job_id, str) or not job_id.strip():
+        return None
+    clean_job = job_id.strip()
+    existing = memory.open_score_plan_for(conversation_id, statement, clean_job)
+    if existing is not None:
+        return existing.to_dict()
+    try:
+        plan = memory.open_score_plan(
+            conversation_id=conversation_id,
+            statement=statement,
+            questions=list(FALLBACK_SCORE_QUESTIONS),
+            importance=arguments.get("importance"),
+            satisfaction=arguments.get("satisfaction"),
+            job_id=clean_job,
+        )
+    except ValueError:
+        try:
+            plan = memory.open_score_plan(
+                conversation_id=conversation_id,
+                statement=statement,
+                questions=list(FALLBACK_SCORE_QUESTIONS),
+                job_id=clean_job,
+            )
+        except ValueError:
+            return None
+    return plan.to_dict()
+
+
+def _score_gate(
+    name: str, arguments: dict[str, Any], memory: StudioMemory | None, conversation_id: str | None
+) -> tuple[str | None, ScorePlan | None]:
+    """Why a scored write may not run yet, plus the plan a permitted one uses.
+
+    The MCP gate proves a ``claim_check`` is present, not that a person answered.
+    This is the Studio half: a score is written only when a plan resolved in this
+    conversation, so a model cannot self-certify a number in its first turn. The
+    plan is read once and handed to the basis injection, so an expiry between two
+    reads cannot reopen the gate.
+    """
+    if name not in SCORED_TOOLS or memory is None or conversation_id is None:
+        return None, None
+    scored = arguments.get("importance") is not None or arguments.get("satisfaction") is not None
+    if not scored:
+        return None, None
+    if name == "update_outcome":
+        return (
+            "No score was changed: update_outcome cannot carry a score plan's basis, so a "
+            "score cannot be written through it here. Call prepare_score, resolve the plan, "
+            "and file the score with add_outcome; use update_outcome only for non-score fields."
+        ), None
+    plan = _resolved_plan_for(memory, conversation_id, arguments)
+    if plan is not None:
+        return None, plan
+    return (
+        "No score was written: this outcome has no resolved score plan in this conversation. "
+        "Call prepare_score first with three to five questions, then ask the person to answer "
+        "or skip before recording the number."
+    ), None
+
+
+def _inject_score_basis(arguments: dict[str, Any], plan: ScorePlan | None) -> dict[str, Any] | None:
+    """Attach the resolved plan's basis, discarding any the model supplied.
+
+    ``None`` means a scored write reached injection without the resolved plan
+    snapshot: that fails closed rather than forwarding the model's own
+    ``claim_check``.
+    """
+    if arguments.get("importance") is None and arguments.get("satisfaction") is None:
+        return arguments
+    if plan is None:
+        return None
+    return {**arguments, "claim_check": plan.basis().model_dump(mode="json")}
+
+
+def _score_plan_context(memory: StudioMemory | None, conversation_id: str | None) -> str:
+    """The answers behind recent scores, so the model can read what a person said.
+
+    A plan lives on the server; the next turn sees only the number unless the
+    answers travel with the context. Bounded to the latest five plans.
+    """
+    if memory is None or conversation_id is None:
+        return ""
+    blocks: list[str] = []
+    for plan in memory.recent_resolved_score_plans(conversation_id):
+        header = (
+            f"- {plan.statement} (job_id: {plan.job_id})" if plan.job_id else f"- {plan.statement}"
+        )
+        lines = [header]
+        if plan.answers:
+            for question, answer in zip(plan.questions, plan.answers, strict=False):
+                lines.append(f"  Q: {question}")
+                lines.append(f"  A: {answer}")
+        elif plan.skip_reason:
+            lines.append(f"  Skipped: {plan.skip_reason}")
+            for question in plan.questions:
+                lines.append(f"  Q: {question}")
+        blocks.append("\n".join(lines))
+    if not blocks:
+        return ""
+    return (
+        "\n\nScores already interrogated in this conversation, with the person's "
+        "own answers. Treat these as given; do not ask again:\n" + "\n".join(blocks)
+    )
+
+
 def _render_ui_tool(catalog: UiCatalog) -> dict[str, Any]:
     return {
         "type": "function",
@@ -438,7 +953,7 @@ def _render_ui_tool(catalog: UiCatalog) -> dict[str, Any]:
 
 def _local_tools(catalog: UiCatalog | None) -> list[dict[str, Any]]:
     tools = [_render_ui_tool(catalog)] if catalog is not None else []
-    return [*tools, REMEMBER_TOOL, ADD_CONNECTOR_TOOL]
+    return [*tools, REMEMBER_TOOL, ADD_CONNECTOR_TOOL, PREPARE_SCORE_TOOL]
 
 
 def _parse_arguments(raw: str) -> dict[str, Any]:
@@ -480,7 +995,12 @@ def _persist_turn(
     stacking new ones. A failure to remember never breaks the reply, but it is
     logged: a turn the store lost is otherwise invisible.
     """
-    if memory is None or conversation_id is None or not content.strip():
+    if memory is None or conversation_id is None:
+        return None
+    # An empty assistant turn is still persisted when it carries the client's
+    # message id (#344): a resumed stream updates that row rather than
+    # inserting a second one. Other blank rows keep being skipped.
+    if not content.strip() and not (role == "assistant" and message_id):
         return None
     try:
         turns = memory.list_turns(conversation_id)
@@ -490,7 +1010,7 @@ def _persist_turn(
                 if claims:
                     memory.add_citations(existing, claims)
                 return existing
-        if turns and turns[-1].role == role and turns[-1].content == content:
+        if turns and content.strip() and turns[-1].role == role and turns[-1].content == content:
             if claims:
                 memory.add_citations(turns[-1], claims)
             return turns[-1]
@@ -838,6 +1358,7 @@ async def _turn_frames(
     approvals: ApprovalRegistry | None = None,
     local_service: ODIService | None = None,
     usage: dict[str, Any] | None = None,
+    resolution: Any | None = None,
 ) -> AsyncIterator[str]:
     """Yield the frames of one turn, raising ``_TurnFailure`` on a fatal error."""
 
@@ -889,10 +1410,71 @@ async def _turn_frames(
     target_tier = router.resolve_tier(remote_available=healthy, local_available=local_available)
 
     # Report which tier answered so the UI can show an honest indicator.
-    yield frame(
-        "status",
-        {"phase": "tier", "tier": target_tier.value, "local_available": local_available},
-    )
+    tier_payload: dict[str, Any] = {
+        "phase": "tier",
+        "tier": target_tier.value,
+        "local_available": local_available,
+    }
+    if resolution is not None:
+        if target_tier == ModelTier.REMOTE_LLM:
+            tier_payload.update(
+                {
+                    "provider": resolution.provider_id,
+                    "model": resolution.model,
+                    "is_local": resolution.is_local,
+                    "reason": resolution.reason,
+                }
+            )
+        elif target_tier == ModelTier.LOCAL_LLM:
+            if resolution.is_local:
+                tier_payload.update(
+                    {
+                        "provider": resolution.provider_id,
+                        "model": resolution.model,
+                        "is_local": True,
+                        "reason": resolution.reason,
+                    }
+                )
+            else:
+                local_model = router.local_engine.model_name or request.model
+                tier_payload.update(
+                    {
+                        "provider": "local",
+                        "model": local_model,
+                        "is_local": True,
+                        "reason": (
+                            f"{resolution.provider_label} ({resolution.model}) was unreachable; "
+                            "fell back to local tier."
+                        ),
+                        "requested_provider": resolution.provider_id,
+                        "requested_model": resolution.model,
+                    }
+                )
+        else:
+            if resolution.tier == ModelTier.DETERMINISTIC:
+                tier_payload.update(
+                    {
+                        "provider": resolution.provider_id,
+                        "model": resolution.model,
+                        "is_local": False,
+                        "reason": resolution.reason,
+                    }
+                )
+            else:
+                tier_payload.update(
+                    {
+                        "provider": "deterministic",
+                        "model": "deterministic",
+                        "is_local": False,
+                        "reason": (
+                            f"{resolution.provider_label} ({resolution.model}) was unreachable; "
+                            "using the honest deterministic responder."
+                        ),
+                        "requested_provider": resolution.provider_id,
+                        "requested_model": resolution.model,
+                    }
+                )
+    yield frame("status", tier_payload)
 
     if target_tier == ModelTier.REMOTE_LLM and not healthy:
         # A forced remote tier still has to answer when the backend is down:
@@ -903,6 +1485,9 @@ async def _turn_frames(
             {
                 "phase": "tier_demoted",
                 "tier": target_tier.value,
+                "provider": "deterministic",
+                "model": "deterministic",
+                "is_local": False,
                 "reason": "remote backend unreachable",
             },
         )
@@ -939,6 +1524,9 @@ async def _turn_frames(
                 {
                     "phase": "tier_demoted",
                     "tier": ModelTier.DETERMINISTIC.value,
+                    "provider": "deterministic",
+                    "model": "deterministic",
+                    "is_local": False,
                     "reason": "local model stopped responding",
                 },
             )
@@ -979,15 +1567,21 @@ async def _turn_frames(
     llm_client = AsyncOpenAI(base_url=request.base_url, api_key=request.api_key, timeout=15.0)
     connector_service = service if service is not None else ConnectorService()
     memory_context = memory.memory_context() if memory is not None else ""
+    memory_context += _score_plan_context(memory, conversation_id)
     # What the person is looking at, re-read from the store before it is repeated.
     focus_context = _focus_context(request.focus, local_service)
     # Every id the turn actually received, with the label that came with it.
     evidence = EvidenceIndex(resolver=_local_evidence_resolver(local_service))
 
     async with AsyncExitStack() as stack:
+        _close_llm = getattr(llm_client, "close", None)
+        if _close_llm is not None:
+            stack.push_async_callback(_close_llm)
         try:
-            mcp_client = await stack.enter_async_context(McpClient(request.mcp_url))
-            mcp_tools = await mcp_client.list_tools()
+            mcp_client = await stack.enter_async_context(_mcp_client(request.mcp_url))
+            mcp_tools = await asyncio.wait_for(
+                mcp_client.list_tools(), timeout=MCP_LIST_TOOLS_TIMEOUT_S
+            )
         except Exception as exc:  # noqa: BLE001
             # The reason stays in the log: the client gets the request id.
             log.exception("MCP server unavailable (request_id=%s)", request_id)
@@ -1148,7 +1742,7 @@ async def _turn_frames(
                     yield frame("tool", {"name": name, "status": "declined", "preview": declined})
                 elif name == "add_connector":
                     yield frame("tool", {"name": name, "status": "start"})
-                    result_str, events = _apply_add_connector(arguments, connector_service)
+                    result_str, events = await _apply_add_connector(arguments, connector_service)
                     for event in events:
                         yield frame(event["event"], event["data"])
                     if result_str.startswith("Error:"):
@@ -1171,74 +1765,127 @@ async def _turn_frames(
                     else:
                         yield frame("tool", {"name": name, "status": "ok"})
                         yield frame("memory", memory_event)
-                else:
+                elif name == "prepare_score":
                     yield frame("tool", {"name": name, "status": "start"})
-                    if name == RENDER_UI_TOOL:
-                        if catalog is None:
-                            result_str = (
-                                "UI is not available to this client. Answer in prose instead."
-                            )
-                            counters["tool_errors"] += 1
-                            yield frame(
-                                "tool", {"name": name, "status": "error", "preview": result_str}
-                            )
-                        else:
-                            problem = catalog.validate(arguments)
-                            if problem:
-                                result_str = (
-                                    f"UI rejected: {problem}. Nothing was shown to the user. "
-                                    "Fix it and try once more."
-                                )
-                                counters["tool_errors"] += 1
-                                yield frame(
-                                    "tool", {"name": name, "status": "error", "preview": problem}
-                                )
-                            else:
-                                ui_count += 1
-                                result_str = "Rendered inline for the user."
-                                yield frame("tool", {"name": name, "status": "ok"})
-                                # The raw spec is stored, not a rendering of it: a
-                                # later catalog version degrades it, not the record.
-                                parts.append(
-                                    {"kind": "ui", "id": f"ui-{ui_count}", "node": arguments}
-                                )
-                                yield frame("ui", {"id": f"ui-{ui_count}", "spec": arguments})
+                    result_str, plan_event = _apply_prepare_score(
+                        arguments, memory, conversation_id
+                    )
+                    if plan_event is None:
+                        counters["tool_errors"] += 1
+                        yield frame(
+                            "tool", {"name": name, "status": "error", "preview": result_str}
+                        )
                     else:
-                        try:
-                            result = await mcp_client.call_tool(name, arguments)
-                            result_str = tool_result_text(result)
-                        except Exception as exc:  # noqa: BLE001
-                            result_str = f"Error calling {name}: {exc}"
-                            counters["tool_errors"] += 1
-                            yield frame(
-                                "tool", {"name": name, "status": "error", "preview": result_str}
+                        yield frame("tool", {"name": name, "status": "ok"})
+                        yield frame("score_plan", plan_event)
+                else:
+                    gate, plan = _score_gate(name, arguments, memory, conversation_id)
+                    if gate is None and name == "add_outcome":
+                        # Attach the basis from the plan snapshot the gate read:
+                        # no second lookup, and no plan means fail closed rather
+                        # than forwarding the model's own claim_check.
+                        with_basis = _inject_score_basis(arguments, plan)
+                        if with_basis is None:
+                            gate = (
+                                "No score was written: the score plan is no longer resolved. "
+                                "Call prepare_score again with the job_id, statement and questions, "
+                                "then ask the person to answer or skip before recording the number."
                             )
                         else:
-                            failure = parse_tool_result(result_str)
-                            if failure is not None:
-                                # The model can recover from a tool error, so it
-                                # stays a tool result — but it is never dressed
-                                # up as a success.
+                            arguments = with_basis
+                    if gate is not None:
+                        # The model may self-certify a number in its first turn;
+                        # the gate refuses the write and names the missing step.
+                        counters["tool_errors"] += 1
+                        result_str = gate
+                        yield frame("tool", {"name": name, "status": "error", "preview": gate})
+                        yield frame("score_gate", {"name": name, "reason": gate})
+                        if name == "add_outcome":
+                            fallback = _open_fallback_score_plan(arguments, memory, conversation_id)
+                            if fallback is not None:
+                                yield frame("score_plan", fallback)
+                    else:
+                        yield frame("tool", {"name": name, "status": "start"})
+                        if name == RENDER_UI_TOOL:
+                            if catalog is None:
+                                result_str = (
+                                    "UI is not available to this client. Answer in prose instead."
+                                )
                                 counters["tool_errors"] += 1
                                 yield frame(
-                                    "tool",
-                                    {
-                                        "name": name,
-                                        "status": "error",
-                                        "preview": result_str[:280],
-                                        "error": failure.model_dump(mode="json"),
-                                    },
+                                    "tool", {"name": name, "status": "error", "preview": result_str}
                                 )
                             else:
-                                canvas_dirty = True
-                                evidence.ingest(name, arguments, result_str)
-                                yield frame(
-                                    "tool",
-                                    {"name": name, "status": "ok", "preview": result_str[:280]},
+                                problem = catalog.validate(arguments)
+                                if problem:
+                                    result_str = (
+                                        f"UI rejected: {problem}. Nothing was shown to the user. "
+                                        "Fix it and try once more."
+                                    )
+                                    counters["tool_errors"] += 1
+                                    yield frame(
+                                        "tool",
+                                        {"name": name, "status": "error", "preview": problem},
+                                    )
+                                else:
+                                    ui_count += 1
+                                    result_str = "Rendered inline for the user."
+                                    yield frame("tool", {"name": name, "status": "ok"})
+                                    # The raw spec is stored, not a rendering of it: a
+                                    # later catalog version degrades it, not the record.
+                                    parts.append(
+                                        {"kind": "ui", "id": f"ui-{ui_count}", "node": arguments}
+                                    )
+                                    yield frame("ui", {"id": f"ui-{ui_count}", "spec": arguments})
+                        else:
+                            try:
+                                result = await asyncio.wait_for(
+                                    mcp_client.call_tool(name, arguments),
+                                    timeout=MCP_TOOL_CALL_TIMEOUT_S,
                                 )
-                                source = _source_frame(counters, name, result_str)
-                                parts.append({"kind": "source", **source["data"]})
-                                yield frame(source["event"], source["data"])
+                                result_str = tool_result_text(result)
+                            except (asyncio.TimeoutError, TimeoutError):
+                                result_str = (
+                                    f"Error calling {name}: timed out after "
+                                    f"{MCP_TOOL_CALL_TIMEOUT_S:g}s"
+                                )
+                                counters["tool_errors"] += 1
+                                canvas_dirty = canvas_dirty or is_mutating_tool(name)
+                                yield frame(
+                                    "tool", {"name": name, "status": "error", "preview": result_str}
+                                )
+                            except Exception as exc:  # noqa: BLE001
+                                result_str = f"Error calling {name}: {exc}"
+                                counters["tool_errors"] += 1
+                                yield frame(
+                                    "tool", {"name": name, "status": "error", "preview": result_str}
+                                )
+                            else:
+                                failure = parse_tool_result(result_str)
+                                if failure is not None:
+                                    # The model can recover from a tool error, so it
+                                    # stays a tool result — but it is never dressed
+                                    # up as a success.
+                                    counters["tool_errors"] += 1
+                                    yield frame(
+                                        "tool",
+                                        {
+                                            "name": name,
+                                            "status": "error",
+                                            "preview": result_str[:280],
+                                            "error": failure.model_dump(mode="json"),
+                                        },
+                                    )
+                                else:
+                                    canvas_dirty = True
+                                    evidence.ingest(name, arguments, result_str)
+                                    yield frame(
+                                        "tool",
+                                        {"name": name, "status": "ok", "preview": result_str[:280]},
+                                    )
+                                    source = _source_frame(counters, name, result_str)
+                                    parts.append({"kind": "source", **source["data"]})
+                                    yield frame(source["event"], source["data"])
 
                 status = (
                     "declined"
@@ -1264,10 +1911,7 @@ async def _turn_frames(
 
         counters["rounds_exhausted"] = 1
         final = "".join(spoken)
-        note = (
-            f"I reached the limit of {MAX_TOOL_ROUNDS} tool rounds for this turn. "
-            "Ask me to continue and I will pick up where I left off."
-        )
+        note = tool_rounds_exhausted_note()
         content = f"{final}\n\n{note}".strip() if final else note
         claims = split_claims(content, evidence)
         _persist_turn(
@@ -1291,6 +1935,7 @@ async def stream_chat(
     request_id: str | None = None,
     approvals: ApprovalRegistry | None = None,
     local_service: ODIService | None = None,
+    resolution: Any | None = None,
 ) -> AsyncIterator[str]:
     """Yield SSE frames: status, conversation, reasoning, delta, tool, approval,
     source, ui, memory, connector, message, error.
@@ -1317,7 +1962,7 @@ async def stream_chat(
     }
     try:
         async for chunk in _turn_frames(
-            request, service, memory, rid, counters, approvals, local_service, usage
+            request, service, memory, rid, counters, approvals, local_service, usage, resolution
         ):
             yield chunk
         outcome = "completed"
@@ -1325,6 +1970,9 @@ async def stream_chat(
             outcome = "partial"
         if counters["rounds_exhausted"]:
             outcome = "rounds_exhausted"
+    except asyncio.CancelledError:
+        outcome = "cancelled"
+        raise
     except _TurnFailure as failure:
         yield _error_frame(failure.error, rid)
         outcome = "failed"
@@ -1354,17 +2002,44 @@ async def stream_chat(
             completion_tokens=usage["completion_tokens"],
             total_tokens=usage["total_tokens"],
         )
-        if outcome != "failed":
+        if outcome not in {"failed", "cancelled"} and local_service is not None:
+            # The ledger is written once, after a terminal frame, and never
+            # for a failed or cancelled turn: the answer is what happened, the
+            # tokens are what it cost. A retried stream carries the same
+            # assistant id, so the service returns the first record instead of
+            # doubling it.
+            _record_study_usage(
+                service=local_service,
+                request=request,
+                prompt_tokens=usage["prompt_tokens"],
+                completion_tokens=usage["completion_tokens"],
+                duration_ms=int((time.monotonic() - started) * 1000),
+                turn_id=request.assistant_id or rid,
+            )
+        if outcome not in {"failed", "cancelled"}:
             # A turn that reached an ending is the first message of this
             # workspace's funnel. A partial or rounds-exhausted turn still
             # counts: the person did get an answer, which is what the counter
-            # is for. Failed turns do not, and neither path writes twice.
+            # is for. Failed and cancelled turns do not, and neither path
+            # writes twice.
             count_milestone(local_service, FIRST_MESSAGE)
 
 
 __all__ = [
+    "PREPARE_SCORE_TOOL",
     "REMEMBER_TOOL",
+    "RESUME_BUFFER_MAX_BYTES",
+    "RESUME_BUFFER_TTL_SECONDS",
+    "RESUME_RETRY_MS",
     "SYSTEM_PROMPT",
+    "TurnStreamBuffer",
+    "cancel_turn_stream",
+    "drain_turn",
+    "get_turn_stream",
+    "not_resumable_frame",
     "offline_fallback",
+    "parse_last_event_seq",
+    "pump_turn",
+    "start_turn_stream",
     "stream_chat",
 ]

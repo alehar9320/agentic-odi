@@ -1,12 +1,18 @@
 import { useMemo, useState } from "react";
 
 import { OpportunityPlot } from "../components/canvas/OpportunityLandscape";
+import { opportunityScore } from "../lib/odi";
 import {
   SAMPLE_MISSING_EVIDENCE,
   SAMPLE_OUTCOME_ID,
   sampleCanvas,
 } from "../lib/sampleLoop";
 import type { Outcome } from "../types";
+
+interface LandSceneProps {
+  importance?: number;
+  satisfaction?: number;
+}
 
 /**
  * Scene three: where it lands.
@@ -16,12 +22,34 @@ import type { Outcome } from "../types";
  * sample everywhere, and the note names what the sample does not prove, so the
  * tour ends on the artifact rather than a summary.
  */
-export function LandScene() {
-  const canvas = useMemo(() => sampleCanvas(), []);
+export function LandScene({ importance, satisfaction }: LandSceneProps = {}) {
+  const canvas = useMemo(() => {
+    const base = sampleCanvas();
+    if (importance === undefined || satisfaction === undefined) {
+      return base;
+    }
+    return {
+      ...base,
+      outcomes: base.outcomes.map((outcome) =>
+        outcome.id === SAMPLE_OUTCOME_ID
+          ? {
+              ...outcome,
+              importance,
+              satisfaction,
+              opportunity_score: opportunityScore(importance, satisfaction),
+            }
+          : outcome,
+      ),
+    };
+  }, [importance, satisfaction]);
   const [selectedOutcomeId, setSelectedOutcomeId] = useState<string | null>(
     SAMPLE_OUTCOME_ID,
   );
   const [hoveredOutcome, setHoveredOutcome] = useState<Outcome | null>(null);
+  const selectedOutcome = useMemo(
+    () => canvas.outcomes.find((outcome) => outcome.id === selectedOutcomeId) ?? null,
+    [canvas.outcomes, selectedOutcomeId],
+  );
 
   return (
     <div className="wizard-land">
@@ -41,6 +69,7 @@ export function LandScene() {
           }
           onHoverOutcome={setHoveredOutcome}
           activeOutcome={hoveredOutcome}
+          inspectedOutcome={hoveredOutcome ?? selectedOutcome}
           compact
         />
       </div>

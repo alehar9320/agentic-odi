@@ -46,6 +46,9 @@ from agentic_odi_core.brief import (
 from agentic_odi_core.briefing import (
     Briefing,
     BriefingItem,
+    BriefingKind,
+    ChangeKind,
+    RecordChange,
     RunChange,
     RunResult,
     build_briefing,
@@ -132,6 +135,11 @@ from agentic_odi_core.history import (
     outcome_delta,
     outcome_history,
 )
+from agentic_odi_core.job_statements import (
+    JOB_STATEMENT_EXAMPLE,
+    JOB_STATEMENT_FORMAT,
+    massage_job_statement,
+)
 from agentic_odi_core.logging import configure_logging
 from agentic_odi_core.mapping import (
     HeuristicProposalStrategy,
@@ -160,6 +168,7 @@ from agentic_odi_core.memo import (
 )
 from agentic_odi_core.messages import (
     CAPABILITIES,
+    MAX_TOOL_ROUNDS,
     ODI_ASSISTANT_PROMPT,
     ODI_FRAMEWORK_GUIDELINES,
     alternative_not_found,
@@ -176,6 +185,7 @@ from agentic_odi_core.messages import (
     segment_not_found,
     step_not_found,
     strategy_not_found,
+    tool_rounds_exhausted_note,
 )
 from agentic_odi_core.models import (
     ALTERNATIVE_SOURCE_KINDS,
@@ -237,6 +247,7 @@ from agentic_odi_core.models import (
     StrategyKind,
     Study,
     StudyStatus,
+    StudyUsage,
     SurveyInputSet,
     Theme,
     ValueBasis,
@@ -263,6 +274,17 @@ from agentic_odi_core.outcome_import import (
     format_for_name,
     import_outcomes,
     parse_outcome_table,
+)
+from agentic_odi_core.providers import (
+    BUILTIN_PROVIDERS,
+    DEFAULT_PROVIDER_PRIORITY,
+    CuratedModel,
+    ModelResolution,
+    ProviderSpec,
+    filter_chat_local_models,
+    get_provider_spec,
+    is_embedding_model,
+    rank_local_models,
 )
 from agentic_odi_core.remote import (
     StudioError,
@@ -430,6 +452,13 @@ from agentic_odi_core.trust import (
 )
 
 __all__ = [
+    "Briefing",
+    "BriefingItem",
+    "BriefingKind",
+    "ChangeKind",
+    "RecordChange",
+    "RunResult",
+    "build_briefing",
     "BET_TRANSITIONS",
     "Bet",
     "BetNotFoundError",
@@ -508,6 +537,7 @@ __all__ = [
     "Study",
     "StudyNotFoundError",
     "StudyStatus",
+    "StudyUsage",
     "Theme",
     "ThemeNotFoundError",
     "ThemeRollup",
@@ -583,6 +613,7 @@ __all__ = [
     "JobStage",
     "LocalOpenAIEngine",
     "MAX_COMPARE_OUTCOMES",
+    "MAX_TOOL_ROUNDS",
     "MCPConnectionConfig",
     "MIN_COMPARE_OUTCOMES",
     "ExternalSystem",
@@ -621,7 +652,16 @@ __all__ = [
     "MeasurementRecord",
     "ModelRouter",
     "ModelTier",
+    "BUILTIN_PROVIDERS",
+    "CuratedModel",
+    "DEFAULT_PROVIDER_PRIORITY",
+    "ModelResolution",
     "NO_CHANGE",
+    "ProviderSpec",
+    "filter_chat_local_models",
+    "get_provider_spec",
+    "is_embedding_model",
+    "rank_local_models",
     "NotFoundError",
     "RESOURCE_SPECS",
     "ResourceName",
@@ -757,6 +797,9 @@ __all__ = [
     "format_opportunity_score_insight",
     "generate_steve_jobs_response",
     "importance_decile",
+    "JOB_STATEMENT_EXAMPLE",
+    "JOB_STATEMENT_FORMAT",
+    "massage_job_statement",
     "missing_stages",
     "interview_not_found",
     "import_outcomes",
@@ -784,5 +827,6 @@ __all__ = [
     "strategy_not_found",
     "suggest_segment_candidates",
     "tool_result_text",
+    "tool_rounds_exhausted_note",
     "utc_now_iso",
 ]

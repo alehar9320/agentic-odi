@@ -48,6 +48,10 @@ const REASONS: Record<CapabilityId, BlockedReason> = {
     sentence: "Local-service models are an optional add-on. Connect the local service to use them.",
     action: { label: "Start the local service", kind: "start-sidecar" },
   },
+  "chat-resume": {
+    sentence: "Resuming a dropped reply is an optional local-service feature. Connect the local service to resume replies.",
+    action: { label: "Start the local service", kind: "start-sidecar" },
+  },
   "sidecar-connectors": {
     sentence: "Connectors are an optional local-service add-on. Connect the local service to add external data sources.",
     action: { label: "Start the local service", kind: "start-sidecar" },
@@ -60,6 +64,14 @@ const REASONS: Record<CapabilityId, BlockedReason> = {
     sentence: "Importing from another machine is an optional local-service add-on. Connect the local service to import.",
     action: { label: "Start the local service", kind: "start-sidecar" },
   },
+  remedies: {
+    sentence: "Nothing computes suggested fixes yet, so the panel shows labelled examples.",
+    action: { label: "See what works here", kind: "keep-working" },
+  },
+  "session-verbatims": {
+    sentence: "Nothing reads customer quotes yet, so the panel shows labelled examples.",
+    action: { label: "See what works here", kind: "keep-working" },
+  },
 };
 
 /** Why an action is blocked, in one sentence, with one thing to do about it. */
@@ -68,14 +80,18 @@ export function blockedReason(capability: CapabilityId): BlockedReason {
 }
 
 /**
- * The same sentence shape for a model endpoint the hosted page's own
- * content-security policy refuses to call. The origin is named because that is
- * the only fact that tells a person which provider was rejected; the action
- * opens model settings, where a supported provider is one click away.
+ * The same sentence shape for a model endpoint this page's own
+ * content-security policy refuses to call — the host's policy in a hosted
+ * tab, the app's bundled policy in the desktop shell. The origin is named
+ * because that is the only fact that tells a person which provider was
+ * rejected; the action opens model settings, where a supported provider is
+ * one click away.
  */
+export const HOST_POLICY_PREFIX = "This page's security policy can only call approved model providers.";
+
 export function hostPolicyBlockedReason(origin: string): BlockedReason {
   return {
-    sentence: `This hosted page can only call approved model providers. ${origin} isn't one of them.`,
+    sentence: `${HOST_POLICY_PREFIX} ${origin} isn't one of them.`,
     action: { label: "Use a supported provider", kind: "add-model" },
   };
 }

@@ -55,22 +55,14 @@ def bin_dir() -> Path:
 def config_dir() -> Path:
     """Resolve the configuration directory.
 
-    Resolution order:
-    1. XDG_CONFIG_HOME/agentic-odi (POSIX)
-    2. ~/.config/agentic-odi (POSIX fallback)
-    3. %APPDATA%\\agentic-odi (Windows)
+    Delegates to :func:`agentic_odi_core.settings.config_dir` so the CLI, the
+    core settings, and the Studio profile fallback resolve one directory:
+    ``%APPDATA%\\agentic-odi`` on Windows, otherwise ``XDG_CONFIG_HOME`` and
+    then ``~/.config/agentic-odi``.
     """
-    if sys.platform == "win32":
-        app_data = os.environ.get("APPDATA")
-        if app_data:
-            return Path(app_data) / "agentic-odi"
-        return Path.home() / "AppData" / "Roaming" / "agentic-odi"
+    from agentic_odi_core.settings import config_dir as core_config_dir
 
-    xdg_config_home = os.environ.get("XDG_CONFIG_HOME")
-    if xdg_config_home:
-        return Path(xdg_config_home) / "agentic-odi"
-
-    return Path.home() / ".config" / "agentic-odi"
+    return core_config_dir()
 
 
 def cache_dir() -> Path:

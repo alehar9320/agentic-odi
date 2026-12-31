@@ -3,6 +3,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -31,6 +32,23 @@ function loadSidecarNoticeDismissed(): boolean {
   }
 }
 
+/** Mirrors `DEFAULT_MAX_VISIBLE` in `banners/store.ts` so non-error toasts
+ *  waiting behind persistent errors do not expire before they are shown. */
+const MAX_VISIBLE_TOASTS = 3;
+
+const TOAST_PRIORITY: Record<ToastKind, number> = {
+  error: 3,
+  info: 2,
+  success: 1,
+};
+
+function defaultVisibleToastIds(toasts: Toast[]): Set<number> {
+  const ordered = [...toasts].sort(
+    (a, b) => TOAST_PRIORITY[b.kind] - TOAST_PRIORITY[a.kind] || b.id - a.id,
+  );
+  return new Set(ordered.slice(0, MAX_VISIBLE_TOASTS).map((toast) => toast.id));
+}
+
 /** Subscribes only to the toast list: re-renders when a toast appears or leaves. */
 const ToastsContext = createContext<{ toasts: Toast[] } | null>(null);
 
@@ -45,12 +63,80 @@ const NoticesActionsContext = createContext<{
   dismissToast: (id: number) => void;
   dismissedSidecarNotice: boolean;
   setDismissedSidecarNotice: (dismissed: boolean) => void;
+  reportVisibleToasts?: (ids: number[] | null) => void;
 } | null>(null);
 
 export function NoticesProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [dismissedSidecarNotice, setDismissedSidecarNoticeState] = useState<boolean>(loadSidecarNoticeDismissed());
   const toastId = useRef(0);
+  const toastsRef = useRef<Toast[]>(toasts);
+  const reportedVisibleIds = useRef<Set<number> | null>(null);
+  /** Pending auto-dismiss timers, so an unmount cannot leave one to fire into a
+   *  torn-down window (and dismiss a toast on a provider that no longer exists). */
+  const dismissTimers = useRef(new Map<number, number>());
+
+  useEffect(() => {
+    const timers = dismissTimers.current;
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+
+  const clearDismissTimer = useCallback((id: number) => {
+    const timer = dismissTimers.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      dismissTimers.current.delete(id);
+    }
+  }, []);
+
+  // A failure stays until the person dismisses it: an error that vanishes
+  // while it is being read is the same as no error at all. Success and info
+  // still expire on their own, but only once they hold a visible slot — if
+  // persistent errors fill the stack, queued confirmations wait without
+  // burning their display window unseen.
+  const reconcileTimers = useCallback(
+    (currentToasts: Toast[]) => {
+      const visible = reportedVisibleIds.current ?? defaultVisibleToastIds(currentToasts);
+      const byId = new Map(currentToasts.map((toast) => [toast.id, toast]));
+
+      for (const id of Array.from(dismissTimers.current.keys())) {
+        const toast = byId.get(id);
+        if (!toast || toast.kind === "error" || !visible.has(id)) {
+          clearDismissTimer(id);
+        }
+      }
+
+      for (const toast of currentToasts) {
+        if (toast.kind === "error" || !visible.has(toast.id) || dismissTimers.current.has(toast.id)) {
+          continue;
+        }
+        dismissTimers.current.set(
+          toast.id,
+          window.setTimeout(() => {
+            dismissTimers.current.delete(toast.id);
+            setToasts((prev) => prev.filter((item) => item.id !== toast.id));
+          }, toast.durationMs ?? 6000),
+        );
+      }
+    },
+    [clearDismissTimer],
+  );
+
+  useEffect(() => {
+    toastsRef.current = toasts;
+    reconcileTimers(toasts);
+  }, [toasts, reconcileTimers]);
+
+  const reportVisibleToasts = useCallback(
+    (ids: number[] | null) => {
+      reportedVisibleIds.current = ids === null ? null : new Set(ids);
+      reconcileTimers(toastsRef.current);
+    },
+    [reconcileTimers],
+  );
 
   const pushToast = useCallback(
     (
@@ -69,17 +155,18 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
           ...(options?.durationMs ? { durationMs: options.durationMs } : {}),
         },
       ]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((toast) => toast.id !== id));
-      }, options?.durationMs ?? 6000);
       return id;
     },
     [],
   );
 
-  const dismissToast = useCallback((id: number) => {
-    setToasts((prev) => prev.filter((toast) => toast.id !== id));
-  }, []);
+  const dismissToast = useCallback(
+    (id: number) => {
+      clearDismissTimer(id);
+      setToasts((prev) => prev.filter((toast) => toast.id !== id));
+    },
+    [clearDismissTimer],
+  );
 
   const setDismissedSidecarNotice = useCallback((dismissed: boolean) => {
     setDismissedSidecarNoticeState(dismissed);
@@ -94,8 +181,14 @@ export function NoticesProvider({ children }: { children: ReactNode }) {
   const toastsValue = useMemo(() => ({ toasts }), [toasts]);
   /** Identity-stable unless a notice is dismissed. */
   const actionsValue = useMemo(
-    () => ({ pushToast, dismissToast, dismissedSidecarNotice, setDismissedSidecarNotice }),
-    [pushToast, dismissToast, dismissedSidecarNotice, setDismissedSidecarNotice],
+    () => ({
+      pushToast,
+      dismissToast,
+      dismissedSidecarNotice,
+      setDismissedSidecarNotice,
+      reportVisibleToasts,
+    }),
+    [pushToast, dismissToast, dismissedSidecarNotice, setDismissedSidecarNotice, reportVisibleToasts],
   );
 
   return (

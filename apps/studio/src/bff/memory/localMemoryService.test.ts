@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MemoryLocalStore } from "../store/memoryStore";
 import { LocalMemoryService } from "./localMemoryService";
@@ -233,15 +233,21 @@ describe("LocalMemoryService conversations", () => {
   });
 
   it("latestConversation returns the most recent conversation", async () => {
-    const store = makeStore();
-    const memory = new LocalMemoryService(store);
-    const first = await memory.createConversation("First");
-    await memory.appendTurn(first.id, "user", "hello", "m-1", null);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    const second = await memory.createConversation("Second");
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-02-09T00:00:00Z"));
+      const store = makeStore();
+      const memory = new LocalMemoryService(store);
+      const first = await memory.createConversation("First");
+      await memory.appendTurn(first.id, "user", "hello", "m-1", null);
+      vi.setSystemTime(new Date("2026-02-09T00:00:01Z"));
+      const second = await memory.createConversation("Second");
 
-    const latest = await memory.latestConversation();
-    expect([first.id, second.id]).toContain(latest.conversation?.id);
+      const latest = await memory.latestConversation();
+      expect(latest.conversation?.id).toBe(second.id);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lists conversations by the touch that came last", async () => {
@@ -337,5 +343,187 @@ describe("LocalMemoryService conversations", () => {
     await expect(memory.deleteConversation("missing")).rejects.toMatchObject({
       studioError: { code: "not_found" },
     });
+  });
+
+  it("clearMemory removes the conversation rows themselves, not just their turns", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    const conv = await memory.createConversation("First message title");
+    await store.setPreference("active_conversation_id", conv.id);
+    await memory.appendTurn(conv.id, "user", "hello", "m-1", null);
+    await memory.addObservation({ kind: "evidence", text: "One", confirmed: true });
+
+    await memory.clearMemory();
+
+    expect(await memory.listConversations()).toEqual([]);
+    expect(await memory.listObservations()).toEqual([]);
+    expect(await store.getConversation(conv.id)).toBeUndefined();
+    expect(await store.getPreference("active_conversation_id")).toBeNull();
+  });
+});
+
+describe("LocalMemoryService feedback", () => {
+  it("keeps one verdict per reply, replacing an earlier one", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-01-02T00:00:00Z");
+
+    await memory.recordFeedback({
+      conversation_id: "c-1",
+      message_id: "m-2",
+      type: "positive",
+    });
+    const replaced = await memory.recordFeedback({
+      conversation_id: "c-1",
+      message_id: "m-2",
+      type: "negative",
+    });
+
+    const stored = await memory.listFeedback("c-1");
+    expect(stored).toHaveLength(1);
+    expect(stored[0]!.id).toBe(replaced.id);
+    expect(stored[0]!.type).toBe("negative");
+  });
+
+  it("refuses a verdict for a conversation that is not there", async () => {
+    const memory = new LocalMemoryService(makeStore());
+    await expect(
+      memory.recordFeedback({ conversation_id: "nope", message_id: "m-1", type: "positive" }),
+    ).rejects.toThrow(/not found/i);
+  });
+
+  it("counts the current month from stored rows only", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-01-02T00:00:00Z");
+
+    await memory.recordFeedback({
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+    });
+    const summary = await memory.feedbackSummary();
+    expect(summary).toEqual({ positive: 1, negative: 0 });
+
+    const empty = await memory.feedbackSummary("2999-01-01T00:00:00.000Z");
+    expect(empty).toEqual({ positive: 0, negative: 0 });
+  });
+
+  it("keeps one row when two first verdicts arrive together", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-01-02T00:00:00Z");
+
+    await Promise.all([
+      memory.recordFeedback({ conversation_id: "c-1", message_id: "m-1", type: "positive" }),
+      memory.recordFeedback({ conversation_id: "c-1", message_id: "m-1", type: "negative" }),
+    ]);
+
+    expect(await memory.listFeedback("c-1")).toHaveLength(1);
+  });
+
+  it("deletes a thread's verdicts with the thread, leaving other threads' verdicts", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-01-02T00:00:00Z");
+    await seed(store, "c-2", "Other", "2026-01-03T00:00:00Z");
+    await memory.recordFeedback({
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+    });
+    await memory.recordFeedback({
+      conversation_id: "c-2",
+      message_id: "m-2",
+      type: "negative",
+    });
+
+    await memory.deleteConversation("c-1");
+
+    expect(await memory.listFeedback("c-1")).toEqual([]);
+    expect((await memory.listFeedback("c-2")).map((entry) => entry.message_id)).toEqual(["m-2"]);
+  });
+
+  it("clears the ratings when memory is cleared", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-01-02T00:00:00Z");
+    await memory.recordFeedback({
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+    });
+
+    await memory.clearMemory();
+
+    expect(await memory.listFeedback()).toEqual([]);
+  });
+
+  it("caps a stored comment", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-01-02T00:00:00Z");
+
+    const stored = await memory.recordFeedback({
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "negative",
+      comment: "x".repeat(900),
+    });
+    expect(stored.comment).toHaveLength(500);
+  });
+
+  it("normalizes Python +00:00 microseconds and browser Z milliseconds when sorting and summarizing", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-12-01T00:00:00Z");
+
+    await store.putFeedback({
+      id: "f-browser",
+      conversation_id: "c-1",
+      message_id: "m-browser",
+      type: "positive",
+      comment: null,
+      created_at: "2026-12-02T12:00:00.123Z",
+    });
+    await store.putFeedback({
+      id: "f-python",
+      conversation_id: "c-1",
+      message_id: "m-python",
+      type: "negative",
+      comment: null,
+      created_at: "2026-12-02T12:00:00.123500+00:00",
+    });
+    await store.putFeedback({
+      id: "f-boundary",
+      conversation_id: "c-1",
+      message_id: "m-boundary",
+      type: "positive",
+      comment: null,
+      created_at: "2026-12-01T00:00:00.000001+00:00",
+    });
+
+    const listed = await memory.listFeedback("c-1");
+    expect(listed.map((row) => row.message_id)).toEqual(["m-python", "m-browser", "m-boundary"]);
+
+    const summary = await memory.feedbackSummary("2026-12-01T00:00:00.000Z");
+    expect(summary).toEqual({ positive: 2, negative: 1 });
+  });
+
+  it("refuses a late rating if the conversation is deleted before upsert commits", async () => {
+    const store = makeStore();
+    const memory = new LocalMemoryService(store);
+    await seed(store, "c-1", "Thread", "2026-01-02T00:00:00Z");
+
+    const originalUpsert = store.upsertFeedback.bind(store);
+    vi.spyOn(store, "upsertFeedback").mockImplementationOnce(async (entry, options) => {
+      await store.deleteConversation("c-1");
+      return originalUpsert(entry, options);
+    });
+
+    await expect(
+      memory.recordFeedback({ conversation_id: "c-1", message_id: "m-1", type: "positive" }),
+    ).rejects.toThrow(/not found/i);
+    expect(await memory.listFeedback()).toEqual([]);
   });
 });

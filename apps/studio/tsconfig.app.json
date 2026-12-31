@@ -10,6 +10,7 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
+    "resolveJsonModule": true,
     "noEmit": true,
     "jsx": "react-jsx",
     "strict": true,
@@ -24,5 +25,8 @@
     },
     "types": ["vitest/globals", "@testing-library/jest-dom"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Browser-mode visual tests import the optional test tooling (#752), so they
+  // are checked by `tsconfig.visual.json`, not by the production build.
+  "exclude": ["src/**/*.visual.test.tsx"]
 }

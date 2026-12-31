@@ -16,11 +16,15 @@ const studioPackage = JSON.parse(
  * config: the unit suite in `vite.config.ts` stays on jsdom and never needs a
  * browser.
  *
- * Two deliberate limits keep the monthly snapshot bill small. Chromatic bills
- * `tests × builds × browsers × viewports`, so browser mode only picks up
- * `*.visual.test.tsx` files, and every one of them renders in the same single
- * Chromium instance at the same viewport. Adding a component to visual review
- * is therefore an explicit, reviewable act: one new file, not a wider glob.
+ * The monthly snapshot bill is protected from three sides. Chromatic bills
+ * `tests × builds × browsers × modes` (or viewports), so browser mode only picks
+ * up `*.visual.test.tsx` files and every one of them renders in the same single
+ * Chromium instance at the same viewport. TurboSnap (`turboSnap` here plus
+ * `onlyChanged` in `chromatic.config.json`) then captures only the tests whose
+ * Vite module graph changed: unaffected tests are copied at 0.2 billed snapshots
+ * each and a build with no affected test is bypassed at 0. Adding a component to
+ * visual review stays an explicit, reviewable act: one new file, not a wider
+ * glob.
  */
 // The CodeHeader PR imports `@assistant-ui/react-markdown` and `lucide-react`
 // into the Studio module graph, and `code-header.tsx` imports the `@/hooks/…`
@@ -61,6 +65,10 @@ export default defineConfig({
       // Pausing animations at their end frame means shimmer and fade-in
       // components diff on real changes instead of on capture timing.
       pauseAnimationAtEnd: true,
+      // Capture only the tests affected by changed files; the rest are copied
+      // from the baseline at a lower billing rate. Requires `onlyChanged` in
+      // `chromatic.config.json`.
+      turboSnap: true,
     }),
   ],
   define: {

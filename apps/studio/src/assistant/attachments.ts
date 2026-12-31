@@ -10,6 +10,7 @@
 
 import type {
   AttachmentAdapter,
+  AttachmentStatus,
   CompleteAttachment,
   PendingAttachment,
 } from "@assistant-ui/react";
@@ -44,6 +45,43 @@ export const ATTACHMENT_READ_FAILURE = "Could not read this file";
 export function tooLargeMessage(fileName: string): string {
   return `${fileName} is larger than the ${MAX_ATTACHMENT_CHARS.toLocaleString("en-US")}-character limit`;
 }
+
+/** What a row says when the file would exceed the per-turn count. */
+export function tooManyMessage(fileName: string, limit = MAX_ATTACHMENTS): string {
+  return `${fileName} exceeds the ${limit}-file attachment limit.`;
+}
+
+/**
+ * The four states a row in the tray can be in.
+ *
+ * `reading` covers a file whose bytes are still being turned into content;
+ * `ready` is a file the model will receive; `failed` is a file whose bytes did
+ * not become content and whose status says why; `refused` is the incomplete
+ * status left over — a pause the runtime reported with nothing to show. The
+ * last two are the ones a person can retry.
+ */
+export type AttachmentState = "reading" | "ready" | "refused" | "failed";
+
+/** The state a runtime attachment is in, read from the status it reports. */
+export function attachmentState(status: AttachmentStatus): AttachmentState {
+  if (status.type === "running") {
+    return "reading";
+  }
+  if (status.type === "incomplete") {
+    // A message is a read that failed and can say why; no message is a pause
+    // with nothing to explain, which reads as a refusal.
+    return status.message ? "failed" : "refused";
+  }
+  return "ready";
+}
+
+/** The word a row shows for its state. */
+export const ATTACHMENT_STATE_LABEL: Record<AttachmentState, string> = {
+  reading: "Reading",
+  ready: "Ready",
+  refused: "Refused",
+  failed: "Failed",
+};
 
 export const ATTACHMENT_ACCEPT = [
   "text/*",
@@ -236,10 +274,12 @@ export async function prepareAttachment(file: File): Promise<ChatAttachment> {
 export interface AttachmentAdapterOptions {
   maxAttachments?: number;
   getAttachmentCount?: () => number;
+  getAttachmentIds?: () => readonly string[];
 }
 
 export interface StudioAttachmentAdapter extends AttachmentAdapter {
   setAttachmentCountReader: (reader: (() => number) | null) => void;
+  setAttachmentIdsReader: (reader: (() => readonly string[]) | null) => void;
 }
 
 /**
@@ -256,7 +296,15 @@ export function createAttachmentAdapter(
 ): StudioAttachmentAdapter {
   const maxAttachments = options.maxAttachments ?? MAX_ATTACHMENTS;
   let getAttachmentCount = options.getAttachmentCount;
-  let inFlight = 0;
+  let getAttachmentIds = options.getAttachmentIds;
+  const inFlightIds = new Set<string>();
+
+  const activeAttachmentCount = (): number => {
+    if (getAttachmentIds) {
+      return new Set([...getAttachmentIds(), ...inFlightIds]).size;
+    }
+    return (getAttachmentCount?.() ?? 0) + inFlightIds.size;
+  };
 
   return {
     accept: ATTACHMENT_ACCEPT,
@@ -265,17 +313,21 @@ export function createAttachmentAdapter(
       getAttachmentCount = reader ?? options.getAttachmentCount;
     },
 
+    setAttachmentIdsReader(reader) {
+      getAttachmentIds = reader ?? options.getAttachmentIds;
+    },
+
     async *add({ file }): AsyncGenerator<PendingAttachment, void> {
       const rejection = attachmentRejection(file);
       if (rejection) {
         throw new Error(rejection);
       }
-      if ((getAttachmentCount?.() ?? 0) + inFlight >= maxAttachments) {
-        throw new Error(`${file.name} exceeds the ${maxAttachments}-file attachment limit.`);
+      if (activeAttachmentCount() >= maxAttachments) {
+        throw new Error(tooManyMessage(file.name, maxAttachments));
       }
 
-      inFlight += 1;
       const id = crypto.randomUUID();
+      inFlightIds.add(id);
       const chip = (status: PendingAttachment["status"]): PendingAttachment => ({
         id,
         type: isImageLike(file.type) ? "image" : file.type ? "document" : "file",
@@ -285,7 +337,14 @@ export function createAttachmentAdapter(
         status,
       });
 
+      // The row appears before the bytes are read, so a slow PDF is a chip that
+      // says it is reading rather than a tray that stays empty; the send gate
+      // uses the same state, so a turn cannot go out carrying a name and no
+      // text. The id is the one every later state reuses, so the row that
+      // starts as `running` is the row that ends ready or refused.
       try {
+        yield chip({ type: "running", reason: "uploading", progress: 0 });
+
         let ready: ChatAttachment | null = null;
         let failedStatus: PendingAttachment["status"] | null = null;
         try {
@@ -312,11 +371,12 @@ export function createAttachmentAdapter(
           yield chip(failedStatus);
         }
       } finally {
-        inFlight = Math.max(0, inFlight - 1);
+        inFlightIds.delete(id);
       }
     },
 
-    async remove(): Promise<void> {
+    async remove(attachment): Promise<void> {
+      inFlightIds.delete(attachment.id);
       // Nothing to release: the file never left the browser.
     },
 

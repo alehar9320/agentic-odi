@@ -112,6 +112,25 @@ def test_the_weakest_dimension_bounds_the_class() -> None:
     assert classify_confidence(outcome) == "thin"
 
 
+def test_a_missing_satisfaction_count_cannot_be_measured() -> None:
+    outcome = _outcome(score_method="survey", importance_n=40)
+
+    assert classify_confidence(outcome) == "none"
+
+
+def test_a_missing_importance_count_cannot_be_measured() -> None:
+    outcome = _outcome(score_method="survey", satisfaction_n=40)
+
+    assert classify_confidence(outcome) == "none"
+
+
+def test_an_unknown_dimension_ranks_with_none_not_measured() -> None:
+    asymmetric = _outcome(id="asym", score_method="survey", importance_n=40)
+    thin = _outcome(id="thin", score_method="survey", importance_n=2, satisfaction_n=2)
+
+    assert [o.id for o in rank_outcomes_honestly([asymmetric, thin])] == ["thin", "asym"]
+
+
 # --- B4: honest ranking ------------------------------------------------------
 
 

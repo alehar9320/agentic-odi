@@ -8,6 +8,9 @@ import { describe, expect, it } from "vitest";
 import {
   MIN_MEANINGFUL_N,
   confidenceClass,
+  confidenceLadder,
+  confidenceWeightedInputs,
+  crossedThreshold,
   existingSolutionLabel,
   formatBand,
   formatBandProvenance,
@@ -30,6 +33,8 @@ import {
   underservedBoundaryImportance,
   UNDERSERVED_THRESHOLD,
   UNSCORED_LABEL,
+  type ScoreConfidence,
+  type ScoreConfidenceLevel,
 } from "./odi";
 
 // The fixture is the contract between the Python service and the TypeScript
@@ -189,6 +194,26 @@ describe("isUnderserved", () => {
   });
 });
 
+describe("crossedThreshold", () => {
+  it("is true when a save moves a stored score from not-underserved to above 10", () => {
+    expect(crossedThreshold(10, 10.8)).toBe(true);
+    expect(crossedThreshold(9, 11)).toBe(true);
+    expect(crossedThreshold(null, 12)).toBe(true);
+    expect(crossedThreshold(undefined, 15.3)).toBe(true);
+    expect(crossedThreshold(8.9, 10.1)).toBe(true);
+  });
+
+  it("is false when nothing crosses: at, above, or below the line", () => {
+    expect(crossedThreshold(10, 10)).toBe(false);
+    expect(crossedThreshold(9, 10)).toBe(false); // exactly 10 is not underserved
+    expect(crossedThreshold(12, 15)).toBe(false); // already underserved before
+    expect(crossedThreshold(15, 9)).toBe(false); // a downward move is not a crossing
+    expect(crossedThreshold(null, null)).toBe(false);
+    expect(crossedThreshold(8, 8)).toBe(false);
+    expect(crossedThreshold(undefined, undefined)).toBe(false);
+  });
+});
+
 describe("hasScore", () => {
   it("is true only for a finite number", () => {
     expect(hasScore(12.5)).toBe(true);
@@ -340,6 +365,12 @@ describe("confidenceClass", () => {
     expect(confidenceClass({ score_method: "survey", importance_n: 40, satisfaction_n: 2 })).toBe(
       "thin",
     );
+  });
+
+  it("calls a pair with one unknown count none whichever side is missing", () => {
+    expect(confidenceClass({ score_method: "survey", importance_n: 40 })).toBe("none");
+    expect(confidenceClass({ score_method: "survey", satisfaction_n: 40 })).toBe("none");
+    expect(confidenceClass({ score_method: "survey", importance_n: 2 })).toBe("none");
   });
 });
 
@@ -557,13 +588,27 @@ describe("formatMemberMean", () => {
 
 describe("segmentBasisLine", () => {
   it("calls an inferred group a candidate, not a researched market", () => {
-    expect(segmentBasisLine(true)).toBe(
+    expect(segmentBasisLine("job_step_inference", true)).toBe(
       "Candidate segment — grouped by the job it serves, not by researched people.",
     );
   });
 
-  it("claims only that the people were named when they were", () => {
-    expect(segmentBasisLine(false)).toBe("People named from your evidence.");
+  it("never calls a supplied group researched before its outcomes are evidenced", () => {
+    // A `people` string the user typed is not evidence; the old line claimed it
+    // came from their evidence, which the store cannot know.
+    expect(segmentBasisLine("job_step_inference", false)).toBe(
+      "Candidate segment — the people are named by you, but not every outcome is backed by evidence yet.",
+    );
+  });
+
+  it("reads an absent basis as the candidate default", () => {
+    expect(segmentBasisLine(undefined, true)).toMatch(/^Candidate segment/);
+  });
+
+  it("says supported by evidence only for the researched basis", () => {
+    expect(segmentBasisLine("research_evidence", false)).toBe(
+      "Supported by evidence: every outcome in this group has a stored evidence record.",
+    );
   });
 });
 
@@ -698,17 +743,91 @@ describe("scoreConfidence", () => {
 describe("confidencePill", () => {
   it("reads verified as settled, partial as caution, and hypothesis as neutral", () => {
     expect(
-      confidencePill({ level: "verified", label: "Verified", basis: "", quotes: 0, sources: [] })
-        .variant,
+      confidencePill({
+        level: "verified",
+        label: "Verified",
+        basis: "",
+        quotes: 0,
+        sources: [],
+        asked: 3,
+        answered: 3,
+        skipped: 0,
+      }).variant,
     ).toBe("green");
     expect(
-      confidencePill({ level: "partial", label: "Partly verified", basis: "", quotes: 0, sources: [] })
-        .variant,
+      confidencePill({
+        level: "partial",
+        label: "Partly verified",
+        basis: "",
+        quotes: 0,
+        sources: [],
+        asked: 3,
+        answered: 2,
+        skipped: 0,
+      }).variant,
     ).toBe("amber");
     expect(
-      confidencePill({ level: "hypothesis", label: "Hypothesis", basis: "", quotes: 0, sources: [] })
-        .variant,
+      confidencePill({
+        level: "hypothesis",
+        label: "Hypothesis",
+        basis: "",
+        quotes: 0,
+        sources: [],
+        asked: 0,
+        answered: 0,
+        skipped: 0,
+      }).variant,
     ).toBe("blue");
+  });
+});
+
+describe("confidenceLadder", () => {
+  const ladderConfidence = (
+    level: ScoreConfidenceLevel,
+    asked: number,
+    answered: number,
+    skipped: number,
+  ): ScoreConfidence => ({
+    level,
+    label:
+      level === "verified" ? "Verified" : level === "partial" ? "Partly verified" : "Hypothesis",
+    basis: "",
+    quotes: 0,
+    sources: [],
+    asked,
+    answered,
+    skipped,
+  });
+
+  it("fills all three rungs for a verified score and offers no next step", () => {
+    expect(confidenceLadder(ladderConfidence("verified", 3, 3, 0))).toEqual({
+      steps: 3,
+      filled: 3,
+      nextStep: null,
+    });
+  });
+
+  it("fills two rungs for a partial score and names the real counts and skips", () => {
+    expect(confidenceLadder(ladderConfidence("partial", 3, 1, 1))).toEqual({
+      steps: 3,
+      filled: 2,
+      nextStep:
+        "1 of 3 answered · 1 skipped. Answer the rest and verify to reach Verified.",
+    });
+  });
+
+  it("omits the skipped clause when no question was skipped", () => {
+    expect(confidenceLadder(ladderConfidence("partial", 3, 2, 0)).nextStep).toBe(
+      "2 of 3 answered. Answer the rest and verify to reach Verified.",
+    );
+  });
+
+  it("fills one rung for a hypothesis when no answers are recorded", () => {
+    expect(confidenceLadder(ladderConfidence("hypothesis", 0, 0, 0))).toEqual({
+      steps: 3,
+      filled: 1,
+      nextStep: "No customer answers are recorded yet — this score is a hypothesis.",
+    });
   });
 });
 
@@ -738,5 +857,76 @@ describe("PR outcome score honesty", () => {
   it("renders the shared label for nullish scores", () => {
     expect(formatOpportunityScore(null)).toBe(UNSCORED_LABEL);
     expect(formatOpportunityScore(undefined)).toBe(UNSCORED_LABEL);
+  });
+});
+
+describe("confidenceWeightedInputs", () => {
+  it("keeps verified inputs whole and halves claimed, nullish, or unknown inputs", () => {
+    expect(confidenceWeightedInputs(8, 4, "verified")).toEqual({ importance: 8, satisfaction: 4 });
+    expect(confidenceWeightedInputs(8, 4, "claimed")).toEqual({ importance: 4, satisfaction: 2 });
+    expect(confidenceWeightedInputs(8, 4, null)).toEqual({ importance: 4, satisfaction: 2 });
+    expect(confidenceWeightedInputs(8, 4, undefined)).toEqual({ importance: 4, satisfaction: 2 });
+    expect(confidenceWeightedInputs(8, 4, "rumor")).toEqual({ importance: 4, satisfaction: 2 });
+  });
+
+  it("clamps weighted inputs at OUTCOME_INPUT_MIN", () => {
+    expect(confidenceWeightedInputs(1, 1, "claimed")).toEqual({ importance: 1, satisfaction: 1 });
+  });
+
+  it("ignores inherited Object.prototype keys and falls back to claimed", () => {
+    expect(confidenceWeightedInputs(8, 4, "constructor")).toEqual({ importance: 4, satisfaction: 2 });
+    expect(confidenceWeightedInputs(8, 4, "toString")).toEqual({ importance: 4, satisfaction: 2 });
+  });
+});
+
+describe("explainOpportunityScore mirrors the core algebra (#499)", () => {
+  it("explains the underserved regime with the core's keys", async () => {
+    const { explainOpportunityScore } = await import("./odi");
+    const explained = explainOpportunityScore(8.6, 4.9);
+    expect(explained.gap).toBeCloseTo(3.7, 4);
+    expect(explained.score).toBeCloseTo(12.3, 4);
+    expect(explained.threshold).toBe(10);
+    expect(explained.underserved).toBe(true);
+    expect(explained.min_score).toBe(1);
+    expect(explained.max_score).toBe(19);
+  });
+
+  it("reports absent inputs instead of inventing zeros", async () => {
+    const { explainOpportunityScore } = await import("./odi");
+    const explained = explainOpportunityScore(null, 4.9);
+    expect(explained.gap).toBeNull();
+    expect(explained.score).toBeNull();
+    expect(explained.underserved).toBe(false);
+  });
+
+  it("gives the served regime a zero gap and the importance as the score", async () => {
+    const { explainOpportunityScore } = await import("./odi");
+    const explained = explainOpportunityScore(8, 9);
+    expect(explained.gap).toBe(0);
+    expect(explained.score).toBe(8);
+    expect(explained.underserved).toBe(false);
+  });
+
+  it("computes both threshold crossings", async () => {
+    const { importanceForThreshold, satisfactionAtThreshold } = await import("./odi");
+    expect(satisfactionAtThreshold(8.6)).toBeCloseTo(7.2, 4);
+    expect(importanceForThreshold(4.9)).toBeCloseTo(7.45, 4);
+  });
+
+  it("puts the crossing at the threshold once satisfaction is above it", async () => {
+    const { importanceForThreshold, opportunityScore } = await import("./odi");
+    // Satisfaction 12 already serves the outcome: the score is the importance,
+    // so it crosses 10 at importance 10 — not at the gap-regime midpoint 11.
+    expect(importanceForThreshold(12)).toBe(10);
+    expect(opportunityScore(9.9, 12)).toBeLessThanOrEqual(10);
+    expect(opportunityScore(10.1, 12)).toBeGreaterThan(10);
+  });
+
+  it("classifies underserved from the unrounded score before rounding", async () => {
+    const { explainOpportunityScore } = await import("./odi");
+    // 2 * 7.50001 - 5 = 10.00002 -> rounds to 10 at 4dp, but unrounded is > 10.
+    const explained = explainOpportunityScore(7.50001, 5);
+    expect(explained.score).toBe(10);
+    expect(explained.underserved).toBe(true);
   });
 });
