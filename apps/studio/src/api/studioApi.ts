@@ -43,8 +43,10 @@ import type {
   ObservationStatus,
   ObservationSubjectType,
   Outcome,
+  ResolveScorePlanPayload,
   ScoreBatchResponse,
   ScoreOutcomePayload,
+  ScorePlan,
   Segment,
   SettingsSummary,
   Signal,
@@ -1970,6 +1972,17 @@ export function deleteConversation(conversationId: string): Promise<{ ok: boolea
       ),
     (bff) => bff.memory.deleteConversation(conversationId),
   );
+}
+
+/** Answer or skip a score plan; the next chat turn files the score with its basis. */
+export function resolveScorePlan(
+  planId: string,
+  payload: ResolveScorePlanPayload,
+): Promise<ScorePlan> {
+  return postJson<{ plan: ScorePlan }>(
+    `/api/score-plans/${encodeURIComponent(planId)}`,
+    payload,
+  ).then((body) => body.plan);
 }
 
 /** Answer one paused write. The turn resumes on the stream it came from. */
