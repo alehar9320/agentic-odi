@@ -24,6 +24,7 @@ import {
   type StoreWriteTx,
   type StoredConversation,
   type StoredEvidence,
+  type StoredFeedback,
   type StoredJob,
   type StoredOutcome,
   type StoredSignal,
@@ -635,13 +636,21 @@ export class IndexedDbLocalStore implements LocalStore {
 
   async deleteConversation(id: string): Promise<void> {
     return this.write(async () => {
-      // One transaction, so a conversation and its turns never diverge: a delete
-      // that removed the row but left its turns behind would resurrect them.
-      const tx = this.db.transaction(["conversations", "turns"], "readwrite");
-      const keys = await tx.objectStore("turns").index("by-conversation").getAllKeys(id);
+      // One transaction, so a conversation, its turns and its ratings never
+      // diverge: a delete that removed the row but left its turns behind would
+      // resurrect them, and a rating must not outlive the thread it describes.
+      const tx = this.db.transaction(["conversations", "turns", "feedback"], "readwrite");
+      const [keys, feedback] = await Promise.all([
+        tx.objectStore("turns").index("by-conversation").getAllKeys(id),
+        tx.objectStore("feedback").getAll(),
+      ]);
+      const feedbackKeys = feedback
+        .filter((entry) => entry.conversation_id === id)
+        .map((entry) => entry.id);
       await Promise.all([
         tx.objectStore("conversations").delete(id),
         ...keys.map((key) => tx.objectStore("turns").delete(key)),
+        ...feedbackKeys.map((key) => tx.objectStore("feedback").delete(key)),
       ]);
       await tx.done;
     });
@@ -670,6 +679,50 @@ export class IndexedDbLocalStore implements LocalStore {
     });
   }
 
+  async listFeedback(): Promise<StoredFeedback[]> {
+    return this.db.getAll("feedback");
+  }
+
+  async putFeedback(feedback: StoredFeedback): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("feedback", feedback);
+    });
+  }
+
+  async upsertFeedback(
+    feedback: StoredFeedback,
+    options?: { requireConversation?: boolean },
+  ): Promise<StoredFeedback | null> {
+    return this.write(async () => {
+      const tx = this.db.transaction(["conversations", "feedback"], "readwrite");
+      if (options?.requireConversation) {
+        const conversation = await tx.objectStore("conversations").get(feedback.conversation_id);
+        if (!conversation) {
+          await tx.done;
+          return null;
+        }
+      }
+      const existing = await tx
+        .objectStore("feedback")
+        .index("by-message")
+        .getAll(feedback.message_id);
+      const id = existing[0]?.id ?? feedback.id;
+      const stored: StoredFeedback = { ...feedback, id };
+      for (const duplicate of existing.slice(1)) {
+        await tx.objectStore("feedback").delete(duplicate.id);
+      }
+      await tx.objectStore("feedback").put(stored);
+      await tx.done;
+      return stored;
+    });
+  }
+
+  async deleteFeedback(id: string): Promise<void> {
+    return this.write(async () => {
+      await this.db.delete("feedback", id);
+    });
+  }
+
   async snapshot(): Promise<WorkspaceSnapshot> {
     const [
       jobs,
@@ -679,6 +732,7 @@ export class IndexedDbLocalStore implements LocalStore {
       observations,
       conversations,
       scoreSnapshots,
+      feedback,
       signals,
       alternatives,
       alternativeLinks,
@@ -690,6 +744,7 @@ export class IndexedDbLocalStore implements LocalStore {
       this.listObservations(),
       this.listConversations(),
       this.db.getAll("score_snapshots"),
+      this.listFeedback(),
       this.db.getAll("signals"),
       this.db.getAll("alternatives"),
       this.db.getAll("alternative_links"),
@@ -708,6 +763,7 @@ export class IndexedDbLocalStore implements LocalStore {
       conversations,
       turns,
       score_snapshots: scoreSnapshots.sort((left, right) => left.seq - right.seq),
+      feedback,
       signals: signals.sort(bySeq),
       alternatives: alternatives.sort(bySeq),
       alternative_links: alternativeLinks.sort(bySeq),
@@ -736,6 +792,7 @@ export class IndexedDbLocalStore implements LocalStore {
         snapshot.conversations,
         snapshot.turns,
         snapshot.score_snapshots ?? [],
+        snapshot.feedback ?? [],
         snapshot.signals ?? [],
         snapshot.alternatives ?? [],
         snapshot.alternative_links ?? [],
@@ -760,6 +817,7 @@ export class IndexedDbLocalStore implements LocalStore {
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "feedback",
           "signals",
           "alternatives",
           "alternative_links",
@@ -791,6 +849,7 @@ export class IndexedDbLocalStore implements LocalStore {
           tx.objectStore("signals").clear(),
           tx.objectStore("alternatives").clear(),
           tx.objectStore("alternative_links").clear(),
+          tx.objectStore("feedback").clear(),
         ]);
         if (activeConversationId !== null) {
           await tx.objectStore("meta").put({
@@ -837,6 +896,9 @@ export class IndexedDbLocalStore implements LocalStore {
           ),
           ...(snapshot.alternative_links ?? []).map((link) =>
             tx.objectStore("alternative_links").put(link),
+          ),
+          ...(snapshot.feedback ?? []).map((entry) =>
+            tx.objectStore("feedback").put(entry),
           ),
         ]);
       } catch (error) {
@@ -940,6 +1002,7 @@ export class IndexedDbLocalStore implements LocalStore {
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "feedback",
           "signals",
           "secrets",
           "alternatives",
@@ -959,6 +1022,7 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("turns").clear(),
         tx.objectStore("interview_drafts").clear(),
         tx.objectStore("score_snapshots").clear(),
+        tx.objectStore("feedback").clear(),
         tx.objectStore("signals").clear(),
         // `meta` held the wrapping key for these, so ciphertext left behind
         // here could never be decrypted again (#1285).

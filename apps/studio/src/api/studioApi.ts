@@ -61,6 +61,8 @@ import type {
   Thesis,
   V2MOM,
   Study,
+  FeedbackSummary,
+  MessageFeedback,
   StudyUsageReport,
   Theme,
 } from "../types";
@@ -68,6 +70,7 @@ import { createSseParser, type RawSseEvent } from "./sse";
 import { recordStudioError } from "../diagnostics/bundle";
 import { BffError } from "../bff/errors";
 import { applyPendingWrites } from "../bff/pending";
+import { compareIsoTimestamps } from "../bff/store/types";
 import { currentDataPort, hasSyncTarget, recordWriteDestination, type DataPort } from "./dataPort";
 
 /** A failure the sidecar reported, kept whole so the UI can show it. */
@@ -92,6 +95,9 @@ const signalOrigins = new Map<string, DataPort>();
 export function resetSidecarPresenceForTests(): void {
   workerHasNoSidecar = false;
   signalOrigins.clear();
+  sidecarFeedbackEpochs.clear();
+  deletedConversationFeedbackEpochs.clear();
+  clearFeedbackEpoch = 0;
 }
 
 /** Network or sidecar-proxy failures are transport failures; application errors are not. */
@@ -1666,10 +1672,19 @@ export function deleteObservation(observationId: string): Promise<{ ok: boolean 
 }
 
 export async function clearMemory(): Promise<{ ok: boolean }> {
+  let viaSidecar = false;
   const result = await withLocal(
-    () => deleteJson<{ ok: boolean }>("/api/memory"),
+    async () => {
+      const body = await deleteJson<{ ok: boolean }>("/api/memory");
+      viaSidecar = true;
+      return body;
+    },
     async (bff) => bff.memory.clearMemory(),
   );
+  clearFeedbackEpoch += 1;
+  if (viaSidecar) {
+    await clearMirroredFeedback();
+  }
   localBriefRevision += 1;
   try {
     globalThis.localStorage?.removeItem(LOCAL_BRIEF_KEY);
@@ -1964,14 +1979,26 @@ export function renameConversation(
  * Remove one thread and its turns. Falls through to the local store, so a
  * delete still lands when the sidecar is down.
  */
-export function deleteConversation(conversationId: string): Promise<{ ok: boolean }> {
-  return withLocal(
-    () =>
-      deleteJson<{ ok: boolean }>(
+export async function deleteConversation(conversationId: string): Promise<{ ok: boolean }> {
+  let viaSidecar = false;
+  const result = await withLocal(
+    async () => {
+      const body = await deleteJson<{ ok: boolean }>(
         `/api/conversations/${encodeURIComponent(conversationId)}`,
-      ),
+      );
+      viaSidecar = true;
+      return body;
+    },
     (bff) => bff.memory.deleteConversation(conversationId),
   );
+  deletedConversationFeedbackEpochs.set(
+    conversationId,
+    (deletedConversationFeedbackEpochs.get(conversationId) ?? 0) + 1,
+  );
+  if (viaSidecar) {
+    await deleteMirroredFeedbackForConversation(conversationId);
+  }
+  return result;
 }
 
 /** Answer or skip a score plan; the next chat turn files the score with its basis. */
@@ -1998,6 +2025,232 @@ export async function resolveApproval(
         { approved, reason },
       ),
     async (bff) => bff.chat.resolveApproval(approvalId, approved, reason),
+  );
+}
+
+const feedbackQueues = new Map<string, Promise<unknown>>();
+const sidecarFeedbackEpochs = new Map<string, number>();
+let clearFeedbackEpoch = 0;
+const deletedConversationFeedbackEpochs = new Map<string, number>();
+
+function enqueueFeedbackOp<T>(messageId: string, run: () => Promise<T>): Promise<T> {
+  const previous = feedbackQueues.get(messageId) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(run);
+  feedbackQueues.set(messageId, next);
+  void next.finally(() => {
+    if (feedbackQueues.get(messageId) === next) {
+      feedbackQueues.delete(messageId);
+    }
+  });
+  return next;
+}
+
+function isFeedbackScopeCurrent(
+  conversationId: string,
+  startClearEpoch: number,
+  startConversationEpoch: number,
+): boolean {
+  return (
+    clearFeedbackEpoch === startClearEpoch &&
+    (deletedConversationFeedbackEpochs.get(conversationId) ?? 0) === startConversationEpoch
+  );
+}
+
+async function clearMirroredFeedback(): Promise<void> {
+  try {
+    const bff = await getStudioBff();
+    const rows = (await bff.store.listFeedback()) ?? [];
+    await Promise.all(rows.map((row) => bff.store.deleteFeedback(row.id)));
+  } catch (error) {
+    recordStudioError(asStudioError(error), "/api/memory");
+  }
+}
+
+async function deleteMirroredFeedbackForConversation(conversationId: string): Promise<void> {
+  try {
+    const bff = await getStudioBff();
+    const rows = (await bff.store.listFeedback()) ?? [];
+    await Promise.all(
+      rows
+        .filter((row) => row.conversation_id === conversationId)
+        .map((row) => bff.store.deleteFeedback(row.id)),
+    );
+  } catch (error) {
+    recordStudioError(asStudioError(error), `/api/conversations/${conversationId}`);
+  }
+}
+
+function isNewerFeedback(candidate: MessageFeedback, current: MessageFeedback): boolean {
+  return compareIsoTimestamps(candidate.created_at, current.created_at) > 0;
+}
+
+/** Keep one browser mirror row per reply so an outage never loses a verdict. */
+async function mirrorFeedbackLocally(feedback: MessageFeedback): Promise<void> {
+  try {
+    const bff = await getStudioBff();
+    const allRows = (await bff.store.listFeedback()) ?? [];
+    const rows = allRows.filter((row) => row.message_id === feedback.message_id);
+    const id = rows[0]?.id ?? `feedback-${feedback.message_id}`;
+    for (const duplicate of rows.slice(1)) {
+      await bff.store.deleteFeedback(duplicate.id);
+    }
+    await bff.store.putFeedback({ ...feedback, id });
+  } catch (error) {
+    recordStudioError(asStudioError(error), "/api/feedback");
+  }
+}
+
+function writeFeedbackToSidecar(feedback: MessageFeedback): Promise<MessageFeedback> {
+  return postJson<{ feedback: MessageFeedback }>("/api/feedback", {
+    conversation_id: feedback.conversation_id,
+    message_id: feedback.message_id,
+    type: feedback.type,
+    comment: feedback.comment,
+  }).then((body) => body.feedback);
+}
+
+/** Store one verdict on one reply. A later verdict on the same reply replaces it. */
+export async function recordFeedback(payload: {
+  conversation_id: string;
+  message_id: string;
+  type: "positive" | "negative";
+  comment?: string | null;
+}): Promise<MessageFeedback> {
+  const startClear = clearFeedbackEpoch;
+  const startConv = deletedConversationFeedbackEpochs.get(payload.conversation_id) ?? 0;
+  return enqueueFeedbackOp(payload.message_id, () =>
+    withLocal(
+      () =>
+        postJson<{ feedback: MessageFeedback }>("/api/feedback", payload).then(async (body) => {
+          sidecarFeedbackEpochs.set(
+            payload.message_id,
+            (sidecarFeedbackEpochs.get(payload.message_id) ?? 0) + 1,
+          );
+          if (isFeedbackScopeCurrent(payload.conversation_id, startClear, startConv)) {
+            await mirrorFeedbackLocally(body.feedback);
+          }
+          return body.feedback;
+        }),
+      async (bff) => bff.memory.recordFeedback(payload),
+    ),
+  );
+}
+
+/**
+ * The stored verdicts for one conversation, newest first. A sidecar answer is
+ * mirrored locally; a browser-only verdict is replayed to a returning sidecar.
+ */
+export async function listFeedback(conversationId: string): Promise<MessageFeedback[]> {
+  if (currentDataPort() === "local") {
+    const bff = await getStudioBff();
+    return bff.memory.listFeedback(conversationId);
+  }
+  const startClear = clearFeedbackEpoch;
+  const startConv = deletedConversationFeedbackEpochs.get(conversationId) ?? 0;
+  const startSidecarEpochs = new Map(sidecarFeedbackEpochs);
+  let sidecarRows: MessageFeedback[] | null = null;
+  try {
+    sidecarRows = await getJson<{ feedback: MessageFeedback[] }>(
+      `/api/conversations/${encodeURIComponent(conversationId)}/feedback`,
+    ).then((body) => body.feedback);
+  } catch (error) {
+    if (!isTransportFailure(error)) {
+      throw error;
+    }
+  }
+  let localRows: MessageFeedback[] = [];
+  let localError: unknown;
+  let bffRef: Awaited<ReturnType<typeof getStudioBff>> | null = null;
+  try {
+    bffRef = await getStudioBff();
+    localRows = (await bffRef.memory.listFeedback(conversationId)) ?? [];
+  } catch (error) {
+    localError = error;
+    recordStudioError(asStudioError(error), "/api/feedback");
+  }
+  if (sidecarRows === null) {
+    if (localError) {
+      throw localError;
+    }
+    return localRows;
+  }
+  const sidecarByMessage = new Map<string, MessageFeedback>();
+  for (const row of sidecarRows) {
+    sidecarByMessage.set(row.message_id, row);
+  }
+  const localByMessage = new Map<string, MessageFeedback>();
+  for (const row of localRows) {
+    const existing = localByMessage.get(row.message_id);
+    if (!existing || isNewerFeedback(row, existing)) {
+      localByMessage.set(row.message_id, row);
+    }
+  }
+  const messageIds = new Set([...sidecarByMessage.keys(), ...localByMessage.keys()]);
+  const resolved = await Promise.all(
+    [...messageIds].map((messageId) =>
+      enqueueFeedbackOp(messageId, async (): Promise<MessageFeedback | null> => {
+        if (!isFeedbackScopeCurrent(conversationId, startClear, startConv)) {
+          return null;
+        }
+        const sidecarRow = sidecarByMessage.get(messageId);
+        let currentLocal = localByMessage.get(messageId);
+        if (bffRef) {
+          try {
+            const refreshed = await bffRef.memory.listFeedback(conversationId);
+            if (Array.isArray(refreshed)) {
+              currentLocal = undefined;
+              for (const row of refreshed) {
+                if (
+                  row.message_id === messageId &&
+                  (!currentLocal || isNewerFeedback(row, currentLocal))
+                ) {
+                  currentLocal = row;
+                }
+              }
+            }
+          } catch {
+            /* keep captured local snapshot if re-read fails */
+          }
+        }
+        const sidecarUpdatedConcurrently =
+          (sidecarFeedbackEpochs.get(messageId) ?? 0) !==
+          (startSidecarEpochs.get(messageId) ?? 0);
+        if (sidecarUpdatedConcurrently) {
+          return currentLocal ?? sidecarRow ?? null;
+        }
+        if (currentLocal && (!sidecarRow || isNewerFeedback(currentLocal, sidecarRow))) {
+          let chosen = currentLocal;
+          try {
+            chosen = await writeFeedbackToSidecar(currentLocal);
+          } catch (error) {
+            if (!isTransportFailure(error)) {
+              throw error;
+            }
+          }
+          if (isFeedbackScopeCurrent(conversationId, startClear, startConv)) {
+            await mirrorFeedbackLocally(chosen);
+          }
+          return chosen;
+        }
+        if (sidecarRow) {
+          if (isFeedbackScopeCurrent(conversationId, startClear, startConv)) {
+            await mirrorFeedbackLocally(sidecarRow);
+          }
+          return sidecarRow;
+        }
+        return null;
+      }),
+    ),
+  );
+  const rows = resolved.filter((row): row is MessageFeedback => row !== null);
+  return rows.sort((left, right) => compareIsoTimestamps(right.created_at, left.created_at));
+}
+
+/** Counts by verdict for the current month, computed from stored rows only. */
+export async function fetchFeedbackSummary(): Promise<FeedbackSummary> {
+  return withLocal(
+    () => getJson<FeedbackSummary>("/api/feedback/summary"),
+    async (bff) => bff.memory.feedbackSummary(),
   );
 }
 

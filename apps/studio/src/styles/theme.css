@@ -8452,6 +8452,10 @@ details[open] summary {
   color: var(--success);
 }
 
+.quiet-action[data-submitted="true"] {
+  color: var(--primary);
+}
+
 /* A running tool reads as active, not as another grey line. */
 .tool-trace.is-running .tool-trace__dot {
   background: var(--primary);
