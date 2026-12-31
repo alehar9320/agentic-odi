@@ -44,16 +44,23 @@ describe("InstallSection", () => {
 
   it("stays quiet once the app is installed", () => {
     vi.mocked(isInstalled).mockReturnValue(true);
-    render(<InstallSection />);
+    const { container } = render(<InstallSection />);
 
-    expect(screen.queryByRole("button", { name: /install app/i })).toBeNull();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("renders nothing once the install offer has been dismissed", () => {
+    vi.mocked(isDismissed).mockReturnValue(true);
+    const { container } = render(<InstallSection />);
+
+    expect(container).toBeEmptyDOMElement();
   });
 
   // #800: the desktop app is already its own window, so it cannot be installed.
   it("offers nothing inside the desktop app", () => {
     vi.mocked(runtimeFacts).mockReturnValue({ host: "desktop" } as never);
-    render(<InstallSection />);
+    const { container } = render(<InstallSection />);
 
-    expect(screen.queryByRole("button", { name: /install app/i })).toBeNull();
+    expect(container).toBeEmptyDOMElement();
   });
 });

@@ -40,7 +40,8 @@
 
 <!-- Verification tiers: say which tier was the highest one the author ran,
      and which were skipped and why. The tiers are named in
-     .agents/workflows/test.md: fast, default (the bar for opening a PR), and
+     .agents/workflows/test.md: fast (`--changed`, the bar for opening a PR),
+     default (before merge review), and
      full (CI's job). A PR that ran only the fast tier must not read as if it
      ran the default tier, and a PR that ran nothing must say so. -->
 - Highest tier run:
@@ -63,12 +64,11 @@
 
 ## Deployment
 
-Cloudflare Workers Builds posts the preview URL on this PR. If it is missing,
-paste it here:
+The `Deploy Worker` workflow (GitHub Actions) posts the Cloudflare preview URL on this PR. When Netlify secrets are configured, the `Studio fallback preview` workflow also posts a static Netlify preview URL. If a preview is missing, paste it here:
 
 - Preview URL:
-- [ ] Docs-only or fork PR, so no preview is expected.
-- [ ] Merging to `main` will update the hosted Studio at https://agentic-odi.alehar.workers.dev/.
+- [ ] No Worker-input changes (`apps/studio/**`, `infra/cloudflare/**`, `wrangler.jsonc`, `.github/workflows/deploy-worker.yml`), fork PR, or Cloudflare secrets not configured, so no preview is expected.
+- [ ] Merging Worker-input changes to `main` will update the hosted Studio at https://agentic-odi.alehar.workers.dev/.
 
 ## Related issue
 

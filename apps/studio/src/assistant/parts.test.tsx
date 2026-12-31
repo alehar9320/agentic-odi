@@ -12,7 +12,7 @@ vi.mock("../state/StudioContext", () => ({
 import { useStudio } from "../state/StudioContext";
 
 const focusEvidence = vi.fn();
-const closePanel = vi.fn();
+const closeDetail = vi.fn();
 
 function canvas(overrides: Partial<CanvasData> = {}): CanvasData {
   return {
@@ -29,7 +29,7 @@ function stub(overrides: Partial<StudioContextValue> = {}) {
   vi.mocked(useStudio).mockReturnValue({
     canvas: canvas(),
     focusEvidence,
-    closePanel,
+    closeDetail,
     ...overrides,
   } as unknown as StudioContextValue);
 }
@@ -52,10 +52,18 @@ const hypothesis: Claim = {
 
 const uncited: Claim = { index: 2, text: "The invite step is confusing.", status: "uncited", evidence: [], reason: null };
 
+const unavailable: Claim = {
+  index: 3,
+  text: "Three accounts stalled.",
+  status: "unavailable",
+  evidence: [{ id: "E-9", name: "Call with Acme", source_name: "Gong" }],
+  reason: "evidence_no_longer_stored",
+};
+
 beforeEach(() => {
   vi.mocked(useStudio).mockReset();
   focusEvidence.mockReset();
-  closePanel.mockReset();
+  closeDetail.mockReset();
 });
 
 describe("ClaimText", () => {
@@ -121,6 +129,20 @@ describe("ClaimText", () => {
 
     fireEvent.keyDown(screen.getByRole("button", { name: /Call with Acme/ }), { key: "Escape" });
 
-    expect(closePanel).toHaveBeenCalled();
+    expect(closeDetail).toHaveBeenCalled();
+  });
+
+  it("renders a citation whose evidence is gone as unavailable, not as cited", () => {
+    stub();
+    const { container } = render(
+      <ClaimText content="Three accounts stalled." claims={[unavailable]} />,
+    );
+
+    const claim = container.querySelector(".claim--unavailable");
+    expect(claim).not.toBeNull();
+    expect(claim).toHaveTextContent("evidence no longer in the store");
+    // Never a broken chip, never a linked citation.
+    expect(container.querySelector(".claim-chip")).toBeNull();
+    expect(container.querySelector(".claim--cited")).toBeNull();
   });
 });

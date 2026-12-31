@@ -113,6 +113,38 @@ API base only — nothing reads model availability from it.
 
 ## Write Paths
 
+One logical operation is one SQLite transaction (#473): the service
+methods that write several records (`promote_evidence`, `add_job`,
+`update_outcome`, `update_step`, `save_segment`, survey import and
+commit, candidate merge) run inside `Repository.transaction()` — the
+`@_transactional` decorator (or an explicit `with` block where the
+method validates first) in `services.py` over
+`IntentStore.write_transaction()` —
+so the event log gains every event of the operation or none, and a
+failed write cannot leave a signal describing a change that never
+landed. Single-event writes keep the plain append path.
+
+### Studio in a browser (browser primary, sidecar when reachable)
+
+The SPA chooses one data port per runtime from the capability probe
+(`apps/studio/src/api/dataPort.ts`). The desktop app, or a browser with any
+`sidecar-*` capability available, keeps the sidecar-first path. A hosted page
+whose sidecar capabilities all answer `unavailable` selects `local` and calls
+`StudioBff` directly, so a create or an update makes zero `/api` data calls and
+the receipt reads "saved on this device". While the probe has not answered
+(`unknown`) the SPA keeps the sidecar-first path, so a slow probe never routes
+work to the wrong store.
+
+```text
+apps/studio SPA (dataPort = local)
+  -> StudioBff -> LocalDataService / LocalMemoryService
+  -> IndexedDB (no outbox row: nothing will sync)
+
+apps/studio SPA (dataPort = sidecar)
+  -> /api/* -> sidecar
+  -> on a transport failure: StudioBff + outbox row (pending)
+```
+
 ### Local CLI
 
 ```text
@@ -208,6 +240,45 @@ in the profile directory. `GET /api/settings` answers with `has_api_key`
 and a mask (`sk-…4f2a`), never the value, and a chat turn left without a key
 gets the stored one substituted server-side.
 
+#### Browser fallback
+
+`apps/studio` calls the sidecar first. A transport failure — no answer, a
+502/503/504 proxy response with no sidecar body, or the hosted Worker's
+`sidecar_unavailable` code — falls through to the browser BFF. Reads, canvas
+writes, and the chat stream all take that path, with one exception:
+shared-artifact reads (`fetchSharedArtifact`) call the sidecar directly and do
+not fall back, so shared links need the sidecar. A write drops `mcp_url` on the
+way in, because IndexedDB has no server to address; when browser storage is
+unavailable an in-memory store is used instead and captures last only for the
+session. An application error the
+sidecar actually returned (a 422, `mcp_unreachable`, a rejected key) is not a
+transport failure and is shown as-is: falling back would hide the reason and
+leave two copies of the truth.
+
+Promotion is a write with the same seam. `promoteEvidence` goes through
+`queuedWrite`: the sidecar's `/api/evidence/{id}/promote` answers when it is
+reachable, and a browser-only Studio calls `LocalDataService.promoteEvidence`.
+It reproduces `ODIService.promote_evidence` — a job takes its label from the
+payload name, the evidence name, or the first non-blank line; an outcome is
+scored from confidence-weighted inputs (`claimed` weighs half, `verified` all,
+never below 1), linked back to the evidence row, and a quote promotes at most
+once unless `force` asks for a second opportunity. The fixture generated from
+core (`packages/core/tests/fixtures/promote-evidence.json`) pins that parity, and
+`apps/studio/src/bff/data/promote.test.ts` replays it.
+
+Because that fallback is a second production write path, it is checked against
+the service rather than trusted. `tests/fixtures/local-path.json` is one ordered
+scenario (create a job, score an outcome, add a step, attach evidence, update,
+then delete outcome, step, and job). `apps/studio-api/tests/test_local_path_conformance.py`
+replays it through `ODIService` and commits the canvas after each step to
+`local-path.expected.json`; `apps/studio/src/bff/data/conformance.test.ts`
+replays the same operations through `LocalDataService` over the in-memory store
+and must land on the same canvas. Records are compared by name, not id, because
+each side mints its own. The snapshot is generated with
+`pytest --update-fixtures`, never typed by hand, and the delete steps pin the
+cascade both paths share: research evidence is unlinked from a removed job,
+step, or outcome, never destroyed, and never left pointing at a missing record.
+
 ### Schema migrations
 
 A schema change is a new numbered migration, never an edit to an old one. Both
@@ -301,6 +372,8 @@ string. Events, in the order they can appear:
 | `approval` | `id`, `tool_call_id`, `name`, `arguments`, `prompt` | A write is waiting for the person |
 | `source` | `id`, `title`, `filename`, `mediaType`, `preview` | What the turn actually read |
 | `ui` | `id`, `spec` | A validated generated surface |
+| `score_plan` | the open plan | `prepare_score` opened questions the person must answer or skip |
+| `score_gate` | `name`, `reason` | A scored write was refused for want of a resolved plan |
 | `memory`, `connector`, `canvas_dirty` | — | Side effects the SPA applies without a refresh |
 | `message` / `error` | `content` / `StudioError` | Exactly one terminal event |
 
@@ -309,6 +382,23 @@ Approval gates are process-local and single-user. `ApprovalRegistry` holds one
 the same stream continues with the call or with a declined tool result. A
 timeout (300 s), a cancelled turn, or sidecar shutdown closes the gate, so a
 turn always terminates.
+
+A score is a two-turn act. `prepare_score` opens a plan (three to five
+questions, one about the workaround and what it costs) and streams it; the SPA
+renders the open plan as a card in the thread, and the person answers or skips
+with a reason at `POST /api/score-plans/{id}`. Only then may `add_outcome`
+carry an `importance` or `satisfaction`: the tool loop reads one resolved plan
+snapshot for that statement and job, refuses a scored write without one (and
+opens a three-question fallback plan card when none is open), and attaches the
+plan's basis as the `claim_check`, discarding any the model supplied. A scored `update_outcome` is refused too, since it cannot carry a
+basis. A plan expires after 24 hours, after which the person is asked again.
+
+The browser assistant enforces the same gate with no sidecar. Which tools need
+consent is not a second list: `apps/studio/src/bff/chat/toolSpecs.generated.json`
+is exported from `TOOL_SPECS` and `consent.ACTING_TOOLS` by
+`scripts/export_tool_specs.py`, and `consent.ts` reads it. An acting call emits
+the same `approval` frame, waits, and continues on its stream when
+`bff.chat.resolveApproval(id, approved, reason)` answers.
 
 The SPA owns the visible path; the sidecar owns the record. Turns persist with
 `message_id` and `parent_id`, and the conversation stores `head_id`:
@@ -320,6 +410,8 @@ POST  /api/conversations                       -> start a thread
 GET   /api/conversations/{id}/messages         -> ordered turns
 GET   /api/conversations/{id}/tree             -> branch tree + head
 PATCH /api/conversations/{id}                  -> rename, or record the visible head
+GET   /api/score-plans/{id}                    -> one plan and its status
+POST  /api/score-plans/{id} {answers|skip_reason} -> resolve a plan
 DELETE /api/conversations/{id}                 -> drop the thread and its turns
 ```
 
@@ -377,6 +469,33 @@ moved and the reason recorded with it without a server. `fetchOutcomeInterval`
 returns the no-band value locally: a browser records no survey band, and
 inventing one would be a lie.
 
+The catch-up inbox reads the same way. `fetchSignals`, `fetchUnreadSignalCount`,
+`markSignalRead` and `dismissSignal` go through the same `withLocal`/`queuedWrite`
+seam: the sidecar answers when it is reachable, and a browser-only Studio falls
+back to the local BFF. `LocalSignalService` writes one row per fact into the
+`signals` IndexedDB store at the moments `ODIService.record_signal` and
+`_opportunity_crossing` do — a job added, an outcome re-scored, a score crossing
+the underserved line, evidence ingested — reusing the sidecar's titles and
+`isUnderserved`, so the same change reads the same in both modes. Dedupe is by
+the same fact fingerprint, kept as a plain string because the local index cannot
+hash asynchronously. Two sidecar policies do not travel: the daily attention
+budget is a server setting, so `suppressed` is always false locally, and
+`job_map_completed` stays sidecar-only because `StoredStep` carries no stage to
+name.
+
+The alternatives inventory reads the same way. `fetchAlternatives`,
+`fetchOutcomeAlternatives`, `fetchExistingSolution` and `fetchAlternativeLinks`
+go through `withLocal`; the writes (`addAlternative`, `linkAlternative`,
+`unlinkAlternative`, `deleteAlternative`) go through `queuedWrite`. A
+browser-only Studio stores them in the `alternatives` and `alternative_links`
+IndexedDB stores and answers the three solution states with the same rule as
+`services._solution_state`: only a link to a non-`nothing` alternative records a
+solution. Deleting an outcome drops its links; deleting a job drops its
+inventory and their links. The golden fixture
+`packages/core/tests/fixtures/alternatives.json` is generated by
+`scripts/export_domain_fixtures.py alternatives`, and
+`apps/studio/src/bff/data/alternatives.test.ts` replays it step by step.
+
 The sidecar's HTTP surface is described by one generated contract.
 `apps/studio/openapi.json` is produced from the running FastAPI app by
 `uv run python -m agentic_odi_studio_api.openapi --write`, and the SPA's
@@ -416,6 +535,7 @@ go down.
 | `AGENTIC_ODI_CONNECTOR_TIMEOUT` | connector health/ingest calls | `30` seconds |
 | `AGENTIC_ODI_STUDIO_DIST` | Studio API, dev launcher | `apps/studio/dist` |
 | `AGENTIC_ODI_REPO_ROOT` | Tauri shell | auto-detected |
+| `AGENTIC_ODI_SPLASH` | Tauri shell | `on` (`off`/`0` skips the launch splash) |
 | `AGENTIC_ODI_BASE_URL` | CLI chat, Studio chat | `http://localhost:8001/v1` |
 | `AGENTIC_ODI_MODEL` | CLI chat, Studio chat | `local-tools-model` |
 | `AGENTIC_ODI_API_KEY` | CLI chat, Studio chat | `local` |

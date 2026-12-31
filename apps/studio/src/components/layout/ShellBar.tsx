@@ -1,47 +1,42 @@
 import { useState, type RefObject } from "react";
 
-import { PRODUCT_NAME } from "../../lib/brand";
+import { shortcutHint } from "../../lib/shortcuts";
 import { useStudio } from "../../state/StudioContext";
-import { PanelLeftIcon, PanelRightIcon, HomeIcon, SearchIcon, AlertIcon } from "../icons";
+import { AlertIcon, PanelLeftIcon, PanelRightIcon, SearchIcon } from "../icons";
 import { ActivityCentre } from "../activity/ActivityCentre";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { ViewsMenu } from "./ViewsMenu";
 
 /**
- * Minimal center-stage chrome: toggles for the Left Navigation Drawer (when
- * collapsed or on mobile) and the Right Detail Drawer. All navigation lives in
- * LeftDrawer.
+ * Minimal center-stage chrome: the Left Navigation Drawer toggle (mobile only;
+ * desktop has the drawer rail) and the Right Detail Drawer toggle. All
+ * navigation, including Home, lives in LeftDrawer.
  */
 export function ShellBar({
   leftDrawerOpen,
   rightDrawerOpen,
   isMobile = false,
   leftToggleRef,
-  onHome,
   onToggleLeftDrawer,
   onToggleRightDrawer,
+  onOpenPalette,
 }: {
   leftDrawerOpen: boolean;
   rightDrawerOpen: boolean;
   isMobile?: boolean;
   leftToggleRef?: RefObject<HTMLButtonElement | null>;
-  onHome?: () => void;
   onToggleLeftDrawer: () => void;
   onToggleRightDrawer: () => void;
+  onOpenPalette?: () => void;
 }) {
   const {
     unreadSignalCount,
-    messages = [],
-    streaming = false,
-    setupOpen = false,
-    customizeOpen = false,
-    activePanel = null,
     openSearch,
   } = useStudio();
   const [activityOpen, setActivityOpen] = useState(false);
-  const isOnHome =
-    messages.length === 0 && !streaming && !setupOpen && !customizeOpen && activePanel === null;
-  const showLeftToggle = !leftDrawerOpen || isMobile;
+  // On desktop the toggle lives in the drawer rail so Home and the toggle keep
+  // one place; the bar only carries it where there is no rail.
+  const showLeftToggle = isMobile;
 
   return (
     <header className="bar bar--minimal">
@@ -56,28 +51,33 @@ export function ShellBar({
               aria-label="Show navigation"
               aria-expanded={leftDrawerOpen}
               aria-controls={leftDrawerOpen ? "studio-left-drawer" : undefined}
-              title="Show navigation"
+              aria-keyshortcuts="Control+B Meta+B"
+              title={`Show navigation (${shortcutHint("toggle-left")})`}
               onClick={onToggleLeftDrawer}
             >
               <PanelLeftIcon size={17} />
-            </button>
-            <button
-              type="button"
-              className={`bar__brand${isOnHome ? " is-active" : ""}`}
-              onClick={onHome}
-              aria-label={`${PRODUCT_NAME}, go to home`}
-              aria-current={isOnHome ? "page" : undefined}
-              title="Home"
-            >
-              <span className="brand__mark" aria-hidden="true">
-                <HomeIcon size={18} filled={isOnHome} />
-              </span>
             </button>
           </>
         )}
       </div>
 
       <div className="bar__right">
+        {!isMobile && onOpenPalette && (
+          <button
+            type="button"
+            className="bar__palette-trigger"
+            aria-label="Jump to… — open command palette"
+            aria-keyshortcuts="Control+K Meta+K"
+            title={`Command palette (${shortcutHint("palette")})`}
+            onClick={onOpenPalette}
+          >
+            <SearchIcon size={13} />
+            <span className="bar__palette-label">Jump to…</span>
+            <kbd className="bar__palette-kbd" aria-hidden="true">
+              {shortcutHint("palette")}
+            </kbd>
+          </button>
+        )}
         <button
           type="button"
           className="icon-button bar__search"
@@ -99,20 +99,25 @@ export function ShellBar({
           <AlertIcon size={17} />
         </button>
         <UpdateIndicator />
-        <div data-tour="views-menu">
-          <ViewsMenu />
-        </div>
-        <button
-          type="button"
-          className={`icon-button${rightDrawerOpen ? " is-active" : ""}`}
-          aria-label={rightDrawerOpen ? "Hide details panel" : "Show details panel"}
-          aria-expanded={rightDrawerOpen}
-          aria-controls={rightDrawerOpen ? "studio-right-drawer" : undefined}
-          title={rightDrawerOpen ? "Hide details" : "Show details"}
-          onClick={onToggleRightDrawer}
-        >
-          <PanelRightIcon size={17} />
-        </button>
+        {!isMobile && (
+          <>
+            <div data-tour="views-menu">
+              <ViewsMenu />
+            </div>
+            <button
+              type="button"
+              className={`icon-button${rightDrawerOpen ? " is-active" : ""}`}
+              aria-label={rightDrawerOpen ? "Hide details panel" : "Show details panel"}
+              aria-expanded={rightDrawerOpen}
+              aria-controls={rightDrawerOpen ? "studio-right-drawer" : undefined}
+              aria-keyshortcuts="Control+. Meta+."
+              title={`${rightDrawerOpen ? "Hide details" : "Show details"} (${shortcutHint("toggle-right")})`}
+              onClick={onToggleRightDrawer}
+            >
+              <PanelRightIcon size={17} />
+            </button>
+          </>
+        )}
       </div>
 
       {/* Live region stays mounted in the center bar so unread count updates

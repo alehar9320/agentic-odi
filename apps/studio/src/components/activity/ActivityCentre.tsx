@@ -20,7 +20,7 @@ const NOTICE_CAP = 200;
 const DEDUP_WINDOW_MS = 60_000;
 
 const SEVERITY_TONE: Record<StoredNotice["severity"], string> = {
-  info: "var(--muted)",
+  info: "var(--muted-foreground)",
   success: "var(--green)",
   warning: "var(--amber)",
   critical: "var(--red)",

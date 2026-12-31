@@ -62,9 +62,14 @@ hiddenimports += [
 ]
 
 # Heavy optional dependencies pulled in transitively by fastmcp's optional
-# extras (e.g. the ``apps``/``openai`` extras and pydantic's mypy plugin).
+# extras (e.g. the ``apps`` extra and pydantic's mypy plugin).
 # The CLI never exercises these code paths and bundling them inflates the
 # onedir payload by ~250 MB, so drop them.
+# NOTE: ``openai`` must NOT be excluded here: ``agentic_odi_cli.chat``
+# (hidden-imported above) imports it at module load, so excluding it made
+# the bundled binary crash on its primary ``chat`` entry point. Bundled
+# modules' top-level imports must stay disjoint from this list
+# (tests/scripts/test_packaging_spec.py pins that invariant).
 _excludes = [
     "IPython",
     "altair",
@@ -72,7 +77,6 @@ _excludes = [
     "mypy",
     "narwhals",
     "numpy",
-    "openai",
     "pandas",
     "PIL",
     "pyarrow",

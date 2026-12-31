@@ -1,6 +1,7 @@
 import { openDB, type IDBPDatabase } from "idb";
 
 import type { Observation, ScoreSnapshot } from "../../types";
+import type { StoredAlternative, StoredAlternativeLink } from "./types";
 import { nowIso } from "../id";
 import { StorageWriteGuard } from "./storageFull";
 import {
@@ -13,17 +14,22 @@ import {
 } from "./migrations";
 import {
   MAX_CONVERSATION_TITLE,
+  assertWorkspaceSnapshotShape,
   byCreated,
   bySeq,
   type DrainLease,
   type InterviewDraft,
   type LocalStore,
   type OutboxRecord,
+  type StoreWriteTx,
   type StoredConversation,
   type StoredEvidence,
+  type StoredFeedback,
   type StoredJob,
   type StoredNotice,
   type StoredOutcome,
+  type StoredReceipt,
+  type StoredSignal,
   type StoredStep,
   type StoredTurn,
   type WorkspaceSnapshot,
@@ -249,6 +255,135 @@ export class IndexedDbLocalStore implements LocalStore {
     });
   }
 
+  async putSignal(signal: StoredSignal): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("signals", signal);
+    });
+  }
+
+  async listSignals(
+    options: { unreadOnly?: boolean; limit?: number; includeDismissed?: boolean } = {},
+  ): Promise<StoredSignal[]> {
+    const rows = await this.db.getAll("signals");
+    const filtered = rows
+      .filter(
+        (signal) =>
+          !signal.suppressed &&
+          (options.includeDismissed || signal.dismissed_at == null) &&
+          (!options.unreadOnly || signal.read_at == null),
+      )
+      .sort(
+        (left, right) =>
+          right.created_at.localeCompare(left.created_at) || right.seq - left.seq,
+      );
+    return options.limit === undefined ? filtered : filtered.slice(0, options.limit);
+  }
+
+  async getSignal(id: string): Promise<StoredSignal | undefined> {
+    return this.db.get("signals", id);
+  }
+
+  async stampSignal(
+    id: string,
+    field: "read_at" | "dismissed_at",
+    at: string,
+  ): Promise<StoredSignal | undefined> {
+    return this.write(async () => {
+      const tx = this.db.transaction("signals", "readwrite");
+      const existing = await tx.store.get(id);
+      if (!existing) {
+        await tx.done;
+        return undefined;
+      }
+      const next: StoredSignal = {
+        ...existing,
+        read_at: existing.read_at ?? at,
+        dismissed_at:
+          field === "dismissed_at" ? (existing.dismissed_at ?? at) : existing.dismissed_at,
+      };
+      await tx.store.put(next);
+      await tx.done;
+      return next;
+    });
+  }
+  async listAlternatives(jobId?: string): Promise<StoredAlternative[]> {
+    const rows = jobId
+      ? await this.db.getAllFromIndex("alternatives", "by-job", jobId)
+      : await this.db.getAll("alternatives");
+    return rows.sort(bySeq);
+  }
+
+  async getAlternative(id: string): Promise<StoredAlternative | undefined> {
+    return this.db.get("alternatives", id);
+  }
+
+  async putAlternative(alternative: StoredAlternative): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("alternatives", alternative);
+    });
+  }
+
+  async deleteAlternative(id: string): Promise<void> {
+    return this.write(async () => {
+      const tx = this.db.transaction(["alternatives", "alternative_links"], "readwrite");
+      const links = tx.objectStore("alternative_links");
+      const keys = await links.index("by-alternative").getAllKeys(id);
+      await Promise.all(keys.map((key) => links.delete(key)));
+      await tx.objectStore("alternatives").delete(id);
+      await tx.done;
+    });
+  }
+
+  async listAlternativeLinks(outcomeId?: string): Promise<StoredAlternativeLink[]> {
+    const rows = outcomeId
+      ? await this.db.getAllFromIndex("alternative_links", "by-outcome", outcomeId)
+      : await this.db.getAll("alternative_links");
+    return rows.sort(bySeq);
+  }
+
+  async putAlternativeLink(link: StoredAlternativeLink): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("alternative_links", link);
+    });
+  }
+
+  async deleteAlternativeLink(outcomeId: string, alternativeId: string): Promise<boolean> {
+    return this.write(async () => {
+      const key: [string, string] = [outcomeId, alternativeId];
+      const existing = await this.db.get("alternative_links", key);
+      if (!existing) {
+        return false;
+      }
+      await this.db.delete("alternative_links", key);
+      return true;
+    });
+  }
+
+  async deleteAlternativeLinksForOutcome(outcomeId: string): Promise<void> {
+    return this.write(async () => {
+      const tx = this.db.transaction("alternative_links", "readwrite");
+      const store = tx.store;
+      const keys = await store.index("by-outcome").getAllKeys(outcomeId);
+      await Promise.all(keys.map((key) => store.delete(key)));
+      await tx.done;
+    });
+  }
+
+  async deleteAlternativesForJob(jobId: string): Promise<void> {
+    return this.write(async () => {
+      const tx = this.db.transaction(["alternatives", "alternative_links"], "readwrite");
+      const alternatives = tx.objectStore("alternatives");
+      const links = tx.objectStore("alternative_links");
+      const alternativeIds = await alternatives.index("by-job").getAllKeys(jobId);
+      for (const alternativeId of alternativeIds) {
+        const linkKeys = await links.index("by-alternative").getAllKeys(alternativeId);
+        await Promise.all(linkKeys.map((key) => links.delete(key)));
+        await alternatives.delete(alternativeId);
+      }
+      await tx.done;
+    });
+  }
+
   async listEvidence(jobId?: string): Promise<StoredEvidence[]> {
     const evidence = jobId
       ? await this.db.getAllFromIndex("evidence", "by-job", jobId)
@@ -269,6 +404,27 @@ export class IndexedDbLocalStore implements LocalStore {
   async deleteEvidence(id: string): Promise<void> {
     return this.write(async () => {
       await this.db.delete("evidence", id);
+    });
+  }
+
+  async listReceipts(): Promise<StoredReceipt[]> {
+    const receipts = await this.db.getAll("receipts");
+    return receipts.sort(bySeq);
+  }
+
+  async getReceipt(recordId: string): Promise<StoredReceipt | undefined> {
+    return this.db.get("receipts", recordId);
+  }
+
+  async putReceipt(receipt: StoredReceipt): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("receipts", receipt);
+    });
+  }
+
+  async deleteReceipt(recordId: string): Promise<void> {
+    return this.write(async () => {
+      await this.db.delete("receipts", recordId);
     });
   }
 
@@ -503,13 +659,21 @@ export class IndexedDbLocalStore implements LocalStore {
 
   async deleteConversation(id: string): Promise<void> {
     return this.write(async () => {
-      // One transaction, so a conversation and its turns never diverge: a delete
-      // that removed the row but left its turns behind would resurrect them.
-      const tx = this.db.transaction(["conversations", "turns"], "readwrite");
-      const keys = await tx.objectStore("turns").index("by-conversation").getAllKeys(id);
+      // One transaction, so a conversation, its turns and its ratings never
+      // diverge: a delete that removed the row but left its turns behind would
+      // resurrect them, and a rating must not outlive the thread it describes.
+      const tx = this.db.transaction(["conversations", "turns", "feedback"], "readwrite");
+      const [keys, feedback] = await Promise.all([
+        tx.objectStore("turns").index("by-conversation").getAllKeys(id),
+        tx.objectStore("feedback").getAll(),
+      ]);
+      const feedbackKeys = feedback
+        .filter((entry) => entry.conversation_id === id)
+        .map((entry) => entry.id);
       await Promise.all([
         tx.objectStore("conversations").delete(id),
         ...keys.map((key) => tx.objectStore("turns").delete(key)),
+        ...feedbackKeys.map((key) => tx.objectStore("feedback").delete(key)),
       ]);
       await tx.done;
     });
@@ -538,17 +702,76 @@ export class IndexedDbLocalStore implements LocalStore {
     });
   }
 
+  async listFeedback(): Promise<StoredFeedback[]> {
+    return this.db.getAll("feedback");
+  }
+
+  async putFeedback(feedback: StoredFeedback): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("feedback", feedback);
+    });
+  }
+
+  async upsertFeedback(
+    feedback: StoredFeedback,
+    options?: { requireConversation?: boolean },
+  ): Promise<StoredFeedback | null> {
+    return this.write(async () => {
+      const tx = this.db.transaction(["conversations", "feedback"], "readwrite");
+      if (options?.requireConversation) {
+        const conversation = await tx.objectStore("conversations").get(feedback.conversation_id);
+        if (!conversation) {
+          await tx.done;
+          return null;
+        }
+      }
+      const existing = await tx
+        .objectStore("feedback")
+        .index("by-message")
+        .getAll(feedback.message_id);
+      const id = existing[0]?.id ?? feedback.id;
+      const stored: StoredFeedback = { ...feedback, id };
+      for (const duplicate of existing.slice(1)) {
+        await tx.objectStore("feedback").delete(duplicate.id);
+      }
+      await tx.objectStore("feedback").put(stored);
+      await tx.done;
+      return stored;
+    });
+  }
+
+  async deleteFeedback(id: string): Promise<void> {
+    return this.write(async () => {
+      await this.db.delete("feedback", id);
+    });
+  }
+
   async snapshot(): Promise<WorkspaceSnapshot> {
-    const [jobs, steps, outcomes, evidence, observations, conversations, scoreSnapshots] =
-      await Promise.all([
-        this.listJobs(),
-        this.listSteps(),
-        this.listOutcomes(),
-        this.listEvidence(),
-        this.listObservations(),
-        this.listConversations(),
-        this.db.getAll("score_snapshots"),
-      ]);
+    const [
+      jobs,
+      steps,
+      outcomes,
+      evidence,
+      observations,
+      conversations,
+      scoreSnapshots,
+      feedback,
+      signals,
+      alternatives,
+      alternativeLinks,
+    ] = await Promise.all([
+      this.listJobs(),
+      this.listSteps(),
+      this.listOutcomes(),
+      this.listEvidence(),
+      this.listObservations(),
+      this.listConversations(),
+      this.db.getAll("score_snapshots"),
+      this.listFeedback(),
+      this.db.getAll("signals"),
+      this.db.getAll("alternatives"),
+      this.db.getAll("alternative_links"),
+    ]);
     const turnLists = await Promise.all(
       conversations.map((conversation) => this.listTurns(conversation.id)),
     );
@@ -563,10 +786,43 @@ export class IndexedDbLocalStore implements LocalStore {
       conversations,
       turns,
       score_snapshots: scoreSnapshots.sort((left, right) => left.seq - right.seq),
+      feedback,
+      signals: signals.sort(bySeq),
+      alternatives: alternatives.sort(bySeq),
+      alternative_links: alternativeLinks.sort(bySeq),
     };
   }
 
   async restore(snapshot: WorkspaceSnapshot): Promise<void> {
+    // Validate before touching anything, then clear+put in ONE transaction:
+    // a malformed snapshot (or a failing put) aborts the transaction and
+    // the previous workspace survives, instead of a committed clearAll
+    // followed by a throw.
+    assertWorkspaceSnapshotShape(snapshot);
+    // `put` throws synchronously for a value IndexedDB cannot clone, and that
+    // throw on its own does not abort the transaction the queued clears are
+    // part of. Check cloneability before the transaction opens, so the clears
+    // never run for a snapshot that cannot be stored. `structuredClone` is in
+    // the Vite baseline (Safari 16.4+) and Node's test runtime; an older
+    // WebView skips the pre-flight and relies on the explicit abort below.
+    if (typeof structuredClone === "function") {
+      for (const records of [
+        snapshot.jobs,
+        snapshot.steps,
+        snapshot.outcomes,
+        snapshot.evidence ?? [],
+        snapshot.observations,
+        snapshot.conversations,
+        snapshot.turns,
+        snapshot.score_snapshots ?? [],
+        snapshot.feedback ?? [],
+        snapshot.signals ?? [],
+        snapshot.alternatives ?? [],
+        snapshot.alternative_links ?? [],
+      ]) {
+        for (const record of records) structuredClone(record);
+      }
+    }
     return this.write(async () => {
       const activeConversationId = await this.getPreference("active_conversation_id");
       // Clear and refill in one transaction: clearing first in its own
@@ -580,56 +836,187 @@ export class IndexedDbLocalStore implements LocalStore {
           "evidence",
           "observations",
           "outbox",
+          "receipts",
           "conversations",
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "feedback",
+          "signals",
+          "alternatives",
+          "alternative_links",
         ],
         "readwrite",
       );
       //: A refused write aborts the transaction, so `done` rejects with the same
       //: failure the refill reports; keep that rejection handled and let the
-      //: refill's error win.
+      //: refill's error win. Wait for the abort to settle before rejecting so a
+      //: caller that reads immediately after the failure sees rolled-back data,
+      //: not a transaction that is still unwinding on the task queue.
       const done = tx.done;
       done.catch(() => undefined);
-      await Promise.all([
-        tx.objectStore("meta").clear(),
-        tx.objectStore("jobs").clear(),
-        tx.objectStore("steps").clear(),
-        tx.objectStore("outcomes").clear(),
-        tx.objectStore("evidence").clear(),
-        tx.objectStore("observations").clear(),
-        tx.objectStore("outbox").clear(),
-        tx.objectStore("conversations").clear(),
-        tx.objectStore("turns").clear(),
-        tx.objectStore("interview_drafts").clear(),
-        tx.objectStore("score_snapshots").clear(),
-      ]);
-      if (activeConversationId !== null) {
-        await tx.objectStore("meta").put({
-          key: "preference:active_conversation_id",
-          value: activeConversationId,
-        });
+      let failed = false;
+      let failure: unknown;
+      try {
+        await Promise.all([
+          tx.objectStore("meta").clear(),
+          tx.objectStore("jobs").clear(),
+          tx.objectStore("steps").clear(),
+          tx.objectStore("outcomes").clear(),
+          tx.objectStore("evidence").clear(),
+          tx.objectStore("observations").clear(),
+          tx.objectStore("outbox").clear(),
+          tx.objectStore("receipts").clear(),
+          tx.objectStore("conversations").clear(),
+          tx.objectStore("turns").clear(),
+          tx.objectStore("interview_drafts").clear(),
+          tx.objectStore("score_snapshots").clear(),
+          tx.objectStore("signals").clear(),
+          tx.objectStore("alternatives").clear(),
+          tx.objectStore("alternative_links").clear(),
+          tx.objectStore("feedback").clear(),
+        ]);
+        if (activeConversationId !== null) {
+          await tx.objectStore("meta").put({
+            key: "preference:active_conversation_id",
+            value: activeConversationId,
+          });
+        }
+        const restoredSeq = Math.max(
+          0,
+          ...snapshot.jobs.map((job) => job.seq),
+          ...snapshot.steps.map((step) => step.seq),
+          ...snapshot.outcomes.map((outcome) => outcome.seq),
+          ...(snapshot.evidence ?? []).map((record) => record.seq),
+          ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) => scoreSnapshot.seq),
+          ...(snapshot.signals ?? []).map((signal) => signal.seq),
+          ...(snapshot.alternatives ?? []).map((alternative) => alternative.seq),
+          ...(snapshot.alternative_links ?? []).map((link) => link.seq),
+        );
+        if (restoredSeq > 0) {
+          await tx.objectStore("meta").put({ key: "seq", value: restoredSeq });
+        }
+        await Promise.all([
+          ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
+          ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
+          ...snapshot.outcomes.map((outcome) => tx.objectStore("outcomes").put(outcome)),
+          ...(snapshot.evidence ?? []).map((record) =>
+            tx.objectStore("evidence").put(record),
+          ),
+          ...snapshot.observations.map((observation) =>
+            tx.objectStore("observations").put(observation),
+          ),
+          ...snapshot.conversations.map((conversation) =>
+            tx.objectStore("conversations").put(conversation),
+          ),
+          ...snapshot.turns.map((turn) => tx.objectStore("turns").put(turn)),
+          ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
+            tx.objectStore("score_snapshots").put(scoreSnapshot),
+          ),
+          ...(snapshot.signals ?? []).map((signal) =>
+            tx.objectStore("signals").put(signal),
+          ),
+          ...(snapshot.alternatives ?? []).map((alternative) =>
+            tx.objectStore("alternatives").put(alternative),
+          ),
+          ...(snapshot.alternative_links ?? []).map((link) =>
+            tx.objectStore("alternative_links").put(link),
+          ),
+          ...(snapshot.feedback ?? []).map((entry) =>
+            tx.objectStore("feedback").put(entry),
+          ),
+        ]);
+      } catch (error) {
+        failed = true;
+        failure = error;
+        // A synchronous throw from put itself (a value IndexedDB cannot clone)
+        // does not abort the transaction, so the clears already queued would
+        // commit and still wipe the workspace. Abort explicitly and let the old
+        // rows stand. A failed request has already aborted it, so abort() can
+        // throw InvalidStateError; the old rows stand either way.
+        try {
+          tx.abort();
+        } catch {
+          // Already aborted by a failed request.
+        }
       }
-      await Promise.all([
-        ...snapshot.jobs.map((job) => tx.objectStore("jobs").put(job)),
-        ...snapshot.steps.map((step) => tx.objectStore("steps").put(step)),
-        ...snapshot.outcomes.map((outcome) => tx.objectStore("outcomes").put(outcome)),
-        ...(snapshot.evidence ?? []).map((record) =>
-          tx.objectStore("evidence").put(record),
-        ),
-        ...snapshot.observations.map((observation) =>
-          tx.objectStore("observations").put(observation),
-        ),
-        ...snapshot.conversations.map((conversation) =>
-          tx.objectStore("conversations").put(conversation),
-        ),
-        ...snapshot.turns.map((turn) => tx.objectStore("turns").put(turn)),
-        ...(snapshot.score_snapshots ?? []).map((scoreSnapshot) =>
-          tx.objectStore("score_snapshots").put(scoreSnapshot),
-        ),
-      ]);
+      await done.catch(() => undefined);
+      if (failed) {
+        throw failure;
+      }
       await done;
+    });
+  }
+
+  async writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T> {
+    return this.write(async () => {
+      const tx = this.db.transaction(
+        ["meta", "jobs", "steps", "outcomes", "evidence", "score_snapshots", "outbox", "receipts"],
+        "readwrite",
+      );
+      const done = tx.done;
+      done.catch(() => undefined);
+      let failed = false;
+      let failure: unknown;
+      let result!: T;
+      const adapter: StoreWriteTx = {
+        nextSeq: async () => {
+          const metaStore = tx.objectStore("meta");
+          const current = (await metaStore.get("seq"))?.value;
+          const next = (typeof current === "number" ? current : 0) + 1;
+          await metaStore.put({ key: "seq", value: next });
+          return next;
+        },
+        getJob: (id) => tx.objectStore("jobs").get(id),
+        putJob: async (job) => {
+          await tx.objectStore("jobs").put(job);
+        },
+        getStep: (id) => tx.objectStore("steps").get(id),
+        getOutcome: (id) => tx.objectStore("outcomes").get(id),
+        putOutcome: async (outcome) => {
+          await tx.objectStore("outcomes").put(outcome);
+        },
+        putScoreSnapshot: async (snapshot) => {
+          const seq = await adapter.nextSeq();
+          await tx.objectStore("score_snapshots").put({ ...snapshot, seq });
+        },
+        getEvidence: (id) => tx.objectStore("evidence").get(id),
+        listEvidence: async () => {
+          const rows = await tx.objectStore("evidence").getAll();
+          return rows.sort(bySeq);
+        },
+        putEvidence: async (evidence) => {
+          await tx.objectStore("evidence").put(evidence);
+        },
+        enqueueOutbox: async (record) => {
+          await tx.objectStore("outbox").put(record);
+        },
+        getReceipt: (recordId) => tx.objectStore("receipts").get(recordId),
+        listReceipts: async () => {
+          const rows = await tx.objectStore("receipts").getAll();
+          return rows.sort(bySeq);
+        },
+        putReceipt: async (receipt) => {
+          await tx.objectStore("receipts").put(receipt);
+        },
+      };
+      try {
+        result = await run(adapter);
+      } catch (error) {
+        failed = true;
+        failure = error;
+        try {
+          tx.abort();
+        } catch {
+          /* transaction already aborted or committed */
+        }
+      }
+      await done.catch(() => undefined);
+      if (failed) {
+        throw failure;
+      }
+      await done;
+      return result;
     });
   }
 
@@ -644,11 +1031,18 @@ export class IndexedDbLocalStore implements LocalStore {
           "evidence",
           "observations",
           "outbox",
+          "receipts",
           "conversations",
           "turns",
           "interview_drafts",
           "score_snapshots",
           "notices",
+          "feedback",
+          "signals",
+          "secrets",
+          "alternatives",
+          "alternative_links",
+
         ],
         "readwrite",
       );
@@ -660,11 +1054,20 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("evidence").clear(),
         tx.objectStore("observations").clear(),
         tx.objectStore("outbox").clear(),
+        tx.objectStore("receipts").clear(),
         tx.objectStore("conversations").clear(),
         tx.objectStore("turns").clear(),
         tx.objectStore("interview_drafts").clear(),
         tx.objectStore("score_snapshots").clear(),
         tx.objectStore("notices").clear(),
+        tx.objectStore("feedback").clear(),
+        tx.objectStore("signals").clear(),
+        // `meta` held the wrapping key for these, so ciphertext left behind
+        // here could never be decrypted again (#1285).
+        tx.objectStore("secrets").clear(),
+        tx.objectStore("alternatives").clear(),
+        tx.objectStore("alternative_links").clear(),
+
       ]);
       await tx.done;
     });
@@ -680,22 +1083,28 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async putNotice(notice: StoredNotice): Promise<void> {
-    await this.db.put("notices", notice);
+    return this.write(async () => {
+      await this.db.put("notices", notice);
+    });
   }
 
   async deleteNotice(id: string): Promise<void> {
-    await this.db.delete("notices", id);
+    return this.write(async () => {
+      await this.db.delete("notices", id);
+    });
   }
 
   async markAllRead(): Promise<void> {
-    const notices = await this.listNotices();
-    const tx = this.db.transaction("notices", "readwrite");
-    for (const notice of notices) {
-      if (!notice.read) {
-        await tx.objectStore("notices").put({ ...notice, read: true });
+    return this.write(async () => {
+      const tx = this.db.transaction("notices", "readwrite");
+      const notices = await tx.objectStore("notices").getAll();
+      for (const notice of notices) {
+        if (!notice.read) {
+          await tx.objectStore("notices").put({ ...notice, read: true });
+        }
       }
-    }
-    await tx.done;
+      await tx.done;
+    });
   }
 
   close(): void {
