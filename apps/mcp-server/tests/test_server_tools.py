@@ -10,10 +10,59 @@ from agentic_odi_connectors import Connector
 from agentic_odi_connectors.models import ConnectorConfig, LinkPreviewData
 from agentic_odi_connectors.registry import ConnectorNotFoundError
 from agentic_odi_core.contract import TOOL_SPECS, ToolEffect
+from agentic_odi_core.models import Evidence, Outcome
 from agentic_odi_mcp_server import mcp, mcp_server
 from fastmcp import Client
 from mcp.types import TextContent
 from mcp_failures import failure, sentence
+
+
+@pytest.fixture(autouse=True)
+def seed_link_fixtures(configured_server):
+    """Give the link fixtures real endpoints instead of dangling ids.
+
+    The link tools used to accept any id because the repository did not check
+    referential integrity; they now require both endpoints to exist. The
+    tests that use ``ev-*``/``out-*`` therefore seed them, and only those
+    fixtures, so the rest of the suite still starts empty.
+    """
+    repo = mcp_server.get_repository()
+
+    def seed_evidence(entity_id: str) -> None:
+        repo.add_evidence(
+            Evidence(
+                id=entity_id,
+                source_name="fixture",
+                source_kind="manual",
+                name=entity_id,
+                content=entity_id,
+            )
+        )
+
+    def seed_outcome(entity_id: str) -> None:
+        repo.add_outcome(
+            Outcome(
+                id=entity_id,
+                job_id="job-1",
+                statement="Minimize the time it takes to onboard a customer when they sign up",
+            )
+        )
+
+    for entity_id in (
+        "ev-1",
+        "ev-2",
+        "ev-9",
+        "ev-out-0",
+        "ev-out-1",
+        "ev-out-2",
+        "ev-in-0",
+        "ev-in-1",
+        "ev-in-2",
+    ):
+        seed_evidence(entity_id)
+    for index in range(6):
+        seed_outcome(f"out-{index}")
+    yield
 
 
 def _extract_id(result_text: str) -> str | None:
@@ -486,6 +535,32 @@ async def test_links_add_then_list_returns_the_created_link():
         list_res = await client.call_tool("links_list", {})
         links = json.loads(list_res.content[0].text)
         assert [item["id"] for item in links] == [link["id"]]
+
+
+@pytest.mark.asyncio
+async def test_links_add_rejects_missing_source_with_not_found():
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add",
+            _link_args(source_id="missing-evidence"),
+        )
+        payload = json.loads(res.content[0].text)
+        assert payload["error"]["code"] == "not_found"
+        assert "missing-evidence" in payload["error"]["message"]
+        assert "Create it before linking" in payload["error"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_links_add_rejects_missing_target_with_not_found():
+    async with Client(mcp) as client:
+        res = await client.call_tool(
+            "links_add",
+            _link_args(target_id="missing-outcome"),
+        )
+        payload = json.loads(res.content[0].text)
+        assert payload["error"]["code"] == "not_found"
+        assert "missing-outcome" in payload["error"]["message"]
+        assert "Create it before linking" in payload["error"]["message"]
 
 
 @pytest.mark.asyncio

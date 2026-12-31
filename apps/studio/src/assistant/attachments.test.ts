@@ -12,11 +12,13 @@ import {
   MAX_DOCUMENT_BYTES,
   MAX_IMAGE_BYTES,
   attachmentRejection,
+  attachmentState,
   createAttachmentAdapter,
   formatFileSize,
   isTextLike,
   prepareAttachment,
   tooLargeMessage,
+  tooManyMessage,
 } from "./attachments";
 
 function fileOf(name: string, type: string, size = 10): File {
@@ -161,8 +163,11 @@ describe("prepareAttachment with a PDF", () => {
   it("hands the composer a failed chip carrying the PDF's own reason", async () => {
     const states = await addedStates(createAttachmentAdapter(), pdfFixture("encrypted.pdf"));
 
-    expect(states).toHaveLength(1);
-    const status = states[0]!.status;
+    // One row, two states: the chip is there while the bytes are read, then it
+    // carries the sentence explaining why they never became content.
+    expect(states.map((state) => state.status.type)).toEqual(["running", "incomplete"]);
+    expect(new Set(states.map((state) => state.id)).size).toBe(1);
+    const status = states.at(-1)!.status;
     expect(status.type).toBe("incomplete");
     expect(status).toMatchObject({ reason: "error" });
     expect((status as { message?: string }).message).toContain("password");
@@ -210,8 +215,8 @@ describe("an unreadable file", () => {
   it("hands the composer a failed attachment rather than an invisible one", async () => {
     const states = await addedStates(createAttachmentAdapter(), unreadableFile());
 
-    expect(states).toHaveLength(1);
-    expect(states[0]).toMatchObject({
+    expect(states.map((state) => state.status.type)).toEqual(["running", "incomplete"]);
+    expect(states.at(-1)).toMatchObject({
       name: "notes.md",
       status: { type: "incomplete", reason: "error", message: ATTACHMENT_READ_FAILURE },
     });
@@ -261,8 +266,7 @@ describe("an over-limit text file", () => {
       textFileOf("interview.md", "a".repeat(MAX_ATTACHMENT_CHARS + 1)),
     );
 
-    expect(states).toHaveLength(1);
-    expect(states[0]).toMatchObject({
+    expect(states.at(-1)).toMatchObject({
       name: "interview.md",
       status: {
         type: "incomplete",
@@ -316,6 +320,42 @@ describe("formatFileSize", () => {
   });
 });
 
+describe("the adapter's first state", () => {
+  it("shows the row before the bytes are read, then the same row ready", async () => {
+    const states = await addedStates(
+      createAttachmentAdapter(),
+      fileOf("notes.md", "text/markdown"),
+    );
+
+    expect(states.map((state) => state.status.type)).toEqual(["running", "requires-action"]);
+    expect(states.map((state) => state.id)).toEqual([states[0]!.id, states[0]!.id]);
+  });
+});
+
+describe("attachmentState", () => {
+  it("reads the four states from the runtime's own status", () => {
+    expect(attachmentState({ type: "running", reason: "uploading", progress: 0.5 })).toBe(
+      "reading",
+    );
+    expect(attachmentState({ type: "requires-action", reason: "composer-send" })).toBe("ready");
+    expect(attachmentState({ type: "complete" })).toBe("ready");
+    expect(
+      attachmentState({ type: "incomplete", reason: "error", message: ATTACHMENT_READ_FAILURE }),
+    ).toBe("failed");
+  });
+
+  it("reads a pause with nothing to explain as a refusal", () => {
+    expect(attachmentState({ type: "incomplete", reason: "upload-paused" })).toBe("refused");
+  });
+});
+
+describe("tooManyMessage", () => {
+  it("names the file and the count limit", () => {
+    expect(tooManyMessage("notes-6.txt")).toContain("notes-6.txt");
+    expect(tooManyMessage("notes-6.txt")).toContain("5-file");
+  });
+});
+
 describe("adapter-level attachment guards (#859)", () => {
   it("rejects an oversized image before yielding a chip", async () => {
     const adapter = createAttachmentAdapter();
@@ -348,5 +388,44 @@ describe("adapter-level attachment guards (#859)", () => {
     await expect(addedStates(adapter, fileOf("d.md", "text/markdown"))).rejects.toThrow(
       `d.md exceeds the ${MAX_ATTACHMENTS}-file attachment limit.`,
     );
+  });
+
+  it("does not double-count a reading attachment once its running row is published", async () => {
+    const publishedIds: string[] = Array.from(
+      { length: MAX_ATTACHMENTS - 2 },
+      (_, idx) => `existing-${idx}`,
+    );
+    const adapter = createAttachmentAdapter({
+      getAttachmentIds: () => publishedIds,
+    });
+
+    const first = adapter.add({ file: fileOf("a.md", "text/markdown") });
+    expect(Symbol.asyncIterator in first).toBe(true);
+    if (!(Symbol.asyncIterator in first)) {
+      throw new Error("expected async generator");
+    }
+    const firstYield = await first.next();
+    expect(firstYield.done).toBe(false);
+    if (!firstYield.done) {
+      expect(firstYield.value.status.type).toBe("running");
+      // Simulates assistant-ui publishing the running row into composer.attachments
+      // while `first` is still in flight.
+      publishedIds.push(firstYield.value.id);
+    }
+
+    // One slot remains (MAX_ATTACHMENTS - 1 active): adding a second file must succeed.
+    const secondStates = await addedStates(adapter, fileOf("b.md", "text/markdown"));
+    expect(secondStates.at(-1)?.status.type).toBe("requires-action");
+    publishedIds.push(secondStates[0]!.id);
+
+    // All slots are now filled: a third file must be rejected.
+    await expect(addedStates(adapter, fileOf("c.md", "text/markdown"))).rejects.toThrow(
+      `c.md exceeds the ${MAX_ATTACHMENTS}-file attachment limit.`,
+    );
+
+    // Finish draining the first generator cleanly.
+    while (!(await first.next()).done) {
+      // drain
+    }
   });
 });

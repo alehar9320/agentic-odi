@@ -44,6 +44,14 @@ async with Client(mcp) as client:
 42 tools the contract declares — so an agent can build its tool list at runtime
 instead of hard-coding names.
 
+When connecting over HTTP (default `http://localhost:8000/mcp`), the server
+always requires the per-install bearer token issued on first boot to
+`~/.config/agentic-odi/studio-token` (or `$XDG_CONFIG_HOME/agentic-odi/studio-token`
+when `XDG_CONFIG_HOME` is set; override the file path with
+`AGENTIC_ODI_STUDIO_TOKEN`). External clients pass
+`Authorization: Bearer <token>`; local Python clients can attach it only for
+loopback URLs via `agentic_odi_core.sidecar_token.sidecar_auth_headers(url)`.
+
 ### Read the contract before you call it
 
 Two read-only tools describe the surface and the data, so an agent can learn

@@ -34,7 +34,7 @@ interface BrowserLanguageModelSession {
 }
 
 interface ModernLanguageModelStatic {
-  availability?: () => Promise<string>;
+  availability?: () => string | undefined | Promise<string | undefined>;
   create?: (options?: {
     systemPrompt?: string;
     initialPrompts?: Array<{ role: "system" | "user" | "assistant"; content: string }>;
@@ -73,17 +73,37 @@ function normalizeAvailability(raw: string | undefined): BrowserModelAvailabilit
   return "unavailable";
 }
 
-export async function detectBrowserModel(): Promise<BrowserModelAvailability> {
+const DOWNLOAD_REASON = "The browser can download this model. It is not ready yet.";
+const NO_GPU_REASON =
+  "The browser offers no built-in model. WebGPU is required for a local model.";
+const UNKNOWN_REASON = "The browser did not report whether its built-in model is ready.";
+
+async function resolveBrowserModel(): Promise<{
+  availability: BrowserModelAvailability;
+  reason?: string;
+}> {
   const modern = getModernApi();
   if (modern && typeof modern.create === "function") {
     if (typeof modern.availability === "function") {
       try {
-        return normalizeAvailability(await modern.availability());
-      } catch {
-        return "unavailable";
+        const raw = await modern.availability();
+        const rawValue = typeof raw === "string" ? raw : undefined;
+        const availability = normalizeAvailability(rawValue);
+        if (availability === "downloadable" || availability === "downloading") {
+          return { availability, reason: DOWNLOAD_REASON };
+        }
+        if (availability === "unavailable" && rawValue !== undefined && rawValue.length > 0) {
+          return { availability, reason: UNKNOWN_REASON };
+        }
+        return { availability };
+      } catch (error) {
+        return {
+          availability: "unavailable",
+          reason: error instanceof Error ? error.message : UNKNOWN_REASON,
+        };
       }
     }
-    return "available";
+    return { availability: "available" };
   }
 
   const legacy = getLegacyApi();
@@ -91,15 +111,45 @@ export async function detectBrowserModel(): Promise<BrowserModelAvailability> {
     if (typeof legacy.capabilities === "function") {
       try {
         const caps = await legacy.capabilities();
-        return normalizeAvailability(caps?.available);
-      } catch {
-        return "unavailable";
+        const availability = normalizeAvailability(caps?.available);
+        if (availability === "downloadable" || availability === "downloading") {
+          return { availability, reason: DOWNLOAD_REASON };
+        }
+        return { availability };
+      } catch (error) {
+        return {
+          availability: "unavailable",
+          reason: error instanceof Error ? error.message : UNKNOWN_REASON,
+        };
       }
     }
-    return "available";
+    return { availability: "available" };
   }
 
-  return "unavailable";
+  if (typeof navigator !== "undefined" && (navigator as { gpu?: unknown }).gpu) {
+    return { availability: "unavailable", reason: NO_GPU_REASON };
+  }
+
+  return { availability: "unavailable" };
+}
+
+export async function detectBrowserModel(): Promise<BrowserModelAvailability> {
+  return (await resolveBrowserModel()).availability;
+}
+
+/** Probe the browser's built-in model for the shared capability row. */
+export async function probeBrowserModel(): Promise<{
+  status: "available" | "downloadable" | "unavailable";
+  reason?: string;
+}> {
+  const { availability, reason } = await resolveBrowserModel();
+  if (availability === "available") {
+    return { status: "available" };
+  }
+  if (availability === "downloadable" || availability === "downloading") {
+    return { status: "downloadable", reason: reason ?? DOWNLOAD_REASON };
+  }
+  return { status: "unavailable", ...(reason ? { reason } : {}) };
 }
 
 export async function warmBrowserModel(
@@ -156,6 +206,7 @@ export async function streamBrowserModelPrompt(options: {
   const legacy = getLegacyApi();
 
   let session: BrowserLanguageModelSession;
+  let effectivePrompt = options.prompt;
   if (modern && typeof modern.create === "function") {
     const initialPrompts: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
       { role: "system", content: options.systemPrompt },
@@ -167,6 +218,12 @@ export async function streamBrowserModelPrompt(options: {
       signal: options.signal,
     });
   } else if (legacy && typeof legacy.create === "function") {
+    const prior = (options.history ?? [])
+      .filter((m) => m.content.trim())
+      .map((m) => `${m.role === "assistant" ? "Assistant" : "User"}: ${m.content}`);
+    if (prior.length > 0) {
+      effectivePrompt = [...prior, `User: ${options.prompt}`].join("\n\n");
+    }
     session = await legacy.create({
       systemPrompt: options.systemPrompt,
       signal: options.signal,
@@ -178,7 +235,7 @@ export async function streamBrowserModelPrompt(options: {
   let accumulated = "";
   try {
     if (typeof session.promptStreaming === "function") {
-      const stream = session.promptStreaming(options.prompt, { signal: options.signal });
+      const stream = session.promptStreaming(effectivePrompt, { signal: options.signal });
       for await (const chunk of stream) {
         if (options.signal?.aborted) {
           const err = new Error("Aborted");
@@ -201,7 +258,7 @@ export async function streamBrowserModelPrompt(options: {
     }
 
     if (typeof session.prompt === "function") {
-      const reply = await session.prompt(options.prompt, { signal: options.signal });
+      const reply = await session.prompt(effectivePrompt, { signal: options.signal });
       if (options.signal?.aborted) {
         const err = new Error("Aborted");
         err.name = "AbortError";

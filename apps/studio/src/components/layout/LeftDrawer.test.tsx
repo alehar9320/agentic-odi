@@ -31,6 +31,7 @@ vi.mock("../../state/StudioContext", () => ({
 }));
 
 import { StudioRuntimeProvider } from "../../assistant/StudioRuntime";
+import { registerComposer } from "../../lib/composerFocus";
 import { LOCAL_MODE_LABEL } from "../../lib/brand";
 import { useStudio } from "../../state/StudioContext";
 import { SettingsProvider } from "../../state/settings/SettingsContext";
@@ -71,6 +72,7 @@ const stubContext = (overrides: Record<string, unknown> = {}) => ({
   closeCustomize: vi.fn(),
   customizeOpen: false,
   closeSetup: vi.fn(),
+  openSetup: vi.fn(),
   setupOpen: false,
   pushToast: vi.fn(),
   saveSettings: vi.fn(),
@@ -148,21 +150,23 @@ describe("LeftDrawer", () => {
     vi.useRealTimers();
   });
 
-  it("renders the HomeIcon at 18×18, filled on home, and hides the wordmark", () => {
+  it("renders Odi at 32×32, marks home, and hides the wordmark", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext() as never);
     const { container } = render(
       <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />
     );
     const svg = container.querySelector(".brand__mark svg");
-    expect(svg?.getAttribute("width")).toBe("18");
-    expect(svg?.getAttribute("height")).toBe("18");
-    expect(svg?.getAttribute("data-filled")).toBe("true");
+    expect(svg?.getAttribute("width")).toBe("32");
+    expect(svg?.getAttribute("height")).toBe("32");
+    // The mascot is the vector mark, not a filled house glyph.
+    expect(svg?.querySelectorAll("ellipse").length).toBeGreaterThan(0);
+    expect(svg?.getAttribute("data-filled")).toBeNull();
     const homeButton = container.querySelector(".brand--home");
     expect(homeButton?.getAttribute("aria-current")).toBe("page");
     expect(homeButton?.textContent).not.toContain("Living Studio");
   });
 
-  it("renders the outline HomeIcon without aria-current when not on home", () => {
+  it("renders the mascot without aria-current when not on home", () => {
     vi.mocked(useStudio).mockReturnValue(
       stubContext({ messages: [{ id: "m-1", role: "user", content: "hi" }] }) as never,
     );
@@ -170,7 +174,7 @@ describe("LeftDrawer", () => {
       <StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />
     );
     const svg = container.querySelector(".brand__mark svg");
-    expect(svg?.getAttribute("data-filled")).toBe("false");
+    expect(svg?.getAttribute("data-filled")).toBeNull();
     const homeButton = container.querySelector(".brand--home");
     expect(homeButton?.getAttribute("aria-current")).toBeNull();
   });
@@ -224,6 +228,20 @@ describe("LeftDrawer", () => {
     expect(whatChanged.compareDocumentPosition(conversations) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(conversations.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(conversations.compareDocumentPosition(studioMenu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("offers Browse problem spaces after the setup entry and opens the intro conversation", () => {
+    const openSetup = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(stubContext({ openSetup }) as never);
+    renderDrawer();
+
+    const setup = screen.getByRole("button", { name: /start with you and your team/i });
+    const browse = screen.getByRole("button", { name: "Browse problem spaces" });
+
+    expect(setup.compareDocumentPosition(browse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(browse);
+    expect(openSetup).toHaveBeenCalledWith();
   });
 
   it("labels the model health control with its state and message", () => {
@@ -414,8 +432,10 @@ describe("LeftDrawer", () => {
       }
     };
 
+    const pushToast = vi.fn();
     vi.mocked(useStudio).mockReturnValue(
       stubContext({
+        pushToast,
         messages: [
           { role: "user", content: "Show me the top outcomes." },
           { role: "assistant", content: "Here they are." },
@@ -432,6 +452,11 @@ describe("LeftDrawer", () => {
     expect(click).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(0);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:conversation");
+    // The confirmation names the file that was written, dated to the export day.
+    expect(pushToast).toHaveBeenCalledWith(
+      "success",
+      `Exported agentic-odi-conversation-${new Date().toISOString().slice(0, 10)}.md`,
+    );
   });
 
   it("puts the unread count in the bell's accessible name and opens the inbox", () => {
@@ -529,7 +554,11 @@ describe("LeftDrawer", () => {
     expect(refreshConversations).toHaveBeenCalledOnce();
     expect(within(menu).getByText("Where does onboarding leak?")).toBeInTheDocument();
     expect(within(menu).getByText("Price the churn spike")).toBeInTheDocument();
-    expect(within(menu).getByText(/Just now · 4 turns/)).toBeInTheDocument();
+    // The relative time is its own <time>, so it is read as a date, and the
+    // turn count rides alongside it rather than inside the element.
+    const when = within(menu).getByText("Just now");
+    expect(when.tagName).toBe("TIME");
+    expect(within(menu).getByText(/· 4 turns/)).toBeInTheDocument();
   });
 
   it("marks the current conversation and loads another when one is chosen", () => {
@@ -589,6 +618,129 @@ describe("LeftDrawer", () => {
 
     const list = screen.getByLabelText("Recent conversations");
     expect(within(list).getByRole("button", { name: /^new conversation/i })).toBeInTheDocument();
+  });
+
+  it("filters conversations by title and shows No matching conversations when none match", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        conversationId: "c-1",
+        conversations: [
+          {
+            id: "c-1",
+            title: "Where does onboarding leak?",
+            created_at: "2026-10-22T09:00:00Z",
+            updated_at: "2026-10-22T09:00:00Z",
+            head_id: null,
+            turn_count: 4,
+          },
+          {
+            id: "c-2",
+            title: "Price the churn spike",
+            created_at: "2026-10-21T09:00:00Z",
+            updated_at: "2026-10-21T09:00:00Z",
+            head_id: null,
+            turn_count: 2,
+          },
+        ],
+      }) as never,
+    );
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+
+    const searchInput = screen.getByRole("searchbox", { name: "Filter conversations" });
+    expect(searchInput).toBeInTheDocument();
+    expect(screen.getByText("Where does onboarding leak?")).toBeInTheDocument();
+    expect(screen.getByText("Price the churn spike")).toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: "onboarding" } });
+
+    expect(screen.getByText("Where does onboarding leak?")).toBeInTheDocument();
+    expect(screen.queryByText("Price the churn spike")).toBeNull();
+
+    fireEvent.change(searchInput, { target: { value: "nonexistent" } });
+    expect(screen.getByText("No matching conversations.")).toBeInTheDocument();
+  });
+
+  it("pressing Escape inside the filter input clears the filter", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        conversationId: "c-1",
+        conversations: [
+          {
+            id: "c-1",
+            title: "Where does onboarding leak?",
+            created_at: "2026-10-22T09:00:00Z",
+            updated_at: "2026-10-22T09:00:00Z",
+            head_id: null,
+            turn_count: 4,
+          },
+          {
+            id: "c-2",
+            title: "Price the churn spike",
+            created_at: "2026-10-21T09:00:00Z",
+            updated_at: "2026-10-21T09:00:00Z",
+            head_id: null,
+            turn_count: 2,
+          },
+        ],
+      }) as never,
+    );
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+
+    const searchInput = screen.getByRole("searchbox", { name: "Filter conversations" });
+    fireEvent.change(searchInput, { target: { value: "onboarding" } });
+    expect(screen.queryByText("Price the churn spike")).toBeNull();
+
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+    expect(searchInput).toHaveValue("");
+    expect(screen.getByText("Price the churn spike")).toBeInTheDocument();
+  });
+
+  it("clears the active filter on mobile Escape before the Sheet closes", () => {
+    const onClose = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        conversationId: "c-1",
+        conversations: [
+          {
+            id: "c-1",
+            title: "Where does onboarding leak?",
+            created_at: "2026-10-22T09:00:00Z",
+            updated_at: "2026-10-22T09:00:00Z",
+            head_id: null,
+            turn_count: 4,
+          },
+          {
+            id: "c-2",
+            title: "Price the churn spike",
+            created_at: "2026-10-21T09:00:00Z",
+            updated_at: "2026-10-21T09:00:00Z",
+            head_id: null,
+            turn_count: 2,
+          },
+        ],
+      }) as never,
+    );
+    renderDrawer({ isMobile: true, onClose });
+
+    const searchInput = screen.getByRole("searchbox", { name: "Filter conversations" });
+    fireEvent.change(searchInput, { target: { value: "onboarding" } });
+    expect(screen.queryByText("Price the churn spike")).toBeNull();
+
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+
+    expect(searchInput).toHaveValue("");
+    expect(screen.getByText("Price the churn spike")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("clicking Keyboard shortcuts in the Studio menu calls onShortcuts", async () => {
+    const onShortcuts = vi.fn();
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+    renderDrawer({ onShortcuts });
+
+    const menu = await openStudioMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /keyboard shortcuts/i }));
+    expect(onShortcuts).toHaveBeenCalledOnce();
   });
 });
 
@@ -919,7 +1071,10 @@ describe("history says when and how much (#694 D12)", () => {
       ],
     });
 
-    expect(within(menu).getByText("2h ago · 6 turns")).toBeInTheDocument();
+    const when = within(menu).getByText("2h ago");
+    expect(when.tagName).toBe("TIME");
+    expect(when).toHaveAttribute("dateTime", new Date(2026, 9, 22, 8, 0).toISOString());
+    expect(within(menu).getByText(/· 6 turns/)).toBeInTheDocument();
   });
 
   it("gives a thread with no turns no meta line at all", () => {
@@ -1210,6 +1365,8 @@ describe("StudioBar export (#695 D20)", () => {
     expect(screen.queryByRole("menuitem", { name: /export.*markdown/i })).toBeNull();
     const menu = await openStudioMenu();
     const item = within(menu).getByRole("menuitem", { name: /export.*markdown/i });
+    expect(item).toHaveAttribute("aria-keyshortcuts", "Control+Shift+E Meta+Shift+E");
+    expect(screen.getByRole("button", { name: "Commands" })).toHaveAttribute("aria-keyshortcuts", "/");
     expect(item).not.toHaveAttribute("aria-disabled", "true");
   });
 
@@ -1220,6 +1377,18 @@ describe("StudioBar export (#695 D20)", () => {
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
     fireEvent.keyDown(window, { key: "e", metaKey: true, shiftKey: true });
 
+    expect(createObjectURL).toHaveBeenCalledOnce();
+  });
+
+  it("ignores held-key repeats so one press downloads once", () => {
+    const createObjectURL = stubDownload();
+    vi.mocked(useStudio).mockReturnValue(stubContext(aThread) as never);
+
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+    fireEvent.keyDown(window, { key: "e", metaKey: true, shiftKey: true, repeat: true });
+    expect(createObjectURL).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "e", metaKey: true, shiftKey: true });
     expect(createObjectURL).toHaveBeenCalledOnce();
   });
 
@@ -1236,6 +1405,34 @@ describe("StudioBar export (#695 D20)", () => {
     );
     fireEvent.keyDown(window, { key: "e", ctrlKey: true, shiftKey: true });
     expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("opens the command palette from the navigation and closes the drawer on mobile", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+    const startCommand = vi.fn();
+    const unregister = registerComposer({ focus: vi.fn(), startCommand });
+    const onClose = vi.fn();
+    try {
+      renderDrawer({ isMobile: true, onClose });
+
+      fireEvent.click(screen.getByRole("button", { name: "Commands" }));
+
+      expect(startCommand).toHaveBeenCalledOnce();
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      unregister();
+    }
+  });
+
+  it("disables Commands and keeps the drawer open when no composer is registered", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext() as never);
+    const onClose = vi.fn();
+    renderDrawer({ isMobile: true, onClose });
+
+    const button = screen.getByRole("button", { name: "Commands" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
 

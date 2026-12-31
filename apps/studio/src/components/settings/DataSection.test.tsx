@@ -77,6 +77,21 @@ describe("DataSection (storage)", () => {
     });
   });
 
+  it("omits the recency phrase when no write time is known", async () => {
+    getStorageFacts.mockResolvedValue({
+      kind: "sidecar",
+      path: "agentic-odi-studio",
+      bytes: 10,
+    });
+
+    renderSection();
+
+    await waitFor(() => {
+      expect(screen.getByText(/on this device \(sidecar\)/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/last written/i)).not.toBeInTheDocument();
+  });
+
   it("renders browser store when sidecar is not reachable", async () => {
     getStorageFacts.mockResolvedValue({
       kind: "browser",
@@ -285,6 +300,32 @@ describe("DataSection (storage)", () => {
       expect(screen.getByText(/odi store · not connected/i)).toBeInTheDocument();
       expect(screen.getByText(/studio store · not connected/i)).toBeInTheDocument();
     });
+  });
+
+  it("renders the visible storage times as <time dateTime> elements", async () => {
+    const lastWrittenAt = "2026-01-15T10:30:00.000Z";
+    getStorageFacts.mockResolvedValue({
+      kind: "browser",
+      bytes: 512000,
+      lastWrittenAt,
+    });
+    getDataStatus.mockResolvedValue({
+      stores: [
+        {
+          id: "odi",
+          path: "/home/user/.agentic-odi/odi.db",
+          bytes: 4096,
+          lastModified: lastWrittenAt,
+        },
+      ],
+    });
+
+    renderSection();
+
+    const lastWritten = await screen.findByText(/last written/i);
+    expect(lastWritten.querySelector("time")).toHaveAttribute("datetime", lastWrittenAt);
+    const lastModified = await screen.findByText(/last modified/i);
+    expect(lastModified.querySelector("time")).toHaveAttribute("datetime", lastWrittenAt);
   });
 
   it("shows a store as not connected when its file is missing", async () => {

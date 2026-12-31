@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { useToasts } from "../state/notices/NoticesContext";
+import { useNoticesActions, useToasts } from "../state/notices/NoticesContext";
 import { useBanner } from "./BannerProvider";
 import type { BannerKind } from "./types";
 
@@ -24,7 +24,8 @@ const TOAST_KIND: Record<string, BannerKind> = {
  */
 export function BannerToasts() {
   const toasts = useToasts();
-  const { raise, dismiss } = useBanner();
+  const { reportVisibleToasts } = useNoticesActions();
+  const { raise, dismiss, view } = useBanner();
   const shown = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -47,6 +48,24 @@ export function BannerToasts() {
     }
     shown.current = live;
   }, [toasts, raise, dismiss]);
+
+  useEffect(() => {
+    if (!reportVisibleToasts) {
+      return;
+    }
+    const visibleIds = view.visible
+      .filter((banner) => banner.id.startsWith("toast-"))
+      .map((banner) => Number(banner.id.slice("toast-".length)))
+      .filter((id) => Number.isFinite(id));
+    reportVisibleToasts(visibleIds);
+  }, [view.visible, reportVisibleToasts]);
+
+  useEffect(() => {
+    if (!reportVisibleToasts) {
+      return;
+    }
+    return () => reportVisibleToasts(null);
+  }, [reportVisibleToasts]);
 
   return null;
 }

@@ -1,6 +1,9 @@
+import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StorageFullError } from "../bff/errors";
+import { getStudioBff } from "../bff/index";
+import { setDataPort, writeDestination } from "./dataPort";
 
 import {
   addConnector,
@@ -27,6 +30,7 @@ import {
   fetchSignals,
   fetchUnreadSignalCount,
   markSignalRead,
+  resetSidecarPresenceForTests,
   scoreOutcomes,
   updateObservation,
   fetchCanvas,
@@ -37,13 +41,18 @@ import {
   healthLlm,
   healthMcp,
   cancelChatStream,
+  resumeChatStream,
   streamChat,
   asStudioError,
   StudioApiError,
 } from "./studioApi";
 
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllGlobals();
+  resetSidecarPresenceForTests();
+  setDataPort("sidecar");
+  const bff = await getStudioBff();
+  await bff.store.clearAll();
 });
 
 function mockJson(body: unknown): void {
@@ -312,6 +321,84 @@ describe("streamChat", () => {
     expect(calls).toHaveLength(2);
     expect(calls[1].url).toContain("/api/chat/streams/a1");
     expect(calls[1].lastEventId).toBe("a1:2");
+  });
+
+  it("rejoins by hand from a known event id without posting a second turn", async () => {
+    const rest =
+      'id: a1:6\nevent: delta\ndata: {"text":"lo"}\n\n' +
+      'id: a1:7\nevent: message\ndata: {"content":"Hello"}\n\n';
+    const calls: { url: string; method: string; lastEventId: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({
+          url: String(input),
+          method: String(init?.method ?? "GET"),
+          lastEventId: (init?.headers as Record<string, string> | undefined)?.["Last-Event-ID"],
+        });
+        return new Response(rest, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const seen: string[] = [];
+    await resumeChatStream("a1", "a1:5", (event) =>
+      seen.push(`${event.event}:${String(event.data.text ?? event.data.content ?? "")}`),
+    );
+
+    expect(seen).toEqual(["delta:lo", "message:Hello"]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain("/api/chat/streams/a1");
+    expect(calls[0].method).toBe("GET");
+    expect(calls[0].lastEventId).toBe("a1:5");
+  });
+
+  it("keeps a completed resume successful if the transport fails after a terminal frame", async () => {
+    const encoder = new TextEncoder();
+    const rest =
+      'id: a1:6\nevent: delta\ndata: {"text":"lo"}\n\n' +
+      'id: a1:7\nevent: message\ndata: {"content":"Hello"}\n\n';
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(droppingStream(encoder, rest), {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+      ),
+    );
+
+    const seen: string[] = [];
+    await expect(
+      resumeChatStream("a1", "a1:5", (event) =>
+        seen.push(`${event.event}:${String(event.data.text ?? event.data.content ?? "")}`),
+      ),
+    ).resolves.toBeUndefined();
+    expect(seen).toEqual(["delta:lo", "message:Hello"]);
+  });
+
+  it("still rejects when the transport fails before a terminal frame on resume", async () => {
+    const encoder = new TextEncoder();
+    const partial = 'id: a1:6\nevent: delta\ndata: {"text":"lo"}\n\n';
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(droppingStream(encoder, partial), {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+      ),
+    );
+
+    const seen: string[] = [];
+    await expect(
+      resumeChatStream("a1", "a1:5", (event) =>
+        seen.push(`${event.event}:${String(event.data.text ?? "")}`),
+      ),
+    ).rejects.toThrow("socket dropped");
+    expect(seen).toEqual(["delta:lo"]);
   });
 
   it("resumes from the last complete frame when the drop splits a frame", async () => {
@@ -1115,6 +1202,32 @@ describe("signal inbox", () => {
     );
   });
 
+  it("serializes subjectKind and repeated subjectIds when filtering a subject history", async () => {
+    const calls = mockStore([]);
+
+    await expect(
+      fetchSignals("http://mcp", {
+        subjectKind: "outcome",
+        subjectIds: ["O-1", "O-2"],
+        limit: 1000,
+      }),
+    ).resolves.toEqual([]);
+
+    expect(calls[0]?.url).toBe(
+      "/api/signals?mcp_url=http%3A%2F%2Fmcp&limit=1000&subject_kind=outcome&subject_ids=O-1&subject_ids=O-2",
+    );
+  });
+
+  it("returns [] without requesting the feed when subjectIds is explicitly empty", async () => {
+    const calls = mockStore([{ id: "should-not-read" }]);
+
+    await expect(
+      fetchSignals("http://mcp", { subjectKind: "outcome", subjectIds: [] }),
+    ).resolves.toEqual([]);
+
+    expect(calls).toHaveLength(0);
+  });
+
   it("reads the badge count from the unread-count route", async () => {
     const calls = mockStore({ count: 3 });
 
@@ -1140,6 +1253,102 @@ describe("signal inbox", () => {
 
     expect(calls[0]?.url).toBe("/api/signals/sig-1/dismiss");
     expect(JSON.parse(calls[0]!.body)).toEqual({ mcp_url: "http://mcp" });
+  });
+
+  it("routes locally originated signals directly to local BFF even after sidecar recovers, with pending false", async () => {
+    const bff = await getStudioBff();
+    await bff.data.createJob({ name: "Outage job A" });
+    await bff.data.createJob({ name: "Outage job B" });
+
+    // 1. Sidecar outage during fetchSignals records origin = "local" for returned signals.
+    const fetchMock = vi.fn<() => Promise<Response>>(async () => {
+      throw new TypeError("fetch failed");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const localFeed = await fetchSignals("http://mcp");
+    expect(localFeed).toHaveLength(2);
+
+    // 2. Sidecar recovers and would 404 on local signal IDs if called.
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: { code: "not_found", message: "Signal not found", retryable: false },
+          }),
+          { status: 404, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    fetchMock.mockClear();
+
+    const readResult = await markSignalRead(localFeed[0].id, "http://mcp");
+    expect(readResult.read_at).not.toBeNull();
+    expect(readResult.pending).toBe(false);
+    expect(writeDestination(readResult)).toBe("local");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const dismissResult = await dismissSignal(localFeed[1].id, "http://mcp");
+    expect(dismissResult.dismissed_at).not.toBeNull();
+    expect(dismissResult.pending).toBe(false);
+    expect(writeDestination(dismissResult)).toBe("local");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not report pending: true when read or dismiss falls back to local on transport error", async () => {
+    const bff = await getStudioBff();
+    const signal = await bff.signals.record({
+      kind: "job_added",
+      title: 'Job added: "Fallback"',
+      subjectKind: "job",
+      subjectId: "j-1",
+      discriminator: "j-1",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+
+    const readResult = await markSignalRead(signal.id, "http://mcp");
+    expect(readResult.pending).toBe(false);
+    expect(writeDestination(readResult)).toBe("local");
+
+    const dismissResult = await dismissSignal(signal.id, "http://mcp");
+    expect(dismissResult.pending).toBe(false);
+    expect(writeDestination(dismissResult)).toBe("local");
+    expect(await bff.listOutbox()).toHaveLength(0);
+  });
+
+  it("keeps genuine sidecar application errors visible on markSignalRead and dismissSignal", async () => {
+    const bff = await getStudioBff();
+    const localSignal = await bff.signals.record({
+      kind: "job_added",
+      title: 'Job added: "Sidecar"',
+      subjectKind: "job",
+      subjectId: "j-1",
+      discriminator: "j-1",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: { code: "not_found", message: "Signal not found", retryable: false },
+            }),
+            { status: 404, headers: { "Content-Type": "application/json" } },
+          ),
+      ),
+    );
+
+    await expect(markSignalRead(localSignal.id, "http://mcp")).rejects.toMatchObject({
+      name: "StudioApiError",
+      error: { code: "not_found", message: "Signal not found" },
+    });
+    await expect(dismissSignal(localSignal.id, "http://mcp")).rejects.toMatchObject({
+      name: "StudioApiError",
+      error: { code: "not_found", message: "Signal not found" },
+    });
   });
 });
 

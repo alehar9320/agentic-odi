@@ -30,8 +30,10 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Dispatch-only today, but a group keyed on `github.ref` would still cancel a
+  # second run against the same ref (issue #1267, RC2). One run per dispatch.
+  group: pr-ai-merge-act-${{ github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -68,7 +70,7 @@ jobs:
       # token must never execute pull request code.
       - name: Checkout base branch
         if: ${{ ! github.event.pull_request.head.repo.fork }}
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.base.ref || github.ref }}
           persist-credentials: false

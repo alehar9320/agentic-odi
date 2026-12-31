@@ -43,6 +43,15 @@ from agentic_odi_core.brief import (
     select_brief_strategy,
     select_underserved,
 )
+from agentic_odi_core.briefing import (
+    Briefing,
+    BriefingItem,
+    BriefingKind,
+    ChangeKind,
+    RecordChange,
+    RunResult,
+    build_briefing,
+)
 from agentic_odi_core.compare import (
     MAX_COMPARE_OUTCOMES,
     MIN_COMPARE_OUTCOMES,
@@ -267,6 +276,17 @@ from agentic_odi_core.outcome_import import (
     import_outcomes,
     parse_outcome_table,
 )
+from agentic_odi_core.providers import (
+    BUILTIN_PROVIDERS,
+    DEFAULT_PROVIDER_PRIORITY,
+    CuratedModel,
+    ModelResolution,
+    ProviderSpec,
+    filter_chat_local_models,
+    get_provider_spec,
+    is_embedding_model,
+    rank_local_models,
+)
 from agentic_odi_core.remote import (
     StudioError,
     StudioErrorCode,
@@ -433,6 +453,13 @@ from agentic_odi_core.trust import (
 )
 
 __all__ = [
+    "Briefing",
+    "BriefingItem",
+    "BriefingKind",
+    "ChangeKind",
+    "RecordChange",
+    "RunResult",
+    "build_briefing",
     "BET_TRANSITIONS",
     "Bet",
     "BetNotFoundError",
@@ -623,7 +650,16 @@ __all__ = [
     "MeasurementRecord",
     "ModelRouter",
     "ModelTier",
+    "BUILTIN_PROVIDERS",
+    "CuratedModel",
+    "DEFAULT_PROVIDER_PRIORITY",
+    "ModelResolution",
     "NO_CHANGE",
+    "ProviderSpec",
+    "filter_chat_local_models",
+    "get_provider_spec",
+    "is_embedding_model",
+    "rank_local_models",
     "NotFoundError",
     "RESOURCE_SPECS",
     "ResourceName",

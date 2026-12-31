@@ -12,14 +12,19 @@ import {
 
 import type { StudioConfig, StudioTheme, StudioThemePreference } from "../../types";
 import { resolveTheme, useSystemTheme } from "../../lib/theme";
+import { prefersReducedMotion } from "../../lib/useReducedMotion";
 
 export const SETTINGS_KEY = "studio.settings";
 
 export const EMPTY_CONFIG: StudioConfig = {
   base_url: "http://localhost:8001/v1",
-  api_key: "local",
+  // No placeholder key: an empty value is the signal for the sidecar to fill
+  // in the key it holds. A literal "local" here short-circuited that fill
+  // after every reload, so remote providers were called with Bearer local.
+  api_key: "",
   model_name: "local-tools-model",
   mcp_url: "http://localhost:8000/mcp",
+  model_selection: "auto",
 };
 
 /** The settings fields the browser may keep. The model key is deliberately not
@@ -29,6 +34,7 @@ interface PersistedSettings {
   model_name: string;
   mcp_url: string;
   theme?: StudioThemePreference;
+  model_selection?: string;
 }
 
 /** Project a config onto the fields a browser store may hold. */
@@ -46,6 +52,9 @@ function persisted(config: Partial<StudioConfig>): Partial<PersistedSettings> {
   if (config.theme) {
     kept.theme = config.theme;
   }
+  if (typeof config.model_selection === "string") {
+    kept.model_selection = config.model_selection;
+  }
   return kept;
 }
 
@@ -59,8 +68,8 @@ export function readLegacyApiKey(): string | null {
     }
     const stored = JSON.parse(raw) as { api_key?: unknown };
     const value = typeof stored.api_key === "string" ? stored.api_key : "";
-    // The shipped default is not a secret and never needs migrating.
-    return value && value !== EMPTY_CONFIG.api_key ? value : null;
+    // The shipped default ("local") is not a secret and never needs migrating.
+    return value && value !== "local" ? value : null;
   } catch {
     return null;
   }
@@ -164,9 +173,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     if (previous === null || previous === theme) {
       return;
     }
-    const reduceMotion =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceMotion = prefersReducedMotion();
     if (reduceMotion) {
       return;
     }

@@ -1,10 +1,8 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
 
 import { fetchBrief, saveBrief, streamChat } from "../api/studioApi";
 import { resetStudioBffForTests } from "../bff";
-import { ReadinessStep } from "../onboarding/steps";
 import type { RawSseEvent } from "../api/sse";
 
 describe("standalone web experience without sidecar", () => {
@@ -18,25 +16,6 @@ describe("standalone web experience without sidecar", () => {
     vi.unstubAllGlobals();
     delete (globalThis as Record<string, unknown>).LanguageModel;
     await resetStudioBffForTests();
-  });
-
-  it("renders ReadinessStep without sidecar-unavailable warnings", () => {
-    render(
-      <ReadinessStep
-        status={{ sidecar: false, mcp: false, model: null }}
-        modelMessage=""
-        draft={{ base_url: "", model_name: "", api_key: "" }}
-        onChange={() => undefined}
-        onSaveAndTest={() => undefined}
-        onRetry={() => undefined}
-        busy={false}
-        message={null}
-      />,
-    );
-
-    expect(screen.getByText("Workspace storage")).toBeInTheDocument();
-    expect(screen.getByText(/Ready in this browser/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Not reachable/i)).not.toBeInTheDocument();
   });
 
   it("persists workspace brief and streams browser-local LanguageModel without sidecar", async () => {

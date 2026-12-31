@@ -15,6 +15,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from agentic_odi_core.settings import config_dir
+
 #: Directory ODI data files live under, relative to the user's home.
 DEFAULT_DATA_DIR_NAME = ".agentic-odi"
 
@@ -91,10 +93,11 @@ def sidecar_token_path() -> Path:
     Resolution order:
 
     1. ``AGENTIC_ODI_STUDIO_TOKEN`` environment variable
-    2. ``~/.config/agentic-odi/studio-token`` (the historical location,
-       kept so already-issued tokens keep working)
+    2. ``studio-token`` inside :func:`agentic_odi_core.settings.config_dir`,
+       so ``XDG_CONFIG_HOME`` moves the token with the rest of the profile;
+       without it this is the historical ``~/.config/agentic-odi/studio-token``
     """
     configured = _configured_path(STUDIO_TOKEN_ENV)
     if configured is not None:
         return configured
-    return Path(os.path.expanduser("~")) / ".config" / "agentic-odi" / STUDIO_TOKEN_NAME
+    return config_dir() / STUDIO_TOKEN_NAME

@@ -5,7 +5,13 @@
  * the same way. A value that will not parse is "Recently" rather than a crash
  * or a bare "NaN ago".
  */
-export function formatRelativeTime(isoString: string, now: Date = new Date()): string {
+export function formatRelativeTime(
+  isoString: string | null | undefined,
+  now: Date = new Date(),
+): string {
+  if (!isoString) {
+    return "Recently";
+  }
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) {
     return "Recently";
@@ -25,10 +31,14 @@ export function formatRelativeTime(isoString: string, now: Date = new Date()): s
   if (diffMins < 60) return `${diffMins}m ago`;
   if (diffHours < 24) return `${diffHours}h ago`;
   if (diffDays < 7) return `${diffDays}d ago`;
-  const diffWeeks = Math.floor(diffDays / 7);
-  if (diffWeeks < 4) return `${diffWeeks}w ago`;
-  const diffMonths = Math.floor(diffDays / 30);
-  if (diffMonths < 12) return `${diffMonths}mo ago`;
+  if (diffDays < 30) {
+    const diffWeeks = Math.floor(diffDays / 7);
+    return `${diffWeeks}w ago`;
+  }
+  if (diffDays < 365) {
+    const diffMonths = Math.floor(diffDays / 30);
+    return `${diffMonths}mo ago`;
+  }
   const diffYears = Math.floor(diffDays / 365);
   return `${diffYears}y ago`;
 }

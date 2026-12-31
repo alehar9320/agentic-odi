@@ -84,9 +84,10 @@ export default defineConfig({
   use: {
     baseURL: STUDIO_ORIGIN,
     extraHTTPHeaders: { Authorization: `Bearer ${E2E_TOKEN}` },
-    // The SPA takes the sidecar token from localStorage, which a real install
-    // writes when it launches the app. Seeding it here makes every page boot
-    // authenticated, on both origins the suite serves.
+    // The SPA takes the sidecar token from localStorage. The desktop shell seeds
+    // it through the studio_token command before React renders; Playwright stands
+    // in for that shell here, seeding storageState so every page boot is
+    // authenticated on both origins the suite serves.
     storageState: {
       cookies: [],
       origins: [STUDIO_ORIGIN, MCP_BACKED_ORIGIN].map((origin) => ({
@@ -115,6 +116,7 @@ export default defineConfig({
         /no-sidecar\.spec\.ts$/,
         /promote\.spec\.ts$/,
         /alternatives\.spec\.ts$/,
+        /segments\.spec\.ts$/,
         /share-snapshot\.spec\.ts$/,
         /consent\.spec\.ts$/,
       ],
