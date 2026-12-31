@@ -136,6 +136,25 @@ describe("replayCaptures", () => {
     expect(sent).toHaveLength(1);
     expect(await store.getOutbox("edit-1")).toMatchObject({ state: "pending" });
   });
+  it("persists a capture for a sidecar-owned job via jobSnapshot without queueing a job create", async () => {
+    const store = new MemoryLocalStore();
+    const service = new LocalDataService(store);
+    const captured = await service.queueCapture({
+      job_id: "JOB-sidecar-9",
+      jobSnapshot: { id: "JOB-sidecar-9", name: "Ship a service", description: "" },
+      idempotencyKey: "key-pre-minted",
+      ...CAPTURE,
+    });
+    expect(captured.id).toBe("key-pre-minted");
+    expect(await store.getJob("JOB-sidecar-9")).toBeDefined();
+    expect(await store.listOutbox()).toHaveLength(1);
+    expect((await store.listOutbox())[0]).toMatchObject({
+      id: "key-pre-minted",
+      entity: "outcome",
+      kind: "create",
+      state: "pending",
+    });
+  });
 });
 
 describe("capture queue count", () => {

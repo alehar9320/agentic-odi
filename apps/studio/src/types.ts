@@ -952,6 +952,8 @@ export interface AddOutcomePayload {
   importance: number;
   satisfaction: number;
   step_id?: string | null;
+  /** Optional capture-minted idempotency key sent on the first POST and reused on replay. */
+  idempotency_key?: string;
   importance_n?: number | null;
   satisfaction_n?: number | null;
   score_method?: "estimate" | "survey" | "import";

@@ -120,8 +120,18 @@ export function isTransportFailure(error: unknown): boolean {
   if (error instanceof TypeError) {
     return true;
   }
-  if (error && typeof error === "object" && (error as { name?: string }).name === "NetworkError") {
-    return true;
+  if (error && typeof error === "object") {
+    const named = error as { name?: string; message?: string };
+    if (
+      named.name === "NetworkError" ||
+      named.name === "TimeoutError" ||
+      named.name === "AbortError"
+    ) {
+      return true;
+    }
+    if (typeof named.message === "string" && /timed out/i.test(named.message)) {
+      return true;
+    }
   }
   return false;
 }
@@ -303,6 +313,7 @@ async function sendJson<T>(
   path: string,
   body: unknown,
   headers: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch(apiUrl(path), {
     method,
@@ -313,6 +324,7 @@ async function sendJson<T>(
       ...authHeaders(),
     },
     body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   });
   if (!response.ok) {
     const error = await studioError(response);
@@ -327,8 +339,9 @@ async function postJson<T>(
   path: string,
   body: unknown,
   headers: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<T> {
-  return sendJson<T>("POST", path, body, headers);
+  return sendJson<T>("POST", path, body, headers, signal);
 }
 
 async function putJson<T>(path: string, body: unknown): Promise<T> {
@@ -672,9 +685,27 @@ export function addStep(payload: AddStepPayload): Promise<Step> {
   );
 }
 
-export function addOutcome(payload: AddOutcomePayload): Promise<Outcome> {
+const CAPTURE_REQUEST_TIMEOUT_MS = 10_000;
+
+function captureTimeoutSignal(): AbortSignal | undefined {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(CAPTURE_REQUEST_TIMEOUT_MS);
+  }
+  return undefined;
+}
+
+export function addOutcome(
+  payload: AddOutcomePayload,
+  options: { idempotencyKey?: string; jobSnapshot?: Job } = {},
+): Promise<Outcome> {
+  const idempotencyKey = options.idempotencyKey ?? payload.idempotency_key;
+  const { idempotency_key: _ignoredKey, ...body } = payload;
+  void _ignoredKey;
+  const headers: Record<string, string> = idempotencyKey
+    ? { "Idempotency-Key": idempotencyKey }
+    : {};
   return queuedWrite<Outcome>(
-    () => postJson<Outcome>("/api/outcomes", payload),
+    () => postJson<Outcome>("/api/outcomes", body, headers),
     (bff) =>
       bff.addOutcome({
         job_id: payload.job_id,
@@ -682,6 +713,8 @@ export function addOutcome(payload: AddOutcomePayload): Promise<Outcome> {
         importance: payload.importance,
         satisfaction: payload.satisfaction,
         ...(payload.step_id !== undefined ? { step_id: payload.step_id } : {}),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(options.jobSnapshot ? { jobSnapshot: options.jobSnapshot } : {}),
       }),
   );
 }
@@ -691,7 +724,8 @@ export function addOutcome(payload: AddOutcomePayload): Promise<Outcome> {
  * capture time, so a replay after a lost response carries the same key and the
  * sidecar stores one record rather than two. The key travels in the standard
  * `Idempotency-Key` header; a sidecar that does not honour it yet still sees
- * the same body on a replay.
+ * the same body on a replay. The fetch is bounded so a stalled socket cannot
+ * hold the shared outbox drain lock indefinitely.
  */
 export function sendQueuedCapture(record: OutboxRecord, mcpUrl: string): Promise<Outcome> {
   const payload = record.payload as {
@@ -712,6 +746,7 @@ export function sendQueuedCapture(record: OutboxRecord, mcpUrl: string): Promise
       step_id: payload.step_id ?? undefined,
     },
     { "Idempotency-Key": record.id },
+    captureTimeoutSignal(),
   );
 }
 

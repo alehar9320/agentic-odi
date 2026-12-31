@@ -282,7 +282,10 @@ Studio says so in one place and keeps going:
   so a response lost on the wire cannot become a second record. The composer's
   badge counts what is still waiting (`queue-badge`), and a capture the sidecar
   refused stays in the store as `failed` and is surfaced in the capture form
-  rather than dropped. The form is never awaited on the network.
+  with restore and discard actions rather than dropped. Submitting tries the
+  sidecar first with the capture's `Idempotency-Key` (disabling submit while the
+  request is in flight) and falls back to the local store and outbox on
+  transport failure.
 - The outbox is shared by every tab in the origin, so two tabs would otherwise
   drain it and send each record twice. `apps/studio/src/bff/outbox.ts` takes a
   drain guard for the length of a run: `navigator.locks` where the browser has

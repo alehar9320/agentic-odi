@@ -5,7 +5,7 @@ import type { LocalStore, OutboxEntity, OutboxKind, OutboxRecord } from "./store
 import { authHeaders } from "../api/studioApi";
 import { assertWorkspaceSnapshotShape, type WorkspaceSnapshot } from "./store/types";
 import { openLocalStore } from "./store/openStore";
-import { replayCaptures } from "./capture";
+import { replayCaptures, type CaptureSend } from "./capture";
 import { LocalDataService } from "./data/localDataService";
 import { ReceiptService } from "./data/receiptService";
 import { LocalSignalService } from "./data/localSignalService";
@@ -19,6 +19,7 @@ import { hasSyncTarget } from "../api/dataPort";
 
 /** One queued write, as the caller describes it before the store assigns an id. */
 interface QueuedWriteInput {
+  id?: string;
   kind: OutboxKind;
   entity: OutboxEntity;
   local_id: string | null;
@@ -84,7 +85,7 @@ export class StudioBff {
     dependsOn: string[] = [],
   ): OutboxRecord {
     return {
-      id: newId(),
+      id: input.id || newId(),
       kind: input.kind,
       entity: input.entity,
       local_id: input.local_id,
@@ -197,9 +198,12 @@ export class StudioBff {
     importance: number | null;
     satisfaction: number | null;
     step_id?: string | null;
+    idempotencyKey?: string;
+    jobSnapshot?: Job;
   }): Promise<Outcome> {
     const outcome = await this.data.addOutcome(input);
     await this.enqueue({
+      id: input.idempotencyKey,
       kind: "create",
       entity: "outcome",
       local_id: outcome.id ?? null,
@@ -358,6 +362,8 @@ export class StudioBff {
     importance: number | null;
     satisfaction: number | null;
     step_id?: string | null;
+    idempotencyKey?: string;
+    jobSnapshot?: Job;
   }): Promise<Outcome> {
     return this.data.queueCapture(input);
   }
@@ -392,9 +398,7 @@ export class StudioBff {
    * that share the outbox. `send` is the transport, so the BFF never speaks
    * HTTP itself and the caller keeps the `Idempotency-Key`.
    */
-  async replayCaptures(
-    send: (record: OutboxRecord) => Promise<void> | void,
-  ): Promise<number> {
+  async replayCaptures(send: CaptureSend): Promise<number> {
     return replayCaptures({ store: this.store, send });
   }
 

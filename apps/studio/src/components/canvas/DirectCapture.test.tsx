@@ -11,6 +11,7 @@ const harness = vi.hoisted(() => ({
     queueCapture: vi.fn<(payload: unknown) => Promise<void>>(),
     queuedCaptures: 0,
     failedCaptures: [] as unknown[],
+    discardQueuedCapture: vi.fn<(id: string) => Promise<void>>(),
     createJob: vi.fn<(payload: unknown) => Promise<string | null>>(),
   },
 }));
@@ -46,6 +47,7 @@ function resetCaptureState() {
     outcomes: [],
   } as unknown;
   harness.state.addOutcome = vi.fn(async () => undefined);
+  harness.state.discardQueuedCapture = vi.fn(async () => undefined);
   harness.state.createJob = vi.fn(async () => null);
 }
 
@@ -90,7 +92,7 @@ describe("DirectCapture", () => {
     );
   });
 
-  it("records the typed outcome with the chosen scores unchanged", async () => {
+  it("records the typed outcome with the chosen scores unchanged and an idempotency key", async () => {
     harness.state.queueCapture = vi.fn(async () => undefined);
 
     render(<DirectCapture />);
@@ -102,12 +104,15 @@ describe("DirectCapture", () => {
     fireEvent.click(screen.getByRole("button", { name: /record outcome/i }));
 
     await waitFor(() => {
-      expect(harness.state.queueCapture).toHaveBeenCalledWith({
-        job_id: "JOB-1",
-        statement: "Minimize the time it takes to rotate deployment secrets",
-        importance: 9.2,
-        satisfaction: 2.4,
-      });
+      expect(harness.state.queueCapture).toHaveBeenCalledWith(
+        expect.objectContaining({
+          job_id: "JOB-1",
+          statement: "Minimize the time it takes to rotate deployment secrets",
+          importance: 9.2,
+          satisfaction: 2.4,
+          idempotency_key: expect.any(String),
+        }),
+      );
     });
   });
 
@@ -378,11 +383,54 @@ describe("DirectCapture offline capture", () => {
     harness.state.queuedCaptures = 0;
   });
 
-  it("surfaces a capture the sidecar refused instead of dropping it silently", () => {
-    harness.state.failedCaptures = [{ id: "cap-1" }] as unknown[];
+  it("surfaces refused capture statements with edit-and-retry and discard actions", async () => {
+    harness.state.discardQueuedCapture = vi.fn(async () => undefined);
+    harness.state.failedCaptures = [
+      {
+        id: "cap-1",
+        job_id: "JOB-1",
+        statement: "Minimize the time it takes to recover a failed deploy",
+        importance: 9.1,
+        satisfaction: 2.2,
+      },
+    ] as unknown[];
     render(<DirectCapture />);
 
-    expect(screen.getByRole("alert").textContent).toContain("refused by the sidecar");
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("refused by the sidecar");
+    expect(alert.textContent).toContain("Minimize the time it takes to recover a failed deploy");
+
+    fireEvent.click(screen.getByRole("button", { name: /edit & retry/i }));
+    await waitFor(() => expect(harness.state.discardQueuedCapture).toHaveBeenCalledWith("cap-1"));
+    expect(screen.getByLabelText(/desired outcome/i)).toHaveValue(
+      "Minimize the time it takes to recover a failed deploy",
+    );
     harness.state.failedCaptures = [];
+  });
+
+  it("reuses the same idempotency key when resubmitting an unsent statement", async () => {
+    const keys: string[] = [];
+    harness.state.queueCapture = vi.fn(async (payload: unknown) => {
+      const key = (payload as { idempotency_key?: string }).idempotency_key;
+      if (key) keys.push(key);
+      if (keys.length === 1) {
+        throw new StudioApiError({
+          code: "mcp_unreachable",
+          message: "Lost response",
+          retryable: true,
+        });
+      }
+    });
+
+    render(<DirectCapture />);
+    fireEvent.change(screen.getByLabelText(/desired outcome/i), {
+      target: { value: "Minimize the time it takes to ship" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /record outcome/i }));
+    await waitFor(() => expect(keys).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /record outcome/i }));
+    await waitFor(() => expect(keys).toHaveLength(2));
+    expect(keys[1]).toBe(keys[0]);
   });
 });

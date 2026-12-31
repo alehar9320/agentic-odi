@@ -112,6 +112,28 @@ describe("drainOutbox with a select filter", () => {
       last_error: "refused",
     });
   });
+
+  it("does not restore a discarded record when send succeeds or rejects", async () => {
+    const store = new MemoryLocalStore();
+    await store.enqueueOutbox(record({ id: "cap-ok" }));
+    await store.enqueueOutbox(record({ id: "cap-err" }));
+
+    const outcome = await drainOutbox({
+      store,
+      send: async (entry) => {
+        await store.deleteOutbox(entry.id);
+        if (entry.id === "cap-err") {
+          throw new TypeError("Failed to fetch");
+        }
+        return { serverId: "srv-1" };
+      },
+    });
+
+    expect(outcome.sent).toBe(0);
+    expect(outcome.failed).toBe(0);
+    expect(await store.getOutbox("cap-ok")).toBeUndefined();
+    expect(await store.getOutbox("cap-err")).toBeUndefined();
+  });
 });
 
 describe("drainOutbox with navigator.locks", () => {

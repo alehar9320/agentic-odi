@@ -380,7 +380,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/theme.test.ts` | `apps/studio/src/lib/theme.ts` |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — no direct source pair |
 | `apps/studio/src/lib/toolingManifest.test.ts` | — no direct source pair |
-| `apps/studio/src/lib/useCaptureQueue.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/lib/useCaptureQueue.ts`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/lib/useCaptureQueue.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/bff/index.ts`<br>`apps/studio/src/bff/outbox.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/lib/useCaptureQueue.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/useCopyConfirmation.test.ts` | `apps/studio/src/lib/useCopyConfirmation.ts` |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | `apps/studio/src/lib/useReducedMotion.ts` |
 | `apps/studio/src/lib/version.test.ts` | `apps/studio/src/lib/version.ts` |

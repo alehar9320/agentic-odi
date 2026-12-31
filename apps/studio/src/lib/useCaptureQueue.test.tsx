@@ -1,22 +1,24 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { StudioBff } from "../bff/index";
+import { drainOutbox } from "../bff/outbox";
+import { MemoryLocalStore } from "../bff/store/memoryStore";
 import type { OutboxRecord } from "../bff/store/types";
 import type { Outcome } from "../types";
 import { useCaptureQueue } from "./useCaptureQueue";
 import { StudioApiError } from "../api/studioApi";
 
-const bff = {
-  listQueuedCaptures: vi.fn<() => Promise<Outcome[]>>(),
-  listFailedCaptures: vi.fn<() => Promise<Outcome[]>>(),
-  failQueuedCapture: vi.fn<(id: string, message: string) => Promise<void>>(),
-  discardQueuedCapture: vi.fn<(id: string) => Promise<void>>(),
-  replayCaptures: vi.fn<(send: (record: OutboxRecord) => Promise<void> | void) => Promise<number>>(),
-};
+let activeBff: StudioBff;
+let activeStore: MemoryLocalStore;
 
-vi.mock("../bff/index", () => ({
-  getStudioBff: vi.fn(() => Promise.resolve(bff)),
-}));
+vi.mock("../bff/index", async () => {
+  const actual = await vi.importActual<typeof import("../bff/index")>("../bff/index");
+  return {
+    ...actual,
+    getStudioBff: vi.fn(() => Promise.resolve(activeBff)),
+  };
+});
 
 const sendQueuedCapture = vi.fn<(record: OutboxRecord, mcpUrl: string) => Promise<Outcome>>();
 
@@ -30,7 +32,7 @@ vi.mock("../api/studioApi", async () => {
 
 function outcome(overrides: Partial<Outcome> = {}): Outcome {
   return {
-    id: "cap-1",
+    id: "srv-out-1",
     job_id: "JOB-1",
     statement: "Minimize the time it takes to ship",
     importance: 8,
@@ -40,36 +42,26 @@ function outcome(overrides: Partial<Outcome> = {}): Outcome {
   };
 }
 
-function record(id = "cap-1"): OutboxRecord {
-  return {
-    id,
-    kind: "create",
-    entity: "outcome",
-    local_id: id,
-    server_id: null,
-    payload: {},
-    depends_on: [],
-    state: "pending",
-    attempts: 0,
-    last_error: null,
-    created_at: "2026-01-01T00:00:00.000Z",
-    acknowledged_at: null,
-  };
-}
-
 const original = Object.getOwnPropertyDescriptor(window.navigator, "onLine");
 
 function setOnLine(value: boolean) {
   Object.defineProperty(window.navigator, "onLine", { value, configurable: true });
 }
 
+async function seedPendingCapture(statement = "Minimize the time it takes to ship") {
+  const job = await activeBff.data.createJob({ name: "Ship a service" });
+  return activeBff.queueCapture({
+    job_id: job.id,
+    statement,
+    importance: 8,
+    satisfaction: 3,
+  });
+}
+
 beforeEach(() => {
   setOnLine(true);
-  bff.listQueuedCaptures.mockReset().mockResolvedValue([]);
-  bff.listFailedCaptures.mockReset().mockResolvedValue([]);
-  bff.failQueuedCapture.mockReset().mockResolvedValue(undefined);
-  bff.discardQueuedCapture.mockReset().mockResolvedValue(undefined);
-  bff.replayCaptures.mockReset().mockResolvedValue(0);
+  activeStore = new MemoryLocalStore();
+  activeBff = new StudioBff(activeStore);
   sendQueuedCapture.mockReset().mockResolvedValue(outcome());
 });
 
@@ -81,96 +73,143 @@ afterEach(() => {
 });
 
 describe("useCaptureQueue", () => {
-  it("reads the waiting captures on mount", async () => {
-    bff.listQueuedCaptures.mockResolvedValue([outcome()]);
+  it("reads the waiting captures on mount while offline", async () => {
+    setOnLine(false);
+    await seedPendingCapture();
     const { result } = renderHook(() => useCaptureQueue("http://mcp/mcp"));
 
     await waitFor(() => expect(result.current.waiting).toBe(1));
     expect(result.current.queued).toHaveLength(1);
+    expect(sendQueuedCapture).not.toHaveBeenCalled();
   });
 
-  it("replays what is still waiting when the app loads", async () => {
-    // A capture queued before a reload is replayed on load, not only when the
-    // browser's own `online` flag changes.
-    bff.listQueuedCaptures.mockResolvedValue([outcome()]);
-    bff.replayCaptures.mockResolvedValue(1);
+  it("replays what is still waiting on load and preserves the server outcome id", async () => {
+    const queued = await seedPendingCapture();
+    sendQueuedCapture.mockResolvedValue(outcome({ id: "srv-outcome-42" }));
 
-    renderHook(() => useCaptureQueue("http://mcp/mcp"));
+    const { result } = renderHook(() => useCaptureQueue("http://mcp/mcp"));
 
-    await waitFor(() => expect(bff.replayCaptures).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(sendQueuedCapture).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.waiting).toBe(0));
+    const stored = await activeStore.getOutbox(queued.id!);
+    expect(stored).toMatchObject({ state: "acknowledged", server_id: "srv-outcome-42" });
   });
 
   it("surfaces refused captures so they are not silently dropped", async () => {
-    bff.listFailedCaptures.mockResolvedValue([outcome({ id: "cap-refused" })]);
+    setOnLine(false);
+    const queued = await seedPendingCapture();
+    await activeBff.failQueuedCapture(queued.id!, "Validation failed");
     const { result } = renderHook(() => useCaptureQueue("http://mcp/mcp"));
 
     await waitFor(() => expect(result.current.failed).toHaveLength(1));
-    expect(result.current.failed[0].id).toBe("cap-refused");
+    expect(result.current.failed[0].id).toBe(queued.id);
   });
 
   it("replays the queue when the browser comes back online", async () => {
     setOnLine(false);
+    await seedPendingCapture();
     const { result } = renderHook(() => useCaptureQueue("http://mcp/mcp"));
-    // The mount read runs even while offline; the replay waits for the signal.
-    await waitFor(() => expect(bff.listQueuedCaptures).toHaveBeenCalled());
-    expect(bff.replayCaptures).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.waiting).toBe(1));
+    expect(sendQueuedCapture).not.toHaveBeenCalled();
 
     act(() => {
       setOnLine(true);
       window.dispatchEvent(new Event("online"));
     });
 
-    await waitFor(() => expect(bff.replayCaptures).toHaveBeenCalledTimes(1));
-    void result;
+    await waitFor(() => expect(sendQueuedCapture).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.waiting).toBe(0));
   });
 
-  it("keeps a transport failure queued for the next attempt", async () => {
-    // A replay hands the send to the BFF; the hook wires the real transport.
-    bff.replayCaptures.mockImplementation(async (send) => {
-      await send(record());
-      return 0;
-    });
+  it("keeps repeated transport failures pending across more than five attempts", async () => {
+    setOnLine(false);
+    const queued = await seedPendingCapture();
     sendQueuedCapture.mockRejectedValue(new TypeError("Failed to fetch"));
 
     const { result } = renderHook(() => useCaptureQueue("http://mcp/mcp"));
-    await waitFor(() => expect(bff.listQueuedCaptures).toHaveBeenCalled());
-    await act(async () => {
-      await expect(result.current.replay()).rejects.toThrow();
-    });
+    await waitFor(() => expect(result.current.waiting).toBe(1));
 
-    // A transport failure is rethrown so the drain leaves the record pending.
-    expect(bff.failQueuedCapture).not.toHaveBeenCalled();
+    for (let i = 0; i < 6; i += 1) {
+      let sent = -1;
+      await act(async () => {
+        sent = await result.current.replay();
+      });
+      expect(sent).toBe(0);
+    }
+
+    const stored = await activeStore.getOutbox(queued.id!);
+    expect(stored).toMatchObject({ state: "pending", attempts: 6 });
+    expect(result.current.waiting).toBe(1);
+    expect(result.current.failed).toHaveLength(0);
   });
 
-  it("marks a refused capture failed rather than retrying it forever", async () => {
-    bff.replayCaptures.mockImplementation(async (send) => {
-      await send(record());
-      return 0;
+  it("keeps retryable sidecar errors (502) pending instead of marking failed", async () => {
+    setOnLine(false);
+    const queued = await seedPendingCapture();
+    sendQueuedCapture.mockRejectedValue(
+      new StudioApiError(
+        { code: "mcp_unreachable", message: "MCP unavailable.", retryable: true },
+        502,
+        true,
+      ),
+    );
+
+    const { result } = renderHook(() => useCaptureQueue("http://mcp/mcp"));
+    await waitFor(() => expect(result.current.waiting).toBe(1));
+    await act(async () => {
+      expect(await result.current.replay()).toBe(0);
     });
+
+    const stored = await activeStore.getOutbox(queued.id!);
+    expect(stored).toMatchObject({ state: "pending" });
+    expect(result.current.failed).toHaveLength(0);
+  });
+
+  it("marks a non-retryable refused capture failed rather than retrying it forever", async () => {
+    setOnLine(false);
+    const queued = await seedPendingCapture();
     sendQueuedCapture.mockRejectedValue(
       new StudioApiError({ code: "validation", message: "Refused.", retryable: false }, 422, true),
     );
 
     const { result } = renderHook(() => useCaptureQueue("http://mcp/mcp"));
-    await waitFor(() => expect(bff.listQueuedCaptures).toHaveBeenCalled());
+    await waitFor(() => expect(result.current.waiting).toBe(1));
     await act(async () => {
       await result.current.replay();
     });
 
-    expect(bff.failQueuedCapture).toHaveBeenCalledWith("cap-1", "Refused.");
+    const stored = await activeStore.getOutbox(queued.id!);
+    expect(stored).toMatchObject({ state: "failed", last_error: "Refused." });
+    expect(result.current.failed).toHaveLength(1);
   });
 
-  it("drops a queued capture and refreshes the count", async () => {
-    bff.listQueuedCaptures.mockResolvedValue([outcome()]);
+  it("refreshes capture status when background outbox sync acknowledges a capture", async () => {
+    setOnLine(false);
+    await seedPendingCapture();
     const { result } = renderHook(() => useCaptureQueue("http://mcp/mcp"));
     await waitFor(() => expect(result.current.waiting).toBe(1));
 
-    bff.listQueuedCaptures.mockResolvedValue([]);
     await act(async () => {
-      await result.current.discard("cap-1");
+      await drainOutbox({
+        store: activeStore,
+        send: async () => ({ serverId: "srv-bg-1" }),
+      });
     });
 
-    expect(bff.discardQueuedCapture).toHaveBeenCalledWith("cap-1");
+    await waitFor(() => expect(result.current.waiting).toBe(0));
+  });
+
+  it("drops a queued capture and refreshes the count", async () => {
+    setOnLine(false);
+    const queued = await seedPendingCapture();
+    const { result } = renderHook(() => useCaptureQueue("http://mcp/mcp"));
+    await waitFor(() => expect(result.current.waiting).toBe(1));
+
+    await act(async () => {
+      await result.current.discard(queued.id!);
+    });
+
     expect(result.current.waiting).toBe(0);
+    expect(await activeStore.getOutbox(queued.id!)).toBeUndefined();
   });
 });

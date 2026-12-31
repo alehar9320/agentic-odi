@@ -1,6 +1,6 @@
 import { opportunityScore } from "../lib/odi";
 import { newId, nowIso } from "./id";
-import { drainOutbox } from "./outbox";
+import { drainOutbox, type DrainSend } from "./outbox";
 import type { LocalStore, OutboxRecord, StoredOutcome } from "./store/types";
 
 /**
@@ -11,9 +11,9 @@ import type { LocalStore, OutboxRecord, StoredOutcome } from "./store/types";
  * canvas writes use (`outbox.ts`); a capture is one `outcome` create record, so
  * there is one record of the intent and one drain, not a second store.
  *
- * The idempotency key is minted once, here, at capture time — never at replay —
- * so a capture that is retried after a lost response carries the same key and
- * the sidecar stores exactly one record.
+ * The idempotency key is minted once, here (or by the caller before the first
+ * POST), at capture time — never at replay — so a capture that is retried after
+ * a lost response carries the same key and the sidecar stores exactly one record.
  */
 
 /** What the person typed, before a job or an id is attached. */
@@ -23,6 +23,8 @@ export interface CaptureIntent {
   importance: number | null;
   satisfaction: number | null;
   step_id?: string | null;
+  /** Optional pre-minted idempotency key so the outbox record matches the first POST. */
+  id?: string;
 }
 
 /** One capture waiting to sync, with the count the badge reads. */
@@ -36,14 +38,15 @@ function isOutcomeCreate(record: OutboxRecord): boolean {
 }
 
 /**
- * Queue one capture. `id` doubles as the idempotency key and is generated here,
- * at capture time, so two replays of the same intent share it.
+ * Queue one capture. `id` doubles as the idempotency key and is generated here
+ * (or reused from the caller's first attempt), at capture time, so two replays
+ * of the same intent share it.
  */
 export async function queueCapture(
   store: LocalStore,
   intent: CaptureIntent,
 ): Promise<OutboxRecord> {
-  const id = newId();
+  const id = intent.id || newId();
   const record: OutboxRecord = {
     id,
     kind: "create",
@@ -135,7 +138,7 @@ export function outcomeFromCapture(record: OutboxRecord): StoredOutcome {
   };
 }
 
-export type CaptureSend = (record: OutboxRecord) => Promise<void> | void;
+export type CaptureSend = DrainSend;
 
 export interface ReplayOptions {
   store: LocalStore;
@@ -150,6 +153,10 @@ export interface ReplayOptions {
  * Replay the queued captures, at most once across the tabs that share the
  * queue. The mutual-exclusion guard is `drainOutbox`'s, narrowed to capture
  * records so a replay never touches an edit queued by another path.
+ *
+ * Temporary transport failures must stay pending rather than exhausting a retry
+ * ceiling while the sidecar is unavailable; definitive refusals are moved to
+ * `failed` explicitly by the caller via `failCapture`.
  */
 export async function replayCaptures(options: ReplayOptions): Promise<number> {
   const outcome = await drainOutbox({
@@ -159,6 +166,7 @@ export async function replayCaptures(options: ReplayOptions): Promise<number> {
     leaseTtlMs: options.leaseTtlMs,
     now: options.now,
     locks: options.locks,
+    maxAttempts: Number.POSITIVE_INFINITY,
     select: isOutcomeCreate,
   });
   return outcome.sent;

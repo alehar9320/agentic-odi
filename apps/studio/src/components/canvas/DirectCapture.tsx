@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { asStudioError } from "../../api/studioApi";
+import { newId } from "../../bff/id";
 import { formatOpportunityScore, isUnderserved, opportunityScore } from "../../lib/odi";
 import { useCanvasState, useCanvasActions } from "../../state/canvas/CanvasContext";
 import { useStudio } from "../../state/StudioContext";
-import type { StudioError } from "../../types";
+import type { Outcome, StudioError } from "../../types";
 import { FailurePanel } from "../FailurePanel";
 
 /** Which field the failure belongs to, so the message lands next to it. */
@@ -13,7 +14,7 @@ type FailureField = "statement" | "range" | "form";
 export function DirectCapture() {
   const { canvas } = useCanvasState();
   const { createJob } = useCanvasActions();
-  const { queueCapture, queuedCaptures, failedCaptures } = useStudio();
+  const { queueCapture, queuedCaptures, failedCaptures, discardQueuedCapture } = useStudio();
   const jobs = canvas?.jobs ?? [];
 
   const [jobId, setJobId] = useState<string | null>(null);
@@ -28,6 +29,9 @@ export function DirectCapture() {
   const [touched, setTouched] = useState(false);
   const focusStatementAfterJob = useRef(false);
   const statementRef = useRef<HTMLInputElement>(null);
+  // One idempotency key per unsent capture, created before the first POST and
+  // kept across retries/resubmits until the capture succeeds or is edited.
+  const captureKeyRef = useRef<string | null>(null);
 
   const noJobs = jobs.length === 0;
   const activeJobId = jobId ?? jobs[0]?.id ?? "";
@@ -75,16 +79,21 @@ export function DirectCapture() {
     }
     setBusy(true);
     setFailure(null);
+    const idempotencyKey = captureKeyRef.current ?? newId();
+    captureKeyRef.current = idempotencyKey;
     try {
-      // The queue-aware path: it tries the sidecar and, when the network is
-      // the only thing missing, saves the capture on this device instead of
-      // dropping it. A real refusal still throws and lands on the field.
+      // The queue-aware path: it tries the sidecar with the capture's
+      // idempotency key and, when the network is the only thing missing, saves
+      // the capture on this device under that same key. A real refusal still
+      // throws and lands on the field.
       await queueCapture({
         job_id: activeJobId,
         statement: statement.trim(),
         importance,
         satisfaction,
+        idempotency_key: idempotencyKey,
       });
+      captureKeyRef.current = null;
       setStatement("");
     } catch (error) {
       const problem = asStudioError(error);
@@ -103,6 +112,26 @@ export function DirectCapture() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function restoreFailedCapture(item: Outcome) {
+    if (item.job_id) {
+      setJobId(item.job_id);
+    }
+    setStatement(item.statement ?? "");
+    if (typeof item.importance === "number") {
+      setImportance(item.importance);
+      setTouched(true);
+    }
+    if (typeof item.satisfaction === "number") {
+      setSatisfaction(item.satisfaction);
+      setTouched(true);
+    }
+    captureKeyRef.current = null;
+    if (item.id && discardQueuedCapture) {
+      await discardQueuedCapture(item.id);
+    }
+    statementRef.current?.focus();
   }
 
   useEffect(() => {
@@ -159,11 +188,44 @@ export function DirectCapture() {
         </p>
       ) : null}
       {failedCaptures.length > 0 ? (
-        <p className="queue-badge queue-badge--failed" role="alert">
-          {failedCaptures.length === 1
-            ? "1 capture was refused by the sidecar and is kept on this device."
-            : `${failedCaptures.length} captures were refused by the sidecar and are kept on this device.`}
-        </p>
+        <div className="queue-badge queue-badge--failed" role="alert">
+          <p className="queue-badge__summary">
+            {failedCaptures.length === 1
+              ? "1 capture was refused by the sidecar and is kept on this device."
+              : `${failedCaptures.length} captures were refused by the sidecar and are kept on this device.`}
+          </p>
+          <ul className="queue-badge__list">
+            {failedCaptures.map((item) => (
+              <li key={item.id} className="queue-badge__item">
+                <span className="queue-badge__statement">
+                  {item.statement || "Untitled capture"}
+                </span>
+                <span className="queue-badge__actions">
+                  <button
+                    type="button"
+                    className="button button--ghost"
+                    onClick={() => {
+                      void restoreFailedCapture(item);
+                    }}
+                  >
+                    Edit &amp; retry
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--ghost"
+                    onClick={() => {
+                      if (item.id && discardQueuedCapture) {
+                        void discardQueuedCapture(item.id);
+                      }
+                    }}
+                  >
+                    Discard
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {noJobs ? jobForm : null}
       <form onSubmit={submit} className="form">
@@ -175,7 +237,10 @@ export function DirectCapture() {
             aria-describedby="dc-job-hint"
             value={activeJobId}
             disabled={noJobs}
-            onChange={(event) => setJobId(event.target.value)}
+            onChange={(event) => {
+              captureKeyRef.current = null;
+              setJobId(event.target.value);
+            }}
           >
             {jobs.length ? (
               jobs.map((job) => (
@@ -209,7 +274,10 @@ export function DirectCapture() {
             }
             disabled={noJobs}
             value={statement}
-            onChange={(event) => setStatement(event.target.value)}
+            onChange={(event) => {
+              captureKeyRef.current = null;
+              setStatement(event.target.value);
+            }}
           />
           <p className="field__hint" id="dc-statement-hint">
             What the customer measures success by: a direction, a unit of measure, the object
@@ -232,6 +300,7 @@ export function DirectCapture() {
             aria-describedby="dc-importance-hint"
             disabled={noJobs}
             onChange={(event) => {
+              captureKeyRef.current = null;
               setTouched(true);
               setImportance(Number(event.target.value));
             }}
@@ -256,6 +325,7 @@ export function DirectCapture() {
             }
             disabled={noJobs}
             onChange={(event) => {
+              captureKeyRef.current = null;
               setTouched(true);
               setSatisfaction(Number(event.target.value));
             }}

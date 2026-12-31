@@ -2395,7 +2395,11 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // transport failure does not travel up: the write is queued locally and
       // the receipt says where it lives. No `failed` receipt is written on
       // refusal because no `outcome.id` exists before creation succeeds.
-      const outcome = await apiAddOutcome({ ...payload, mcp_url: settings.mcp_url });
+      const jobSnapshot = canvasDataRef.current?.jobs.find((job) => job.id === payload.job_id);
+      const outcome = await apiAddOutcome(
+        { ...payload, mcp_url: settings.mcp_url },
+        { idempotencyKey: payload.idempotency_key, jobSnapshot },
+      );
       pushToast(
         "success",
         receiptFor(

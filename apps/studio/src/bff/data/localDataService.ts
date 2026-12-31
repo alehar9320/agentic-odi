@@ -495,15 +495,43 @@ export class LocalDataService {
     });
   }
 
+  /**
+   * Mirror a sidecar-owned job into the local store when it is not already
+   * present, without enqueueing a job creation in the outbox. This lets offline
+   * outcome captures for a displayed sidecar job persist locally and survive a
+   * reload until the sidecar returns.
+   */
+  async ensureMirroredJob(job: Job): Promise<void> {
+    if (!job.id || (await this.store.getJob(job.id))) {
+      return;
+    }
+    const now = nowIso();
+    const stored: StoredJob = {
+      ...(await this.owned()),
+      id: job.id,
+      name: job.name ?? job.id,
+      description: job.description ?? "",
+      seq: await this.store.nextSeq(),
+      created_at: now,
+      updated_at: now,
+    };
+    await this.store.putJob(stored);
+  }
+
   async addOutcome(input: {
     job_id: string;
     statement: string;
     importance: number | null;
     satisfaction: number | null;
     step_id?: string | null;
+    jobSnapshot?: Job;
   }): Promise<Outcome> {
     if (!(await this.store.getJob(input.job_id))) {
-      throw notFound("Job", input.job_id);
+      if (input.jobSnapshot && input.jobSnapshot.id === input.job_id) {
+        await this.ensureMirroredJob(input.jobSnapshot);
+      } else {
+        throw notFound("Job", input.job_id);
+      }
     }
     if (input.step_id && !(await this.store.getStep(input.step_id))) {
       throw notFound("Step", input.step_id);
@@ -960,14 +988,21 @@ export class LocalDataService {
     importance: number | null;
     satisfaction: number | null;
     step_id?: string | null;
+    idempotencyKey?: string;
+    jobSnapshot?: Job;
   }): Promise<Outcome> {
     if (!(await this.store.getJob(input.job_id))) {
-      throw notFound("Job", input.job_id);
+      if (input.jobSnapshot && input.jobSnapshot.id === input.job_id) {
+        await this.ensureMirroredJob(input.jobSnapshot);
+      } else {
+        throw notFound("Job", input.job_id);
+      }
     }
     if (input.step_id && !(await this.store.getStep(input.step_id))) {
       throw notFound("Step", input.step_id);
     }
     const record = await enqueueCapture(this.store, {
+      id: input.idempotencyKey,
       job_id: input.job_id,
       statement: validateName(input.statement, "Outcome statement"),
       importance: validateScore(input.importance, "Importance"),

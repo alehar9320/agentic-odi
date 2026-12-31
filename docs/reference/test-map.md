@@ -435,7 +435,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/theme.test.ts` | The provider keeps a subscription open and passes what it holds, so a |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — |
 | `apps/studio/src/lib/toolingManifest.test.ts` | #752: Playwright, Chromatic, and the Tauri CLI are optional tooling. They |
-| `apps/studio/src/lib/useCaptureQueue.test.tsx` | A capture queued before a reload is replayed on load, not only when the |
+| `apps/studio/src/lib/useCaptureQueue.test.tsx` | — |
 | `apps/studio/src/lib/useCopyConfirmation.test.ts` | The first timer would have fired at 1600ms; the second copy restarts it. |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | The preference is live, not read once at mount: toggling the OS setting has |
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |

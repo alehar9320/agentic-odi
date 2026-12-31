@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getStudioBff } from "../bff/index";
+import { subscribeOutboxChanged } from "../bff/outbox";
+import { DEFAULT_SYNC_CALL_TIMEOUT_MS } from "../bff/sync/startOutboxSync";
 import { asStudioError, isTransportFailure, sendQueuedCapture } from "../api/studioApi";
 import type { Outcome } from "../types";
 import { isOnline, useOnlineStatus } from "./onlineStatus";
@@ -18,6 +20,27 @@ export interface CaptureQueue {
   refresh: () => Promise<void>;
   /** Drop one queued capture by its id. */
   discard: (id: string) => Promise<void>;
+}
+
+function withDeadline<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const error = new Error(`${label} timed out after ${timeoutMs}ms`);
+      error.name = "TimeoutError";
+      reject(error);
+    }, timeoutMs);
+    (timer as { unref?: () => void }).unref?.();
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 /**
@@ -54,16 +77,24 @@ export function useCaptureQueue(mcpUrl: string): CaptureQueue {
       const bff = await getStudioBff();
       const sent = await bff.replayCaptures(async (record) => {
         try {
-          await sendQueuedCapture(record, mcpUrl);
+          const outcome = await withDeadline(
+            sendQueuedCapture(record, mcpUrl),
+            DEFAULT_SYNC_CALL_TIMEOUT_MS,
+            `capture send ${record.id}`,
+          );
+          return outcome.id ? { serverId: outcome.id } : undefined;
         } catch (error) {
-          // A transport failure keeps the record pending for the next attempt.
-          if (isTransportFailure(error)) {
+          // Transport failures, timeouts, and retryable sidecar errors (e.g.
+          // 502 while MCP is restarting) keep the capture pending for the next
+          // attempt rather than marking it permanently refused.
+          const problem = asStudioError(error);
+          if (isTransportFailure(error) || problem.retryable) {
             throw error;
           }
           // A real refusal is not retried forever, but it is not dropped
           // either: mark it failed so the record is surfaced, and let the drain
           // skip past it to the captures behind it.
-          await bff.failQueuedCapture(record.id, asStudioError(error).message);
+          await bff.failQueuedCapture(record.id, problem.message);
         }
       });
       await refresh();
@@ -98,6 +129,10 @@ export function useCaptureQueue(mcpUrl: string): CaptureQueue {
       }
     };
     void load();
+    // Refresh whenever the background outbox sync drains or updates records.
+    return subscribeOutboxChanged(() => {
+      void refresh().catch(() => undefined);
+    });
   }, [refresh, replay]);
 
   // Replay once each time the browser comes back online. Watching the count
