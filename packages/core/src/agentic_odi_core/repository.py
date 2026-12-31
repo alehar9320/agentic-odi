@@ -190,6 +190,31 @@ def unread_signals(signals: list[Signal]) -> list[Signal]:
     return [signal for signal in rank_signals(signals) if signal.read_at is None]
 
 
+def signals_about(
+    signals: list[Signal],
+    subject_kind: str | None = None,
+    subject_ids: list[str] | None = None,
+) -> list[Signal]:
+    """Signals matching ``subject_kind`` and/or ``subject_ids``.
+
+    ``None`` means "do not filter" on that dimension: omitting both reads the
+    whole feed, passing ``subject_kind`` alone returns every signal for that
+    kind of subject, and passing ``subject_ids=[]`` matches nothing rather than
+    quietly reading as the whole feed. ``subject_kind`` and ``subject_ids``
+    narrow independently because ids are unique within a kind and not across
+    kinds.
+    """
+    if subject_kind is None and subject_ids is None:
+        return list(signals)
+    allowed = None if subject_ids is None else set(subject_ids)
+    return [
+        signal
+        for signal in signals
+        if (subject_kind is None or signal.subject_kind == subject_kind)
+        and (allowed is None or (signal.subject_id is not None and signal.subject_id in allowed))
+    ]
+
+
 OUTCOME_SORTS = ("opportunity_score", "insertion")
 
 
@@ -428,7 +453,13 @@ class Repository(Protocol):
     ) -> list[MeasurementRecord]: ...
     def add_signal(self, signal: Signal) -> Signal: ...
     def get_signal(self, signal_id: str) -> Signal | None: ...
-    def list_signals(self, unread_only: bool = False, limit: int = 50) -> list[Signal]: ...
+    def list_signals(
+        self,
+        unread_only: bool = False,
+        limit: int = 50,
+        subject_kind: str | None = None,
+        subject_ids: list[str] | None = None,
+    ) -> list[Signal]: ...
     def mark_signal_read(self, signal_id: str) -> Signal | None: ...
     def dismiss_signal(self, signal_id: str) -> Signal | None: ...
     def count_unread_signals(self) -> int: ...
@@ -634,12 +665,18 @@ class InMemoryRepository:
         #: Spend an id only where the event-sourced store would append an event:
         #: a write that found nothing to change must not look like a new change.
         self._last_event_id += 1
-        self._last_input_event_id += 1
+        self._last_input_event_id = self._last_event_id
+
+    def _append_non_input_event(self) -> None:
+        #: A derived or non-derivation write (chat turns, conversations, briefs,
+        #: observations, scheduled work) spends an event id without advancing
+        #: the input revision, so unrelated writes never make segments stale.
+        self._last_event_id += 1
 
     def _append_derived_event(self) -> None:
         #: A derived write spends an event id but leaves the input revision
         #: where it was, so deriving twice from the same inputs reads as fresh.
-        self._last_event_id += 1
+        self._append_non_input_event()
 
     def add_job(self, job: Job) -> Job:
         self._append_event()
@@ -684,6 +721,14 @@ class InMemoryRepository:
         self._cascade_decisions()
         for key in [k for k, v in self.alternatives.items() if v.job_id == job_id]:
             del self.alternatives[key]
+        deleted_segments = {k for k, v in self.segments.items() if v.job_id == job_id}
+        for key in deleted_segments:
+            del self.segments[key]
+        deleted_strategies = {
+            k for k, v in self.strategies.items() if v.segment_id in deleted_segments
+        }
+        for key in deleted_strategies:
+            del self.strategies[key]
         self._drop_orphan_alternative_links()
         #: Do not destroy research evidence: unlink references to the removed
         #: job, its steps and its outcomes instead of deleting the rows.
@@ -724,6 +769,8 @@ class InMemoryRepository:
             {(EntityType.JOB, job_id)}
             | {(EntityType.STEP, key) for key in deleted_steps}
             | {(EntityType.OUTCOME, key) for key in deleted_outcomes}
+            | {(EntityType.SEGMENT, key) for key in deleted_segments}
+            | {(EntityType.STRATEGY, key) for key in deleted_strategies}
         )
         return True
 
@@ -1309,12 +1356,21 @@ class InMemoryRepository:
     def get_signal(self, signal_id: str) -> Signal | None:
         return self.signals.get(signal_id)
 
-    def list_signals(self, unread_only: bool = False, limit: int = 50) -> list[Signal]:
-        items = (
-            unread_signals(list(self.signals.values()))
-            if unread_only
-            else rank_signals(list(self.signals.values()))
+    def list_signals(
+        self,
+        unread_only: bool = False,
+        limit: int = 50,
+        subject_kind: str | None = None,
+        subject_ids: list[str] | None = None,
+    ) -> list[Signal]:
+        # The subject filter applies before the page, so a subject read is a page
+        # of that subject's history and not a page of the feed it might miss.
+        items = signals_about(
+            list(self.signals.values()),
+            subject_kind=subject_kind,
+            subject_ids=subject_ids,
         )
+        items = unread_signals(items) if unread_only else rank_signals(items)
         return page(items, limit)
 
     def mark_signal_read(self, signal_id: str) -> Signal | None:
@@ -1339,7 +1395,7 @@ class InMemoryRepository:
         return len(unread_signals(list(self.signals.values())))
 
     def add_scheduled_work(self, work: ScheduledWork) -> ScheduledWork:
-        self._append_event()
+        self._append_non_input_event()
         self.scheduled_work[work.id] = work
         return work
 
@@ -1364,13 +1420,13 @@ class InMemoryRepository:
         current.update(updates)
         current["id"] = work_id
         new_work = self._validate_update(type(work), current)
-        self._append_event()
+        self._append_non_input_event()
         self.scheduled_work[work_id] = new_work
         return new_work
 
     def delete_scheduled_work(self, work_id: str) -> bool:
         if work_id in self.scheduled_work:
-            self._append_event()
+            self._append_non_input_event()
             del self.scheduled_work[work_id]
             return True
         return False
@@ -1449,7 +1505,7 @@ class InMemoryRepository:
         return new_segment
 
     def add_conversation(self, conversation: Conversation) -> Conversation:
-        self._append_event()
+        self._append_non_input_event()
         self.conversations[conversation.id] = conversation
         return conversation
 
@@ -1468,13 +1524,13 @@ class InMemoryRepository:
         current.update(updates)
         current["id"] = conversation_id
         self.conversations[conversation_id] = self._validate_update(Conversation, current)
-        self._append_event()
+        self._append_non_input_event()
         return self.conversations[conversation_id]
 
     def delete_conversation(self, conversation_id: str) -> bool:
         if conversation_id not in self.conversations:
             return False
-        self._append_event()
+        self._append_non_input_event()
         del self.conversations[conversation_id]
         for message_id in [
             message.id
@@ -1485,7 +1541,7 @@ class InMemoryRepository:
         return True
 
     def add_message(self, message: Message) -> Message:
-        self._append_event()
+        self._append_non_input_event()
         self.messages[message.id] = message
         return message
 
@@ -1509,7 +1565,7 @@ class InMemoryRepository:
         return items
 
     def save_brief(self, brief: Brief) -> Brief:
-        self._append_event()
+        self._append_non_input_event()
         self.brief[BRIEF_ID] = brief
         return brief
 
@@ -1517,7 +1573,7 @@ class InMemoryRepository:
         return self.brief.get(BRIEF_ID)
 
     def add_observation(self, observation: Observation) -> Observation:
-        self._append_event()
+        self._append_non_input_event()
         self.observations[observation.id] = observation
         return observation
 
@@ -1540,13 +1596,13 @@ class InMemoryRepository:
         current.update(updates)
         current["id"] = observation_id
         self.observations[observation_id] = self._validate_update(Observation, current)
-        self._append_event()
+        self._append_non_input_event()
         return self.observations[observation_id]
 
     def delete_observation(self, observation_id: str) -> bool:
         if observation_id not in self.observations:
             return False
-        self._append_event()
+        self._append_non_input_event()
         del self.observations[observation_id]
         return True
 
@@ -1577,7 +1633,7 @@ class InMemoryRepository:
         return new_study
 
     def add_study_usage(self, usage: StudyUsage) -> StudyUsage:
-        self._append_event()
+        self._append_non_input_event()
         self.study_usage[usage.id] = usage
         return usage
 
@@ -1775,7 +1831,7 @@ class InMemoryRepository:
         return sorted(items, key=lambda q: q.ordinal)
 
     def add_candidate(self, candidate: CandidateSolution) -> CandidateSolution:
-        self._append_event()
+        self._append_non_input_event()
         self.candidates[candidate.id] = candidate
         return candidate
 
@@ -1793,7 +1849,7 @@ class InMemoryRepository:
         current.update(updates)
         current["id"] = candidate_id
         new_candidate = self._validate_update(type(candidate), current)
-        self._append_event()
+        self._append_non_input_event()
         self.candidates[candidate_id] = new_candidate
         return new_candidate
 

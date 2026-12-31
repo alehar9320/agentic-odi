@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { opportunityScore } from "../../lib/odi";
 import type { AuthSession } from "../auth/session";
+import { StorageFullError } from "../errors";
 import { MemoryLocalStore } from "../store/memoryStore";
 import { LocalDataService } from "./localDataService";
+import { LocalSignalService } from "./localSignalService";
 
 function fixedSession(actorId: string): AuthSession {
   return {
@@ -299,5 +301,100 @@ describe("LocalDataService identity", () => {
       created_by: "alice",
       updated_by: "bob",
     });
+  });
+});
+
+describe("LocalDataService signal resilience and identity", () => {
+  it("reports committed job, evidence, and score+snapshot writes even when signal recording fails", async () => {
+    const store = makeStore();
+    const service = new LocalDataService(store);
+    const job = await service.createJob({ name: "Baseline job" });
+    const outcome = await service.addOutcome({
+      job_id: job.id,
+      statement: "Reduce setup time",
+      importance: 5,
+      satisfaction: 5,
+    });
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const putSignal = vi.spyOn(store, "putSignal").mockRejectedValue(new StorageFullError());
+    try {
+      const createdJob = await service.createJob({ name: "Committed despite signal failure" });
+      expect(await store.getJob(createdJob.id)).toBeDefined();
+
+      const createdEvidence = await service.addEvidence({
+        name: "Quote",
+        content: "Took an hour",
+        job_id: job.id,
+      });
+      expect(await store.getEvidence(createdEvidence.id)).toBeDefined();
+
+      const updatedOutcome = await service.updateOutcome(outcome.id!, {
+        importance: 9,
+        satisfaction: 2,
+        note: "wave 2",
+      });
+      expect(updatedOutcome.opportunity_score).toBe(16);
+      const history = await service.listScoreHistory(outcome.id!);
+      expect(history).toHaveLength(2);
+      expect(history[1]).toMatchObject({
+        importance: 9,
+        satisfaction: 2,
+        note: "wave 2",
+      });
+    } finally {
+      putSignal.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  it("produces fresh unread signals when an outcome returns to an earlier score", async () => {
+    const store = makeStore();
+    const data = new LocalDataService(store);
+    const signals = new LocalSignalService(store);
+    const job = await data.createJob({ name: "Job" });
+    const outcome = await data.addOutcome({
+      job_id: job.id,
+      statement: "Ship faster",
+      importance: 5,
+      satisfaction: 5,
+    });
+
+    await data.updateOutcome(outcome.id!, { importance: 9, satisfaction: 2 });
+    for (const item of await signals.list({ unreadOnly: true })) {
+      await signals.markRead(item.id);
+    }
+    expect(await signals.unreadCount()).toBe(0);
+
+    await data.updateOutcome(outcome.id!, { importance: 5, satisfaction: 5 });
+    for (const item of await signals.list({ unreadOnly: true })) {
+      await signals.markRead(item.id);
+    }
+    expect(await signals.unreadCount()).toBe(0);
+
+    // Returning to 9/2 is a new change and must surface fresh unread notifications.
+    await data.updateOutcome(outcome.id!, { importance: 9, satisfaction: 2 });
+    const unread = await signals.list({ unreadOnly: true });
+    expect(unread.map((item) => item.kind)).toEqual(["opportunity_crossed", "outcome_scored"]);
+    expect(await signals.unreadCount()).toBe(2);
+
+    // Retrying the same fact with the same sourceEventId still dedupes.
+    const dup = await signals.record({
+      kind: "outcome_scored",
+      title: "duplicate",
+      subjectKind: "outcome",
+      subjectId: outcome.id!,
+      discriminator: "importance=9,satisfaction=2",
+      sourceEventId: "evt-fixed",
+    });
+    const dupRetry = await signals.record({
+      kind: "outcome_scored",
+      title: "duplicate",
+      subjectKind: "outcome",
+      subjectId: outcome.id!,
+      discriminator: "importance=9,satisfaction=2",
+      sourceEventId: "evt-fixed",
+    });
+    expect(dupRetry.id).toBe(dup.id);
   });
 });

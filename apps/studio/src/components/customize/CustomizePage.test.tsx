@@ -24,6 +24,7 @@ function listing(overrides: Partial<MarketplaceListing> = {}): MarketplaceListin
     repository: "https://github.com/acme/notion",
     docs: "https://docs.example/notion",
     env_vars: ["NOTION_TOKEN"],
+    missing_env_vars: ["NOTION_TOKEN"],
     headers: {},
     auth: "oauth",
     installable: true,
@@ -156,6 +157,26 @@ describe("CustomizePage", () => {
     expect(container.querySelector("span.connector-card__link")).toHaveTextContent("Docs");
   });
 
+  it("shows no Docker badge on an unverified editor's pick", async () => {
+    // The default fixture's marketplace listing is verified, so exactly one
+    // badge (that card's) may render; the unverified preset adds none.
+    const pick = listing({
+      id: "preset-acme",
+      name: "acme",
+      title: "Acme",
+      connector_name: "acme",
+      source: "preset",
+      verified: false,
+    });
+    vi.mocked(useStudio).mockReturnValue(stubContext({ featured: [pick] }));
+
+    render(<CustomizePage />);
+
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Add" }).length).toBeGreaterThan(0));
+    expect(screen.getAllByTitle("Reviewed by Docker")).toHaveLength(1);
+    expect(screen.getByText("editor's pick")).toBeTruthy();
+  });
+
   it("shows an installed connector as added instead of installable", () => {
     vi.mocked(useStudio).mockReturnValue(
       stubContext({ connectors: [{ name: "notion", kind: "mcp", enabled: true }] }),
@@ -167,11 +188,18 @@ describe("CustomizePage", () => {
   });
 
   it("states the environment variable a listing needs", () => {
-    vi.mocked(useStudio).mockReturnValue(stubContext());
+    // Clear featured so the marketplace notion card is not deduped away.
+    vi.mocked(useStudio).mockReturnValue(stubContext({ featured: [] }));
 
     render(<CustomizePage />);
 
-    expect(screen.getByText("NOTION_TOKEN")).toBeInTheDocument();
+    const creds = screen.getByText((_content, element) =>
+      element!.classList.contains("connector-card__creds"),
+    );
+    expect(creds.textContent).toBe(
+      "Needs NOTION_TOKEN in the environment where the Studio's local service runs.",
+    );
+    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
   });
 
   it("offers an unavailable connection type as disabled, with the reason", () => {

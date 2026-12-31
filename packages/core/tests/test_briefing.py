@@ -1,153 +1,130 @@
-"""The briefing is data: every line points at a record, and an empty night says so."""
+"""The briefing names what changed and the record behind every line."""
 
-from __future__ import annotations
+from dataclasses import FrozenInstanceError
+from datetime import datetime, timezone
 
 import pytest
-from agentic_odi_core.briefing import MAX_TEXT_LENGTH, Briefing, BriefingItem, build_briefing
+from agentic_odi_core.briefing import (
+    Briefing,
+    BriefingItem,
+    RecordChange,
+    RunResult,
+    build_briefing,
+)
+
+AT = datetime(2026, 12, 30, 2, 0, tzinfo=timezone.utc)
 
 
-def test_three_changes_become_three_items_in_a_stable_order() -> None:
+def _result(*changes: RecordChange, failure: BriefingItem | None = None) -> RunResult:
+    return RunResult(run_id="run-1", created_at=AT, changes=changes, failure=failure)
+
+
+def test_three_changes_become_three_items_in_the_order_the_run_found_them() -> None:
     briefing = build_briefing(
-        {
-            "run_id": "run-1",
-            "created_at": "2026-11-04T02:00:00+00:00",
-            "changes": [
-                {
-                    "kind": "added",
-                    "text": "Two new quotes mention onboarding",
-                    "record_id": "EV-1",
-                    "record_kind": "evidence",
-                },
-                {
-                    "kind": "changed",
-                    "text": "O-12 rose to 14.2",
-                    "record_id": "O-12",
-                    "record_kind": "outcome",
-                },
-                {
-                    "kind": "failed",
-                    "text": "One schedule failed",
-                    "record_id": "work-3",
-                    "record_kind": "agent_work",
-                },
-            ],
-        }
+        _result(
+            RecordChange("added", "q-1", "quote", "onboarding is manual"),
+            RecordChange("changed", "o-12", "outcome", "Minimize setup time"),
+            RecordChange("added", "e-3", "evidence", "churn interview"),
+        )
     )
 
-    assert [item.kind for item in briefing.items] == ["added", "changed", "failed"]
-    assert [item.record_id for item in briefing.items] == ["EV-1", "O-12", "work-3"]
-    assert [item.record_kind for item in briefing.items] == ["evidence", "outcome", "agent_work"]
-    assert briefing.items[1].text == "O-12 rose to 14.2"
+    assert [item.kind for item in briefing.items] == ["added", "changed", "added"]
+    assert [item.record_id for item in briefing.items] == ["q-1", "o-12", "e-3"]
+    assert [item.record_kind for item in briefing.items] == ["quote", "outcome", "evidence"]
+    assert [item.text for item in briefing.items] == [
+        "New quote: onboarding is manual",
+        "Changed outcome: Minimize setup time",
+        "New evidence: churn interview",
+    ]
     assert briefing.run_id == "run-1"
+    assert briefing.created_at == AT
+    assert not briefing.is_empty
 
 
-def test_an_empty_result_is_zero_items() -> None:
-    assert build_briefing({"run_id": "run-1", "changes": []}).items == ()
-    assert build_briefing({"run_id": "run-1"}).items == ()
-    assert build_briefing(None).items == ()
+def test_an_empty_night_has_zero_items_rather_than_an_invented_sentence() -> None:
+    briefing = build_briefing(_result())
+
+    assert briefing.items == ()
+    assert briefing.is_empty
 
 
-def test_an_item_without_a_record_id_is_rejected_by_the_constructor() -> None:
-    with pytest.raises(ValueError):
-        BriefingItem(kind="added", text="Something happened", record_id="", record_kind="outcome")
+def test_an_item_without_a_record_is_rejected() -> None:
+    with pytest.raises(ValueError, match="name the record"):
+        BriefingItem(kind="added", text="Something happened", record_id="  ", record_kind="quote")
 
 
-def test_an_item_with_an_unknown_kind_is_rejected_by_the_constructor() -> None:
-    with pytest.raises(ValueError):
-        BriefingItem(
-            kind="guessed", text="Something happened", record_id="O-1", record_kind="outcome"
-        )
+def test_an_item_must_name_the_kind_of_record_it_points_at() -> None:
+    with pytest.raises(ValueError, match="kind of record"):
+        BriefingItem(kind="added", text="New quote: hi", record_id="q-1", record_kind="")
 
 
-def test_a_change_without_a_record_is_dropped_not_dressed_up() -> None:
+def test_an_unknown_kind_is_rejected() -> None:
+    with pytest.raises(ValueError, match="unknown briefing kind"):
+        BriefingItem(kind="deleted", text="Gone", record_id="q-1", record_kind="quote")  # type: ignore[arg-type]
+
+
+def test_a_raw_id_is_not_a_sentence() -> None:
+    with pytest.raises(ValueError, match="words, not a raw id"):
+        BriefingItem(kind="changed", text="o-12", record_id="o-12", record_kind="outcome")
+    with pytest.raises(ValueError, match="words, not a raw id"):
+        RecordChange("changed", "o-12", "outcome", "o-12")
+
+
+def test_a_failed_run_is_the_last_item_and_points_at_its_scheduled_work() -> None:
+    failure = BriefingItem(
+        kind="failed",
+        text="A scheduled run failed: overnight scan",
+        record_id="work-7",
+        record_kind="scheduled_work",
+    )
+
     briefing = build_briefing(
-        {
-            "run_id": "run-1",
-            "changes": [
-                {"kind": "added", "text": "no record here", "record_kind": "outcome"},
-                {
-                    "kind": "added",
-                    "text": "a real line",
-                    "record_id": "O-1",
-                    "record_kind": "outcome",
-                },
-            ],
-        }
+        _result(RecordChange("added", "q-1", "quote", "onboarding is manual"), failure=failure)
     )
 
-    assert [item.record_id for item in briefing.items] == ["O-1"]
+    assert [item.kind for item in briefing.items] == ["added", "failed"]
+    assert briefing.items[-1] == failure
 
 
-def test_a_line_at_the_length_limit_is_accepted_and_one_over_is_rejected() -> None:
-    accepted = BriefingItem(
-        kind="added", text="x" * MAX_TEXT_LENGTH, record_id="O-1", record_kind="outcome"
+def test_a_run_failure_must_have_kind_failed() -> None:
+    wrong_kind = BriefingItem(
+        kind="added",
+        text="New quote: hi",
+        record_id="q-1",
+        record_kind="scheduled_work",
     )
-
-    assert accepted.text == "x" * MAX_TEXT_LENGTH
-    with pytest.raises(ValueError, match=str(MAX_TEXT_LENGTH)):
-        BriefingItem(
-            kind="added",
-            text="x" * (MAX_TEXT_LENGTH + 1),
-            record_id="O-1",
-            record_kind="outcome",
-        )
+    with pytest.raises(ValueError, match="kind 'failed'"):
+        build_briefing(_result(failure=wrong_kind))
 
 
-def test_a_line_that_is_just_its_record_id_is_rejected() -> None:
-    with pytest.raises(ValueError, match="prose"):
-        BriefingItem(kind="added", text="O-1", record_id="O-1", record_kind="outcome")
-
-
-def test_a_change_with_an_invalid_line_is_dropped_not_dressed_up() -> None:
-    briefing = build_briefing(
-        {
-            "run_id": "run-1",
-            "changes": [
-                {
-                    "kind": "added",
-                    "text": "x" * (MAX_TEXT_LENGTH + 1),
-                    "record_id": "O-1",
-                    "record_kind": "outcome",
-                },
-                {
-                    "kind": "added",
-                    "text": "O-2",
-                    "record_id": "O-2",
-                    "record_kind": "outcome",
-                },
-                {
-                    "kind": "added",
-                    "text": "a real line",
-                    "record_id": "O-3",
-                    "record_kind": "outcome",
-                },
-            ],
-        }
+def test_a_run_failure_must_point_at_scheduled_work() -> None:
+    wrong_record = BriefingItem(
+        kind="failed",
+        text="Import failed",
+        record_id="q-1",
+        record_kind="quote",
     )
+    with pytest.raises(ValueError, match="scheduled_work"):
+        build_briefing(_result(failure=wrong_record))
 
-    assert [item.record_id for item in briefing.items] == ["O-3"]
+
+def test_a_briefing_belongs_to_one_run() -> None:
+    with pytest.raises(ValueError, match="one run"):
+        build_briefing(RunResult(run_id=" ", created_at=AT))
 
 
-def test_the_briefing_serialises_to_the_read_route_shape() -> None:
-    briefing = Briefing(
-        run_id="run-1",
-        created_at="2026-11-04T02:00:00+00:00",
-        items=(
-            BriefingItem(
-                kind="changed", text="O-12 rose to 14.2", record_id="O-12", record_kind="outcome"
-            ),
-        ),
-    )
+def test_the_briefing_is_frozen_data() -> None:
+    briefing = build_briefing(_result(RecordChange("added", "q-1", "quote", "hi")))
 
-    assert briefing.as_dict() == {
-        "run_id": "run-1",
-        "created_at": "2026-11-04T02:00:00+00:00",
-        "items": [
-            {
-                "kind": "changed",
-                "text": "O-12 rose to 14.2",
-                "record_id": "O-12",
-                "record_kind": "outcome",
-            }
-        ],
-    }
+    assert isinstance(briefing, Briefing)
+    with pytest.raises(FrozenInstanceError):
+        briefing.run_id = "run-2"  # type: ignore[misc]
+
+
+def test_the_briefing_surface_is_exported_from_the_package() -> None:
+    import agentic_odi_core as core
+
+    assert core.build_briefing is build_briefing
+    assert core.Briefing is Briefing
+    for name in ("Briefing", "BriefingItem", "RecordChange", "RunResult", "build_briefing"):
+        assert name in core.__all__

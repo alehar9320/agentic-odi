@@ -252,6 +252,21 @@ describe("IndexedDbLocalStore", () => {
       note: null,
       score_method: "estimate",
     });
+    await first.putSignal({
+      id: "sig-1",
+      kind: "job_added",
+      title: 'Job added: "Job A"',
+      detail: null,
+      subject_kind: "job",
+      subject_id: "j-1",
+      severity: "info",
+      created_at: "2026-01-01T00:00:00Z",
+      read_at: null,
+      dismissed_at: null,
+      suppressed: false,
+      fingerprint: "job_added|job|j-1|j-1",
+      seq: 5,
+    });
     await first.putAlternative({
       id: "alt-1",
       job_id: "j-1",
@@ -304,11 +319,158 @@ describe("IndexedDbLocalStore", () => {
     expect(tree.messages.map((m) => m.message_id)).toEqual(["m-1"]);
     const history = await second.listScoreSnapshots("o-1");
     expect(history.map((snapshot) => snapshot.id)).toEqual(["s-1"]);
+    const signals = await second.listSignals();
+    expect(signals.map((signal) => signal.id)).toEqual(["sig-1"]);
     const alternatives = await second.listAlternatives("j-1");
     expect(alternatives.map((alternative) => alternative.name)).toEqual(["Manual spreadsheet"]);
     const links = await second.listAlternativeLinks("o-1");
     expect(links.map((link) => [link.alternative_id, link.adequacy])).toEqual([["alt-1", 4]]);
     second.close();
+  });
+
+  it("replaces prior signals on restore and clears them when a snapshot omits signals", async () => {
+    const store = await makeStore();
+    await store.putSignal({
+      id: "sig-old",
+      kind: "job_added",
+      title: "Old signal",
+      detail: null,
+      subject_kind: "job",
+      subject_id: "j-old",
+      severity: "info",
+      created_at: "2026-01-01T00:00:00Z",
+      read_at: null,
+      dismissed_at: null,
+      suppressed: false,
+      fingerprint: "old",
+      seq: 1,
+    });
+
+    await store.restore({
+      version: 1,
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      observations: [],
+      conversations: [],
+      turns: [],
+      signals: [
+        {
+          id: "sig-new",
+          kind: "job_added",
+          title: "New signal",
+          detail: null,
+          subject_kind: "job",
+          subject_id: "j-new",
+          severity: "info",
+          created_at: "2026-01-02T00:00:00Z",
+          read_at: null,
+          dismissed_at: null,
+          suppressed: false,
+          fingerprint: "new",
+          seq: 2,
+        },
+      ],
+    });
+    expect((await store.listSignals()).map((s) => s.id)).toEqual(["sig-new"]);
+    expect(await store.getSignal("sig-old")).toBeUndefined();
+
+    // Importing an older snapshot without `signals` must clear prior signals rather than retaining them.
+    await store.restore({
+      version: 1,
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      observations: [],
+      conversations: [],
+      turns: [],
+    });
+    expect(await store.listSignals()).toEqual([]);
+    store.close();
+  });
+
+  it("rejects unclonable signals on restore without wiping existing rows", async () => {
+    const store = await makeStore();
+    await store.putSignal({
+      id: "sig-keep",
+      kind: "job_added",
+      title: "Keep me",
+      detail: null,
+      subject_kind: "job",
+      subject_id: "j-1",
+      severity: "info",
+      created_at: "2026-01-01T00:00:00Z",
+      read_at: null,
+      dismissed_at: null,
+      suppressed: false,
+      fingerprint: "keep",
+      seq: 1,
+    });
+
+    const base = await store.snapshot();
+    await expect(
+      store.restore({
+        ...base,
+        signals: [{ ...base.signals![0], fn: () => 1 }],
+      } as never),
+    ).rejects.toThrow();
+
+    expect((await store.listSignals()).map((s) => s.id)).toEqual(["sig-keep"]);
+    store.close();
+  });
+
+  it("lists signals newest-first excluding dismissed and stamps read/dismissed atomically", async () => {
+    const store = await makeStore();
+    await store.putSignal({
+      id: "sig-1",
+      kind: "job_added",
+      title: "First",
+      detail: null,
+      subject_kind: "job",
+      subject_id: "j-1",
+      severity: "info",
+      created_at: "2026-01-01T00:00:00Z",
+      read_at: null,
+      dismissed_at: null,
+      suppressed: false,
+      fingerprint: "fp-1",
+      seq: 1,
+    });
+    await store.putSignal({
+      id: "sig-2",
+      kind: "job_added",
+      title: "Second",
+      detail: null,
+      subject_kind: "job",
+      subject_id: "j-2",
+      severity: "info",
+      created_at: "2026-01-02T00:00:00Z",
+      read_at: null,
+      dismissed_at: null,
+      suppressed: false,
+      fingerprint: "fp-2",
+      seq: 2,
+    });
+
+    expect((await store.listSignals({ limit: 1 })).map((s) => s.id)).toEqual(["sig-2"]);
+
+    const dismissed = await store.stampSignal("sig-2", "dismissed_at", "2026-01-03T00:00:00Z");
+    expect(dismissed?.dismissed_at).toBe("2026-01-03T00:00:00Z");
+    expect(dismissed?.read_at).toBe("2026-01-03T00:00:00Z");
+
+    // A concurrent/later read stamp must not erase the earlier dismissal.
+    const afterRead = await store.stampSignal("sig-2", "read_at", "2026-01-04T00:00:00Z");
+    expect(afterRead?.dismissed_at).toBe("2026-01-03T00:00:00Z");
+    expect(afterRead?.read_at).toBe("2026-01-03T00:00:00Z");
+
+    expect((await store.listSignals()).map((s) => s.id)).toEqual(["sig-1"]);
+    expect((await store.listSignals({ includeDismissed: true })).map((s) => s.id)).toEqual([
+      "sig-2",
+      "sig-1",
+    ]);
+    store.close();
   });
 
   it("keeps the stored work when a restore is refused partway through the refill", async () => {
@@ -613,6 +775,7 @@ describe("IndexedDbLocalStore", () => {
     expect(after.evidence).toEqual([]);
     expect(after.interview_drafts).toEqual([]);
     expect(after.score_snapshots).toEqual([]);
+    expect(after.signals).toEqual([]);
     store.close();
 
     // The migrated schema equals a fresh database: same stores, key paths,
@@ -930,6 +1093,18 @@ function expectedSchema() {
       keyPath: "id",
       autoIncrement: false,
       indexes: ["by-outcome"],
+    },
+    {
+      store: "secrets",
+      keyPath: "name",
+      autoIncrement: false,
+      indexes: [],
+    },
+    {
+      store: "signals",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-created"],
     },
     {
       store: "steps",

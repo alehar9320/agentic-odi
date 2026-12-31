@@ -1,59 +1,48 @@
-"""The morning briefing: what a finished run changed, each line a record.
+"""What a scheduled run changed, as data a person can read and check.
 
-A briefing is data, never prose. Every item names the record it points at, so a
-rendered line can open the thing it describes, and an item without a record is
-not an item. ``build_briefing`` is the one place a run's raw result becomes that
-data, so an empty night says "nothing changed" instead of inventing a line.
+Nothing here opens a store. ``build_briefing`` turns the records one run touched
+into the few sentences shown before anyone opens a panel, and every sentence
+carries the id and kind of the record behind it: a line without a record is not
+a line. An empty night stays empty, so "nothing changed overnight" is a fact the
+caller renders rather than a sentence invented here.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Literal
 
-#: The three things a briefing line can say happened. Anything else is not a
-#: briefing item, because the product only knows these three moves.
-BRIEFING_KINDS: tuple[str, ...] = ("added", "changed", "failed")
+BriefingKind = Literal["added", "changed", "failed"]
+ChangeKind = Literal["added", "changed"]
 
-#: A line is one short sentence, not a paragraph; the banner stays readable.
-MAX_TEXT_LENGTH = 200
+_BRIEFING_KINDS: frozenset[str] = frozenset({"added", "changed", "failed"})
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BriefingItem:
-    """One line of a briefing, always pointing at the record behind it.
+    """One line of a briefing, tied to the record it points at."""
 
-    ``text`` is a short sentence in the product's words, never a raw id; the id
-    travels separately in ``record_id`` with the kind of record in
-    ``record_kind``, so a surface can open exactly what the line names.
-    """
-
-    kind: str
+    kind: BriefingKind
     text: str
     record_id: str
     record_kind: str
 
     def __post_init__(self) -> None:
-        if self.kind not in BRIEFING_KINDS:
-            raise ValueError(f"kind must be one of {BRIEFING_KINDS}, got {self.kind!r}")
-        text = (self.text or "").strip()
-        if not text:
-            raise ValueError("a briefing item must say something")
-        if len(text) > MAX_TEXT_LENGTH:
-            raise ValueError(f"a briefing line must be at most {MAX_TEXT_LENGTH} characters")
+        if self.kind not in _BRIEFING_KINDS:
+            raise ValueError(f"unknown briefing kind: {self.kind!r}")
         if not self.record_id.strip():
             raise ValueError("a briefing item must name the record it points at")
         if not self.record_kind.strip():
             raise ValueError("a briefing item must name the kind of record it points at")
-        if text == self.record_id:
-            raise ValueError("a briefing line is prose, not a raw record id")
-        # Normalise so an item built with padded whitespace compares equal.
-        object.__setattr__(self, "text", text)
+        if not self.text.strip():
+            raise ValueError("a briefing item must say what happened")
+        if self.text.strip() == self.record_id.strip():
+            raise ValueError("a briefing item's text must be words, not a raw id")
 
     def as_dict(self) -> dict[str, str]:
-        """The item as the four fields a read route returns."""
+        """The item as the four fields a stored or returned line carries."""
         return {
             "kind": self.kind,
             "text": self.text,
@@ -62,84 +51,109 @@ class BriefingItem:
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Briefing:
-    """One run's briefing: an ordered set of lines, or none at all.
-
-    Zero items is a real answer — the honest "nothing changed overnight" — and
-    never a reason to invent a line.
-    """
+    """Every item one run produced, in the order the run found them."""
 
     run_id: str
-    created_at: str
-    items: tuple[BriefingItem, ...] = field(default_factory=tuple)
+    created_at: datetime
+    items: tuple[BriefingItem, ...] = ()
 
-    def __post_init__(self) -> None:
-        #: A caller may hand a list; the record keeps the order it was given and
-        #: stores it immutably so a briefing cannot be edited in place.
-        object.__setattr__(self, "items", tuple(self.items))
+    @property
+    def is_empty(self) -> bool:
+        return not self.items
 
     def as_dict(self) -> dict[str, Any]:
-        """The briefing as the shape a read route returns."""
+        """The briefing as the shape a stored event or a read route carries."""
         return {
             "run_id": self.run_id,
-            "created_at": self.created_at,
+            "created_at": self.created_at.isoformat(),
             "items": [item.as_dict() for item in self.items],
         }
 
 
-def _item_from_change(change: Any) -> BriefingItem | None:
-    """One change as a briefing item, or None when it cannot point at a record.
+@dataclass(frozen=True, slots=True)
+class RecordChange:
+    """A record a run added or changed, with the human words for it."""
 
-    A change without a record id, a record kind, a known move, or a sentence is
-    dropped rather than dressed up: a line the store cannot back is not a line.
-    """
-    if not isinstance(change, Mapping):
-        return None
-    kind = str(change.get("kind") or "").strip()
-    text = str(change.get("text") or "").strip()
-    record_id = str(change.get("record_id") or "").strip()
-    record_kind = str(change.get("record_kind") or "").strip()
-    if kind not in BRIEFING_KINDS or not text or not record_id or not record_kind:
-        return None
-    try:
-        return BriefingItem(kind=kind, text=text, record_id=record_id, record_kind=record_kind)
-    except ValueError:
-        return None
+    kind: ChangeKind
+    record_id: str
+    record_kind: str
+    subject: str
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("added", "changed"):
+            raise ValueError(f"a change is added or changed, not {self.kind!r}")
+        if not self.record_id.strip():
+            raise ValueError("a change must name the record it touched")
+        if not self.record_kind.strip():
+            raise ValueError("a change must name the kind of record it touched")
+        if not self.subject.strip():
+            raise ValueError("a change must carry the words for what changed")
+        if self.subject.strip() == self.record_id.strip():
+            raise ValueError("a change's subject is words, not a raw id")
 
 
-def build_briefing(run_result: Mapping[str, Any] | None) -> Briefing:
-    """Turn one finished run's result into a briefing.
+@dataclass(frozen=True, slots=True)
+class RunResult:
+    """What a finished run reports: the records it touched, and its failure."""
 
-    ``run_result`` carries the run id and the changes the run found. A change
-    that cannot point at a record is dropped, and a run that found nothing
-    yields a briefing with zero items — the empty night said honestly.
-    """
-    result = run_result or {}
-    run_id = str(result.get("run_id") or "")
-    created_at = str(result.get("created_at") or datetime.now(timezone.utc).isoformat())
-    changes = result.get("changes") or []
-    items: list[BriefingItem] = []
-    for change in changes:
-        item = _item_from_change(change)
-        if item is not None:
-            items.append(item)
-    return Briefing(run_id=run_id, created_at=created_at, items=tuple(items))
+    run_id: str
+    created_at: datetime
+    changes: tuple[RecordChange, ...] = ()
+    failure: BriefingItem | None = None
+
+    def __post_init__(self) -> None:
+        if self.failure is not None:
+            if self.failure.kind != "failed":
+                raise ValueError(
+                    f"a run failure item must have kind 'failed', not {self.failure.kind!r}"
+                )
+            if self.failure.record_kind != "scheduled_work":
+                raise ValueError(
+                    "a run failure item must point at 'scheduled_work', "
+                    f"not {self.failure.record_kind!r}"
+                )
+
+
+def _sentence(change: RecordChange) -> str:
+    noun = change.record_kind.replace("_", " ")
+    if change.kind == "added":
+        return f"New {noun}: {change.subject}"
+    return f"Changed {noun}: {change.subject}"
+
+
+def build_briefing(result: RunResult) -> Briefing:
+    """Build the briefing for one run; no records means no items."""
+    if not result.run_id.strip():
+        raise ValueError("a briefing belongs to one run")
+    items: list[BriefingItem] = [
+        BriefingItem(
+            kind=change.kind,
+            text=_sentence(change),
+            record_id=change.record_id,
+            record_kind=change.record_kind,
+        )
+        for change in result.changes
+    ]
+    if result.failure is not None:
+        items.append(result.failure)
+    return Briefing(run_id=result.run_id, created_at=result.created_at, items=tuple(items))
 
 
 def briefing_from_dict(payload: Mapping[str, Any]) -> Briefing:
-    """Rebuild a stored briefing from the payload an event carried."""
+    """Rebuild a stored briefing from the payload its event carried."""
     items = tuple(
         BriefingItem(
-            kind=str(item.get("kind", "")),
-            text=str(item.get("text", "")),
-            record_id=str(item.get("record_id", "")),
-            record_kind=str(item.get("record_kind", "")),
+            kind=str(item["kind"]),
+            text=str(item["text"]),
+            record_id=str(item["record_id"]),
+            record_kind=str(item["record_kind"]),
         )
-        for item in payload.get("items", [])
+        for item in payload.get("items", ())
     )
     return Briefing(
-        run_id=str(payload.get("run_id", "")),
-        created_at=str(payload.get("created_at", "")),
+        run_id=str(payload["run_id"]),
+        created_at=datetime.fromisoformat(str(payload["created_at"])),
         items=items,
     )

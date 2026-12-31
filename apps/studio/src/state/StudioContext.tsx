@@ -57,9 +57,8 @@ import {
   fetchModels,
   fetchSegments,
   fetchOutcomeEvidence as apiFetchOutcomeEvidence,
-  fetchSignals,
+  fetchSignalInbox,
   fetchStrategy,
-  fetchUnreadSignalCount,
   healthLlm,
   healthMcp,
   isStorageFull,
@@ -68,12 +67,14 @@ import {
   markSignalRead as apiMarkSignalRead,
   promoteEvidence as apiPromoteEvidence,
   resolveApproval as apiResolveApproval,
+  resolveScorePlan as apiResolveScorePlan,
   renameConversation as apiRenameConversation,
   scoreOutcomes as apiScoreOutcomes,
   setConversationHead as apiSetConversationHead,
   setActiveConversationId as apiSetActiveConversationId,
   saveModelKey as apiSaveModelKey,
   cancelChatStream,
+  resumeChatStream,
   streamChat,
   subscribeStorageFull,
   updateJob as apiUpdateJob,
@@ -90,6 +91,9 @@ import { createTurnQueue, queuedUserMessage } from "../assistant/queue";
 import { textWithQuote, type ComposerQuote } from "../assistant/quote";
 import { getStudioBff } from "../bff";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
+import { currentDataPort, latchDataPort, writeDestination } from "../api/dataPort";
+import { runtimeFacts } from "../bridge/runtime";
+import { newId } from "../bff/id";
 import { hostPolicyBlockedReason, type BlockedReason } from "../lib/blockedReason";
 import { deriveDeviceStatus, type DeviceStatus } from "./deviceStatus";
 import { LOCAL_BOARD_NOTE, isBrowserCanvas } from "../lib/canvasProvenance";
@@ -119,7 +123,7 @@ import {
   SESSION_SCHEMA_VERSION,
   type StudioSession,
 } from "../lib/session";
-import { parseRoute, routeToPath, type Route, withSearch } from "../lib/routes";
+import { currentPath, parseRoute, routeToPath, type Route, withSearch } from "../lib/routes";
 import { downloadJson, workspaceExportFilename } from "../lib/export";
 import {
   addStarterOutcome,
@@ -164,6 +168,9 @@ import type {
   MarketplaceSearch,
   Observation,
   Outcome,
+  PeekTarget,
+  ResolveScorePlanPayload,
+  ScorePlan,
   Segment,
   Signal,
   SignalSubjectKind,
@@ -253,7 +260,12 @@ export function turnsToMessages(
   });
 }
 
-const CLAIM_STATUSES = new Set<ClaimStatus>(["cited", "hypothesis", "uncited"]);
+const CLAIM_STATUSES = new Set<ClaimStatus>([
+  "cited",
+  "hypothesis",
+  "uncited",
+  "unavailable",
+]);
 
 /** The claims a terminal frame carries, read defensively. */
 function readClaims(raw: unknown): Claim[] {
@@ -299,6 +311,56 @@ function readClaims(raw: unknown): Claim[] {
   return claims;
 }
 
+/** Read the score plan a `score_plan` frame carries, defensively. */
+function readScorePlan(raw: unknown): ScorePlan | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const value = raw as Record<string, unknown>;
+  if (typeof value.id !== "string" || !value.id || typeof value.statement !== "string") {
+    return null;
+  }
+  const strings = (candidate: unknown): string[] =>
+    Array.isArray(candidate)
+      ? candidate.filter((item): item is string => typeof item === "string")
+      : [];
+  const skips = Array.isArray(value.skips)
+    ? value.skips.flatMap((entry) => {
+        if (!entry || typeof entry !== "object") {
+          return [];
+        }
+        const record = entry as Record<string, unknown>;
+        return typeof record.question === "string" && typeof record.reason === "string"
+          ? [{ question: record.question, reason: record.reason }]
+          : [];
+      })
+    : [];
+  const status =
+    value.status === "answered" || value.status === "skipped" ? value.status : "open";
+  return {
+    id: value.id,
+    conversation_id: typeof value.conversation_id === "string" ? value.conversation_id : "",
+    statement: value.statement,
+    job_id: typeof value.job_id === "string" ? value.job_id : null,
+    importance:
+      typeof value.importance === "number" && Number.isFinite(value.importance)
+        ? value.importance
+        : null,
+    satisfaction:
+      typeof value.satisfaction === "number" && Number.isFinite(value.satisfaction)
+        ? value.satisfaction
+        : null,
+    questions: strings(value.questions),
+    status,
+    answers: strings(value.answers),
+    skips,
+    skip_reason: typeof value.skip_reason === "string" ? value.skip_reason : null,
+    created_at: typeof value.created_at === "string" ? value.created_at : "",
+    updated_at: typeof value.updated_at === "string" ? value.updated_at : "",
+    expires_at: typeof value.expires_at === "string" ? value.expires_at : "",
+  };
+}
+
 /**
  * Whether an SSE `approval` frame carried usable arguments. The gate shows
  * them as given; a malformed payload is dropped rather than rendered as
@@ -306,6 +368,11 @@ function readClaims(raw: unknown): Claim[] {
  */
 function isArguments(raw: unknown): raw is Record<string, unknown> {
   return raw !== null && typeof raw === "object" && !Array.isArray(raw);
+}
+
+/** The sequence in an SSE frame id, `{assistant_id}:{seq}` (#344). */
+function seqOfEventId(id: string): number {
+  return Number(id.slice(id.lastIndexOf(":") + 1));
 }
 
 /** Read the failure the sidecar reported on an SSE `error` event. */
@@ -336,17 +403,20 @@ const CANVAS_KEY = "studio.canvas";
 const DISPLAY_NAME_KEY = "studio.displayName";
 const BRIEF_KEY = "studio.brief";
 const THESES_KEY = "studio.theses";
+const DISMISSED_CONNECTOR_SUGGESTIONS_KEY = "studio.connectorSuggestionsDismissed";
 
-/**
- * The current browser path, honoring the file/protocol split: http(s) uses
- * the pathname; anything else (Tauri's asset protocol) uses the hash.
- */
-function currentPath(): string {
-  if (window.location.protocol === "http:" || window.location.protocol === "https:") {
-    return window.location.pathname;
+function loadDismissedConnectorSuggestions(): string[] {
+  try {
+    const raw = localStorage.getItem(DISMISSED_CONNECTOR_SUGGESTIONS_KEY);
+    if (raw) {
+      return JSON.parse(raw) as string[];
+    }
+  } catch {
+    /* ignore malformed cache */
   }
-  return window.location.hash.replace(/^#/, "") || "/";
+  return [];
 }
+
 
 /** How often a focused window re-reads the signal inbox from the store. */
 const SIGNAL_POLL_INTERVAL_MS = 60_000;
@@ -372,7 +442,18 @@ export function writeReceipt(
   sessionOnly = false,
 ): string {
   const pending = (record as { pending?: boolean } | null | undefined)?.pending === true;
-  const base = pending ? "Saved on this device · will sync" : acknowledged;
+  const destination = writeDestination(record) ?? currentDataPort();
+  const local = destination === "local";
+  let base = pending && !local ? "Saved on this device · will sync" : acknowledged;
+  if (local) {
+    // The board's own note already names the browser; rewrite it once instead
+    // of appending a second "on this device" clause. A pending record from an
+    // earlier sidecar session also has no sync target now, so it must not
+    // promise one.
+    base = acknowledged.endsWith(LOCAL_BOARD_NOTE)
+      ? `${acknowledged.slice(0, -LOCAL_BOARD_NOTE.length)}Saved on this device.`
+      : `${acknowledged} · saved on this device`;
+  }
   // A memory-backed store keeps the write for this tab only (#519); the
   // receipt is where a person is told, every time, while acting is the habit.
   return sessionOnly ? `${base} (This session only — export before closing.)` : base;
@@ -428,6 +509,10 @@ export interface StudioContextValue {
   openSettingsSection: (sectionId: string) => void;
   brief: StudioBrief | null;
   saveBrief: (brief: StudioBrief) => void;
+  /** How many decision briefs the person has downloaded or copied this session. */
+  briefSavedCount: number;
+  /** Records a successful brief download or copy (used for first-win acknowledgement). */
+  recordBriefSaved: () => void;
   /** True while the first-run context conversation is open. Never a modal. */
   setupOpen: boolean;
   /** Open the context conversation, optionally from a chosen starter reference. */
@@ -506,7 +591,13 @@ export interface StudioContextValue {
   threadRestoring: boolean;
   /** Set when reopening the stored thread threw; home says so once, quietly. */
   restoreFailed: boolean;
+  /** True when the sidecar answered 401: this browser has no usable token. */
+  sidecarAuthRefused: boolean;
+  /** Re-probe with the sidecar after the desktop shell seeds a token. */
+  retrySidecarAuth: () => Promise<void>;
   streaming: boolean;
+  /** The assistant message id currently streaming (including an earlier resumed turn). */
+  activeTurnId: string | null;
   thinkingPhase: string | null;
   toolActivity: ToolActivity[];
   /**
@@ -526,10 +617,22 @@ export interface StudioContextValue {
    * the caller's to restore to the composer.
    */
   dismissFailedTurn: (messageId: string | null) => void;
+  /**
+   * Rejoin a dropped reply from the last event it received (#424). A no-op
+   * unless the failed turn carries a resume point.
+   */
+  resumeTurn: (messageId: string | null) => Promise<void>;
   /** Take the branch the runtime switched to as the visible conversation. */
   switchBranch: (messages: ChatMessage[]) => void;
   /** Answer a paused write. The turn resumes on its own stream. */
   respondToApproval: (approvalId: string, approved: boolean, reason?: string) => Promise<void>;
+  /** Open or resolved score plans streamed in this conversation. */
+  scorePlans: ScorePlan[];
+  /** Answer or skip a plan; returns the resolved plan, or null on failure. */
+  resolveScorePlan: (
+    planId: string,
+    payload: ResolveScorePlanPayload,
+  ) => Promise<ScorePlan | null>;
   stopStreaming: () => void;
   /**
    * Follow-ups typed while a reply is running (#410): a quiet lane that runs
@@ -555,8 +658,15 @@ export interface StudioContextValue {
   conversations: ConversationSummary[];
   /** Re-read the history list; called when it opens and after a turn persists. */
   refreshConversations: () => Promise<void>;
-  /** Open a past thread by loading its turns; never a conversation without them. */
-  openConversation: (conversationId: string) => Promise<void>;
+  /**
+   * Open a past thread by loading its turns; never a conversation without them.
+   * By default the address bar follows the loaded thread; `syncRoute: false`
+   * keeps an existing panel/deep-link route when reopening the same thread.
+   */
+  openConversation: (
+    conversationId: string,
+    options?: { syncRoute?: boolean },
+  ) => Promise<void>;
   /**
    * Remove one thread and its turns. Deleting the open thread returns the stage
    * to the empty state; a failure leaves the history untouched.
@@ -639,6 +749,9 @@ export interface StudioContextValue {
   /** The verbatim evidence behind one outcome, read live from the store. */
   fetchOutcomeEvidence: (outcomeId: string) => Promise<Evidence[]>;
   activePanel: WorkspacePanelId | null;
+  /** What a card selection peeks: the detail overlay's target, or null. */
+  peek: PeekTarget | null;
+  setPeek: (target: PeekTarget | null) => void;
   openPanel: (panel: WorkspacePanelId) => void;
   closePanel: () => void;
   /**
@@ -699,7 +812,6 @@ export interface StudioContextValue {
   installFromMarketplace: (listing: MarketplaceListing) => Promise<boolean>;
   /** The one connector the studio suggests next, or null when nothing applies. */
   connectorSuggestion: ConnectorSuggestion | null;
-  dismissConnectorModal: () => void;
   /** Scored outcomes saved as shareable opportunity theses. */
   theses: Thesis[];
   saveThesis: (thesis: Omit<Thesis, "id" | "created_at">) => void;
@@ -903,6 +1015,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     nonce: number;
   } | null>(null);
   const [brief, setBrief] = useState<StudioBrief | null>(loadBrief);
+  const [briefSavedCount, setBriefSavedCount] = useState(0);
+  const recordBriefSaved = useCallback(() => setBriefSavedCount((count) => count + 1), []);
 
   useEffect(() => {
     applyDensity(userProfile.density);
@@ -966,6 +1080,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
   const [migrationError, setMigrationError] = useState<StudioError | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [scorePlans, setScorePlans] = useState<ScorePlan[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(
     currentRoute.name === "thread" ||
     currentRoute.name === "threadPanel" ||
@@ -973,6 +1088,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       ? currentRoute.threadId
       : null,
   );
+  const conversationIdRef = useRef<string | null>(conversationId);
+  useEffect(() => {
+    conversationIdRef.current = conversationId;
+  }, [conversationId]);
   const persistedConversation = useRef<string | null>(null);
   useEffect(() => {
     if (conversationId === persistedConversation.current) return;
@@ -985,10 +1104,19 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [threadRestoring, setThreadRestoring] = useState(true);
   /** Set when reopening the stored thread threw; home says so once, quietly. */
   const [restoreFailed, setRestoreFailed] = useState(false);
+  /** True when a probe answered 401: the webview has no usable sidecar token. */
+  const [sidecarAuthRefused, setSidecarAuthRefused] = useState(false);
+  /** Record a 401 from any probe without disturbing the restore state. */
+  const noteAuthFailure = useCallback((failure: unknown) => {
+    if (failure && asStudioError(failure).code === "unauthorized") {
+      setSidecarAuthRefused(true);
+    }
+  }, []);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [memory, setMemory] = useState<Observation[]>([]);
   const [memoryLoading, setMemoryLoading] = useState(false);
   const [streaming, setStreaming] = useState(false);
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const [thinkingPhase, setThinkingPhase] = useState<string | null>(null);
   const [toolActivity, setToolActivity] = useState<ToolActivity[]>([]);
   // The three-region contract (#735), declared once in its own module so this
@@ -1008,6 +1136,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [connectorsError, setConnectorsError] = useState<StudioError | null>(null);
   const [connectorsLoading, setConnectorsLoading] = useState(false);
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
+  const capabilitiesRef = useRef<Capability[]>([]);
   const [capabilitiesCheckedAt, setCapabilitiesCheckedAt] = useState<string | null>(null);
   // True while the local store is the memory fallback (#519): writes live in
   // this tab only, and every receipt says so. Held in a ref the write
@@ -1015,6 +1144,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   // must see the current answer without re-subscribing to capabilities.
   const sessionOnlyRef = useRef(false);
   useEffect(() => {
+    capabilitiesRef.current = capabilities;
     sessionOnlyRef.current = capabilities.some(
       (capability) => capability.id === "local-data" && capability.status === "unknown",
     );
@@ -1028,6 +1158,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     capabilityRegistry.hostPolicyOrigin(),
   );
   const [connectorSuggestions, setConnectorSuggestions] = useState<string[]>([]);
+  const [dismissedConnectorSuggestions, setDismissedConnectorSuggestions] = useState<string[]>(
+    loadDismissedConnectorSuggestions,
+  );
   const [serverSignals, setServerSignals] = useState<Signal[]>([]);
   const [unreadSignalCount, setUnreadSignalCount] = useState(0);
   const [signalsError, setSignalsError] = useState<StudioError | null>(null);
@@ -1037,6 +1170,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const [strategy, setStrategy] = useState<Strategy | null>(null);
   const [segmentsError, setSegmentsError] = useState<StudioError | null>(null);
   const [focusedSubject, setFocusedSubject] = useState<FocusSubject | null>(loadFocusedSubject);
+  // What a card selection peeks. Stored rather than derived: the selection
+  // outlives the lens, so reopening it restores the drawer.
+  const [peek, setPeek] = useState<PeekTarget | null>(null);
   const [focusedEvidenceId, setFocusedEvidenceId] = useState<string | null>(null);
 
   /**
@@ -1082,10 +1218,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const marketplaceSeq = useRef(0);
   const [featured, setFeatured] = useState<MarketplaceListing[]>([]);
   const [featuredError, setFeaturedError] = useState<StudioError | null>(null);
-  const [connectorModalDismissed, setConnectorModalDismissed] = useState(false);
   const [theses, setTheses] = useState<Thesis[]>(loadTheses);
   const abortRef = useRef<AbortController | null>(null);
   const openRequestIdRef = useRef(0);
+  const openingThreadRef = useRef<string | null>(null);
+  const openConversationRef = useRef<
+    (targetId: string, options?: { syncRoute?: boolean }) => Promise<void>
+  >(async () => undefined);
   /** The id of the newest turn on the wire; a steered cut-in takes it over (#410). */
   const liveTurnId = useRef<string | null>(null);
   const abortLiveTurn = useCallback(() => {
@@ -1150,6 +1289,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       const customize =
         route.name === "customize" || route.name === "customizeListing";
 
+      conversationIdRef.current = threadId;
       setConversationId(threadId);
       if (panel === null) {
         regions.closeDetail();
@@ -1170,18 +1310,50 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   /**
    * Restore the route from the address bar: once on boot, and again on every
    * back/forward. The URL names the thread, the panel and its subject, so all
-   * three come back, never only the lens. The thread itself is opened by the
-   * boot effect below; later navigation goes through `navigateTo`, which writes
-   * the same state and the address bar together.
+   * three come back, never only the lens. On boot, the thread itself is opened
+   * by the boot effect below; on back/forward, switching to another thread
+   * loads its turns without pushing a duplicate history entry.
    */
   useEffect(() => {
-    function applyRoute(route: Route) {
+    function routeThreadId(route: Route): string | null {
+      return route.name === "thread" ||
+        route.name === "threadPanel" ||
+        route.name === "threadPanelSubject"
+        ? route.threadId
+        : null;
+    }
+
+    function applyRoute(route: Route, fromPopState = false) {
       setCurrentRoute(route);
-      setConversationId(
-        route.name === "thread" || route.name === "threadPanel" || route.name === "threadPanelSubject"
-          ? route.threadId
-          : null
-      );
+      const targetThreadId = routeThreadId(route);
+
+      if (fromPopState) {
+        if (targetThreadId === null) {
+          openRequestIdRef.current += 1;
+          openingThreadRef.current = null;
+          if (conversationIdRef.current !== null) {
+            abortLiveTurn();
+            setStreaming(false);
+            setThinkingPhase(null);
+            setOfflineReplyFor(null);
+            setToolActivity([]);
+            setMessages([]);
+          }
+          conversationIdRef.current = null;
+          setConversationId(null);
+        } else if (targetThreadId !== conversationIdRef.current) {
+          void openConversationRef.current(targetThreadId, { syncRoute: false }).catch(() => {
+            pushToast("error", "I couldn't open that conversation.");
+          });
+        } else if (openingThreadRef.current && openingThreadRef.current !== targetThreadId) {
+          openRequestIdRef.current += 1;
+          openingThreadRef.current = null;
+        }
+      } else {
+        conversationIdRef.current = targetThreadId;
+        setConversationId(targetThreadId);
+      }
+
       if (route.name === "threadPanel" || route.name === "threadPanelSubject") {
         regions.openDetail(route.panel);
       } else {
@@ -1191,28 +1363,49 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       adoptRouteSubject(route);
     }
 
-    applyRoute(initialRoute);
+    applyRoute(initialRoute, false);
     function onPopState() {
-      applyRoute(parseRoute(currentPath(), window.location.search));
+      applyRoute(parseRoute(currentPath(), window.location.search), true);
     }
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [adoptRouteSubject, initialRoute, regions.closeDetail, regions.openDetail]);
+  }, [abortLiveTurn, adoptRouteSubject, initialRoute, pushToast, regions.closeDetail, regions.openDetail]);
   const signals = useMemo(
     () => [...serverSignals].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
     [serverSignals],
   );
 
+  const signalRefreshSeqRef = useRef(0);
+
   const refreshSignals = useCallback(async () => {
+    const seq = ++signalRefreshSeqRef.current;
+    const portAtStart = currentDataPort();
     try {
-      const [feed, unread] = await Promise.all([
-        fetchSignals(settings.mcp_url, { limit: 50 }),
-        fetchUnreadSignalCount(settings.mcp_url),
-      ]);
+      const { signals: feed, unreadCount: unread } = await fetchSignalInbox(settings.mcp_url, {
+        limit: 50,
+      });
+      if (seq !== signalRefreshSeqRef.current) {
+        return;
+      }
+      if (currentDataPort() !== portAtStart) {
+        setServerSignals([]);
+        setUnreadSignalCount(0);
+        setSignalsError(null);
+        return;
+      }
       setServerSignals(feed);
       setUnreadSignalCount(unread);
       setSignalsError(null);
     } catch (error) {
+      if (seq !== signalRefreshSeqRef.current) {
+        return;
+      }
+      if (currentDataPort() !== portAtStart) {
+        setServerSignals([]);
+        setUnreadSignalCount(0);
+        setSignalsError(null);
+        return;
+      }
       // Keep the last feed on screen: a failed read is not an empty inbox.
       setSignalsError(asStudioError(error));
     }
@@ -1258,21 +1451,21 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
    * is the other way users learn connectors exist.
    */
   const connectorSuggestion = useMemo<ConnectorSuggestion | null>(() => {
-    if (connectorModalDismissed || customizeOpen) {
+    if (customizeOpen) {
       return null;
     }
     const suggested = connectorSuggestions[0];
+    if (suggested && dismissedConnectorSuggestions.includes(suggested)) {
+      return null;
+    }
     if (suggested) {
       const match = featured.find(
         (item) => item.name === suggested || item.title === suggested || item.id === suggested,
       );
       return { id: suggested, listing: match ?? null, reason: "agent" };
     }
-    if (connectors.length === 0 && featured.length > 0) {
-      return { id: featured[0].id, listing: featured[0], reason: "empty" };
-    }
     return null;
-  }, [connectorModalDismissed, connectorSuggestions, connectors, customizeOpen, featured]);
+  }, [connectorSuggestions, dismissedConnectorSuggestions, customizeOpen, featured]);
 
   const markSignalAsRead = useCallback(
     (id: string) => {
@@ -1420,6 +1613,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       abortLiveTurn();
       openRequestIdRef.current += 1;
       setMessages([]);
+      setScorePlans([]);
       setToolActivity([]);
       setStreaming(false);
       setThinkingPhase(null);
@@ -1456,6 +1650,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
 
   const dismissConnectorSuggestion = useCallback((preset: string) => {
     setConnectorSuggestions((prev) => prev.filter((s) => s !== preset));
+    setDismissedConnectorSuggestions((prev) => {
+      const next = [...new Set([...prev, preset])];
+      try {
+        localStorage.setItem(DISMISSED_CONNECTOR_SUGGESTIONS_KEY, JSON.stringify(next));
+      } catch {
+        /* storage unavailable */
+      }
+      return next;
+    });
   }, []);
 
   const refreshConnectors = useCallback(async () => {
@@ -1493,7 +1696,15 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // probe below can tell a kept store from a session-only one. A store
       // that never opens leaves the static answers standing.
       await getStudioBff().catch(() => undefined);
-      setCapabilities(await capabilityRegistry.statuses(settings));
+      const next = await capabilityRegistry.statuses(settings);
+      // Latch the data path once per runtime from the first probe that resolves.
+      // Until then, the default keeps today's sidecar-first behaviour.
+      const previousPort = currentDataPort();
+      const nextPort = latchDataPort(runtimeFacts(), next);
+      if (previousPort !== "local" && nextPort === "local") {
+        void refreshSignals();
+      }
+      setCapabilities(next);
       setCapabilitiesCheckedAt(new Date().toISOString());
     } catch {
       /* Capability probes are advisory (#516): a failed probe keeps the last
@@ -1502,7 +1713,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
          completed probe the list stays empty with checkedAt null, which
          deviceStatus reads as unknown, not absent. */
     }
-  }, [settings]);
+  }, [settings, refreshSignals]);
 
   /**
    * A policy refusal is reported by the browser, not by a probe, so the panels
@@ -1602,6 +1813,12 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const openCustomize = useCallback((target?: CustomizeTarget) => {
     setCustomizeTarget(target ?? null);
     setCustomizeOpen(true);
+    setDismissedConnectorSuggestions([]);
+    try {
+      localStorage.removeItem(DISMISSED_CONNECTOR_SUGGESTIONS_KEY);
+    } catch {
+      /* storage unavailable */
+    }
     regions.closeStageView();
   }, [regions.closeStageView]);
 
@@ -1615,7 +1832,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       try {
         const response = await apiAddConnector({ marketplace_id: listing.id });
         if (response.ok) {
-          pushToast("success", `Added connector ${response.name}`);
+          if (listing.missing_env_vars.length > 0) {
+            pushToast(
+              "success",
+              `Added connector ${response.name}. Set ${listing.missing_env_vars.join(", ")} in the environment where the Studio's local service runs before it can connect.`,
+            );
+          } else {
+            pushToast("success", `Added connector ${response.name}`);
+          }
         }
         await refreshConnectors();
         return true;
@@ -1627,12 +1851,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [pushToast, refreshConnectors],
   );
 
-  const dismissConnectorModal = useCallback(() => setConnectorModalDismissed(true), []);
-
   const saveThesis = useCallback((thesis: Omit<Thesis, "id" | "created_at">) => {
     const saved: Thesis = {
       ...thesis,
-      id: `THESIS-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `THESIS-${newId().split("-").join("")}`,
       created_at: new Date().toISOString(),
     };
     setTheses((prev) => {
@@ -1748,7 +1970,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     setMessages((prev) => [
       ...prev,
       {
-        id: crypto.randomUUID(),
+        id: newId(),
         parentId: prev.length ? prev[prev.length - 1].id : null,
         role: "notice",
         content: text,
@@ -1899,6 +2121,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     ): Promise<ConnectionReport | null> => {
       const settled = await probeBreakerRef.current!.run(async () => {
         const { report, failure } = await measureConnections(override);
+        noteAuthFailure(failure);
         applyReport(report, mode);
         return {
           outcome: (report.llmHealthy
@@ -1913,7 +2136,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // the breaker refused, so nothing was measured and nothing is reported.
       return settled?.value ?? null;
     },
-    [measureConnections, applyReport, publishProbeRetry],
+    [measureConnections, applyReport, publishProbeRetry, noteAuthFailure],
   );
 
   const checkConnections = useCallback(
@@ -1938,6 +2161,23 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const recheckConnections = useCallback(async () => {
     await checkConnections();
   }, [checkConnections]);
+
+  /**
+   * Re-probe after the desktop shell seeds a token (#1711). Clearing the 401
+   * flag first lets the probe be allowed to run; if it is still refused, the
+   * probe records it again and the notice stays up.
+   */
+  const retrySidecarAuth = useCallback(async () => {
+    setSidecarAuthRefused(false);
+    setRestoreFailed(false);
+    try {
+      await checkConnections({}, "evidence");
+    } catch (error) {
+      noteAuthFailure(error);
+    } finally {
+      void refreshConnectors();
+    }
+  }, [checkConnections, noteAuthFailure, refreshConnectors]);
 
   /**
    * One scheduled probe: it records what it finds, and it reports back whether
@@ -2688,6 +2928,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       attachments: ChatAttachment[] = [],
       existingUserMessage?: ChatMessage,
       studyId: string | null = null,
+      resume?: { assistantId: string; lastEventId: string; message: ChatMessage },
     ) => {
       const trimmed = text.trim();
       // Starting a turn is separate from a turn being running (#410): the
@@ -2715,34 +2956,54 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // same moment, which is what the transcript dates them by.
       const startedAt = new Date().toISOString();
       const userMessage: ChatMessage = existingUserMessage ?? {
-        id: crypto.randomUUID(),
+        id: newId(),
         parentId: base.length ? base[base.length - 1].id : null,
         role: "user",
         content: trimmed,
         createdAt: startedAt,
         ...(attachments.length ? { attachments } : {}),
       };
-      const assistantId = crypto.randomUUID();
+      const assistantId = resume?.assistantId ?? newId();
       const turnStartedAt = Date.now();
       let streamFrames = 0;
-      let lastSeq = 0;
+      let lastSeq = resume ? seqOfEventId(resume.lastEventId) : 0;
+      let lastEventId: string | null = resume?.lastEventId ?? null;
       const history: ChatMessage[] =
         existingUserMessage && base.at(-1)?.id === existingUserMessage.id
           ? base
           : [...base, userMessage];
 
-      setMessages([
-        ...history,
-        {
-          id: assistantId,
-          parentId: userMessage.id,
-          role: "assistant",
-          content: "",
-          parts: [],
-          createdAt: startedAt,
-        },
-      ]);
+      if (resume) {
+        // A resumed turn is the same message continuing: it keeps its id, its
+        // text, and its parts, and the failure it carried is cleared.
+        setMessages((prev) =>
+          prev.map((message) =>
+            message.id === assistantId
+              ? {
+                  ...message,
+                  content: resume.message.content,
+                  parts: [...(resume.message.parts ?? [])],
+                  error: undefined,
+                  resumeFrom: undefined,
+                }
+              : message,
+          ),
+        );
+      } else {
+        setMessages([
+          ...history,
+          {
+            id: assistantId,
+            parentId: userMessage.id,
+            role: "assistant",
+            content: "",
+            parts: [],
+            createdAt: startedAt,
+          },
+        ]);
+      }
       setStreaming(true);
+      setActiveTurnId(assistantId);
       setThinkingPhase("health_check");
       setOfflineReplyFor(null);
       setToolActivity([]);
@@ -2751,9 +3012,10 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       liveTurnId.current = assistantId;
       abortRef.current = controller;
 
-      let content = "";
-      let parts: ChatPart[] = [];
+      let content = resume?.message.content ?? "";
+      let parts: ChatPart[] = [...(resume?.message.parts ?? [])];
       let failure: StudioError | null = null;
+      let resumeFrom: string | null = null;
       let terminal = false;
       let stopped = false;
       let toolSeq = 0;
@@ -2864,6 +3126,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             content,
             parts: [...parts],
             ...(failure ? { error: failure, retryText: trimmed } : {}),
+            ...(resumeFrom ? { resumeFrom } : {}),
           };
           return next;
         });
@@ -2909,12 +3172,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         // A resumed stream may overlap frames already applied; sequence
         // numbers in the frame id make replay safe to apply twice (#344).
         if (event.id) {
-          const seq = Number(event.id.slice(event.id.lastIndexOf(":") + 1));
+          const seq = seqOfEventId(event.id);
           if (Number.isInteger(seq)) {
             if (seq <= lastSeq) {
               return;
             }
             lastSeq = seq;
+            lastEventId = event.id;
           }
         }
         streamFrames += 1;
@@ -2974,6 +3238,26 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
               },
             ];
             publish();
+            break;
+          }
+          case "score_plan": {
+            const plan = readScorePlan(event.data);
+            if (plan) {
+              setScorePlans((prev) => {
+                const others = prev.filter(
+                  (item) =>
+                    item.id !== plan.id &&
+                    !(
+                      item.status === "open" &&
+                      plan.status === "open" &&
+                      item.conversation_id === plan.conversation_id &&
+                      item.statement === plan.statement &&
+                      (item.job_id ?? null) === (plan.job_id ?? null)
+                    ),
+                );
+                return [...others, plan];
+              });
+            }
             break;
           }
           case "ui": {
@@ -3065,7 +3349,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
               setMessages((prev) => [
                 ...prev,
                 {
-                  id: crypto.randomUUID(),
+                  id: newId(),
                   parentId: assistantId,
                   role: "notice",
                   content: `Connector failed: ${reason}`,
@@ -3091,6 +3375,17 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           case "error": {
             terminal = true;
             failure = readStudioError(event.data.error);
+            // A server-emitted error frame ends the generator, so no later
+            // frames exist to rejoin. Only client transport exhaustion after
+            // automatic replay gives up keeps a resume point (#424).
+            if (
+              !resume &&
+              event.data.transport_exhausted === true &&
+              failure.retryable &&
+              lastEventId
+            ) {
+              resumeFrom = lastEventId;
+            }
             publish();
             break;
           }
@@ -3100,25 +3395,30 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       };
 
       try {
-        await streamChat(
-          {
-            base_url: settings.base_url,
-            api_key: settings.api_key,
-            model: settings.model_name,
-            mcp_url: settings.mcp_url,
-            messages: history,
-            brief,
-            ui_catalog: catalogManifest(),
-            conversation_id: conversationId,
-            attachments,
-            approvals: true,
-            assistant_id: assistantId,
-            focus: focusPointer(focusedSubject),
-            study_id: studyId,
-          },
-          handleEvent,
-          controller.signal,
-        );
+        const stream = resume
+          ? resumeChatStream(assistantId, resume.lastEventId, handleEvent, controller.signal)
+          : streamChat(
+              {
+                base_url: settings.base_url,
+                api_key: settings.api_key,
+                model: settings.model_name,
+                mcp_url: settings.mcp_url,
+                model_selection:
+                  settingsRef.current.model_selection ?? settings.model_selection ?? "auto",
+                messages: history,
+                brief,
+                ui_catalog: catalogManifest(),
+                conversation_id: conversationId,
+                attachments,
+                approvals: true,
+                assistant_id: assistantId,
+                focus: focusPointer(focusedSubject),
+                study_id: studyId,
+              },
+              handleEvent,
+              controller.signal,
+            );
+        await stream;
       } catch (error) {
         const aborted = (error as Error).name === "AbortError";
         if (aborted) {
@@ -3137,6 +3437,13 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           terminal = true;
           failure = asStudioError(error);
           recordStudioError(failure, "/api/chat");
+          // A dropped turn stays resumable only where the client knows the last
+          // event it applied; a stream without frame ids leaves no resume
+          // point. One resume attempt per drop: a second failure keeps the
+          // answer and shows the panel rather than offering a dead rejoin.
+          if (!resume && lastEventId) {
+            resumeFrom = lastEventId;
+          }
           publish();
         }
       } finally {
@@ -3150,7 +3457,16 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             retryable: true,
           };
           recordStudioError(failure, "/api/chat");
+          if (!resume && lastEventId) {
+            resumeFrom = lastEventId;
+          }
           publish();
+        }
+        if (
+          resumeFrom &&
+          !capabilitiesRef.current.some((capability) => capability.id === "chat-resume")
+        ) {
+          void refreshCapabilities();
         }
         recordStream({
           assistant_id: assistantId,
@@ -3162,6 +3478,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           // Only the newest turn on the wire may clear the running state: a
           // steered cut-in is already live while this one settles (#410).
           liveTurnId.current = null;
+          setActiveTurnId(null);
           setStreaming(false);
           setThinkingPhase(null);
           abortRef.current = null;
@@ -3174,6 +3491,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       conversationId,
       focusedSubject,
       refreshCanvas,
+      refreshCapabilities,
       refreshConnectors,
       refreshConversations,
       cancelScheduledProbes,
@@ -3274,7 +3592,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       }
       const edited: ChatMessage = {
         ...original,
-        id: crypto.randomUUID(),
+        id: newId(),
         content: text.trim(),
         ...(attachments.length ? { attachments } : { attachments: undefined }),
       };
@@ -3324,6 +3642,51 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [],
   );
 
+  /**
+   * Continue a dropped reply from the last event it received (#424).
+   *
+   * The assistant message is the same one: its text and parts stay, the failure
+   * clears, and only the frames after `resumeFrom` are applied. Nothing here
+   * starts a second answer.
+   */
+  const resumeTurn = useCallback(
+    async (messageId: string | null) => {
+      if (!messageId || streaming) {
+        return;
+      }
+      const index = messages.findIndex((message) => message.id === messageId);
+      const failed = messages[index];
+      if (!failed || failed.role !== "assistant" || !failed.resumeFrom) {
+        return;
+      }
+      const questionIndex = failed.parentId
+        ? messages.findIndex((message) => message.id === failed.parentId)
+        : index - 1;
+      const question = messages[questionIndex];
+      if (!question || question.role !== "user") {
+        return;
+      }
+      turnQueueRef.current?.notifyBusy();
+      try {
+        await runTurn(
+          messages.slice(0, questionIndex + 1),
+          question.content,
+          question.attachments ?? [],
+          question,
+          null,
+          {
+            assistantId: failed.id,
+            lastEventId: failed.resumeFrom,
+            message: failed,
+          },
+        );
+      } finally {
+        turnQueueRef.current?.notifyIdle();
+      }
+    },
+    [messages, runTurn, streaming],
+  );
+
   const switchBranch = useCallback(
     (next: ChatMessage[]) => {
       setMessages(next);
@@ -3359,6 +3722,25 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             : {}),
         })),
       );
+    },
+    [pushToast],
+  );
+
+  const resolveScorePlan = useCallback(
+    async (
+      planId: string,
+      payload: ResolveScorePlanPayload,
+    ): Promise<ScorePlan | null> => {
+      try {
+        const plan = await apiResolveScorePlan(planId, payload);
+        setScorePlans((prev) => prev.map((item) => (item.id === plan.id ? plan : item)));
+        return plan;
+      } catch (error) {
+        const problem = asStudioError(error);
+        recordStudioError(problem, `/api/score-plans/${planId}`);
+        pushToast("error", problem.message);
+        return null;
+      }
     },
     [pushToast],
   );
@@ -3445,6 +3827,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setConversationId(null);
       saveConversationId(null);
       setMessages([]);
+      setScorePlans([]);
       setToolActivity([]);
       briefRef.current = null;
       setBrief(null);
@@ -3466,26 +3849,44 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   }, [abortLiveTurn, reportWriteFailure]);
 
   const openConversation = useCallback(
-    async (targetId: string) => {
+    async (targetId: string, options?: { syncRoute?: boolean }) => {
       const requestId = ++openRequestIdRef.current;
+      openingThreadRef.current = targetId;
       abortLiveTurn();
       setStreaming(false);
       setThinkingPhase(null);
       setOfflineReplyFor(null);
+      setScorePlans([]);
       setToolActivity([]);
       // The tree, not the flat turn list: a thread with branches must open on
       // the branch that was visible when it was left. A conversation is never
       // opened without its turns.
-      const tree = await fetchConversationTree(targetId);
-      if (openRequestIdRef.current !== requestId) {
-        return;
+      try {
+        const tree = await fetchConversationTree(targetId);
+        if (openRequestIdRef.current !== requestId) {
+          return;
+        }
+        openingThreadRef.current = null;
+        conversationIdRef.current = targetId;
+        setConversationId(targetId);
+        setMessages(turnsToMessages(tree.messages, tree.head_id));
+        if (options?.syncRoute !== false) {
+          navigateTo({ name: "thread", threadId: targetId });
+        }
+        void refreshConversations();
+      } catch (error) {
+        if (openRequestIdRef.current === requestId) {
+          openingThreadRef.current = null;
+        }
+        throw error;
       }
-      setConversationId(targetId);
-      setMessages(turnsToMessages(tree.messages, tree.head_id));
-      void refreshConversations();
     },
-    [abortLiveTurn, refreshConversations],
+    [abortLiveTurn, refreshConversations, navigateTo],
   );
+
+  useEffect(() => {
+    openConversationRef.current = openConversation;
+  }, [openConversation]);
 
   // A deep link is a promise: the thread named in the address bar is opened,
   // not merely named, so a reload lands in the lens the person left. Later
@@ -3499,7 +3900,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       // Deferred by a microtask so the load never sets state during the effect
       // that asked for it; the thread still opens before the first paint ends.
       const threadId = initialRoute.threadId;
-      void Promise.resolve().then(() => openConversation(threadId));
+      void Promise.resolve().then(() => openConversation(threadId, { syncRoute: false }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -3535,6 +3936,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       }
       if (wasOpen) {
         setToolActivity([]);
+        setScorePlans([]);
         setMessages([]);
         setConversationId(null);
       }
@@ -3574,6 +3976,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     // conversation must not fire into the new one.
     turnQueueRef.current?.clear();
     setMessages([]);
+    setScorePlans([]);
     setToolActivity([]);
     setStreaming(false);
     setThinkingPhase(null);
@@ -3674,13 +4077,23 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       window.clearTimeout(restoreTimer);
       setThreadRestoring(false);
     };
-    void loadLocalData().catch(() => {
+    void loadLocalData().catch((error) => {
       // A restore that fails still paints home; the flag must settle either way.
       window.clearTimeout(restoreTimer);
-      if (!cancelled && !restoreAbandoned.current) {
-        setRestoreFailed(true);
-        setThreadRestoring(false);
+      if (cancelled || restoreAbandoned.current) {
+        return;
       }
+      const problem = asStudioError(error);
+      if (problem.code === "unauthorized") {
+        // The sidecar is running but this browser has no token. Say that, not
+        // "your thread could not be reopened", so Retry has an obvious meaning.
+        setSidecarAuthRefused(true);
+        setRestoreFailed(false);
+        setThreadRestoring(false);
+        return;
+      }
+      setRestoreFailed(true);
+      setThreadRestoring(false);
     });
 
     // Configuration is a convenience, not a gate. It may fill defaults for a
@@ -3704,6 +4117,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         if (cancelled) {
           return;
         }
+        noteAuthFailure(error);
         const problem = asStudioError(error);
         if (problem.code === "store_corrupt") {
           setBootError(problem);
@@ -4005,6 +4419,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       openSettingsSection,
       brief,
       saveBrief,
+      briefSavedCount,
+      recordBriefSaved,
       setupOpen,
       openSetup,
       closeSetup,
@@ -4033,15 +4449,21 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       messages,
       threadRestoring,
       restoreFailed,
+      sidecarAuthRefused,
+      retrySidecarAuth,
       streaming,
+      activeTurnId,
       thinkingPhase,
       toolActivity,
       sendMessage,
       regenerateFrom,
       editFrom,
       dismissFailedTurn,
+      resumeTurn,
       switchBranch,
       respondToApproval,
+      scorePlans,
+      resolveScorePlan,
       stopStreaming,
       queue: turnQueue?.adapter ?? null,
       clearChat,
@@ -4070,6 +4492,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       activePanel,
       openPanel,
       closePanel,
+      peek,
+      setPeek,
       ask,
       pushToast,
       dismissToast,
@@ -4102,7 +4526,6 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       refreshFeatured,
       installFromMarketplace,
       connectorSuggestion,
-      dismissConnectorModal,
       theses,
       saveThesis,
       deleteThesis,
@@ -4154,6 +4577,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       openSettingsSection,
       brief,
       saveBrief,
+      briefSavedCount,
+      recordBriefSaved,
       setupOpen,
       openSetup,
       closeSetup,
@@ -4181,15 +4606,21 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       messages,
       threadRestoring,
       restoreFailed,
+      sidecarAuthRefused,
+      retrySidecarAuth,
       streaming,
+      activeTurnId,
       thinkingPhase,
       toolActivity,
       sendMessage,
       regenerateFrom,
       editFrom,
       dismissFailedTurn,
+      resumeTurn,
       switchBranch,
       respondToApproval,
+      scorePlans,
+      resolveScorePlan,
       stopStreaming,
       turnQueue,
       clearChat,
@@ -4231,6 +4662,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       activePanel,
       openPanel,
       closePanel,
+      peek,
+      setPeek,
       ask,
       pushToast,
       dismissToast,
@@ -4263,7 +4696,6 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       refreshFeatured,
       installFromMarketplace,
       connectorSuggestion,
-      dismissConnectorModal,
       theses,
       saveThesis,
       deleteThesis,

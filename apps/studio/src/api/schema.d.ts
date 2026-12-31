@@ -1097,6 +1097,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/models/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Models Catalog
+         * @description Return curated providers, local availability, and the active Auto/manual resolution.
+         */
+        get: operations["get_models_catalog_api_models_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Models Preferences
+         * @description Update model selection, provider priority order, or custom endpoint atomically with optional key.
+         */
+        put: operations["put_models_preferences_api_models_preferences_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/observations": {
         parameters: {
             query?: never;
@@ -1560,6 +1600,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/providers/{provider_id}/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Provider Key
+         * @description Store a write-only API key for a named provider.
+         */
+        put: operations["put_provider_key_api_providers__provider_id__key_put"];
+        post?: never;
+        /**
+         * Delete Provider Key Route
+         * @description Remove a stored API key and revert active selection to Auto if it targeted this provider.
+         */
+        delete: operations["delete_provider_key_route_api_providers__provider_id__key_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/roadmap": {
         parameters: {
             query?: never;
@@ -1631,6 +1695,28 @@ export interface paths {
         put?: never;
         /** Post Trigger Scheduled Work */
         post: operations["post_trigger_scheduled_work_api_schedule__work_id__trigger_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/score-plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Score Plan */
+        get: operations["get_score_plan_api_score_plans__plan_id__get"];
+        put?: never;
+        /**
+         * Resolve Score Plan
+         * @description Answer or skip a score plan. Answering writes nothing here — the score is
+         *     filed on the next ``add_outcome``, which now carries the resolved basis.
+         */
+        post: operations["resolve_score_plan_api_score_plans__plan_id__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1918,6 +2004,10 @@ export interface paths {
         /**
          * Get Signals
          * @description The signal feed, newest first. Same facts under both backends.
+         *
+         *     ``subject_kind``/``subject_ids`` read one subject's history instead of the
+         *     whole feed: the filter applies before the page, so a subject whose signals
+         *     are older than the newest page still has its own complete read.
          */
         get: operations["get_signals_api_signals_get"];
         put?: never;
@@ -2653,6 +2743,60 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** CatalogModelItem */
+        CatalogModelItem: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Full Id */
+            full_id: string;
+            /** Id */
+            id: string;
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /** Name */
+            name: string;
+        };
+        /** CatalogProviderItem */
+        CatalogProviderItem: {
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /** Configured */
+            configured: boolean;
+            /** Error */
+            error?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Is Custom
+             * @default false
+             */
+            is_custom: boolean;
+            /**
+             * Is Local
+             * @default false
+             */
+            is_local: boolean;
+            /**
+             * Key Configured
+             * @default false
+             */
+            key_configured: boolean;
+            /** Label */
+            label: string;
+            /** Models */
+            models?: components["schemas"]["CatalogModelItem"][];
+            /** Set At */
+            set_at?: string | null;
+        };
         /** ChatMessage */
         ChatMessage: {
             /**
@@ -2698,6 +2842,8 @@ export interface components {
             messages?: components["schemas"]["ChatMessage"][];
             /** Model */
             model: string;
+            /** Model Selection */
+            model_selection?: string | null;
             /**
              * Routing Mode
              * @default auto
@@ -2921,6 +3067,24 @@ export interface components {
             mcp_url: string;
             /** Name */
             name: string;
+        };
+        /** CustomProviderConfig */
+        CustomProviderConfig: {
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /**
+             * Label
+             * @default Custom
+             */
+            label: string;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
         };
         /** CustomerValue */
         CustomerValue: {
@@ -3347,6 +3511,8 @@ export interface components {
              * @default false
              */
             is_recommended: boolean;
+            /** Missing Env Vars */
+            missing_env_vars?: string[];
             /** Name */
             name: string;
             /**
@@ -3421,6 +3587,19 @@ export interface components {
             /** Ttl Days */
             ttl_days?: number | null;
         };
+        /** ModelCatalogResponse */
+        ModelCatalogResponse: {
+            /** Active */
+            active: {
+                [key: string]: unknown;
+            };
+            /** Priority Order */
+            priority_order: string[];
+            /** Providers */
+            providers: components["schemas"]["CatalogProviderItem"][];
+            /** Selection */
+            selection: string;
+        };
         /**
          * ModelKeyRequest
          * @description A model key on its way to the sidecar's write-only store.
@@ -3445,6 +3624,16 @@ export interface components {
             api_key: string;
             /** Base Url */
             base_url: string;
+        };
+        /** ModelPreferencesUpdateRequest */
+        ModelPreferencesUpdateRequest: {
+            /** Custom Api Key */
+            custom_api_key?: string | null;
+            custom_provider?: components["schemas"]["CustomProviderConfig"] | null;
+            /** Provider Priority */
+            provider_priority?: string[] | null;
+            /** Selection */
+            selection?: string | null;
         };
         /** ObservationCreateRequest */
         ObservationCreateRequest: {
@@ -3602,6 +3791,23 @@ export interface components {
              */
             mcp_url: string;
         };
+        /** ProviderKeyStatusResponse */
+        ProviderKeyStatusResponse: {
+            /** Configured */
+            configured: boolean;
+            /** Provider Id */
+            provider_id: string;
+            /** Set At */
+            set_at?: string | null;
+        };
+        /**
+         * ProviderKeyUpdateRequest
+         * @description Write-only API key update for a named provider.
+         */
+        ProviderKeyUpdateRequest: {
+            /** Value */
+            value: string;
+        };
         /**
          * RecordBetRequest
          * @description Record a bet: a hypothesis with its baseline captured at creation.
@@ -3703,6 +3909,16 @@ export interface components {
             mcp_url: string;
         };
         /**
+         * ResolveScorePlanRequest
+         * @description The person's answer to an open plan: answers, or a skip with a reason.
+         */
+        ResolveScorePlanRequest: {
+            /** Answers */
+            answers?: string[];
+            /** Skip Reason */
+            skip_reason?: string | null;
+        };
+        /**
          * ReviewDecisionRequest
          * @description Re-examine a past decision against today's numbers.
          */
@@ -3787,6 +4003,62 @@ export interface components {
             satisfaction?: number | null;
             /** Why */
             why?: string | null;
+        };
+        /**
+         * ScorePlanModel
+         * @description A score's open questions, or the basis of a resolved one.
+         *
+         *     ``status`` is ``open`` until the person answers or skips; the proposed
+         *     ``importance`` and ``satisfaction`` travel with the plan but are not recorded
+         *     while it is open.
+         */
+        ScorePlanModel: {
+            /** Answers */
+            answers?: string[];
+            /** Conversation Id */
+            conversation_id: string;
+            /**
+             * Created At
+             * @default
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * @default
+             */
+            expires_at: string;
+            /** Id */
+            id: string;
+            /** Importance */
+            importance?: number | null;
+            /** Job Id */
+            job_id?: string | null;
+            /** Questions */
+            questions?: string[];
+            /** Satisfaction */
+            satisfaction?: number | null;
+            /** Skip Reason */
+            skip_reason?: string | null;
+            /** Skips */
+            skips?: {
+                [key: string]: unknown;
+            }[];
+            /** Statement */
+            statement: string;
+            /**
+             * Status
+             * @default open
+             */
+            status: string;
+            /**
+             * Updated At
+             * @default
+             */
+            updated_at: string;
+        };
+        /** ScorePlanResponse */
+        ScorePlanResponse: {
+            plan: components["schemas"]["ScorePlanModel"];
         };
         /** SearchGroupOut */
         SearchGroupOut: {
@@ -6842,6 +7114,59 @@ export interface operations {
             };
         };
     };
+    get_models_catalog_api_models_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelCatalogResponse"];
+                };
+            };
+        };
+    };
+    put_models_preferences_api_models_preferences_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelPreferencesUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelCatalogResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_store_observations_api_observations_get: {
         parameters: {
             query?: never;
@@ -7790,6 +8115,72 @@ export interface operations {
             };
         };
     };
+    put_provider_key_api_providers__provider_id__key_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderKeyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKeyStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_provider_key_route_api_providers__provider_id__key_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKeyStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_roadmap_api_roadmap_get: {
         parameters: {
             query: {
@@ -7953,6 +8344,72 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_score_plan_api_score_plans__plan_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScorePlanResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_score_plan_api_score_plans__plan_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveScorePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScorePlanResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8531,6 +8988,8 @@ export interface operations {
             query?: {
                 unread_only?: boolean;
                 limit?: number;
+                subject_kind?: string | null;
+                subject_ids?: string[] | null;
                 mcp_url?: string | null;
             };
             header?: never;

@@ -124,6 +124,27 @@ so the event log gains every event of the operation or none, and a
 failed write cannot leave a signal describing a change that never
 landed. Single-event writes keep the plain append path.
 
+### Studio in a browser (browser primary, sidecar when reachable)
+
+The SPA chooses one data port per runtime from the capability probe
+(`apps/studio/src/api/dataPort.ts`). The desktop app, or a browser with any
+`sidecar-*` capability available, keeps the sidecar-first path. A hosted page
+whose sidecar capabilities all answer `unavailable` selects `local` and calls
+`StudioBff` directly, so a create or an update makes zero `/api` data calls and
+the receipt reads "saved on this device". While the probe has not answered
+(`unknown`) the SPA keeps the sidecar-first path, so a slow probe never routes
+work to the wrong store.
+
+```text
+apps/studio SPA (dataPort = local)
+  -> StudioBff -> LocalDataService / LocalMemoryService
+  -> IndexedDB (no outbox row: nothing will sync)
+
+apps/studio SPA (dataPort = sidecar)
+  -> /api/* -> sidecar
+  -> on a transport failure: StudioBff + outbox row (pending)
+```
+
 ### Local CLI
 
 ```text
@@ -351,6 +372,8 @@ string. Events, in the order they can appear:
 | `approval` | `id`, `tool_call_id`, `name`, `arguments`, `prompt` | A write is waiting for the person |
 | `source` | `id`, `title`, `filename`, `mediaType`, `preview` | What the turn actually read |
 | `ui` | `id`, `spec` | A validated generated surface |
+| `score_plan` | the open plan | `prepare_score` opened questions the person must answer or skip |
+| `score_gate` | `name`, `reason` | A scored write was refused for want of a resolved plan |
 | `memory`, `connector`, `canvas_dirty` | — | Side effects the SPA applies without a refresh |
 | `message` / `error` | `content` / `StudioError` | Exactly one terminal event |
 
@@ -359,6 +382,16 @@ Approval gates are process-local and single-user. `ApprovalRegistry` holds one
 the same stream continues with the call or with a declined tool result. A
 timeout (300 s), a cancelled turn, or sidecar shutdown closes the gate, so a
 turn always terminates.
+
+A score is a two-turn act. `prepare_score` opens a plan (three to five
+questions, one about the workaround and what it costs) and streams it; the SPA
+renders the open plan as a card in the thread, and the person answers or skips
+with a reason at `POST /api/score-plans/{id}`. Only then may `add_outcome`
+carry an `importance` or `satisfaction`: the tool loop reads one resolved plan
+snapshot for that statement and job, refuses a scored write without one (and
+opens a three-question fallback plan card when none is open), and attaches the
+plan's basis as the `claim_check`, discarding any the model supplied. A scored `update_outcome` is refused too, since it cannot carry a
+basis. A plan expires after 24 hours, after which the person is asked again.
 
 The browser assistant enforces the same gate with no sidecar. Which tools need
 consent is not a second list: `apps/studio/src/bff/chat/toolSpecs.generated.json`
@@ -377,6 +410,8 @@ POST  /api/conversations                       -> start a thread
 GET   /api/conversations/{id}/messages         -> ordered turns
 GET   /api/conversations/{id}/tree             -> branch tree + head
 PATCH /api/conversations/{id}                  -> rename, or record the visible head
+GET   /api/score-plans/{id}                    -> one plan and its status
+POST  /api/score-plans/{id} {answers|skip_reason} -> resolve a plan
 DELETE /api/conversations/{id}                 -> drop the thread and its turns
 ```
 
@@ -433,6 +468,20 @@ its note, and a statement-only edit writes none — so a card can show how a sco
 moved and the reason recorded with it without a server. `fetchOutcomeInterval`
 returns the no-band value locally: a browser records no survey band, and
 inventing one would be a lie.
+
+The catch-up inbox reads the same way. `fetchSignals`, `fetchUnreadSignalCount`,
+`markSignalRead` and `dismissSignal` go through the same `withLocal`/`queuedWrite`
+seam: the sidecar answers when it is reachable, and a browser-only Studio falls
+back to the local BFF. `LocalSignalService` writes one row per fact into the
+`signals` IndexedDB store at the moments `ODIService.record_signal` and
+`_opportunity_crossing` do — a job added, an outcome re-scored, a score crossing
+the underserved line, evidence ingested — reusing the sidecar's titles and
+`isUnderserved`, so the same change reads the same in both modes. Dedupe is by
+the same fact fingerprint, kept as a plain string because the local index cannot
+hash asynchronously. Two sidecar policies do not travel: the daily attention
+budget is a server setting, so `suppressed` is always false locally, and
+`job_map_completed` stays sidecar-only because `StoredStep` carries no stage to
+name.
 
 The alternatives inventory reads the same way. `fetchAlternatives`,
 `fetchOutcomeAlternatives`, `fetchExistingSolution` and `fetchAlternativeLinks`

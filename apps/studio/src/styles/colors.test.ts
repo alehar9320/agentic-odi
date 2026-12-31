@@ -185,9 +185,116 @@ function colorLiterals(file: string, source: string): Finding[] {
   return found;
 }
 
+/**
+ * Replace complete CSS custom-property declarations (`--name: value;`) with
+ * spaces while keeping newlines and any other declarations on the same line
+ * intact. A naive line-level filter would drop `:root { --a: #fff; color: #f0f; }`
+ * or miss a multi-line declaration's value.
+ */
+function stripCustomPropertyDeclarations(source: string): string {
+  const out = source.split("");
+  let i = 0;
+  let state: "code" | "line" | "block" | "single" | "double" = "code";
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (state === "code") {
+      if (ch === "/" && next === "/") {
+        state = "line";
+        i += 2;
+        continue;
+      }
+      if (ch === "/" && next === "*") {
+        state = "block";
+        i += 2;
+        continue;
+      }
+      if (ch === "'") {
+        state = "single";
+        i += 1;
+        continue;
+      }
+      if (ch === '"') {
+        state = "double";
+        i += 1;
+        continue;
+      }
+      if (ch === "-" && next === "-") {
+        const prev = i > 0 ? source[i - 1] : "";
+        if (!WORD.test(prev) && prev !== "-" && prev !== "(") {
+          const match = source.slice(i).match(/^--[a-z0-9-]+\s*:/);
+          if (match) {
+            let j = i + match[0].length;
+            let valQuote: "'" | '"' | null = null;
+            let depth = 0;
+            while (j < source.length) {
+              const c = source[j];
+              if (valQuote) {
+                if (c === "\\") {
+                  j += 2;
+                  continue;
+                }
+                if (c === valQuote) valQuote = null;
+                j += 1;
+                continue;
+              }
+              if (c === "'" || c === '"') {
+                valQuote = c;
+                j += 1;
+                continue;
+              }
+              if (c === "(") depth += 1;
+              else if (c === ")" && depth > 0) depth -= 1;
+              else if (depth === 0 && (c === ";" || c === "}")) {
+                if (c === ";") j += 1;
+                break;
+              }
+              j += 1;
+            }
+            for (let k = i; k < j; k += 1) {
+              if (out[k] !== "\n") out[k] = " ";
+            }
+            i = j;
+            continue;
+          }
+        }
+      }
+      i += 1;
+      continue;
+    }
+    if (state === "line") {
+      if (ch === "\n") state = "code";
+      i += 1;
+      continue;
+    }
+    if (state === "block") {
+      if (ch === "*" && next === "/") {
+        state = "code";
+        i += 2;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === (state === "single" ? "'" : '"')) state = "code";
+    i += 1;
+  }
+  return out.join("");
+}
+
 const scanned = Object.entries(SOURCES)
   .filter(([file]) => !/\.(test|spec)\./.test(file))
-  .filter(([file]) => file.replace(/^\//, "") !== TOKEN_FILE);
+  .map(([file, source]) => {
+    const clean =
+      file.replace(/^\//, "") === TOKEN_FILE
+        ? stripCustomPropertyDeclarations(source)
+        : source;
+    return [file, clean] as const;
+  });
 
 const findings = scanned.flatMap(([file, source]) =>
   colorLiterals(file.replace(/^\//, ""), source),
@@ -247,5 +354,15 @@ describe("raw colours", () => {
     expect(colorLiterals("src/a.ts", source)).toEqual([
       { file: "src/a.ts", line: 1, literal: "#123456" },
     ]);
+  });
+
+  it("masks only custom-property declarations while catching same-line rule literals and allowing multi-line declarations", () => {
+    const sameLine = ":root {\n  --primary: #8b8cf8; color: #ff00ff;\n}";
+    expect(colorLiterals(TOKEN_FILE, stripCustomPropertyDeclarations(sameLine))).toEqual([
+      { file: TOKEN_FILE, line: 2, literal: "#ff00ff" },
+    ]);
+
+    const multiLine = ":root {\n  --primary:\n    #8b8cf8;\n}";
+    expect(colorLiterals(TOKEN_FILE, stripCustomPropertyDeclarations(multiLine))).toEqual([]);
   });
 });

@@ -436,6 +436,55 @@ export interface StudioConfig {
   model_name: string;
   mcp_url: string;
   theme?: StudioThemePreference;
+  model_selection?: string;
+}
+
+export interface ModelResolution {
+  mode: "auto" | "manual";
+  tier: "deterministic" | "local" | "remote";
+  provider_id: string;
+  provider_label: string;
+  model: string;
+  base_url: string;
+  is_local: boolean;
+  reason: string;
+  task_type?: string | null;
+  priority_order: string[];
+  candidates_considered: string[];
+}
+
+export interface CatalogModelItem {
+  id: string;
+  full_id: string;
+  name: string;
+  description: string;
+  is_default: boolean;
+}
+
+export interface CatalogProviderItem {
+  id: string;
+  label: string;
+  configured: boolean;
+  key_configured?: boolean;
+  set_at: string | null;
+  is_local: boolean;
+  is_custom: boolean;
+  base_url: string;
+  models: CatalogModelItem[];
+  error?: string | null;
+}
+
+export interface CustomProviderConfig {
+  base_url: string;
+  model: string;
+  label?: string;
+}
+
+export interface ModelCatalog {
+  selection: string;
+  priority_order: string[];
+  active: ModelResolution;
+  providers: CatalogProviderItem[];
 }
 
 export interface LlmHealth {
@@ -455,7 +504,7 @@ export interface McpHealth {
 
 export type ToolStatus = "running" | "ok" | "error" | "declined";
 
-export type ClaimStatus = "cited" | "hypothesis" | "uncited";
+export type ClaimStatus = "cited" | "hypothesis" | "uncited" | "unavailable";
 
 /** The record label a claim carries, snapshotted when the turn was stored. */
 export interface ClaimCitation {
@@ -558,6 +607,11 @@ export interface ChatMessage {
   error?: StudioError;
   /** The question this turn answered, kept so a failed turn can be retried. */
   retryText?: string;
+  /**
+   * Assistant turns only: the last stream event applied before a drop, when the
+   * sidecar can rejoin the turn. Its presence is what makes Resume honest.
+   */
+  resumeFrom?: string;
   /**
    * When the turn was written, ISO 8601. Optional because a thread saved before
    * this field existed replays without it: the transcript then shows no clock
@@ -671,6 +725,13 @@ export interface FocusSubject {
   id: string;
 }
 
+/** What a card selection peeks: a drawer over the canvas that never reflows it. */
+export interface PeekTarget {
+  kind: "card";
+  id: string;
+  label?: string;
+}
+
 /**
  * A record the sidecar can read back from its own store.
  *
@@ -696,6 +757,8 @@ export interface Signal {
   /** Past the daily attention budget: recorded, but never surfaced or counted. */
   suppressed: boolean;
   fingerprint: string;
+  /** True while the write is queued locally and the sidecar has not acknowledged it. */
+  pending?: boolean;
 }
 
 /** What a briefing line says happened. The product knows only these three moves. */
@@ -724,6 +787,7 @@ export interface ChatStreamRequest {
   api_key: string;
   model: string;
   mcp_url: string;
+  model_selection?: string | null;
   messages: ChatMessage[];
   brief?: StudioBrief | null;
   /** What this client can render. Omitted by clients that only read prose. */
@@ -838,11 +902,6 @@ export interface ConversationSummary extends Conversation {
   turn_count: number;
 }
 
-/** A conversation as the history list shows it: enough to name it and size it. */
-export interface ConversationSummary extends Conversation {
-  turn_count: number;
-}
-
 export interface ConversationTurn {
   id: string;
   conversation_id: string;
@@ -947,6 +1006,36 @@ export interface ScoreBatchResponse {
   results: ScoreBatchItemResult[];
 }
 
+/** One skip recorded against a score plan's questions. */
+export interface ScorePlanSkip {
+  question: string;
+  reason: string;
+}
+
+/** The open questions that must resolve before a scored outcome is written. */
+export interface ScorePlan {
+  id: string;
+  conversation_id: string;
+  statement: string;
+  job_id: string | null;
+  importance: number | null;
+  satisfaction: number | null;
+  questions: string[];
+  status: "open" | "answered" | "skipped";
+  answers: string[];
+  skips: ScorePlanSkip[];
+  skip_reason: string | null;
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
+}
+
+/** The person's answer or skip reason posted to `/api/score-plans/{id}`. */
+export interface ResolveScorePlanPayload {
+  answers?: string[];
+  skip_reason?: string;
+}
+
 /** The metadata the thread hands the shared importer for one attachment. */
 export interface ImportInterviewPayload {
   text: string;
@@ -1030,6 +1119,9 @@ export interface MarketplaceListing {
   repository: string | null;
   docs: string | null;
   env_vars: string[];
+  //: Env vars from `env_vars` not set where the local service runs, so the
+  //: studio never offers an action that cannot connect.
+  missing_env_vars: string[];
   headers: Record<string, string>;
   auth: "none" | "oauth";
   installable: boolean;

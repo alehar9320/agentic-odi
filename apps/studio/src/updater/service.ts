@@ -417,19 +417,19 @@ export function createUpdateService(options: UpdateServiceOptions): UpdateServic
       if (downloaded && handle && snapshot.error) {
         try {
           emit({ type: "install-started" });
-        record("install-started");
           record("install-started");
           await handle.install();
           emit({ type: "installed" });
-        record("installed");
           record("installed");
           return;
         } catch (error) {
+          const message = describeUpdateFailure(error, "install");
           emit({
             type: "failed",
-            message: describeUpdateFailure(error, "install"),
+            message,
             at: now(),
           });
+          record("install-failed", message);
           return;
         }
       }

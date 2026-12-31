@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import uuid
 
 import pytest
@@ -408,7 +410,7 @@ def test_a_briefing_write_advances_the_event_id_but_not_the_derived_input_revisi
     before_event = repo.last_event_id()
     before_input = repo.last_input_event_id()
 
-    repo.add_briefing(Briefing(run_id="run-1", created_at="2026-11-04T02:00:00+00:00"))
+    repo.add_briefing(Briefing(run_id="run-1", created_at=datetime.fromisoformat("2026-11-04T02:00:00+00:00")))
 
     assert repo.last_event_id() == before_event + 1
     assert repo.last_input_event_id() == before_input

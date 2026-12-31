@@ -1,7 +1,11 @@
+from datetime import datetime
+
 import pytest
 from agentic_odi_core import (
     InMemoryRepository,
     ODIService,
+    RecordChange,
+    RunResult,
     ScheduledWork,
     ScheduledWorkNotFoundError,
     ScheduledWorkStatus,
@@ -208,20 +212,17 @@ def test_complete_run_stores_one_briefing_per_run_and_keeps_the_latest():
     service = ODIService(InMemoryRepository())
 
     first = service.complete_run(
-        {
-            "run_id": "run-1",
-            "created_at": "2026-11-04T02:00:00+00:00",
-            "changes": [
-                {
-                    "kind": "changed",
-                    "text": "O-12 rose to 14.2",
-                    "record_id": "O-12",
-                    "record_kind": "outcome",
-                }
-            ],
-        }
+        RunResult(
+            run_id="run-1",
+            created_at=datetime.fromisoformat("2026-11-04T02:00:00+00:00"),
+            changes=(
+                RecordChange(kind="changed", record_id="O-12", record_kind="outcome", subject="rose to 14.2"),
+            ),
+        )
     )
-    second = service.complete_run({"run_id": "run-2", "created_at": "2026-11-05T02:00:00+00:00"})
+    second = service.complete_run(
+        RunResult(run_id="run-2", created_at=datetime.fromisoformat("2026-11-05T02:00:00+00:00"))
+    )
 
     assert first.items[0].record_id == "O-12"
     assert service.get_briefing("run-1") is not None

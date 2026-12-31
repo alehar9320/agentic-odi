@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import logging
 import sqlite3
 from pathlib import Path
@@ -120,7 +122,7 @@ def test_snapshot_reloads_briefings_and_keeps_the_latest(tmp_path) -> None:
     repo.add_briefing(
         Briefing(
             run_id="run-1",
-            created_at="2026-11-04T02:00:00+00:00",
+            created_at=datetime.fromisoformat("2026-11-04T02:00:00+00:00"),
             items=(
                 BriefingItem(
                     kind="added",
@@ -131,7 +133,7 @@ def test_snapshot_reloads_briefings_and_keeps_the_latest(tmp_path) -> None:
             ),
         )
     )
-    repo.add_briefing(Briefing(run_id="run-2", created_at="2026-11-05T02:00:00+00:00", items=()))
+    repo.add_briefing(Briefing(run_id="run-2", created_at=datetime.fromisoformat("2026-11-05T02:00:00+00:00"), items=()))
 
     reloaded = SQLiteRepository(db_path)
 
@@ -154,7 +156,7 @@ def test_a_briefing_write_advances_the_event_id_but_not_the_derived_input_revisi
     before_event = repo.last_event_id()
     before_input = repo.last_input_event_id()
 
-    repo.add_briefing(Briefing(run_id="run-1", created_at="2026-11-04T02:00:00+00:00"))
+    repo.add_briefing(Briefing(run_id="run-1", created_at=datetime.fromisoformat("2026-11-04T02:00:00+00:00")))
 
     # The briefing is a stored event, but it is derived: writing it must not
     # make previously derived artifacts look stale.
