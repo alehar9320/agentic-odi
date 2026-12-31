@@ -85,7 +85,12 @@ function toPart(part: ChatPart): LikePart | null {
         toolName: part.name,
         args: {},
         argsText: "{}",
-        result: { ...(TOOL_RESULT[part.status] ?? {}), preview: part.preview ?? "" },
+        result: {
+          ...(TOOL_RESULT[part.status] ?? {}),
+          preview: part.preview ?? "",
+          ...(part.error ? { error: part.error } : {}),
+          ...(part.durationMs !== undefined ? { durationMs: part.durationMs } : {}),
+        },
         isError: part.status === "error",
       };
     }
@@ -229,7 +234,14 @@ export function toChatMessage(
         break;
 
       case "tool-call": {
-        const result = part.result as { status?: string; preview?: string } | undefined;
+        const result = part.result as
+          | {
+              status?: string;
+              preview?: string;
+              error?: StudioError;
+              durationMs?: number;
+            }
+          | undefined;
         const approval = part.approval;
         const awaiting = approval !== undefined && approval.approved === undefined && !part.result;
         parts.push({
@@ -238,12 +250,14 @@ export function toChatMessage(
           name: part.toolName,
           status: awaiting
             ? "running"
-            : part.isError
+            : part.isError || result?.error
               ? "error"
               : result?.status === "declined"
                 ? "declined"
                 : "ok",
           ...(result?.preview ? { preview: result.preview } : {}),
+          ...(result?.error ? { error: result.error } : {}),
+          ...(result?.durationMs !== undefined ? { durationMs: result.durationMs } : {}),
           ...(awaiting
             ? {
                 approval: {

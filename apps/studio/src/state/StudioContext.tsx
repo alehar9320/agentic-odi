@@ -418,6 +418,22 @@ function readStudioError(raw: unknown): StudioError {
   return parsed;
 }
 
+/** The tool error a `tool` frame carries, or undefined when it carries none. */
+function readToolError(raw: unknown): StudioError | undefined {
+  if (!raw || typeof raw !== "object" || !("code" in raw) || !("message" in raw)) {
+    return undefined;
+  }
+  const error = raw as Partial<StudioError>;
+  return {
+    code: String(error.code),
+    message: String(error.message),
+    detail: error.detail ?? null,
+    suggestion: error.suggestion ?? null,
+    retryable: Boolean(error.retryable),
+    request_id: error.request_id ?? null,
+  };
+}
+
 const CANVAS_KEY = "studio.canvas";
 const DISPLAY_NAME_KEY = "studio.displayName";
 const BRIEF_KEY = "studio.brief";
@@ -508,6 +524,8 @@ export interface ToolActivity {
   name: string;
   status: string;
   preview?: string;
+  /** The tool's classified error, when the frame carried one. */
+  error?: StudioError;
 }
 
 export interface ConnectionReport {
@@ -3136,6 +3154,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         status: ToolStatus,
         preview?: string,
         id?: string,
+        error?: StudioError,
       ) => {
         const open = openTool(name);
         if (status === "running") {
@@ -3150,10 +3169,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           return;
         }
         if (open) {
+          const durationMs =
+            open.startedAt === undefined ? undefined : Date.now() - open.startedAt;
           const next = {
             ...open,
             status,
             ...(preview ? { preview } : {}),
+            ...(error ? { error } : {}),
+            ...(durationMs !== undefined ? { durationMs } : {}),
             // The call settled, so the pending row stops counting: the start is
             // dropped with the status it belonged to.
             startedAt: undefined,
@@ -3172,6 +3195,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             name,
             status,
             ...(preview ? { preview } : {}),
+            ...(error ? { error } : {}),
           },
         ];
       };
@@ -3354,14 +3378,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             const status = String(event.data.status ?? "");
             const mapped: ToolStatus =
               status === "ok" || status === "error" || status === "declined" ? status : "running";
+            const toolError = readToolError(event.data.error);
             applyToolEvent(
               name,
               mapped,
               event.data.preview ? String(event.data.preview) : undefined,
+              undefined,
+              toolError,
             );
             setToolActivity((prev) => [
               ...prev,
-              { name, status, ...(event.data.preview ? { preview: String(event.data.preview) } : {}) },
+              {
+                name,
+                status,
+                ...(event.data.preview ? { preview: String(event.data.preview) } : {}),
+                ...(toolError ? { error: toolError } : {}),
+              },
             ]);
             publish();
             break;

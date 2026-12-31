@@ -7977,6 +7977,59 @@ details[open] summary {
   max-width: 46ch;
 }
 
+/* A declined call carries the refusal's own words, including the reason the
+   person gave, so it is shown whole rather than clipped to a trace preview. */
+.tool-trace__preview--full {
+  overflow: visible;
+  max-width: none;
+  white-space: normal;
+  text-overflow: clip;
+}
+
+.tool-trace__state {
+  color: var(--muted-foreground);
+  opacity: 0.9;
+}
+
+.tool-error {
+  margin: 6px 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warning) 6%, transparent);
+}
+
+.tool-error__head {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 0 0 8px;
+  color: var(--warning);
+  font-size: 12.5px;
+}
+
+.tool-error__name {
+  font-weight: 600;
+}
+
+.tool-error__state {
+  color: var(--muted-foreground);
+}
+
+.tool-error__message {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  /* Long failures scroll in place instead of stretching the transcript; the
+     text is never truncated. */
+  max-height: 24rem;
+  overflow: auto;
+}
+
 .approval {
   margin: 8px 0;
   padding: 12px 14px;
