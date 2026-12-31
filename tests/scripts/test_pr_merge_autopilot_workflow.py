@@ -226,8 +226,6 @@ def test_every_pull_request_list_in_the_merge_path_passes_a_limit():
         (name, line.strip())
         for name, text in _merge_path_workflows()
         for line in _commands(text)
-        if "gh pr list" in line
-        and not line.strip().startswith("#")
-        and "--limit" not in line
+        if "gh pr list" in line and not line.strip().startswith("#") and "--limit" not in line
     ]
     assert not offenders, offenders
