@@ -210,6 +210,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/BlockedReasonNote.test.tsx` | `apps/studio/src/components/BlockedReasonNote.tsx` |
 | `apps/studio/src/components/BootFailurePage.test.tsx` | `apps/studio/src/components/BootFailurePage.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/ChangelogModal.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/components/ChangelogModal.tsx`<br>`apps/studio/src/lib/changelogRead.ts` |
+| `apps/studio/src/components/FailurePanel.test.tsx` | `apps/studio/src/components/FailurePanel.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/FailurePanel.visual.test.tsx` | `apps/studio/src/components/FailurePanel.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/KeyboardShortcutsModal.test.tsx` | `apps/studio/src/components/KeyboardShortcutsModal.tsx`<br>`apps/studio/src/lib/shortcuts.ts` |
 | `apps/studio/src/components/LinkPreview.test.tsx` | `apps/studio/src/components/LinkPreview.tsx`<br>`apps/studio/src/types.ts` |
@@ -219,6 +220,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/ShareAction.test.tsx` | `apps/studio/src/components/ShareAction.tsx`<br>`apps/studio/src/lib/shareSnapshot.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/ShareSheet.test.tsx` | `apps/studio/src/components/ShareSheet.tsx`<br>`apps/studio/src/lib/shareUrl.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/SharedArtifact.test.tsx` | `apps/studio/src/App.tsx`<br>`apps/studio/src/components/SharedArtifact.tsx`<br>`apps/studio/src/lib/shareSnapshot.ts` |
+| `apps/studio/src/components/activity/ActivityCentre.test.tsx` | `apps/studio/src/bff/store/openStore.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/components/activity/ActivityCentre.tsx` |
 | `apps/studio/src/components/brief/BriefLens.test.tsx` | `apps/studio/src/components/brief/BriefLens.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/canvas/CanvasSurfaces.visual.test.tsx` | `apps/studio/src/components/canvas/JobMap.tsx`<br>`apps/studio/src/components/canvas/OpportunityLandscape.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/components/canvas/Dashboard.test.tsx` | `apps/studio/src/components/canvas/Dashboard.tsx`<br>`apps/studio/src/types.ts` |
@@ -246,6 +248,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/components/chat/Composer.test.tsx` | `apps/studio/src/components/chat/Composer.tsx`<br>`apps/studio/src/state/StudioContext.tsx` |
 | `apps/studio/src/components/chat/Conversation.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/assistant/attachments.ts`<br>`apps/studio/src/components/chat/Conversation.tsx`<br>`apps/studio/src/lib/relativeTime.ts`<br>`apps/studio/src/types.ts`<br>`apps/studio/src/ui/catalog.ts`<br>`apps/studio/src/ui/protocol.ts` |
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | `apps/studio/src/components/chat/ConversationSearchBar.tsx`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/components/chat/CopyableCode.test.tsx` | `apps/studio/src/components/chat/Markdown.tsx` |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/components/chat/ThreadComposer.tsx`<br>`apps/studio/src/state/StudioContext.tsx` |
 | `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | `apps/studio/src/assistant/StudioRuntime.tsx`<br>`apps/studio/src/assistant/draftPersistence.ts`<br>`apps/studio/src/components/chat/DraftRestoreBanner.tsx`<br>`apps/studio/src/components/chat/ThreadComposer.tsx`<br>`apps/studio/src/state/StudioContext.tsx` |
 | `apps/studio/src/components/chat/Hero.test.tsx` | `apps/studio/src/components/chat/Hero.tsx`<br>`apps/studio/src/lib/starterReferences.ts` |
@@ -376,6 +379,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/theme.test.ts` | `apps/studio/src/lib/theme.ts` |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — no direct source pair |
 | `apps/studio/src/lib/toolingManifest.test.ts` | — no direct source pair |
+| `apps/studio/src/lib/useCopyConfirmation.test.ts` | `apps/studio/src/lib/useCopyConfirmation.ts` |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | `apps/studio/src/lib/useReducedMotion.ts` |
 | `apps/studio/src/lib/version.test.ts` | `apps/studio/src/lib/version.ts` |
 | `apps/studio/src/lib/windowSize.test.ts` | `apps/studio/src/lib/windowSize.ts` |
@@ -391,7 +395,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/state/canvas/CanvasContext.test.tsx` | `apps/studio/src/state/canvas/CanvasContext.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/state/connection.test.ts` | `apps/studio/src/state/connection.ts` |
 | `apps/studio/src/state/deviceStatus.test.ts` | `apps/studio/src/bff/capabilities/registry.ts`<br>`apps/studio/src/state/deviceStatus.ts` |
-| `apps/studio/src/state/notices/NoticesContext.test.tsx` | `apps/studio/src/state/notices/NoticesContext.tsx` |
+| `apps/studio/src/state/notices/NoticesContext.test.tsx` | `apps/studio/src/banners/BannerProvider.tsx`<br>`apps/studio/src/banners/BannerStack.tsx`<br>`apps/studio/src/banners/BannerToasts.tsx`<br>`apps/studio/src/state/notices/NoticesContext.tsx` |
 | `apps/studio/src/state/probeBreaker.test.ts` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/state/probeBreaker.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/state/regions.test.ts` | `apps/studio/src/state/regions.ts` |
 | `apps/studio/src/state/scheduleProbe.test.ts` | `apps/studio/src/state/scheduleProbe.ts` |

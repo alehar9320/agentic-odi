@@ -124,6 +124,19 @@ export interface StoredTurn extends ConversationTurn {
   parent_id: string | null;
 }
 
+export type NoticeSeverity = "info" | "success" | "warning" | "critical";
+
+export interface StoredNotice {
+  id: string;
+  severity: NoticeSeverity;
+  title: string;
+  detail: string;
+  context: string | null;
+  at: string;
+  read: boolean;
+  dismissed: boolean;
+}
+
 /**
  * A half-finished interview, kept so a reload resumes it (#402).
  *
@@ -514,6 +527,16 @@ export interface LocalStore {
    */
   writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T>;
   clearAll(): Promise<void>;
+  /** Every notice, newest first. */
+  listNotices(): Promise<StoredNotice[]>;
+  /** Get one notice by id. */
+  getNotice(id: string): Promise<StoredNotice | undefined>;
+  /** Upsert one notice. */
+  putNotice(notice: StoredNotice): Promise<void>;
+  /** Remove one notice permanently. */
+  deleteNotice(id: string): Promise<void>;
+  /** Mark every notice as read. */
+  markAllRead(): Promise<void>;
   close(): void;
 }
 
