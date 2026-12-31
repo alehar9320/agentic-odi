@@ -11,6 +11,7 @@ import {
 
 import {
   ThreadListItemByIndexProvider,
+  ThreadListItemMorePrimitive,
   ThreadListPrimitive,
   useAuiState,
 } from "@assistant-ui/react";
@@ -362,8 +363,11 @@ export function LeftDrawer({
 
   const exportConversation = useCallback(() => {
     const exportedAt = new Date();
-    downloadMarkdown(conversationToMarkdown(messages, exportedAt), exportFilename(exportedAt));
-    pushToast("success", "Conversation exported as Markdown.");
+    const filename = exportFilename(exportedAt);
+    downloadMarkdown(conversationToMarkdown(messages, exportedAt), filename);
+    // The confirmation names the file that was written, so the toast and the
+    // download folder agree without the person opening the folder to check.
+    pushToast("success", `Exported ${filename}`);
     if (isMobile) {
       onClose();
     }
@@ -374,6 +378,10 @@ export function LeftDrawer({
   // the shortcut is inert, and a dialog owns its own keys.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      // A held key repeats; one press is one export, not a download per repeat.
+      if (event.repeat) {
+        return;
+      }
       const modifier = event.metaKey || event.ctrlKey;
       if (!modifier || !event.shiftKey || event.altKey) {
         return;
@@ -585,6 +593,7 @@ export function LeftDrawer({
           type="button"
           className="drawer__item"
           disabled={!hasActiveComposer}
+          aria-keyshortcuts="/"
           title="Open the command palette"
           onClick={() => {
             if (isMobile) {
@@ -691,11 +700,16 @@ export function LeftDrawer({
                                 // A thread with no turns has nothing to count, so
                                 // it says nothing rather than "0 turns".
                                 meta={
-                                  conversation.turn_count > 0
-                                    ? `${formatRelativeTime(conversation.updated_at)} · ${
-                                        conversation.turn_count
-                                      } ${conversation.turn_count === 1 ? "turn" : "turns"}`
-                                    : null
+                                  conversation.turn_count > 0 ? (
+                                    <>
+                                      <time dateTime={conversation.updated_at}>
+                                        {formatRelativeTime(conversation.updated_at)}
+                                      </time>
+                                      {` · ${conversation.turn_count} ${
+                                        conversation.turn_count === 1 ? "turn" : "turns"
+                                      }`}
+                                    </>
+                                  ) : null
                                 }
                                 current={current}
                                 triggerRef={current ? activeHistoryRef : undefined}
@@ -711,24 +725,42 @@ export function LeftDrawer({
                                 actions={
                                   !renaming && !confirming ? (
                                     <>
-                                      <button
-                                        type="button"
-                                        className="bar__history-rename-open"
-                                        aria-label={`Rename ${label}`}
-                                        title={`Rename ${label}`}
-                                        onClick={() => beginRename(conversation.id, conversation.title)}
-                                      >
-                                        <PencilIcon size={14} />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="bar__history-delete"
-                                        aria-label={`Delete ${label}`}
-                                        title={`Delete ${label}`}
-                                        onClick={() => beginDelete(conversation.id)}
-                                      >
-                                        <TrashIcon size={14} />
-                                      </button>
+                                      {/* One keyboard-navigable menu per row instead
+                                          of two hand-built buttons; the rename
+                                          editor and delete confirmation stay
+                                          inline below. */}
+                                      <ThreadListItemMorePrimitive.Root sharedFocusGroup>
+                                        <ThreadListItemMorePrimitive.Trigger
+                                          className="bar__history-rename-open"
+                                          aria-label={`More actions for ${label}`}
+                                          title={`More actions for ${label}`}
+                                        >
+                                          <MoreIcon size={14} />
+                                        </ThreadListItemMorePrimitive.Trigger>
+                                        <ThreadListItemMorePrimitive.Content
+                                          className="drawer__popover"
+                                          side="left"
+                                          align="start"
+                                          sideOffset={4}
+                                        >
+                                          <ThreadListItemMorePrimitive.Item
+                                            className="drawer__popover-item"
+                                            onSelect={() =>
+                                              beginRename(conversation.id, conversation.title)
+                                            }
+                                          >
+                                            <PencilIcon size={14} />
+                                            <span className="drawer__popover-label">Rename</span>
+                                          </ThreadListItemMorePrimitive.Item>
+                                          <ThreadListItemMorePrimitive.Item
+                                            className="drawer__popover-item"
+                                            onSelect={() => beginDelete(conversation.id)}
+                                          >
+                                            <TrashIcon size={14} />
+                                            <span className="drawer__popover-label">Delete</span>
+                                          </ThreadListItemMorePrimitive.Item>
+                                        </ThreadListItemMorePrimitive.Content>
+                                      </ThreadListItemMorePrimitive.Root>
                                     </>
                                   ) : null
                                 }
@@ -853,6 +885,7 @@ export function LeftDrawer({
                   className="drawer__popover-item"
                   disabled={messages.length === 0}
                   onSelect={exportConversation}
+                  aria-keyshortcuts="Control+Shift+E Meta+Shift+E"
                 >
                   <FileIcon size={15} />
                   <span className="drawer__popover-label">Export → Markdown</span>

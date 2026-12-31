@@ -138,6 +138,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_approvals.py` | The write-approval gate: it resolves once, expires, and never leaks. |
 | `apps/studio-api/tests/test_studio_auth.py` | Authentication requirements for the Living Studio sidecar API (``/api/*``). |
 | `apps/studio-api/tests/test_studio_brief.py` | The user's onboarding context must reach the model and the offline fallback. |
+| `apps/studio-api/tests/test_studio_briefing_route.py` | The one read route for the latest briefing: 204 when none, else the record. |
 | `apps/studio-api/tests/test_studio_candidate_review.py` | Router tests for candidate review decisions (A5.1a) and merges (A5.1b). |
 | `apps/studio-api/tests/test_studio_capabilities.py` | Tests for the sidecar capabilities manifest. |
 | `apps/studio-api/tests/test_studio_chat_branches.py` | Branch tests for the streaming tool loop in ``studio.chat``. |
@@ -232,6 +233,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/auth/desktopToken.test.ts` | — |
 | `apps/studio/src/bff/auth/devToken.test.ts` | — |
 | `apps/studio/src/bff/auth/session.test.ts` | — |
+| `apps/studio/src/bff/capabilities/catalog.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | — |
 | `apps/studio/src/bff/chat/consent.test.ts` | A name that is neither declared nor on the ungated list would be a typo |
@@ -261,9 +263,11 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/sync/startOutboxSync.test.ts` | A second drain sends nothing: acknowledged records are skipped, so the |
 | `apps/studio/src/bridge/desktopBridge.test.ts` | — |
 | `apps/studio/src/bridge/runtime.test.ts` | The four hosts the Studio can run in, as a table. |
+| `apps/studio/src/components/Announcer.test.tsx` | One polite live region: a burst is read one sentence at a time, and an |
 | `apps/studio/src/components/BlockedReasonNote.test.tsx` | Setup renders in the chat stage, which Customize replaces while it is |
 | `apps/studio/src/components/BootFailurePage.test.tsx` | — |
 | `apps/studio/src/components/ChangelogModal.test.tsx` | The primitive dismisses on a keydown it receives from the document, |
+| `apps/studio/src/components/FailurePanel.test.tsx` | — |
 | `apps/studio/src/components/FailurePanel.visual.test.tsx` | The build table would otherwise name this `FailurePanel.visual` after the |
 | `apps/studio/src/components/KeyboardShortcutsModal.test.tsx` | — |
 | `apps/studio/src/components/LinkPreview.test.tsx` | The id is truncated to a short prefix; assert on the prefix rather than |
@@ -273,6 +277,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/ShareAction.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/ShareSheet.test.tsx` | The primitive dismisses on a keydown it receives from the document, |
 | `apps/studio/src/components/SharedArtifact.test.tsx` | An ISO timestamp `ms` from now, so the expiry wording is stable in the test. |
+| `apps/studio/src/components/activity/ActivityCentre.test.tsx` | — |
 | `apps/studio/src/components/brief/BriefLens.test.tsx` | The brief sheet is the one place the document is read, so these tests hold it |
 | `apps/studio/src/components/canvas/CanvasSurfaces.visual.test.tsx` | The build table would otherwise name these after the file rather than the |
 | `apps/studio/src/components/canvas/Dashboard.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
@@ -294,12 +299,14 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/canvas/SegmentBoard.test.tsx` | The id is the row's hover title and its accessible name, never visible text. |
 | `apps/studio/src/components/canvas/ThesisAction.test.tsx` | The card lists the records captured against its outcome; give it an |
 | `apps/studio/src/components/canvas/opportunityLandscape.perf.test.tsx` | The third cold-open segment: the SPA's first interactive render on the |
+| `apps/studio/src/components/capabilities/CapabilityPopover.test.tsx` | — |
 | `apps/studio/src/components/chat/ChatStage.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/ClaimCitation.test.tsx` | — |
 | `apps/studio/src/components/chat/CommandPalette.test.tsx` | — |
 | `apps/studio/src/components/chat/Composer.test.tsx` | Main replaced the hint row's static local-mode phrase with the |
 | `apps/studio/src/components/chat/Conversation.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/ConversationSearchBar.test.tsx` | — |
+| `apps/studio/src/components/chat/CopyableCode.test.tsx` | — |
 | `apps/studio/src/components/chat/Dictation.test.tsx` | The refusal must not take the composer with it. |
 | `apps/studio/src/components/chat/DraftRestoreBanner.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/Hero.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
@@ -332,6 +339,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/layout/UpdateIndicator.test.tsx` | — |
 | `apps/studio/src/components/layout/ViewsMenu.test.tsx` | — |
 | `apps/studio/src/components/mobile/CaptureSheet.test.tsx` | Nothing about the recording travels with the quote. |
+| `apps/studio/src/components/notifications/BriefingCard.test.tsx` | agent_work cannot be opened, so only the two openable lines render. |
 | `apps/studio/src/components/notifications/CatchUpFeed.test.tsx` | Point the mocked store at a feed; `unread` defaults to what the feed shows. |
 | `apps/studio/src/components/notifications/noFabricatedSignals.test.ts` | The signal inbox is evidence-first: every card is a change the store |
 | `apps/studio/src/components/profile/ProfileMenu.test.tsx` | — |
@@ -378,7 +386,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/domain/strategy.test.ts` | Generated by `uv run python scripts/export_domain_fixtures.py strategy`. |
 | `apps/studio/src/features/flags.test.ts` | — |
 | `apps/studio/src/install.test.ts` | A storage double that only needs the two methods the controller uses. |
-| `apps/studio/src/lib/announce.test.ts` | Repeating the same sentence clears first so assistive tech sees a change. |
+| `apps/studio/src/lib/announce.test.ts` | — |
 | `apps/studio/src/lib/autocomplete.test.ts` | — |
 | `apps/studio/src/lib/blockedReason.test.ts` | Every id the capability registry models, spelled out so a new one fails here. |
 | `apps/studio/src/lib/boot.test.ts` | — |
@@ -430,6 +438,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/theme.test.ts` | The provider keeps a subscription open and passes what it holds, so a |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — |
 | `apps/studio/src/lib/toolingManifest.test.ts` | #752: Playwright, Chromatic, and the Tauri CLI are optional tooling. They |
+| `apps/studio/src/lib/useCopyConfirmation.test.ts` | The first timer would have fired at 1600ms; the second copy restarts it. |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | The preference is live, not read once at mount: toggling the OS setting has |
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |
 | `apps/studio/src/lib/windowSize.test.ts` | advancing time should not trigger another call |
@@ -704,6 +713,7 @@ isolation, and coverage rules stay in
 | `tests/test_underserved_threshold_parity.py` | The boundary between "served" and "underserved" is one number, not two. |
 | `tests/test_worker_build_route.py` | `/api/build` tells a support thread which release the hosted Studio runs. |
 | `tests/test_worker_capabilities_route.py` | `/api/capabilities` states its method, like the two routes beside it. |
+| `tests/test_worker_capability_catalog.py` | The Worker and the SPA must share one capability catalog (#801). |
 | `tests/test_worker_csp_rationale.py` | The one relaxed CSP directive carries a recorded reason, and stays the only one. |
 | `tests/test_worker_deploy_route.py` | `/api/deploy` tells a probe which commit and which bundle this artifact is. |
 | `tests/test_worker_deploy_workflow.py` | The hosted Worker deploys from GitHub Actions, not Cloudflare Workers Builds. |

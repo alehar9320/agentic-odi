@@ -337,6 +337,34 @@ Studio says so in one place and keeps going:
 The user's context is sent with every chat request, so the assistant starts from
 the product, audience, job, and problem rather than asking for them again.
 
+### What works here
+
+One quiet pill in the bar answers the question the failure banners used to make
+the person ask: *is this tab going to keep working?* It says **What works
+here** and nothing else — the answer lives in the popover it opens, and the label
+never changes with state, so the control is always the same gesture.
+
+The popover lists every capability the registry models, one row each, with a
+single word: **Works here** for the device capabilities (local canvas data,
+local memory, and deterministic assistant); **Needs the local service** for the
+sidecar group (connectors, MCP, import, and model proxy); **Needs a model** for
+the model group (configured endpoint and browser built-in); and **Unknown — not
+checked yet** for anything a probe has not settled. The words follow the
+registry's `capabilityGroup` (#517), so a capability cannot drift into a second
+vocabulary. A probe that ran and failed is also unknown — the honest
+answer is *we checked and do not know*, not *works here*. Each row carries the
+description from `apps/studio/src/bff/capabilities/registry.ts` and the reason
+the probe gave when it had one. The wording is one exported function,
+`describeCapabilities`, so the bar, the popover, and any future surface cannot
+drift into a second vocabulary.
+
+The footer offers **Start the local service** when a sidecar probe failed,
+**Recheck** otherwise, and **Open Settings** either way. Start closes the
+popover and opens Setup; Recheck probes again without closing the popover; Open
+Settings closes it and opens the Settings panel. The popover opens in the shared
+dialog primitive: it traps Tab, closes on Escape, returns focus to the pill,
+and its title is announced once.
+
 ### When the studio is not running
 
 The first minute of a first visit never depends on a local server being up, so
@@ -389,6 +417,54 @@ Cloudflare Worker proxy, a missing `SIDECAR_URL` is reported to the browser as
 …", "origin": "proxy"}}` with `X-Request-ID` echoed for support. The `origin`
 marker is what tells the SPA this body came from the Worker, not the sidecar,
 so the turn still falls back to the local BFF instead of reading as an answer.
+
+### One list of what this device can do
+
+The nine capabilities the Studio reports — local data, local memory, the
+deterministic assistant, the browser model, a configured endpoint, and the four
+sidecar rows — are described in one data-only catalog,
+`apps/studio/src/bff/capabilities/catalog.ts`. It imports nothing and touches no
+DOM, so Wrangler bundles the same module into the hosted Worker
+(`infra/cloudflare/worker.ts`). Adding an id in one host and not the other fails a
+test (`tests/test_worker_capability_catalog.py`), which is the point: a
+capability can no longer be added in the SPA alone.
+
+The catalog owns ids, labels, descriptions, and the group each belongs to
+(`device`, `model`, `sidecar`), the same grouping the rest of the Studio uses
+(#517: **On this device**, **Needs a model**, **Needs the sidecar**). It never
+decides availability. Each host probes
+and answers with one of four states:
+
+| State | Meaning | Rendered as |
+|---|---|---|
+| `available` | Ready now, on this device. | **available** |
+| `downloadable` | Present but not ready — the browser offers a model it has not downloaded. | **needs setup** |
+| `unknown` | Configured, but no probe has proven it answers. | **configured, not checked** |
+| `unavailable` | Not reachable, with a reason. | **unavailable** |
+
+`downloadable` is a setup state, not an available one. It never renders as
+available and never starts a session; `capabilityGate` blocks on anything that is
+neither `available` nor `unknown`, so a downloadable browser model cannot be
+mistaken for a working one, while an unproven endpoint stays a wait rather than a
+refusal (#515).
+
+The browser model is probed through its real API. The shared `probeBrowserModel`
+in `apps/studio/src/bff/chat/browserModel.ts` reuses the same `LanguageModel` /
+`ai.languageModel` detection the chat router uses, resolves the modern global
+first, then the legacy one, and maps
+`availability()` values: `available`/`readily` become `available`;
+`downloadable`/`after-download`/`downloading` become `downloadable`; anything
+unknown, missing, or throwing becomes `unavailable` with a reason. A `navigator.gpu`
+without a model names WebGPU and claims no model, rather than inferring one.
+
+Each sidecar row is probed on its own route, and a probe that cannot answer is
+`unavailable`: `sidecar-llm` and `sidecar-import` read the capability manifest,
+`sidecar-connectors` asks `/api/connectors`, and `sidecar-mcp` posts the
+configured URL to `/api/health/mcp` and reads the body's `reachable`, because a
+bare 200 proves the sidecar answered, not that the MCP server did (#515). A
+configured endpoint is reported as `unknown` until the page and the endpoint
+share a side, and a host policy that refuses it is explained before the first
+call fails (#1295).
 
 ### Where the Studio is running
 
@@ -633,7 +709,7 @@ without giving up the message model the sidecar already understands.
 | **Approval** | A writing tool (`add_`, `create_`, `update_`, `delete_`, `ingest_`, `remove_`) pauses the turn until you answer **Allow** or **Don't allow**. The card names the action, not the tool: one sentence of consequence (*This creates a job.*) from the pure map in `assistant/consequence.ts`, the model's arguments as a key/value list that scrolls past six rows with the raw JSON behind a **Raw arguments** disclosure, and — after **Don't allow** — an optional reason (280 characters) that travels with the refusal so the model can propose something else. A decline is a tool result, not an error. The ask is never folded into the work row — a question is not history. |
 | **Sources** | Every tool call that returned data emits a `source`, titled with the tool and a preview. Provenance is what the turn actually read; a citation is never invented. |
 | **Claims** | Each declarative sentence ends with an evidence marker, and the reply arrives with a validated claim list. A chip names the source and the record (`Gong · Call with Acme`), never the tool; `Hypothesis` tags an ungrounded guess; an unmarked sentence keeps its place with a dotted underline and the accessible name *Uncited claim*. A chip opens that row in the Evidence lens, and Escape returns focus to the chip. Claims are stored with the turn, so they survive a reload; a record deleted later keeps its snapshot label and stops being a link. A seeded demo reply labels its chips **Sample** and does not count as cited. |
-| **Attachments** | Attach from the paperclip, by dropping files on the composer, or by pasting a screenshot. The composer describes accepted text-like files (`.md`, `.mdx`, `.json`, `.csv`, `.yaml`, `.yml`, `.log`, `text/*`), Word documents (`.docx`, at most 25 MB), PDFs (`.pdf`, at most 25 MB), and images (PNG/JPEG/WebP/GIF, at most 5 MB); a drop or paste of anything else is refused with the reason, and a legacy `.doc` is refused with the sentence that says to save it as `.docx` or `.txt`. A turn carries at most five attachments, counting text and images together; a sixth is refused, naming the file and the limit, before the turn is sent. Chips show a name, size, an image preview, and a remove control. A file that is accepted by name but whose bytes never become content — an interrupted read, a `.docx` that will not unpack, a `.pdf` whose text layer is missing or locked — is reported before the turn is sent: the chip keeps its name, says why (a scanned PDF names the missing text layer, an encrypted one names the password), and send stays disabled until that chip is removed, leaving the draft and every other attachment in place. Text is extracted in the browser — `.docx` through mammoth's raw-text reader, never its HTML converter, and `.pdf` through `pdfjs-dist`'s text layer, with each page marked `[page N]` — and the per-file limit is 20,000 characters: a text-like file longer than that is refused, not silently shortened, with the chip naming the file and the limit (a `.docx` or `.pdf` over the cap has its cut announced in the extracted text instead, a PDF dropping whole pages so no sentence stops mid-thought). Nothing is stored server-side. |
+| **Attachments** | Attach from the paperclip, by dropping files on the composer, or by pasting a screenshot. The composer describes accepted text-like files (`.md`, `.mdx`, `.json`, `.csv`, `.yaml`, `.yml`, `.log`, `text/*`), Word documents (`.docx`, at most 25 MB), PDFs (`.pdf`, at most 25 MB), and images (PNG/JPEG/WebP/GIF, at most 5 MB); a drop or paste of anything else is refused with the reason, and a legacy `.doc` is refused with the sentence that says to save it as `.docx` or `.txt`. A turn carries at most five attachments, counting text and images together; a sixth is refused, naming the file and the limit, before the turn is sent. Chips show a name, size, an image preview, a state word that names what the row is doing (**Reading**, **Ready**, **Refused**, **Failed**), and a remove control. A file that is accepted by name but whose bytes never become content — an interrupted read, a `.docx` that will not unpack, a `.pdf` whose text layer is missing or locked — is reported before the turn is sent: the chip keeps its name, says why (a scanned PDF names the missing text layer, an encrypted one names the password), shows a **Retry** control that re-runs extraction for that file alone, and send stays disabled while any row is still reading or could not be read — until that chip is retried successfully or removed — leaving the draft and every other attachment in place. Text is extracted in the browser — `.docx` through mammoth's raw-text reader, never its HTML converter, and `.pdf` through `pdfjs-dist`'s text layer, with each page marked `[page N]` — and the per-file limit is 20,000 characters: a text-like file longer than that is refused, not silently shortened, with the chip naming the file and the limit (a `.docx` or `.pdf` over the cap has its cut announced in the extracted text instead, a PDF dropping whole pages so no sentence stops mid-thought). Nothing is stored server-side. |
 | **Model** | The hint row's picker asks the sidecar (`POST /api/models`) which ids the configured backend serves, keeps the configured model selectable even when the backend omits it, and saves the choice through `saveSettings`, so Settings and the composer never disagree. An unreachable or empty backend is explained in the menu rather than shown as an empty list. |
 | **Branching** | **Edit** a user turn or **Regenerate** a reply and both versions are kept as siblings. **Alternative 2 of 3** with `‹`/`›` steps between them, and the visible branch is saved as the conversation's `head_id`, so a reload reopens the branch you were reading. |
 | **Resume** | The active conversation id is remembered in browser storage, the local IndexedDB fallback, and the sidecar's local SQLite preferences. Browser and Tauri clients using the same sidecar reopen that thread and its visible branch; if it was deleted, the Studio silently opens the latest conversation. |
@@ -802,9 +878,21 @@ All of the timing arithmetic lives in `packages/core` (`run_scheduled_work`,
 turn with no outcome yet shows no run line rather than a plausible-looking
 default.
 
-The history list is also where a thread gets its name. **Rename** on any row swaps
-the row into a field holding the current name: Enter or leaving the field commits
-it, Escape puts the old name back, and a blank name is refused without a request.
+### A morning briefing
+
+The catch-up feed opens with **Since you were away**: the briefing the last
+finished run left behind, at most four lines long, each saying what changed and
+opening the record it names through the same open-record path the signal cards
+use. A run that changed nothing says so instead of inventing a line, a rerun of
+the same run replaces its own briefing rather than stacking a second, and
+**Dismiss** hides that briefing in this browser only. The briefing is written by
+`complete_scheduled_work` in `packages/core`, which a triggered run reaches; the
+read route answers 204 only when no run has ever finished.
+
+The history list is also where a thread gets its name. **More actions** on a row
+opens one assistant-ui overflow menu for that row; **Rename** swaps the row into a
+field holding the current name: Enter or leaving the field commits it, Escape puts
+the old name back, and a blank name is refused without a request.
 The name is stored with the conversation, so it survives a reload. Renaming never
 opens the thread it renames and never touches the branch that was visible — a
 name is not a reason to move the person off the reply they were reading.
@@ -1361,7 +1449,7 @@ Each row below names a state to reach and what is worth your own eyes.
 | Tool trace and sources | A model that emits real `tool_calls` | The dot pulses while the tool runs, the chip previews what came back, and the source names the tool the turn actually read |
 | Approval | The same, asking it to write ("add a step to …") | The turn pauses on a card that states the consequence and lists the arguments; **Don't allow** offers an optional reason that reaches the model; the ask is never folded into the work row, a decline reads as a tool result and not an error, and a double click runs the tool once |
 | Model picker | **Model** in the hint row; open it twice; narrow the window first | The list matches the backend, the configured id stays selectable, arrows/Home/End/Enter/Escape work, an offline backend explains itself and its Settings button is reachable from the keyboard, and it probes once per backend |
-| Attachments | Paperclip, drag a file onto the composer, paste a screenshot, then drop a `.exe`; a read failure shows on the chip when the browser hands over a file it will not open (a locked transcript, or one the tab lost the handle to) | Thumbnail, name, size, and remove on the chip; the refused file never becomes a chip; the unreadable one stays as a chip marked *Could not read this file* with send disabled until it is removed, and the draft and any other attachment survive it; the sent turn shows the same; the paperclip has a visible focus ring |
+| Attachments | Paperclip, drag a file onto the composer, paste a screenshot, then drop a `.exe`; a read failure shows on the chip when the browser hands over a file it will not open (a locked transcript, or one the tab lost the handle to) | Thumbnail, name, size, state word, remove, and a **Retry** control on a failed row; the refused file never becomes a chip; the unreadable one stays as a chip marked *Could not read this file* with send disabled until it is retried or removed, and the draft and any other attachment survive it; the sent turn shows the same; the paperclip has a visible focus ring |
 | Branches | Edit your own turn, then regenerate a reply | **Alternative N of M** with `‹`/`›`, and a reload reopens the branch you were reading |
 | Reduced motion, narrow window | Turn on OS reduce-motion; then drag the window narrow | Shimmer, dots, cycling, and the landscape's underserved pulse stop; the ring stays drawn and the nodes do not move; the lens becomes a sheet, the composer stays usable, and menus stay on screen |
 | Reduced transparency, more contrast | Turn on OS reduce-transparency, then more contrast | Every blurred panel becomes an opaque surface instead of glass; muted and faint text step up, hairlines thicken, and nothing overlaps or clips |
