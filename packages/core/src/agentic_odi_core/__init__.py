@@ -49,6 +49,7 @@ from agentic_odi_core.briefing import (
     BriefingKind,
     ChangeKind,
     RecordChange,
+    RunChange,
     RunResult,
     build_briefing,
 )
@@ -475,6 +476,7 @@ __all__ = [
     "BriefDocument",
     "BriefFigure",
     "BriefRenderer",
+    "RunChange",
     "ScheduledWork",
     "ScheduledWorkNotFoundError",
     "OutcomeScoreMismatchError",
