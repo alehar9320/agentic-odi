@@ -115,6 +115,9 @@ jobs:
         if: steps.token.outputs.available == 'true'
         run: npm ci
 
+      - name: Install optional test tooling
+        run: npm run tooling:install
+
       - name: Install Chromium for Vitest Browser Mode
         if: steps.token.outputs.available == 'true' && steps.visual.outputs.needed == 'true'
         run: npx playwright install --with-deps chromium
