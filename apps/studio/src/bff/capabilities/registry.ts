@@ -15,26 +15,17 @@ import {
 } from "../../lib/modelEndpoint";
 import { storagePersisted } from "../storageFacts";
 import type { StudioConfig } from "../../types";
+import { probeBrowserModel } from "../chat/browserModel";
+import {
+  CAPABILITY_CATALOG,
+  definitionFor,
+  type CapabilityId,
+  type CapabilityStatus,
+} from "./catalog";
 
-export type CapabilityId =
-  | "local-data"
-  | "local-memory"
-  | "deterministic-assistant"
-  | "browser-model"
-  | "endpoint-model"
-  | "sidecar-llm"
-  | "chat-resume"
-  | "sidecar-connectors"
-  | "sidecar-mcp"
-  | "sidecar-import"
-  | "remedies"
-  | "session-verbatims";
-
-/**
- * What a probe has actually established. `unknown` is its own answer: a thing
- * can be configured and still unproven, and that must never read as available.
- */
-export type CapabilityStatus = "available" | "unavailable" | "unknown";
+// The catalog owns the ids, labels, and descriptions; re-exporting the id type
+// keeps existing imports working without churning every call site.
+export type { CapabilityId, CapabilityStatus } from "./catalog";
 
 export interface Capability {
   id: CapabilityId;
@@ -58,25 +49,10 @@ export const CAPABILITY_GROUPS: Record<CapabilityGroup, string> = {
 export const DEVICE_ONLY_REASON = "This endpoint is on your machine.";
 
 /** The one grouping every surface reads (#517): local-only capabilities,
- * model-dependent ones, and sidecar-dependent ones. Keyed by every id, so a
- * new capability cannot ship ungrouped — it fails to compile first. */
-const CAPABILITY_GROUP_BY_ID: Record<CapabilityId, CapabilityGroup> = {
-  "local-data": "device",
-  "local-memory": "device",
-  "deterministic-assistant": "device",
-  "browser-model": "model",
-  "endpoint-model": "model",
-  "sidecar-llm": "sidecar",
-  "chat-resume": "sidecar",
-  "sidecar-connectors": "sidecar",
-  "sidecar-mcp": "sidecar",
-  "sidecar-import": "sidecar",
-  remedies: "device",
-  "session-verbatims": "device",
-};
-
+ * model-dependent ones, and sidecar-dependent ones. The catalog's definitions
+ * carry the group, so the SPA and Worker read one table. */
 export function capabilityGroup(id: CapabilityId): CapabilityGroup {
-  return CAPABILITY_GROUP_BY_ID[id];
+  return definitionFor(id).group;
 }
 
 export interface CapabilityGroupEntry {
@@ -100,9 +76,14 @@ export function groupCapabilities(capabilities: Capability[]): CapabilityGroupEn
 
 export interface CapabilityProbe {
   id: CapabilityId;
-  label: string;
-  description: string;
-  check(settings: StudioConfig): Promise<{ ok: boolean; reason?: string; unproven?: boolean }>;
+  /**
+   * `unproven` means the probe could not establish an answer either way; it is
+   * reported as `unknown`, never as `available`. `status` overrides both when a
+   * probe has a specific answer of its own (`downloadable`).
+   */
+  check(
+    settings: StudioConfig,
+  ): Promise<{ ok: boolean; status?: CapabilityStatus; reason?: string; unproven?: boolean }>;
 }
 
 /** Which store the BFF actually opened, told to the registry at construction. */
@@ -116,89 +97,7 @@ export const LOCAL_SESSION_ONLY_REASON =
 export const LOCAL_EVICTION_REASON =
   "This browser may clear this site's data under storage pressure.";
 
-const localStatuses: Record<CapabilityId, Capability> = {
-  "local-data": {
-    id: "local-data",
-    label: "Local canvas data",
-    description: "Jobs, steps, and outcomes stored in your browser.",
-    status: "available",
-  },
-  "local-memory": {
-    id: "local-memory",
-    label: "Local memory and conversations",
-    description: "Observations, conversation history, and context stored locally.",
-    status: "available",
-  },
-  "deterministic-assistant": {
-    id: "deterministic-assistant",
-    label: "Built-in assistant",
-    description: "Answers about your canvas and updates it without a model.",
-    status: "available",
-  },
-  "browser-model": {
-    id: "browser-model",
-    label: "Browser built-in model",
-    description: "Uses the browser's built-in large language model when present.",
-    status: "unavailable",
-  },
-  "endpoint-model": {
-    id: "endpoint-model",
-    label: "Configured",
-    description: "Calls the model endpoint you configured in Settings directly.",
-    status: "unavailable",
-  },
-  "sidecar-llm": {
-    id: "sidecar-llm",
-    label: "Sidecar model proxy",
-    description: "Streams model responses through the local Python sidecar.",
-    status: "unavailable",
-  },
-  "chat-resume": {
-    id: "chat-resume",
-    label: "Resume a dropped reply",
-    description: "Rejoins a dropped reply from the last event it received.",
-    status: "unavailable",
-  },
-  "sidecar-connectors": {
-    id: "sidecar-connectors",
-    label: "Sidecar connectors",
-    description: "Adds third-party data sources through the sidecar.",
-    status: "unavailable",
-  },
-  "sidecar-mcp": {
-    id: "sidecar-mcp",
-    label: "Sidecar MCP",
-    description: "Runs MCP servers through the sidecar.",
-    status: "unavailable",
-  },
-  "sidecar-import": {
-    id: "sidecar-import",
-    label: "Sidecar import",
-    description: "Imports canvas data and memory from a reachable sidecar.",
-    status: "unavailable",
-  },
-  // Both are typed interfaces with no backend yet (#741). Registered here so
-  // Settings and the status line tell the truth about the gap instead of
-  // implying a working service behind the labelled mocks.
-  remedies: {
-    id: "remedies",
-    label: "Suggested ways to fix a finding",
-    description:
-      "Computes remedies for a finding. The interface exists; nothing fills it yet, so the panel shows labelled examples.",
-    status: "unavailable",
-    reason: "No backend computes remedies yet.",
-  },
-  "session-verbatims": {
-    id: "session-verbatims",
-    label: "Customer quotes and session data",
-    description:
-      "Reads the quotes behind a finding. The interface exists; the store has no session or verbatim layer yet.",
-    status: "unavailable",
-    reason: "No session or verbatim layer in the store yet.",
-  },
-};
 
-import { browserLlmRouter } from "../chat/localRouter";
 
 /** Probe a same-origin sidecar route. In the browser this is the Worker
  * origin; in Tauri it is the local sidecar at 127.0.0.1:8100. When
@@ -304,7 +203,6 @@ async function probeMcp(mcpUrl: string): Promise<boolean> {
   }
 }
 
-
 /** The same loopback rule `modelEndpoint.ts` uses before it calls a host private. */
 function isLoopbackHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
@@ -324,23 +222,17 @@ export class CapabilityRegistry {
   private readonly probes: CapabilityProbe[] = [
     {
       id: "browser-model",
-      label: localStatuses["browser-model"].label,
-      description: localStatuses["browser-model"].description,
       check: async () => {
-        const snap = await browserLlmRouter.probeIdle();
-        if (snap.activeTier !== "deterministic") {
-          return { ok: true };
-        }
+        const result = await probeBrowserModel();
         return {
-          ok: false,
-          ...(snap.warmup.detail ? { reason: snap.warmup.detail } : {}),
+          ok: result.status === "available",
+          status: result.status,
+          ...(result.reason ? { reason: result.reason } : {}),
         };
       },
     },
     {
       id: "endpoint-model",
-      label: localStatuses["endpoint-model"].label,
-      description: localStatuses["endpoint-model"].description,
       // Present in Settings is not the same as answering. Reachability is only
       // proven when the page and the endpoint sit on the same side: a hosted
       // page can reach a public endpoint, a device page a loopback one. Anything
@@ -383,32 +275,22 @@ export class CapabilityRegistry {
     },
     {
       id: "sidecar-llm",
-      label: localStatuses["sidecar-llm"].label,
-      description: localStatuses["sidecar-llm"].description,
       check: async () => ({ ok: await probeSidecar("/api/capabilities", "sidecar-llm") }),
     },
     {
       id: "chat-resume",
-      label: localStatuses["chat-resume"].label,
-      description: localStatuses["chat-resume"].description,
       check: async () => ({ ok: await probeSidecar("/api/capabilities", "chat-resume") }),
     },
     {
       id: "sidecar-connectors",
-      label: localStatuses["sidecar-connectors"].label,
-      description: localStatuses["sidecar-connectors"].description,
       check: async () => ({ ok: await probeConnectors() }),
     },
     {
       id: "sidecar-mcp",
-      label: localStatuses["sidecar-mcp"].label,
-      description: localStatuses["sidecar-mcp"].description,
       check: async (settings) => ({ ok: await probeMcp(settings.mcp_url) }),
     },
     {
       id: "sidecar-import",
-      label: localStatuses["sidecar-import"].label,
-      description: localStatuses["sidecar-import"].description,
       check: async () => ({ ok: await probeSidecar("/api/capabilities", "sidecar-import") }),
     },
   ];
@@ -422,42 +304,64 @@ export class CapabilityRegistry {
     }
     const results = await Promise.all(
       this.probes.map(async (probe) => {
-        let ok: boolean;
+        let status: CapabilityStatus;
         let reason: string | undefined;
-        let unproven = false;
         try {
           const result = await probe.check(settings);
-          ok = result.ok;
+          status =
+            result.status ??
+            (result.ok ? (result.unproven ? "unknown" : "available") : "unavailable");
           reason = result.reason;
-          unproven = result.unproven === true;
         } catch (error) {
-          ok = false;
+          status = "unavailable";
           reason = error instanceof Error ? error.message : "Probe failed.";
         }
-        const status: Capability["status"] = ok
-          ? unproven
-            ? "unknown"
-            : "available"
-          : "unavailable";
+        return { id: probe.id, status, ...(reason ? { reason } : {}) };
+      }),
+    );
+    const byId = new Map<CapabilityId, { status: CapabilityStatus; reason?: string }>(
+      results.map((result) => [result.id, result]),
+    );
+
+    // Every row takes its label, description, and group from the catalog, so a
+    // change to the catalog moves the Worker and the SPA together. The status
+    // source is the id: the four `sidecar-*` rows come from their probes, the
+    // two model probes answer for themselves, and the local rows are always
+    // available — corrected by withLocalFacts for the store that actually
+    // opened (memory fallback / eviction risk), as on main. No id list is
+    // kept beside the catalog.
+    const known = await Promise.all(
+      CAPABILITY_CATALOG.map(async (definition): Promise<Capability> => {
+        const base = {
+          id: definition.id,
+          label: definition.label,
+          description: definition.description,
+        };
+        const probed = byId.get(definition.id);
+        if (probed) {
+          return {
+            ...base,
+            status: probed.status,
+            ...(probed.reason ? { reason: probed.reason } : {}),
+          };
+        }
+        if (definition.defaultUnavailableReason) {
+          return {
+            ...base,
+            status: "unavailable",
+            reason: definition.defaultUnavailableReason,
+          };
+        }
+        if (capabilityGroup(definition.id) === "device") {
+          return this.withLocalFacts({ ...base, status: "available" });
+        }
         return {
-          ...localStatuses[probe.id],
-          status,
-          ...(ok ? {} : { reason }),
+          ...base,
+          status: "unavailable",
+          reason: "No probe reports this capability yet.",
         };
       }),
     );
-    const [localData, localMemory] = await Promise.all([
-      this.withLocalFacts(localStatuses["local-data"]),
-      this.withLocalFacts(localStatuses["local-memory"]),
-    ]);
-    const known = [
-      localData,
-      localMemory,
-      localStatuses["deterministic-assistant"],
-      ...results,
-      localStatuses["remedies"],
-      localStatuses["session-verbatims"],
-    ];
     const blockedOrigin = this.blockedOrigin ?? (await this.preflightOrigin(settings));
     if (blockedOrigin === null) {
       return known;

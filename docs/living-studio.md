@@ -337,6 +337,34 @@ Studio says so in one place and keeps going:
 The user's context is sent with every chat request, so the assistant starts from
 the product, audience, job, and problem rather than asking for them again.
 
+### What works here
+
+One quiet pill in the bar answers the question the failure banners used to make
+the person ask: *is this tab going to keep working?* It says **What works
+here** and nothing else — the answer lives in the popover it opens, and the label
+never changes with state, so the control is always the same gesture.
+
+The popover lists every capability the registry models, one row each, with a
+single word: **Works here** for the device capabilities (local canvas data,
+local memory, and deterministic assistant); **Needs the local service** for the
+sidecar group (connectors, MCP, import, and model proxy); **Needs a model** for
+the model group (configured endpoint and browser built-in); and **Unknown — not
+checked yet** for anything a probe has not settled. The words follow the
+registry's `capabilityGroup` (#517), so a capability cannot drift into a second
+vocabulary. A probe that ran and failed is also unknown — the honest
+answer is *we checked and do not know*, not *works here*. Each row carries the
+description from `apps/studio/src/bff/capabilities/registry.ts` and the reason
+the probe gave when it had one. The wording is one exported function,
+`describeCapabilities`, so the bar, the popover, and any future surface cannot
+drift into a second vocabulary.
+
+The footer offers **Start the local service** when a sidecar probe failed,
+**Recheck** otherwise, and **Open Settings** either way. Start closes the
+popover and opens Setup; Recheck probes again without closing the popover; Open
+Settings closes it and opens the Settings panel. The popover opens in the shared
+dialog primitive: it traps Tab, closes on Escape, returns focus to the pill,
+and its title is announced once.
+
 ### When the studio is not running
 
 The first minute of a first visit never depends on a local server being up, so
@@ -389,6 +417,54 @@ Cloudflare Worker proxy, a missing `SIDECAR_URL` is reported to the browser as
 …", "origin": "proxy"}}` with `X-Request-ID` echoed for support. The `origin`
 marker is what tells the SPA this body came from the Worker, not the sidecar,
 so the turn still falls back to the local BFF instead of reading as an answer.
+
+### One list of what this device can do
+
+The nine capabilities the Studio reports — local data, local memory, the
+deterministic assistant, the browser model, a configured endpoint, and the four
+sidecar rows — are described in one data-only catalog,
+`apps/studio/src/bff/capabilities/catalog.ts`. It imports nothing and touches no
+DOM, so Wrangler bundles the same module into the hosted Worker
+(`infra/cloudflare/worker.ts`). Adding an id in one host and not the other fails a
+test (`tests/test_worker_capability_catalog.py`), which is the point: a
+capability can no longer be added in the SPA alone.
+
+The catalog owns ids, labels, descriptions, and the group each belongs to
+(`device`, `model`, `sidecar`), the same grouping the rest of the Studio uses
+(#517: **On this device**, **Needs a model**, **Needs the sidecar**). It never
+decides availability. Each host probes
+and answers with one of four states:
+
+| State | Meaning | Rendered as |
+|---|---|---|
+| `available` | Ready now, on this device. | **available** |
+| `downloadable` | Present but not ready — the browser offers a model it has not downloaded. | **needs setup** |
+| `unknown` | Configured, but no probe has proven it answers. | **configured, not checked** |
+| `unavailable` | Not reachable, with a reason. | **unavailable** |
+
+`downloadable` is a setup state, not an available one. It never renders as
+available and never starts a session; `capabilityGate` blocks on anything that is
+neither `available` nor `unknown`, so a downloadable browser model cannot be
+mistaken for a working one, while an unproven endpoint stays a wait rather than a
+refusal (#515).
+
+The browser model is probed through its real API. The shared `probeBrowserModel`
+in `apps/studio/src/bff/chat/browserModel.ts` reuses the same `LanguageModel` /
+`ai.languageModel` detection the chat router uses, resolves the modern global
+first, then the legacy one, and maps
+`availability()` values: `available`/`readily` become `available`;
+`downloadable`/`after-download`/`downloading` become `downloadable`; anything
+unknown, missing, or throwing becomes `unavailable` with a reason. A `navigator.gpu`
+without a model names WebGPU and claims no model, rather than inferring one.
+
+Each sidecar row is probed on its own route, and a probe that cannot answer is
+`unavailable`: `sidecar-llm` and `sidecar-import` read the capability manifest,
+`sidecar-connectors` asks `/api/connectors`, and `sidecar-mcp` posts the
+configured URL to `/api/health/mcp` and reads the body's `reachable`, because a
+bare 200 proves the sidecar answered, not that the MCP server did (#515). A
+configured endpoint is reported as `unknown` until the page and the endpoint
+share a side, and a host policy that refuses it is explained before the first
+call fails (#1295).
 
 ### Where the Studio is running
 
@@ -802,9 +878,21 @@ All of the timing arithmetic lives in `packages/core` (`run_scheduled_work`,
 turn with no outcome yet shows no run line rather than a plausible-looking
 default.
 
-The history list is also where a thread gets its name. **Rename** on any row swaps
-the row into a field holding the current name: Enter or leaving the field commits
-it, Escape puts the old name back, and a blank name is refused without a request.
+### A morning briefing
+
+The catch-up feed opens with **Since you were away**: the briefing the last
+finished run left behind, at most four lines long, each saying what changed and
+opening the record it names through the same open-record path the signal cards
+use. A run that changed nothing says so instead of inventing a line, a rerun of
+the same run replaces its own briefing rather than stacking a second, and
+**Dismiss** hides that briefing in this browser only. The briefing is written by
+`complete_scheduled_work` in `packages/core`, which a triggered run reaches; the
+read route answers 204 only when no run has ever finished.
+
+The history list is also where a thread gets its name. **More actions** on a row
+opens one assistant-ui overflow menu for that row; **Rename** swaps the row into a
+field holding the current name: Enter or leaving the field commits it, Escape puts
+the old name back, and a blank name is refused without a request.
 The name is stored with the conversation, so it survives a reload. Renaming never
 opens the thread it renames and never touches the branch that was visible — a
 name is not a reason to move the person off the reply they were reading.
