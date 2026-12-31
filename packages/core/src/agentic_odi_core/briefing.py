@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 BriefingKind = Literal["added", "changed", "failed"]
 ChangeKind = Literal["added", "changed"]
@@ -145,7 +145,9 @@ def briefing_from_dict(payload: Mapping[str, Any]) -> Briefing:
     """Rebuild a stored briefing from the payload its event carried."""
     items = tuple(
         BriefingItem(
-            kind=str(item["kind"]),
+            # The event payload is untrusted data; the constructor re-checks the
+            # kind against the three moves and refuses anything else.
+            kind=cast(BriefingKind, str(item["kind"])),
             text=str(item["text"]),
             record_id=str(item["record_id"]),
             record_kind=str(item["record_kind"]),
