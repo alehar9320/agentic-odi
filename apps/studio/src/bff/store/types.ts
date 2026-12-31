@@ -1,3 +1,4 @@
+import type { WriteReceipt } from "../../lib/receipts";
 import type {
   Alternative,
   AlternativeLink,
@@ -123,6 +124,19 @@ export interface StoredTurn extends ConversationTurn {
   parent_id: string | null;
 }
 
+export type NoticeSeverity = "info" | "success" | "warning" | "critical";
+
+export interface StoredNotice {
+  id: string;
+  severity: NoticeSeverity;
+  title: string;
+  detail: string;
+  context: string | null;
+  at: string;
+  read: boolean;
+  dismissed: boolean;
+}
+
 /**
  * A half-finished interview, kept so a reload resumes it (#402).
  *
@@ -168,6 +182,14 @@ export interface OutboxRecord {
   last_error: string | null;
   created_at: string;
   acknowledged_at: string | null;
+}
+
+/**
+ * One durable receipt, keyed by the record it describes so a write's outcome
+ * outlives the toast that announced it.
+ */
+export interface StoredReceipt extends WriteReceipt {
+  seq: number;
 }
 
 /** The single-holder claim a drain takes when `navigator.locks` is missing. */
@@ -436,6 +458,10 @@ export interface LocalStore {
   putObservation(observation: Observation): Promise<void>;
   deleteObservation(id: string): Promise<void>;
   clearObservations(): Promise<void>;
+  listReceipts(): Promise<StoredReceipt[]>;
+  getReceipt(recordId: string): Promise<StoredReceipt | undefined>;
+  putReceipt(receipt: StoredReceipt): Promise<void>;
+  deleteReceipt(recordId: string): Promise<void>;
   enqueueOutbox(record: OutboxRecord): Promise<void>;
   getOutbox(id: string): Promise<OutboxRecord | undefined>;
   putOutbox(record: OutboxRecord): Promise<void>;
@@ -495,11 +521,22 @@ export interface LocalStore {
   /**
    * Run a multi-store write inside one atomic, serialized transaction. In
    * IndexedDB this spans `meta`, `jobs`, `steps`, `outcomes`, `evidence`,
-   * `score_snapshots`, and `outbox`, so overlapping transactions across tabs
-   * queue rather than interleave and any error rolls back every write.
+   * `score_snapshots`, `outbox`, and `receipts`, so overlapping transactions
+   * across tabs queue rather than interleave and any error rolls back every
+   * write.
    */
   writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T>;
   clearAll(): Promise<void>;
+  /** Every notice, newest first. */
+  listNotices(): Promise<StoredNotice[]>;
+  /** Get one notice by id. */
+  getNotice(id: string): Promise<StoredNotice | undefined>;
+  /** Upsert one notice. */
+  putNotice(notice: StoredNotice): Promise<void>;
+  /** Remove one notice permanently. */
+  deleteNotice(id: string): Promise<void>;
+  /** Mark every notice as read. */
+  markAllRead(): Promise<void>;
   close(): void;
 }
 
@@ -520,6 +557,9 @@ export interface StoreWriteTx {
   listEvidence(): Promise<StoredEvidence[]>;
   putEvidence(evidence: StoredEvidence): Promise<void>;
   enqueueOutbox(record: OutboxRecord): Promise<void>;
+  getReceipt(recordId: string): Promise<StoredReceipt | undefined>;
+  listReceipts(): Promise<StoredReceipt[]>;
+  putReceipt(receipt: StoredReceipt): Promise<void>;
 }
 
 export function bySeq<T extends { seq: number }>(left: T, right: T): number {

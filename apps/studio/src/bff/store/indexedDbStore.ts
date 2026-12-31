@@ -26,7 +26,9 @@ import {
   type StoredEvidence,
   type StoredFeedback,
   type StoredJob,
+  type StoredNotice,
   type StoredOutcome,
+  type StoredReceipt,
   type StoredSignal,
   type StoredStep,
   type StoredTurn,
@@ -402,6 +404,27 @@ export class IndexedDbLocalStore implements LocalStore {
   async deleteEvidence(id: string): Promise<void> {
     return this.write(async () => {
       await this.db.delete("evidence", id);
+    });
+  }
+
+  async listReceipts(): Promise<StoredReceipt[]> {
+    const receipts = await this.db.getAll("receipts");
+    return receipts.sort(bySeq);
+  }
+
+  async getReceipt(recordId: string): Promise<StoredReceipt | undefined> {
+    return this.db.get("receipts", recordId);
+  }
+
+  async putReceipt(receipt: StoredReceipt): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("receipts", receipt);
+    });
+  }
+
+  async deleteReceipt(recordId: string): Promise<void> {
+    return this.write(async () => {
+      await this.db.delete("receipts", recordId);
     });
   }
 
@@ -813,6 +836,7 @@ export class IndexedDbLocalStore implements LocalStore {
           "evidence",
           "observations",
           "outbox",
+          "receipts",
           "conversations",
           "turns",
           "interview_drafts",
@@ -842,6 +866,7 @@ export class IndexedDbLocalStore implements LocalStore {
           tx.objectStore("evidence").clear(),
           tx.objectStore("observations").clear(),
           tx.objectStore("outbox").clear(),
+          tx.objectStore("receipts").clear(),
           tx.objectStore("conversations").clear(),
           tx.objectStore("turns").clear(),
           tx.objectStore("interview_drafts").clear(),
@@ -926,7 +951,7 @@ export class IndexedDbLocalStore implements LocalStore {
   async writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T> {
     return this.write(async () => {
       const tx = this.db.transaction(
-        ["meta", "jobs", "steps", "outcomes", "evidence", "score_snapshots", "outbox"],
+        ["meta", "jobs", "steps", "outcomes", "evidence", "score_snapshots", "outbox", "receipts"],
         "readwrite",
       );
       const done = tx.done;
@@ -966,6 +991,14 @@ export class IndexedDbLocalStore implements LocalStore {
         enqueueOutbox: async (record) => {
           await tx.objectStore("outbox").put(record);
         },
+        getReceipt: (recordId) => tx.objectStore("receipts").get(recordId),
+        listReceipts: async () => {
+          const rows = await tx.objectStore("receipts").getAll();
+          return rows.sort(bySeq);
+        },
+        putReceipt: async (receipt) => {
+          await tx.objectStore("receipts").put(receipt);
+        },
       };
       try {
         result = await run(adapter);
@@ -998,15 +1031,18 @@ export class IndexedDbLocalStore implements LocalStore {
           "evidence",
           "observations",
           "outbox",
+          "receipts",
           "conversations",
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "notices",
           "feedback",
           "signals",
           "secrets",
           "alternatives",
           "alternative_links",
+
         ],
         "readwrite",
       );
@@ -1018,10 +1054,12 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("evidence").clear(),
         tx.objectStore("observations").clear(),
         tx.objectStore("outbox").clear(),
+        tx.objectStore("receipts").clear(),
         tx.objectStore("conversations").clear(),
         tx.objectStore("turns").clear(),
         tx.objectStore("interview_drafts").clear(),
         tx.objectStore("score_snapshots").clear(),
+        tx.objectStore("notices").clear(),
         tx.objectStore("feedback").clear(),
         tx.objectStore("signals").clear(),
         // `meta` held the wrapping key for these, so ciphertext left behind
@@ -1029,7 +1067,42 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("secrets").clear(),
         tx.objectStore("alternatives").clear(),
         tx.objectStore("alternative_links").clear(),
+
       ]);
+      await tx.done;
+    });
+  }
+
+  async listNotices(): Promise<StoredNotice[]> {
+    const notices = await this.db.getAllFromIndex("notices", "by-at");
+    return notices.sort((left, right) => right.at.localeCompare(left.at));
+  }
+
+  async getNotice(id: string): Promise<StoredNotice | undefined> {
+    return this.db.get("notices", id);
+  }
+
+  async putNotice(notice: StoredNotice): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("notices", notice);
+    });
+  }
+
+  async deleteNotice(id: string): Promise<void> {
+    return this.write(async () => {
+      await this.db.delete("notices", id);
+    });
+  }
+
+  async markAllRead(): Promise<void> {
+    return this.write(async () => {
+      const tx = this.db.transaction("notices", "readwrite");
+      const notices = await tx.objectStore("notices").getAll();
+      for (const notice of notices) {
+        if (!notice.read) {
+          await tx.objectStore("notices").put({ ...notice, read: true });
+        }
+      }
       await tx.done;
     });
   }
