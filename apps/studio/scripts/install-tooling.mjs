@@ -42,6 +42,8 @@ const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const result = spawnSync(npm, ["install", "--no-save", "--no-audit", "--no-fund", ...specs], {
   cwd: studioDir,
   stdio: "inherit",
+  // Node refuses to execute .cmd shims on Windows without a shell (EINVAL).
+  shell: process.platform === "win32",
 });
 
 if (result.error) {

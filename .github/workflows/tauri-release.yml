@@ -186,7 +186,7 @@ jobs:
       # The Tauri CLI is optional tooling (#752); `npm ci` no longer pulls it.
       - name: Install optional test tooling
         if: ${{ inputs.skip_updater_proof != true }}
-        run: npm run tooling:install
+        run: npm run --if-present tooling:install
         working-directory: apps/studio
 
       - name: Prove the updater against a local feed
@@ -286,7 +286,7 @@ jobs:
         working-directory: apps/studio
 
       - name: Install optional test tooling
-        run: npm run tooling:install
+        run: npm run --if-present tooling:install
         working-directory: apps/studio
 
       - name: Build the app and dmg bundles
@@ -401,7 +401,7 @@ jobs:
 
       # The Tauri CLI is optional tooling (#752); `npm ci` no longer pulls it.
       - name: Install optional test tooling
-        run: npm run tooling:install
+        run: npm run --if-present tooling:install
         working-directory: apps/studio
 
       - uses: ./.github/actions/setup
@@ -571,7 +571,7 @@ jobs:
           # apps/studio/package.tooling.json — not whatever `npx` would pull
           # from the network.
           npm ci
-          npm run tooling:install
+          npm run --if-present tooling:install
           # The key is a string; write it to a file so the CLI cannot mistake it
           # for a path, and so its permissions are ours to set.
           key="$(mktemp)"

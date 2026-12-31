@@ -1202,8 +1202,9 @@ decorations, fullscreen, and visibility stay the shell's business, and a stale
 >   libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils libfuse2t64
 > ```
 >
-> The Tauri CLI ships as the `@tauri-apps/cli` npm dev dependency
-> (`npm --prefix apps/studio run tauri`). The shell looks for sidecars in one
+> The Tauri CLI (`@tauri-apps/cli`) is optional tooling installed via
+> `npm --prefix apps/studio run tooling:install` (`apps/studio/package.tooling.json`,
+> then `npm --prefix apps/studio run tauri`). The shell looks for sidecars in one
 > order: the frozen binaries bundled under `resources/sidecars/<target-triple>/`,
 > then `AGENTIC_ODI_REPO_ROOT`, then a repo walk from the cwd, then standalone.
 > Bundled mode sets `AGENTIC_ODI_DB` and `AGENTIC_ODI_STUDIO_DB` under the OS

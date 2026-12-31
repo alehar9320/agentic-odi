@@ -101,6 +101,7 @@ Each capability in [The assistant-ui ledger](assistant-ui-ledger.md) is stored i
 The SPA and Tauri shell mirror their CI jobs locally:
 
 ```bash
+npm --prefix apps/studio run tooling:install # optional Playwright/Chromatic/Tauri CLI (needed for full typecheck & visual/e2e)
 npm --prefix apps/studio run lint        # ESLint
 npm --prefix apps/studio run typecheck   # tsc --noEmit
 npm --prefix apps/studio test -- --run   # Vitest on jsdom (run once)
