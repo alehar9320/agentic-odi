@@ -16,6 +16,11 @@ AGENT = "🤖 agent"
         ("alehar9320", "User", "slay/6538dc1a-promote-evidence", [], AGENT),
         ("alehar9320", "User", "jules/fix-the-thing", [], AGENT),
         ("alehar9320", "User", "agent/issue-753-claim", [], AGENT),
+        # Local-session agents whose branches carry their own prefix.
+        ("alehar9320", "User", "freebuff/2026-10-31-413", [], AGENT),
+        ("alehar9320", "User", "qoder/446-list-conversations", [], AGENT),
+        ("alehar9320", "User", "kilo/issue-340-evidence-dedup", [], AGENT),
+        ("alehar9320", "User", "kiro/fix-the-thing", [], AGENT),
         # Agent identity visible only in the commit, not the branch.
         (
             "alehar9320",
@@ -47,6 +52,19 @@ def test_classify(login, user_type, branch, commits, expected):
     assert classify(login, user_type, branch, commits) == expected
 
 
+def test_a_kilogram_identity_is_not_an_agent():
+    # Word-boundary matching: "kilo" must not fire inside "kilogram".
+    assert classify("alehar9320", "User", "fix/x", ["kilogram <k@example.com>"]) == HUMAN
+
+
+def test_human_first_name_kiro_is_not_an_agent_on_human_branch():
+    # A bare human first name like "Kiro" must not flip a human branch to agent,
+    # while a kiro/... branch prefix or unambiguous bot/tool identity still does.
+    assert classify("alehar9320", "User", "fix/x", ["Kiro <k@example.com>"]) == HUMAN
+    assert classify("alehar9320", "User", "kiro/fix-x", []) == AGENT
+    assert classify("alehar9320", "User", "kiro/fix-x", ["Kiro <k@example.com>"]) == AGENT
+
+
 def test_a_human_branch_never_overrides_a_bot_commit():
     assert classify("alehar9320", "User", "fix/x", ["dependabot[bot] <x@y>"]) == AGENT
 
@@ -64,6 +82,10 @@ def test_the_numeric_suffix_alone_is_not_enough():
         "opencode-agent <opencode-agent@users.noreply.github.com>",
         "Claude <noreply@anthropic.com>",
         "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+        "kiro-cli <k@example.com>",
+        "kiro-ai <k@example.com>",
+        "Kiro <noreply@kiro.dev>",
+        "kiro[bot] <1+kiro[bot]@users.noreply.github.com>",
     ],
 )
 def test_agent_commit_identities_are_detected(identity):

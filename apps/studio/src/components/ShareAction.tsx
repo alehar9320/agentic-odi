@@ -15,6 +15,10 @@ import { ShareSheet } from "./ShareSheet";
  * === false` or the browser-local store answered), the landscape is encoded
  * into the URL fragment (`/shared#s=…`) or downloaded as a self-contained HTML
  * file if it does not fit a link. An empty canvas has nothing to share.
+ *
+ * The download payload is built whenever the sheet is open and the canvas holds
+ * records, so the sheet can offer "Download as file" even on origins (like
+ * Tauri's) that cannot produce a browser-openable link.
  */
 export function ShareAction() {
   const { sidecarReachable } = useStudio();
@@ -26,8 +30,8 @@ export function ShareAction() {
   const disabled = !hasRecords;
   const reason = !hasRecords ? "Nothing to share yet." : null;
 
-  const snapshotSource = useMemo<SharedArtifactPayload | null>(() => {
-    if (!open || !isLocal || !canvasState.data) {
+  const payload = useMemo<SharedArtifactPayload | null>(() => {
+    if (!open || !canvasState.data) {
       return null;
     }
     return {
@@ -39,7 +43,9 @@ export function ShareAction() {
       outcomes: canvasState.data.outcomes,
       evidence: canvasState.data.evidence,
     };
-  }, [open, isLocal, canvasState.data]);
+  }, [open, canvasState.data]);
+
+  const snapshotSource = isLocal ? payload : null;
 
   return (
     <div className="share-action">
@@ -63,6 +69,7 @@ export function ShareAction() {
         onClose={() => setOpen(false)}
         onCreate={(days) => createShareLink({ kind: "landscape", expires_in_days: days })}
         snapshotSource={snapshotSource}
+        payload={payload}
       />
     </div>
   );

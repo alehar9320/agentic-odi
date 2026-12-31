@@ -73,27 +73,29 @@ def test_release_please_workflow_guards_on_app_credentials() -> None:
 
 
 def test_release_please_arms_auto_merge_when_the_release_pr_is_created_or_updated() -> None:
-    """`prs_created` already covers updated release PRs, so one condition is enough.
+    """Auto-merge must arm for newly opened/updated PRs and existing open PRs on reruns.
 
-    googleapis/release-please-action derives `prs_created` from the list its
-    `createPullRequests()` call returns, and that call yields a pull request when
-    it opened *or* updated one (an unchanged one is dropped). The boolean is
-    therefore the "created or updated" signal this step needs. A second
-    `|| prs != ''` test can never be what makes the step run, because `prs` is
-    only set when that same list is non-empty. This lock exists because the
-    opposite was assumed once: the condition was widened to "fix" auto-merge on
-    updated release PRs, which changed no behaviour and misdescribed the action.
+    A rerun after a transient failure (or a manual ``workflow_dispatch``) can
+    return ``prs_created=false`` and empty ``prs`` even when an open release
+    PR already exists. Resolving the open PR first and gating auto-merge on
+    ``steps.resolve-pr.outputs.number != ''`` keeps both paths covered.
     """
     text = _workflow("release-please.yml")
+    resolve = text.split("Resolve the open release PR", 1)[1].split(
+        "Check out the release PR branch", 1
+    )[0]
+    assert "id: resolve-pr" in resolve
+    assert "gh pr list" in resolve
+    assert "release-please--branches--main" in resolve
+
     auto_merge = text.split("Arm auto-merge on the release PR", 1)[1]
     condition = next(
         line.strip() for line in auto_merge.splitlines() if line.strip().startswith("if:")
     )
 
-    assert condition == "if: steps.release.outputs.prs_created == 'true'"
-    # The step loops over the very output the boolean is derived from, so a PR
-    # release-please updated is armed exactly like one it just opened.
+    assert condition == "if: steps.resolve-pr.outputs.number != ''"
     assert "PRS: ${{ steps.release.outputs.prs }}" in auto_merge
+    assert "PR_NUMBER: ${{ steps.resolve-pr.outputs.number }}" in auto_merge
 
 
 def test_release_please_supports_manual_workflow_dispatch() -> None:

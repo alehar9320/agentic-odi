@@ -29,12 +29,34 @@ const harness = vi.hoisted(() => ({
     stopStreaming: vi.fn(),
     sendMessage: vi.fn<(text: string) => Promise<void>>(),
     dismissFailedTurn: vi.fn<(messageId: string | null) => void>(),
+    resumeTurn: vi.fn<(messageId: string | null) => Promise<void>>(),
+    capabilities: [] as { id: string; status: string }[],
   },
 }));
 
 vi.mock("../../state/StudioContext", () => ({
   useStudio: () => harness.state,
 }));
+
+// The canvas slice hooks (#1089) read the same mocked studio, so a component
+// that migrated to `useCanvasState` sees the canvas its test already sets up.
+vi.mock("../../state/canvas/CanvasContext", async () => {
+  const { useStudio } = await import("../../state/StudioContext");
+  const useCanvasState = () => {
+    const studio = useStudio() as unknown as Record<string, unknown>;
+    const canvasState = studio.canvasState as { data?: unknown } | undefined;
+    const canvas = studio.canvas ?? canvasState?.data ?? null;
+    return {
+      canvas,
+      canvasLoading: studio.canvasLoading === true,
+      canvasCached: studio.canvasCached === true,
+      canvasState: canvasState ?? { kind: "ready", data: canvas },
+      canvasError: studio.canvasError ?? null,
+    };
+  };
+  const useCanvasActions = () => useStudio();
+  return { useCanvasState, useCanvasActions };
+});
 
 function nodeOf(spec: unknown): UiNode {
   const parsed = parseUiSpec(spec, catalogManifest());
@@ -82,6 +104,10 @@ afterEach(() => {
   restoreLayout = null;
   delete (harness.state as Record<string, unknown>).conversationId;
   delete (harness.state as Record<string, unknown>).openConversation;
+  delete (harness.state as Record<string, unknown>).canvas;
+  harness.state.capabilities = [];
+  harness.state.resumeTurn.mockClear();
+  harness.state.sendMessage.mockClear();
 });
 
 describe("Conversation", () => {
@@ -108,6 +134,44 @@ describe("Conversation", () => {
     expect(intro).toBeGreaterThanOrEqual(0);
     expect(card).toBeGreaterThan(intro);
     expect(outro).toBeGreaterThan(card);
+  });
+
+  it("names the rating control by the verdict the reply carries", () => {
+    renderTurn([
+      {
+        id: "m-1",
+        parentId: null,
+        role: "assistant",
+        content: "Importance is the first number.",
+        rating: "positive",
+      },
+    ]);
+
+    const helpful = screen.getByRole("button", { name: "Rated helpful" });
+    expect(helpful).toBeInTheDocument();
+    expect(helpful).toHaveAttribute("data-submitted", "true");
+    expect(helpful).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: "Rate this answer not helpful" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers both ratings on a reply nobody has rated yet", () => {
+    renderTurn([
+      {
+        id: "m-1",
+        parentId: null,
+        role: "assistant",
+        content: "Importance is the first number.",
+      },
+    ]);
+
+    expect(
+      screen.getByRole("button", { name: "Rate this answer helpful" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Rate this answer not helpful" }),
+    ).toBeInTheDocument();
   });
 
   it("keeps history without parts readable", () => {
@@ -879,7 +943,7 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
 
     expect(refetchCapability).toBe(true);
     await reloadFn!();
-    expect(openConversation).toHaveBeenCalledWith("conv-9");
+    expect(openConversation).toHaveBeenCalledWith("conv-9", { syncRoute: false });
   });
 
   it("never refetches the thread mid-reply, so a running answer is not aborted", async () => {
@@ -910,6 +974,41 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     } finally {
       harness.state.streaming = false;
     }
+  });
+
+  it("renders word-boundary @id mentions as chips inside the markdown (#426)", async () => {
+    harness.state.canvas = {
+      source: "seed",
+      jobs: [],
+      steps: [],
+      evidence: [],
+      outcomes: [{ id: "OUT-1", job_id: "JOB-1", statement: "Rotate secrets" }],
+    } as never;
+    const { container } = renderTurn([
+      {
+        id: "u-mention-1",
+        parentId: null,
+        role: "user",
+        content: "Review @OUT-1 about **urgent** and @NOPE-9 with alice@example.com",
+      },
+    ]);
+
+    const chip = await waitFor(() => {
+      const node = container.querySelector('[data-slot="directive-text-chip"]');
+      expect(node).not.toBeNull();
+      return node;
+    });
+    expect(chip).toHaveAttribute("data-directive-id", "OUT-1");
+    expect(chip).toHaveTextContent("@OUT-1");
+    expect(chip).toHaveAttribute("aria-label", "Mention @OUT-1");
+
+    const bubble = container.querySelector(".message--user .message__bubble") as HTMLElement;
+    // The text around a chip keeps its markdown, and an id the canvas does not
+    // hold stays plain text.
+    expect(bubble.querySelector("strong")).toHaveTextContent("urgent");
+    expect(bubble.querySelectorAll('[data-directive-id="NOPE-9"]')).toHaveLength(0);
+    expect(bubble.textContent).toContain("@NOPE-9");
+    expect(bubble.textContent).toContain("alice@example.com");
   });
 
   it("renders sent user attachments and prepared thumbnails through AttachmentPrimitive (#859)", async () => {
@@ -952,5 +1051,41 @@ describe("message roots are MessagePrimitive.Root (#994)", () => {
     expect(chips[0]?.querySelector("img.attachment-chip__thumb")).not.toBeNull();
     expect(chips[1]?.textContent).toContain("restored.md");
     expect(chips[1]?.querySelector("img.attachment-chip__thumb")).toBeNull();
+  });
+
+  it("offers Resume instead of Retry only when both a cursor and the chat-resume capability are available (#424)", () => {
+    const failedTurn: ChatMessage[] = [
+      { id: "u-1", parentId: null, role: "user", content: "Hello" },
+      {
+        id: "a-1",
+        parentId: "u-1",
+        role: "assistant",
+        content: "Half ",
+        parts: [{ kind: "text", text: "Half " }],
+        error: {
+          code: "internal",
+          message: "That reply could not be resumed.",
+          retryable: true,
+        },
+        retryText: "Hello",
+        resumeFrom: "a-1:5",
+      },
+    ];
+
+    harness.state.capabilities = [{ id: "chat-resume", status: "available" }];
+    const { unmount } = renderTurn(failedTurn);
+    const resumeButton = screen.getByRole("button", { name: "Resume" });
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    fireEvent.click(resumeButton);
+    expect(harness.state.resumeTurn).toHaveBeenCalledWith("a-1");
+    unmount();
+
+    // Without an available chat-resume advertisement, no Resume control appears even with a cursor.
+    harness.state.capabilities = [{ id: "chat-resume", status: "unavailable" }];
+    renderTurn(failedTurn);
+    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+    const retryButton = screen.getByRole("button", { name: "Retry" });
+    fireEvent.click(retryButton);
+    expect(harness.state.sendMessage).toHaveBeenCalledWith("Hello");
   });
 });

@@ -18,11 +18,25 @@
         "height": 700,
         "minWidth": 900,
         "minHeight": 600,
-        "resizable": true
+        "resizable": true,
+        "visible": false
+      },
+      {
+        "label": "splashscreen",
+        "title": "Living Studio",
+        "url": "splashscreen.html",
+        "width": 420,
+        "height": 300,
+        "resizable": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "center": true,
+        "visible": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://localhost:5173 http://127.0.0.1:5173 http://localhost:8100 http://127.0.0.1:8100 ws://localhost:5173 https://huggingface.co https://*.hf.co https://raw.githubusercontent.com; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://localhost:5173 http://127.0.0.1:5173 http://localhost:8100 http://127.0.0.1:8100 http://localhost:* http://127.0.0.1:* ws://localhost:5173 https://huggingface.co https://*.hf.co https://raw.githubusercontent.com; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     }
   },
   "bundle": {
@@ -35,6 +49,9 @@
       "app"
     ],
     "createUpdaterArtifacts": true,
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "resources": {
       "resources/sidecars": "sidecars"
     },

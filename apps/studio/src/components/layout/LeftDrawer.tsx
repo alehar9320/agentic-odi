@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
@@ -19,7 +20,7 @@ import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ThreadListSidebarItem } from "../../vendor/components/assistant/threadlist-sidebar";
-import { LOCAL_MODE_LABEL, PRODUCT_NAME, versionLabel } from "../../lib/brand";
+import { LOCAL_MODE_LABEL, versionLabel } from "../../lib/brand";
 import { conversationToMarkdown, downloadMarkdown, exportFilename } from "../../lib/export";
 import { isEndpointConfiguredForSettings, endpointReachability, isPrivateHost } from "../../lib/modelEndpoint";
 import { formatRelativeTime, groupByDay } from "../../lib/relativeTime";
@@ -27,12 +28,19 @@ import { useSettings } from "../../state/settings/SettingsContext";
 import { formatRetryCountdown } from "../../state/probeBreaker";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
-import { dialogOpen } from "../../lib/composerFocus";
+import {
+  dialogOpen,
+  hasComposer,
+  startComposerCommand,
+  subscribeComposer,
+} from "../../lib/composerFocus";
 import { useOptionalOnboarding } from "../../onboarding/context";
 import { useGuidedTour } from "../../onboarding/guidedTour";
 import { useUpdateSnapshot } from "../../updater";
 import {
   BellIcon,
+  CloseIcon,
+  CompassIcon,
   FileIcon,
   MoonIcon,
   MoreIcon,
@@ -40,15 +48,17 @@ import {
   PencilIcon,
   PlugIcon,
   PlusIcon,
+  SearchIcon,
   SettingsIcon,
   SparkIcon,
   SunIcon,
   TrashIcon,
-  HomeIcon,
 } from "../icons";
+import { OdiHomeButton } from "./OdiHomeButton";
 import { ProfileMenu } from "../profile/ProfileMenu";
 import { StatusDot } from "../status/StatusDot";
 import { WorkbenchRail } from "../workspace/WorkbenchRail";
+import { shortcutHint } from "../../lib/shortcuts";
 
 export interface LeftDrawerProps {
   open: boolean;
@@ -58,6 +68,7 @@ export interface LeftDrawerProps {
   onNew: (options?: { stop?: boolean }) => void;
   onThreadSwitch?: () => void;
   onChangelog: () => void;
+  onShortcuts?: () => void;
   /** Expands the collapsed desktop rail. */
   onOpen?: () => void;
   /** The rail's expand toggle; the shell returns focus here after collapsing. */
@@ -82,6 +93,7 @@ export function LeftDrawer({
   onNew,
   onThreadSwitch,
   onChangelog,
+  onShortcuts,
   onOpen,
   toggleRef,
 }: LeftDrawerProps) {
@@ -113,6 +125,11 @@ export function LeftDrawer({
     settings,
   } = useStudio();
   const onboarding = useOptionalOnboarding();
+  const hasActiveComposer = useSyncExternalStore(
+    subscribeComposer,
+    hasComposer,
+    () => false,
+  );
   const wizardEnabled = onboarding?.enabled ?? false;
   const openTour = onboarding?.openTour ?? (() => {});
   const { enabled: guidedTourEnabled, startGuidedTour } = useGuidedTour();
@@ -128,6 +145,7 @@ export function LeftDrawer({
   // after the rename and an index would point at the wrong row.
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [threadFilter, setThreadFilter] = useState("");
   // Escape cancels and Enter commits, and either unmounts the input — which can
   // fire one last blur. Two refs settle the row exactly once: `abandoned` when
   // Escape threw the draft away, `settled` once a commit has been sent.
@@ -157,6 +175,7 @@ export function LeftDrawer({
       setDeletingId(null);
       setRenamingId(null);
       setRenameDraft("");
+      setThreadFilter("");
     }
   }
 
@@ -165,6 +184,16 @@ export function LeftDrawer({
     () => new Map(runtimeThreadIds.map((id, index) => [id, index])),
     [runtimeThreadIds],
   );
+
+  const filteredConversations = useMemo(() => {
+    if (!threadFilter.trim()) {
+      return conversations;
+    }
+    const query = threadFilter.trim().toLowerCase();
+    return conversations.filter((c) =>
+      (c.title.trim() || "New conversation").toLowerCase().includes(query),
+    );
+  }, [conversations, threadFilter]);
 
   // An empty transcript is only nothing to lose when nothing is on screen to
   // leave: the plus is the documented way out of the first-run setup, and a
@@ -334,8 +363,11 @@ export function LeftDrawer({
 
   const exportConversation = useCallback(() => {
     const exportedAt = new Date();
-    downloadMarkdown(conversationToMarkdown(messages, exportedAt), exportFilename(exportedAt));
-    pushToast("success", "Conversation exported as Markdown.");
+    const filename = exportFilename(exportedAt);
+    downloadMarkdown(conversationToMarkdown(messages, exportedAt), filename);
+    // The confirmation names the file that was written, so the toast and the
+    // download folder agree without the person opening the folder to check.
+    pushToast("success", `Exported ${filename}`);
     if (isMobile) {
       onClose();
     }
@@ -346,6 +378,10 @@ export function LeftDrawer({
   // the shortcut is inert, and a dialog owns its own keys.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      // A held key repeats; one press is one export, not a download per repeat.
+      if (event.repeat) {
+        return;
+      }
       const modifier = event.metaKey || event.ctrlKey;
       if (!modifier || !event.shiftKey || event.altKey) {
         return;
@@ -449,21 +485,13 @@ export function LeftDrawer({
   ) : null;
 
   const homeButton = (
-    <button
-      type="button"
-      ref={homeRef}
-      className={`brand brand--home${isOnHome ? " is-active" : ""}`}
+    <OdiHomeButton
       onClick={goHome}
-      aria-label={`${PRODUCT_NAME}, go to home`}
-      aria-current={isOnHome ? "page" : undefined}
-      aria-haspopup={streaming ? "dialog" : undefined}
-      aria-expanded={streaming ? askOpen : undefined}
-      title="Home"
-    >
-      <span className="brand__mark" aria-hidden="true">
-        <HomeIcon size={18} filled={isOnHome} />
-      </span>
-    </button>
+      isOnHome={isOnHome}
+      ariaHasPopup={streaming ? "dialog" : undefined}
+      ariaExpanded={streaming ? askOpen : undefined}
+      inputRef={homeRef}
+    />
   );
 
   const drawerContent = (
@@ -475,7 +503,7 @@ export function LeftDrawer({
           type="button"
           className="icon-button"
           aria-label="Hide navigation"
-          title="Hide navigation"
+          title={`Hide navigation (${shortcutHint("toggle-left")})`}
           onClick={onClose}
         >
           <PanelLeftIcon size={17} />
@@ -493,7 +521,7 @@ export function LeftDrawer({
             aria-describedby={nothingToLeave ? "bar-new-reason" : undefined}
             aria-haspopup={streaming ? "dialog" : undefined}
             aria-expanded={streaming ? askOpen : undefined}
-            title="New thread. Your jobs, outcomes, and evidence stay."
+            title={`New thread (${shortcutHint("new-thread")}). Your jobs, outcomes, and evidence stay.`}
             onClick={(event) => {
               if (streaming) {
                 event.preventDefault();
@@ -550,6 +578,39 @@ export function LeftDrawer({
             {brief ? "Edit context" : "Start with you and your team"}
           </span>
         </button>
+
+        <button
+          type="button"
+          className="drawer__item"
+          title="Browse problem spaces"
+          onClick={() => runNavAction(() => openSetup())}
+        >
+          <CompassIcon size={16} />
+          <span className="drawer__item-label">Browse problem spaces</span>
+        </button>
+
+        <button
+          type="button"
+          className="drawer__item"
+          disabled={!hasActiveComposer}
+          aria-keyshortcuts="/"
+          title="Open the command palette"
+          onClick={() => {
+            if (isMobile) {
+              suppressReturnFocusRef.current = true;
+            }
+            if (startComposerCommand()) {
+              if (isMobile) {
+                onClose();
+              }
+            } else if (isMobile) {
+              suppressReturnFocusRef.current = false;
+            }
+          }}
+        >
+          <SearchIcon size={16} />
+          <span className="drawer__item-label">Commands</span>
+        </button>
       </div>
 
       <div className="drawer__body">
@@ -560,12 +621,44 @@ export function LeftDrawer({
 
         <section className="drawer__section drawer__history" aria-label="Conversations">
           <p className="drawer__heading">Conversations</p>
+          {conversations.length > 0 ? (
+            <div className="drawer__search">
+              <SearchIcon size={13} />
+              <input
+                type="search"
+                className="drawer__search-input"
+                aria-label="Filter conversations"
+                placeholder="Filter threads…"
+                value={threadFilter}
+                onChange={(event) => setThreadFilter(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && threadFilter) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setThreadFilter("");
+                  }
+                }}
+              />
+              {threadFilter ? (
+                <button
+                  type="button"
+                  className="drawer__search-clear"
+                  aria-label="Clear filter"
+                  onClick={() => setThreadFilter("")}
+                >
+                  <CloseIcon size={12} />
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           <div className="drawer__history-list">
             <ThreadListPrimitive.Root className="drawer__threads" aria-label="Recent conversations">
               {conversations.length === 0 ? (
                 <p className="bar__history-empty">No conversations yet.</p>
+              ) : filteredConversations.length === 0 ? (
+                <p className="bar__history-empty">No matching conversations.</p>
               ) : (
-                groupByDay(conversations, (conversation) => conversation.updated_at).map((group) => (
+                groupByDay(filteredConversations, (conversation) => conversation.updated_at).map((group) => (
                   // The group carries the day in its accessible name; the line
                   // above it is the same word made visible.
                   <div
@@ -607,11 +700,16 @@ export function LeftDrawer({
                                 // A thread with no turns has nothing to count, so
                                 // it says nothing rather than "0 turns".
                                 meta={
-                                  conversation.turn_count > 0
-                                    ? `${formatRelativeTime(conversation.updated_at)} · ${
-                                        conversation.turn_count
-                                      } ${conversation.turn_count === 1 ? "turn" : "turns"}`
-                                    : null
+                                  conversation.turn_count > 0 ? (
+                                    <>
+                                      <time dateTime={conversation.updated_at}>
+                                        {formatRelativeTime(conversation.updated_at)}
+                                      </time>
+                                      {` · ${conversation.turn_count} ${
+                                        conversation.turn_count === 1 ? "turn" : "turns"
+                                      }`}
+                                    </>
+                                  ) : null
                                 }
                                 current={current}
                                 triggerRef={current ? activeHistoryRef : undefined}
@@ -728,7 +826,7 @@ export function LeftDrawer({
             tone={
               retryCountdown !== null || status === LOCAL_MODE_LABEL
                 ? "warn"
-                : status === "Connecting"
+                : status === "Connecting" || status === "Local"
                   ? "unknown"
                   : "ok"
             }
@@ -787,20 +885,40 @@ export function LeftDrawer({
                   className="drawer__popover-item"
                   disabled={messages.length === 0}
                   onSelect={exportConversation}
+                  aria-keyshortcuts="Control+Shift+E Meta+Shift+E"
                 >
                   <FileIcon size={15} />
                   <span className="drawer__popover-label">Export → Markdown</span>
                   <span className="drawer__popover-kbd" aria-hidden="true">
-                    ⌘⇧E
+                    {shortcutHint("export")}
                   </span>
                 </DropdownMenuPrimitive.Item>
 
                 <DropdownMenuPrimitive.Separator className="drawer__popover-sep" />
 
+                {onShortcuts ? (
+                  <DropdownMenuPrimitive.Item
+                    className="drawer__popover-item"
+                    onSelect={() => {
+                      studioMenuTriggerRef.current?.focus();
+                      runNavAction(onShortcuts);
+                    }}
+                  >
+                    <SparkIcon size={15} />
+                    <span className="drawer__popover-label">Keyboard shortcuts</span>
+                    <span className="drawer__popover-kbd" aria-hidden="true">
+                      {shortcutHint("shortcuts")}
+                    </span>
+                  </DropdownMenuPrimitive.Item>
+                ) : null}
+
                 {guidedTourEnabled && (
                   <DropdownMenuPrimitive.Item
                     className="drawer__popover-item"
                     onSelect={() => {
+                      // Focus the trigger before the tour captures activeElement,
+                      // because the menuitem unmounts as soon as the menu closes.
+                      studioMenuTriggerRef.current?.focus();
                       runNavAction(startGuidedTour);
                     }}
                   >
@@ -879,6 +997,11 @@ export function LeftDrawer({
             if (confirmingDeleteId) {
               event.preventDefault();
               cancelDelete();
+              return;
+            }
+            if (threadFilter) {
+              event.preventDefault();
+              setThreadFilter("");
             }
           }}
           onCloseAutoFocus={(event) => {

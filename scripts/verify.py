@@ -47,7 +47,10 @@ _RELEASE_SURFACE_FILES = frozenset(
     {"release-please-config.json", ".release-please-manifest.json", "wrangler.jsonc"}
 )
 
-BUDGET_CEILING_SECONDS = 300  # per command ceiling
+BUDGET_CEILING_SECONDS = 300  # per-command ceiling for --changed/--default
+#: The full tier runs the whole local matrix; CI's own per-job budgets for
+#: the same steps are 5-20 minutes, so its ceiling is the documented maximum.
+FULL_BUDGET_CEILING_SECONDS = 1200
 TOTAL_BUDGET_MINUTES = 30  # total including cold uv sync
 
 TIERS = ("changed", "default", "full")
@@ -193,7 +196,15 @@ def _terminate_process_tree(proc: subprocess.Popen) -> None:
     proc.wait()
 
 
-def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, float]:
+def run_cmd(
+    cmd: list[str],
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
+) -> tuple[int, float]:
+    # Resolved here, not as a default argument: the ceiling is monkeypatched
+    # in tests and read from the module at call time.
+    if timeout is None:
+        timeout = BUDGET_CEILING_SECONDS
     start = time.time()
     print(f"  $ {' '.join(cmd)}")
     try:
@@ -212,7 +223,7 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
         print(f"    elapsed: {elapsed:.1f}s (error: {e})")
         return 127, elapsed
     try:
-        returncode = proc.wait(timeout=BUDGET_CEILING_SECONDS)
+        returncode = proc.wait(timeout=timeout)
     except KeyboardInterrupt:
         _terminate_process_tree(proc)
         raise
@@ -221,7 +232,7 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
         elapsed = time.time() - start
         print(
             f"    elapsed: {elapsed:.1f}s (error: timed out after "
-            f"{BUDGET_CEILING_SECONDS}s per-command ceiling; process tree stopped)"
+            f"{timeout:.0f}s per-command ceiling; process tree stopped)"
         )
         return 124, elapsed
     except (subprocess.SubprocessError, OSError, ValueError) as e:
@@ -234,13 +245,73 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, flo
     return returncode, elapsed
 
 
+def _git_nul_paths(argv: list[str], error_prefix: str) -> list[str]:
+    """Run a NUL-delimited git file listing and decode paths without mangling bytes.
+
+    Using ``text=False`` avoids universal-newline translation of ``\\r`` into
+    ``\\n``, and ``os.fsdecode`` after splitting on ``b"\\0"`` preserves non-ASCII
+    and whitespace-bearing filenames verbatim.
+    """
+    try:
+        result = subprocess.run(  # nosec B603 - fixed argv, no shell
+            argv,
+            capture_output=True,
+            text=False,
+            check=False,
+            timeout=BUDGET_CEILING_SECONDS,
+        )
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise ValueError(f"{error_prefix}: {exc}") from exc
+    if result.returncode != 0:
+        raw_err = result.stderr or result.stdout
+        detail = raw_err.decode("utf-8", errors="replace").strip().splitlines()
+        suffix = f": {detail[0]}" if detail else ""
+        raise ValueError(f"{error_prefix}{suffix}")
+    parts = result.stdout.split(b"\0")
+    if parts and not parts[-1]:
+        parts.pop()
+    return [os.fsdecode(part) for part in parts if part]
+
+
+def _untracked_files() -> list[str]:
+    """Files git has never been told about.
+
+    `git diff` cannot see them, so a brand-new file its author has not
+    `git add`ed yet would select no checks at all. Listing them keeps the
+    selection honest for exactly the state an agent is most likely in.
+
+    NUL-delimited raw bytes keep non-ASCII names and carriage returns intact.
+    A failed listing raises rather than looking like a clean untracked set.
+    """
+    return _git_nul_paths(
+        ["git", "ls-files", "--others", "--exclude-standard", "-z"],
+        "cannot list untracked files",
+    )
+
+
+def _tracked_worktree_changes() -> list[str]:
+    """Tracked files with uncommitted changes relative to HEAD.
+
+    The gate compares committed refs. If that comparison is empty but a tracked
+    file is also modified, an untracked file must not turn the run into a pass
+    that never saw the pending tracked edit; refuse instead.
+    """
+    return _git_nul_paths(
+        ["git", "diff", "--name-only", "-z", "HEAD"],
+        "cannot list pending tracked changes",
+    )
+
+
 def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str]:
-    """Files changed between ``base`` and ``head`` (three-dot/merge-base diff).
+    """Files changed between ``base`` and ``head`` (three-dot/merge-base diff),
+    plus non-ignored untracked files.
 
     Fails loud: an unresolvable ref or a failed diff raises ``ValueError``
     naming the ref. There is no fallback file set — silently verifying
     unstaged working-tree changes instead of the branch diff would turn
-    unverified work into a pass (see module docstring).
+    unverified work into a pass (see module docstring). When the committed
+    diff is empty, pending edits to tracked files also refuse the run so an
+    untracked file cannot turn an incomplete selection into a pass.
     """
     for ref in (base, head):
         try:
@@ -257,21 +328,17 @@ def get_changed_files(base: str = "origin/main", head: str = "HEAD") -> list[str
             detail = (resolved.stderr or resolved.stdout).strip().splitlines()
             suffix = f": {detail[0]}" if detail else ""
             raise ValueError(f"cannot resolve ref {ref!r}{suffix}")
-    try:
-        result = subprocess.run(  # nosec B603, B607 - fixed argv, no shell
-            ["git", "diff", "--name-only", f"{base}...{head}"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=BUDGET_CEILING_SECONDS,
-        )
-    except (subprocess.SubprocessError, OSError) as exc:
-        raise ValueError(f"cannot diff {base!r}...{head!r}: {exc}") from exc
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip().splitlines()
-        suffix = f": {detail[0]}" if detail else ""
-        raise ValueError(f"cannot diff {base!r}...{head!r}{suffix}")
-    return [f.strip() for f in result.stdout.splitlines() if f.strip()]
+    files = _git_nul_paths(
+        ["git", "diff", "--name-only", "-z", f"{base}...{head}"],
+        f"cannot diff {base!r}...{head!r}",
+    )
+    if not files:
+        pending = _tracked_worktree_changes()
+        if pending:
+            raise ValueError(
+                "working tree has tracked changes outside the committed diff: " + ", ".join(pending)
+            )
+    return sorted(set(files) | set(_untracked_files()))
 
 
 def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
@@ -336,6 +403,12 @@ def map_files_to_targets(files: list[str]) -> dict[str, set[str] | bool]:
             # local test runner executes it, so an edit selects the root suite
             # instead of failing the gate as unmapped (the release workflow is
             # where a bad spec actually shows up).
+            targets["tests_root"] = True
+            mapped = True
+            continue
+        if path == ".pre-commit-config.yaml":
+            # The hook rev is pinned against pyproject's ruff by the root
+            # suite's version-parity test, so an edit selects that suite.
             targets["tests_root"] = True
             mapped = True
             continue
@@ -646,9 +719,10 @@ def _run_steps(tier: str, steps: list[Step], files: list[str] | None) -> int:
 
     failed = False
     total = len(steps)
+    ceiling = FULL_BUDGET_CEILING_SECONDS if tier == "full" else BUDGET_CEILING_SECONDS
     for index, step in enumerate(steps, start=1):
         print(f"[{index}/{total}] {step.name}")
-        code, _ = run_cmd(list(step.argv))
+        code, _ = run_cmd(list(step.argv), timeout=ceiling)
         if code != 0:
             failed = True
         print()
@@ -723,34 +797,40 @@ def verify_default(base: str = "origin/main", head: str = "HEAD") -> int:
 
 def verify_full() -> int:
     print("Tier: --full (everything CI runs on one Linux machine)")
-    print("Budget: the local matrix; per-job budgets in CI are 5-20 min")
+    print(
+        f"Budget: per-command ceiling {FULL_BUDGET_CEILING_SECONDS}s; "
+        "per-job budgets in CI are 5-20 min"
+    )
     print()
     return _run_steps("full", plan_full(), None)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Focused verification gate")
-    parser.add_argument("--changed", action="store_true", help="Fast gate on changed files")
-    parser.add_argument(
+    tiers = parser.add_mutually_exclusive_group()
+    tiers.add_argument("--changed", action="store_true", help="Fast gate on changed files")
+    tiers.add_argument(
         "--default",
         action="store_true",
         help="Adds type checks, studio units/build, and site build",
     )
-    parser.add_argument("--full", action="store_true", help="Full local matrix (CI's job)")
+    tiers.add_argument("--full", action="store_true", help="Full local matrix (CI's job)")
     parser.add_argument("--base", default="origin/main", help="Base ref for diff")
     parser.add_argument("--head", default="HEAD", help="Head ref for diff")
     args = parser.parse_args(argv)
 
-    if args.changed and not args.default and not args.full:
-        return verify_changed(args.base, args.head)
-    elif args.default and not args.changed and not args.full:
-        return verify_default(args.base, args.head)
-    elif args.full and not args.changed and not args.default:
-        return verify_full()
-    elif args.changed:
-        return verify_changed(args.base, args.head)
+    if args.changed:
+        try:
+            return verify_changed(args.base, args.head)
+        except ValueError as exc:
+            print(f"ERROR: {exc}")
+            return 1
     elif args.default:
-        return verify_default(args.base, args.head)
+        try:
+            return verify_default(args.base, args.head)
+        except ValueError as exc:
+            print(f"ERROR: {exc}")
+            return 1
     elif args.full:
         return verify_full()
     else:

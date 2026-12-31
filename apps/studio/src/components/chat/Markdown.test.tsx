@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import {
   AssistantRuntimeProvider,
   MessagePrimitive,
@@ -88,6 +88,22 @@ describe("Markdown structure", () => {
     expect(
       container.querySelector("pre.md-pre code")?.textContent?.replace(/\n$/, ""),
     ).toBe("still typing");
+  });
+
+  it("renders a copy control on fenced snippets that writes exact code and confirms", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<Markdown source={"```python\na = 1\n\nb = 2\n```"} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+
+    expect(writeText).toHaveBeenCalledWith("a = 1\n\nb = 2");
+    expect(await screen.findByRole("button", { name: "Code copied" })).toBeInTheDocument();
+    expect(screen.getByText("Copied")).toBeInTheDocument();
   });
 });
 

@@ -5,6 +5,7 @@ import { FirstRunWizard, OnboardingProvider } from "../onboarding";
 import { UpdateProvider, createUpdateService } from "../updater";
 import type { UpdateTransport } from "../updater/types";
 import { SettingsPanel } from "./SettingsPanel";
+import { EMPTY_CONFIG } from "../state/settings/SettingsContext";
 import { STUDIO_VERSION } from "../lib/version";
 
 // The key control asks the sidecar for a key's state on mount; the panel tests
@@ -165,6 +166,36 @@ describe("SettingsPanel sections", () => {
 
     expect(screen.getByRole("button", { name: "Model" })).toHaveAttribute("aria-current", "true");
     expect(screen.getByLabelText(/^model/i)).toBeInTheDocument();
+  });
+});
+
+describe("SettingsPanel browser mode (#1698)", () => {
+  it("switches Model to tab-only key and Test connection when the sidecar is unreachable", async () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        settings: { ...EMPTY_CONFIG },
+        sidecarReachable: false,
+        surveyConnections: vi.fn().mockResolvedValue({
+          sidecarReachable: false,
+          mcpReachable: false,
+          llmHealthy: false,
+          llmMessage: "The studio sidecar isn't configured.",
+        }),
+      }),
+    );
+
+    renderPanel();
+
+    expect(
+      await screen.findByText(
+        "No model connected - you're using the built-in assistant on this device.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Base URL")).toHaveValue("");
+    expect(screen.getByLabelText(/^Model/)).toHaveValue("");
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save key" })).toBeNull();
   });
 });
 
@@ -432,6 +463,70 @@ describe("SettingsPanel capabilities", () => {
     const row = screen.getByText("Configured").closest("li");
     expect(row?.textContent).toMatch(/configured, not checked/i);
     expect(row?.textContent).not.toMatch(/unavailable/i);
+  });
+
+  it("renders a downloadable capability as needs setup, never available", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        capabilities: [
+          {
+            id: "browser-model",
+            label: "Browser built-in model",
+            description: "Uses the browser's built-in large language model when present.",
+            status: "downloadable",
+            reason: "The browser can download this model. It is not ready yet.",
+          },
+        ],
+      }),
+    );
+
+    renderPanel();
+    openSection("Connections");
+
+    const row = screen.getByText(/browser built-in model/i).closest("li");
+    expect(row).toBeInTheDocument();
+    expect(row).toHaveTextContent("needs setup");
+    expect(row).toHaveTextContent("not ready yet");
+    expect(row).not.toHaveTextContent("available");
+  });
+
+  it("reports finding-support capabilities as unavailable with their reasons (#741)", () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        capabilities: [
+          {
+            id: "remedies",
+            label: "Suggested ways to fix a finding",
+            description:
+              "Computes remedies for a finding. The interface exists; nothing fills it yet, so the panel shows labelled examples.",
+            status: "unavailable",
+            reason: "No backend computes remedies yet.",
+          },
+          {
+            id: "session-verbatims",
+            label: "Customer quotes and session data",
+            description:
+              "Reads the quotes behind a finding. The interface exists; the store has no session or verbatim layer yet.",
+            status: "unavailable",
+            reason: "No session or verbatim layer in the store yet.",
+          },
+        ],
+      }),
+    );
+
+    renderPanel();
+    openSection("Connections");
+
+    // The row uses the one blocked-reason vocabulary rather than the registry's
+    // raw probe detail, so the sentence explains what the person sees now.
+    const remediesRow = screen.getByText(/suggested ways to fix a finding/i).closest("li");
+    expect(remediesRow).toHaveTextContent(
+      "unavailable — Nothing computes suggested fixes yet, so the panel shows labelled examples.",
+    );
+    const quotesRow = screen.getByText(/customer quotes and session data/i).closest("li");
+    expect(quotesRow).toHaveTextContent(
+      "unavailable — Nothing reads customer quotes yet, so the panel shows labelled examples.",
+    );
   });
 });
 

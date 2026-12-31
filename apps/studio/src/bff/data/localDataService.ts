@@ -1,6 +1,8 @@
-import type { CanvasData, Evidence, Job, Outcome, ScoreSnapshot, Step } from "../../types";
+import type { CanvasData, Evidence, Job, Outcome, ScoreSnapshot, Segment, Step, Strategy } from "../../types";
 import { toJobStatement } from "../../lib/jobStatement";
 import { confidenceWeightedInputs, opportunityScore } from "../../lib/odi";
+import { clusterStrategy } from "../../domain/segmentation";
+import { proposeStrategy as proposeDomainStrategy } from "../../domain/strategy";
 import { LocalAnonymousSession, type AuthSession } from "../auth/session";
 import { notFound, validation } from "../errors";
 import { newId, nowIso } from "../id";
@@ -13,6 +15,14 @@ import type {
   StoredOutcome,
   StoredStep,
 } from "../store/types";
+import {
+  LocalSignalService,
+  evidenceIngestedTitle,
+  jobAddedTitle,
+  opportunityCrossedTitle,
+  opportunityCrossing,
+  outcomeScoredTitle,
+} from "./localSignalService";
 
 export type PromotionChange =
   | { target: "job"; job: Job }
@@ -272,10 +282,14 @@ function validateOrder(value: number): number {
 }
 
 export class LocalDataService {
+  private readonly signals: LocalSignalService;
+
   constructor(
     private readonly store: LocalStore,
     private readonly session: AuthSession = new LocalAnonymousSession(),
-  ) {}
+  ) {
+    this.signals = new LocalSignalService(store);
+  }
 
   /** The owner every created record carries (#1294). */
   private async owned(): Promise<OwnedRecord> {
@@ -290,6 +304,19 @@ export class LocalDataService {
   private async editor(): Promise<{ updated_by: string }> {
     const actor = await this.session.actor();
     return { updated_by: actor.id };
+  }
+
+  /**
+   * Signals are a derived inbox, never the primary write: once the job,
+   * outcome, score snapshot, or evidence row has committed, a signal storage
+   * failure must not report the write as failed or block later history writes.
+   */
+  private async recordSignalSafely(run: () => Promise<unknown>): Promise<void> {
+    try {
+      await run();
+    } catch (error) {
+      console.warn("Local signal recording failed after write committed:", error);
+    }
   }
 
   async fetchCanvas(): Promise<CanvasData> {
@@ -334,6 +361,15 @@ export class LocalDataService {
       updated_at: now,
     };
     await this.store.putJob(job);
+    await this.recordSignalSafely(() =>
+      this.signals.record({
+        kind: "job_added",
+        title: jobAddedTitle(job.name),
+        subjectKind: "job",
+        subjectId: job.id,
+        discriminator: job.id,
+      }),
+    );
     return stripJob(job);
   }
 
@@ -499,44 +535,62 @@ export class LocalDataService {
       score_method?: "estimate" | "survey" | "import";
     },
   ): Promise<Outcome> {
-    const existing = await this.store.getOutcome(outcomeId);
-    if (!existing) {
-      throw notFound("Outcome", outcomeId);
-    }
-    const importance =
-      input.importance === undefined
-        ? existing.importance
-        : validateScore(input.importance, "Importance");
-    const satisfaction =
-      input.satisfaction === undefined
-        ? existing.satisfaction
-        : validateScore(input.satisfaction, "Satisfaction");
-    const next: StoredOutcome = {
-      ...existing,
-      ...(await this.editor()),
-      statement:
-        input.statement === undefined
-          ? existing.statement
-          : validateName(input.statement, "Outcome statement"),
-      importance,
-      satisfaction,
-      opportunity_score:
-        importance !== null && satisfaction !== null
-          ? opportunityScore(importance, satisfaction)
-          : null,
-      updated_at: nowIso(),
-    };
-    await this.store.putOutcome(next);
-    // A score change is the event a history records; a statement-only edit is not
-    // a score state and writes no snapshot (#1288).
-    const scoreChanged =
-      importance !== existing.importance || satisfaction !== existing.satisfaction;
-    if (scoreChanged) {
-      await this.recordScoreSnapshot(next, input.note ?? null, {
-        importance_n: input.importance_n,
-        satisfaction_n: input.satisfaction_n,
-        score_method: input.score_method,
-      });
+    const editor = await this.editor();
+    const { existing, next, scoreChanged, changeId } = await this.store.writeTransaction(
+      async (tx) => {
+        const current = await tx.getOutcome(outcomeId);
+        if (!current) {
+          throw notFound("Outcome", outcomeId);
+        }
+        const importance =
+          input.importance === undefined
+            ? current.importance
+            : validateScore(input.importance, "Importance");
+        const satisfaction =
+          input.satisfaction === undefined
+            ? current.satisfaction
+            : validateScore(input.satisfaction, "Satisfaction");
+        const updated: StoredOutcome = {
+          ...current,
+          ...editor,
+          statement:
+            input.statement === undefined
+              ? current.statement
+              : validateName(input.statement, "Outcome statement"),
+          importance,
+          satisfaction,
+          opportunity_score:
+            importance !== null && satisfaction !== null
+              ? opportunityScore(importance, satisfaction)
+              : null,
+          updated_at: nowIso(),
+        };
+        await tx.putOutcome(updated);
+        // A score change is the event a history records; a statement-only edit is not
+        // a score state and writes no snapshot (#1288).
+        const changed =
+          importance !== current.importance || satisfaction !== current.satisfaction;
+        const id = changed ? newId() : null;
+        if (changed && id) {
+          const snapshot: ScoreSnapshot = {
+            id,
+            outcome_id: updated.id,
+            at: updated.updated_at,
+            importance: updated.importance,
+            satisfaction: updated.satisfaction,
+            opportunity_score: updated.opportunity_score,
+            importance_n: input.importance_n ?? null,
+            satisfaction_n: input.satisfaction_n ?? null,
+            score_method: input.score_method ?? "estimate",
+            note: input.note ?? null,
+          };
+          await tx.putScoreSnapshot(snapshot);
+        }
+        return { existing: current, next: updated, scoreChanged: changed, changeId: id };
+      },
+    );
+    if (scoreChanged && changeId) {
+      await this.recordSignalSafely(() => this.recordScoreSignal(existing, next, changeId));
     }
     return stripOutcome(next);
   }
@@ -557,6 +611,47 @@ export class LocalDataService {
     return this.store.listScoreSnapshots(outcomeId);
   }
 
+  /**
+   * The two facts a score change produces, at the same moments the sidecar
+   * records them (`_emit_outcome_updates`): a re-score, and a crossing of the
+   * underserved line.
+   */
+  private async recordScoreSignal(
+    before: StoredOutcome,
+    after: StoredOutcome,
+    sourceEventId: string,
+  ): Promise<void> {
+    await this.signals.record({
+      kind: "outcome_scored",
+      title: outcomeScoredTitle(after.statement),
+      subjectKind: "outcome",
+      subjectId: after.id,
+      detail:
+        `importance ${before.importance} -> ${after.importance}, ` +
+        `satisfaction ${before.satisfaction} -> ${after.satisfaction}`,
+      discriminator: `importance=${after.importance},satisfaction=${after.satisfaction}`,
+      sourceEventId,
+    });
+    const crossing = opportunityCrossing(before.opportunity_score, after.opportunity_score);
+    if (crossing) {
+      await this.signals.record({
+        kind: "opportunity_crossed",
+        title: opportunityCrossedTitle(
+          before.opportunity_score,
+          after.opportunity_score,
+          crossing.direction,
+          after.statement,
+        ),
+        subjectKind: "outcome",
+        subjectId: after.id,
+        severity: crossing.severity,
+        detail: `${before.opportunity_score} -> ${after.opportunity_score}`,
+        discriminator: `${crossing.direction}:${after.opportunity_score}`,
+        sourceEventId,
+      });
+    }
+  }
+
   private async recordScoreSnapshot(
     outcome: StoredOutcome,
     note: string | null,
@@ -565,9 +660,10 @@ export class LocalDataService {
       satisfaction_n?: number | null;
       score_method?: "estimate" | "survey" | "import";
     },
+    id: string = newId(),
   ): Promise<void> {
     const snapshot: ScoreSnapshot = {
-      id: newId(),
+      id,
       outcome_id: outcome.id,
       at: outcome.updated_at,
       importance: outcome.importance,
@@ -615,6 +711,15 @@ export class LocalDataService {
       updated_at: now,
     };
     await this.store.putEvidence(record);
+    await this.recordSignalSafely(() =>
+      this.signals.record({
+        kind: "evidence_ingested",
+        title: evidenceIngestedTitle(record.source_name, record.name),
+        subjectKind: "evidence",
+        subjectId: record.id,
+        discriminator: record.id,
+      }),
+    );
     return stripEvidence(record);
   }
 
@@ -656,7 +761,7 @@ export class LocalDataService {
     onCommit?: (tx: StoreWriteTx, change: PromotionChange) => Promise<void>,
   ): Promise<{ ok: boolean; result: Job | Outcome }> {
     const owned = await this.owned();
-    return this.store.writeTransaction(async (tx) => {
+    const promoted = await this.store.writeTransaction(async (tx) => {
       const evidence = await tx.getEvidence(evidenceId);
       if (!evidence) {
         throw notFound("Evidence", evidenceId);
@@ -680,7 +785,7 @@ export class LocalDataService {
         await tx.putJob(jobRecord);
         const job = stripJob(jobRecord);
         await onCommit?.(tx, { target: "job", job });
-        return { ok: true, result: job };
+        return { ok: true, result: job } as const;
       }
 
       if (payload.target === "outcome") {
@@ -703,7 +808,7 @@ export class LocalDataService {
             evidence_id: evidence.id,
             evidence_linked: evidenceLinked,
           });
-          return { ok: true, result: existing };
+          return { ok: true, result: existing } as const;
         }
         const jobId = payload.job_id || evidence.job_id;
         if (!jobId) {
@@ -779,11 +884,27 @@ export class LocalDataService {
           evidence_id: evidence.id,
           evidence_linked: true,
         });
-        return { ok: true, result: outcome };
+        return { ok: true, result: outcome } as const;
       }
 
       throw validation(`Unknown promotion target: ${payload.target as string}`);
     });
+    if (payload.target === "job") {
+      const job = promoted.result as Job;
+      const jobId = job.id;
+      if (jobId) {
+        await this.recordSignalSafely(() =>
+          this.signals.record({
+            kind: "job_added",
+            title: jobAddedTitle(job.name ?? ""),
+            subjectKind: "job",
+            subjectId: jobId,
+            discriminator: jobId,
+          }),
+        );
+      }
+    }
+    return promoted;
   }
 
   /** The outcome this quote already supports, if any — core's
@@ -816,4 +937,67 @@ export class LocalDataService {
       validateScore(satisfaction, "Satisfaction") ?? satisfaction,
     );
   }
+
+  /**
+   * The segments this device's outcomes form (#1291), computed on read with the
+   * same rules as core. Nothing is stored: a new score changes the answer.
+   */
+  async listSegments(jobId?: string): Promise<Segment[]> {
+    const [jobs, steps, outcomes] = await Promise.all([
+      this.store.listJobs(),
+      this.store.listSteps(jobId),
+      this.store.listOutcomes(jobId),
+    ]);
+    const scopedJobs = jobId ? jobs.filter((job) => job.id === jobId) : jobs;
+    return clusterStrategy(
+      scopedJobs.map(stripJob),
+      outcomes.map(stripOutcome),
+      steps.map(stripStep),
+      { createdAt: nowIso() },
+    );
+  }
+
+  /** The strategy this device last proposed, or null before any proposal. */
+  async getStrategy(jobId?: string): Promise<Strategy | null> {
+    const key = jobId ? strategyKey(jobId) : STRATEGY_LATEST;
+    const stored = await this.store.getPreference(key);
+    return stored === null ? null : (JSON.parse(stored) as Strategy);
+  }
+
+  /**
+   * Propose the strategy the local canvas supports and remember it under
+   * `strategy:<job_id>` plus a latest pointer, so no schema change is needed. A
+   * canvas with no evidence has no answer, and that is refused rather than
+   * invented.
+   */
+  async proposeStrategy(jobId?: string): Promise<Strategy> {
+    const [segments, jobs, outcomes] = await Promise.all([
+      this.listSegments(jobId),
+      this.store.listJobs(),
+      this.store.listOutcomes(),
+    ]);
+    const strategy = proposeDomainStrategy(
+      segments,
+      jobs.map(stripJob),
+      outcomes.map(stripOutcome),
+      nowIso(),
+    );
+    if (strategy === null) {
+      throw validation(
+        "No strategy is supported yet; score outcomes against a job map before asking for one.",
+      );
+    }
+    const encoded = JSON.stringify(strategy);
+    await Promise.all([
+      this.store.setPreference(strategyKey(jobId), encoded),
+      this.store.setPreference(STRATEGY_LATEST, encoded),
+    ]);
+    return strategy;
+  }
+}
+
+const STRATEGY_LATEST = "strategy:latest";
+
+function strategyKey(jobId?: string): string {
+  return `strategy:${jobId ?? "all"}`;
 }

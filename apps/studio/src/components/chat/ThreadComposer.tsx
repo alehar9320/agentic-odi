@@ -11,6 +11,7 @@ import {
   AttachmentPrimitive,
   AuiIf,
   ComposerPrimitive,
+  unstable_useTriggerPopoverAriaProps,
   useAui,
   useAuiEvent,
   useAuiState,
@@ -20,18 +21,22 @@ import { type ComponentPropsWithRef, useEffect, useId, useMemo, useRef, useState
 import {
   ATTACHMENT_ACCEPT,
   ATTACHMENT_READ_FAILURE,
+  ATTACHMENT_STATE_LABEL,
   MAX_ATTACHMENT_CHARS,
   MAX_ATTACHMENTS,
   MAX_IMAGE_BYTES,
   attachmentRejection,
+  attachmentState,
+  type AttachmentState,
   formatFileSize,
   isImageLike,
+  tooManyMessage,
 } from "../../assistant/attachments";
 import { dictationSupported } from "../../assistant/dictation";
 import { recallAnnouncement, useComposerHistory } from "../../assistant/composerHistory";
 import { isSlashCommand, type StudioCommand, STUDIO_COMMANDS } from "../../lib/commands";
 import { buildPaletteItems } from "../../lib/palette";
-import { readPaletteRecents } from "../../lib/paletteRecents";
+import { addPaletteRecent, readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
 import { buildJourneyState, suggestCompletion } from "../../lib/autocomplete";
 import { useStudio } from "../../state/StudioContext";
@@ -48,6 +53,7 @@ import {
 import { ComposerActions, ComposerBar } from "../../vendor/components/assistant/composer";
 import { DraftRestoreBanner } from "./DraftRestoreBanner";
 import { QueueLane } from "./QueueLane";
+import { MentionPopover } from "./MentionPopover";
 import { ModelPicker } from "./ModelPicker";
 import { resolveComposerVisualState, selectComposerRuntimeState } from "./composerState";
 
@@ -83,9 +89,58 @@ function AttachmentThumb({ file }: { file?: File }) {
 
 function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
   const attachments = useAuiState((state) => state.composer.attachments);
+  const aui = useAui();
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const previousStates = useRef(new Map<string, AttachmentState>());
+
+  // A row's state word changes without focus moving, so a screen reader gets
+  // the filename and result through this persistent polite region. Only a
+  // transition out of Reading is announced, so a re-render does not repeat it.
+  // The region's text is written directly so the announcement does not schedule
+  // a React render of its own.
+  useEffect(() => {
+    const previous = previousStates.current;
+    const next = new Map<string, AttachmentState>();
+    const messages: string[] = [];
+    for (const attachment of attachments) {
+      const state = attachmentState(attachment.status);
+      next.set(attachment.id, state);
+      if (previous.get(attachment.id) !== "reading" || state === "reading") {
+        continue;
+      }
+      const name = attachment.name || "File";
+      if (state === "ready") {
+        messages.push(`${name}: ${ATTACHMENT_STATE_LABEL.ready}`);
+      } else if (state === "failed") {
+        const reason =
+          attachment.status.type === "incomplete" && attachment.status.message
+            ? attachment.status.message
+            : ATTACHMENT_READ_FAILURE;
+        messages.push(`${name}: ${reason}`);
+      } else if (state === "refused") {
+        messages.push(`${name}: ${ATTACHMENT_STATE_LABEL.refused}`);
+      }
+    }
+    previousStates.current = next;
+    if (messages.length > 0 && statusRef.current) {
+      statusRef.current.textContent = messages.join(" ");
+    }
+  }, [attachments]);
 
   if (attachments.length === 0) {
     return null;
+  }
+
+  // Retrying one file re-runs the same extraction the adapter already owns, for
+  // that file only: the record is dropped and the file re-added, which leaves
+  // every other row untouched. It is the only way back for a file whose bytes
+  // were not readable when it was first dropped.
+  async function retry(id: string, file: File | undefined) {
+    if (!file) {
+      return;
+    }
+    await aui.composer.attachment({ id }).remove();
+    await aui.composer.addAttachment(file);
   }
 
   return (
@@ -94,20 +149,21 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
         {attachments.length} of {MAX_ATTACHMENTS} files
       </p>
       {/* `Attachments` scopes each chip to its own attachment, so `Root`,
-          `Name` and `Remove` read and act on the right one; the extraction
-          state, the refusal reason and the size ride inside `Root` as children. */}
+          `Name` and `Remove` read and act on the right one; the state word, the
+          refusal reason and the size ride inside `Root` as children. */}
       <ComposerPrimitive.Attachments>
         {({ attachment }) => {
           const status = attachment.status;
-          const failed = status.type === "incomplete" && status.reason === "error";
+          const state = attachmentState(status);
+          const retryable = state === "failed" || state === "refused";
           const failureMessage =
-            status.type === "incomplete" && status.reason === "error" && status.message
+            status.type === "incomplete" && status.message
               ? status.message
               : ATTACHMENT_READ_FAILURE;
-          const size = failed ? "" : formatFileSize(attachment.file?.size ?? 0);
+          const size = formatFileSize(attachment.file?.size ?? 0);
           return (
             <AttachmentPrimitive.Root
-              className={`attachment-chip${failed ? " attachment-chip--failed" : ""}`}
+              className={`attachment-chip${retryable ? " attachment-chip--failed" : ""}`}
               role="listitem"
             >
               {isImageLike(attachment.contentType ?? "") ? (
@@ -119,12 +175,26 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
                 <span className="attachment-chip__name">
                   <AttachmentPrimitive.Name />
                 </span>
-                {failed ? (
+                {size ? <span className="attachment-chip__size">{size}</span> : null}
+                {retryable ? (
                   <span className="attachment-chip__failure">{failureMessage}</span>
-                ) : size ? (
-                  <span className="attachment-chip__size">{size}</span>
                 ) : null}
               </span>
+              {/* The state word says what this file is doing without relying on
+                  colour, so a refused or failed row is legible to a screen
+                  reader and to anyone who cannot see the border change. */}
+              <span className="attachment-chip__state" data-state={state}>
+                {ATTACHMENT_STATE_LABEL[state]}
+              </span>
+              {retryable ? (
+                <button
+                  type="button"
+                  className="attachment-chip__retry"
+                  onClick={() => void retry(attachment.id, attachment.file)}
+                >
+                  Retry
+                </button>
+              ) : null}
               <AttachmentPrimitive.Remove
                 className="attachment-chip__remove"
                 aria-label={`Remove ${attachment.name}`}
@@ -136,6 +206,13 @@ function AttachmentRow({ onRemove }: { onRemove?: () => void }) {
           );
         }}
       </ComposerPrimitive.Attachments>
+      <p
+        ref={statusRef}
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      />
     </div>
   );
 }
@@ -158,35 +235,44 @@ function ComposerBody({
   onClearAttachmentRefusal: () => void;
 }) {
   const aui = useAui();
-  const { llmHealth, canvas, messages } = useStudio();
+  const { llmHealth, canvas, messages, activeTurnId } = useStudio();
+  const triggerAria = unstable_useTriggerPopoverAriaProps();
+  const mentionOpen = Boolean(triggerAria["aria-controls"]);
+  const mentionHasMatch = Boolean(triggerAria["aria-activedescendant"]);
   const history = useComposerHistory();
   const [recall, setRecall] = useState("");
   // A page can mount more than one composer, so every id and description needs
   // to be unique per instance rather than a fixed string in the document.
   const attachmentHelpId = useId();
+  const readBlockHelpId = useId();
   const inputId = useId();
   const paletteId = useId();
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const text = useAuiState((state) => state.composer.text);
   const running = useAuiState((state) => state.thread.isRunning);
   // A file whose bytes never became content has to be dealt with before the
   // turn goes out: sending anyway would hand the model a plausible name and
-  // nothing behind it.
+  // nothing behind it. A file still being read holds the turn back for the
+  // same reason — the turn would carry the name and not the text.
   const readBlocked = useAuiState((state) =>
-    state.composer.attachments.some(
-      (attachment) =>
-        attachment.status.type === "incomplete" && attachment.status.reason === "error",
-    ),
+    state.composer.attachments.some((attachment) => {
+      const fileState = attachmentState(attachment.status);
+      return fileState === "reading" || fileState === "failed" || fileState === "refused";
+    }),
   );
   const [highlight, setHighlight] = useState(0);
   // Remember which draft was dismissed, so typing again re-opens the palette
   // without an effect that writes state on every keystroke.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const [ghostDismissedFor, setGhostDismissedFor] = useState<string | null>(null);
+  // The draft the Commands shortcut replaced with `/`, so cancelling the palette
+  // puts it back instead of eating what the person typed.
+  const seededDraftRef = useRef<string | null>(null);
 
   const offline = llmHealth.healthy === false;
-  const runtimeState = useAuiState(selectComposerRuntimeState);
+  const runtimeState = useAuiState((state) => selectComposerRuntimeState(state, activeTurnId));
   const visualState = resolveComposerVisualState(runtimeState, offline);
-  const recents = useMemo(() => readPaletteRecents(), []);
+  const [recents, setRecents] = useState(() => readPaletteRecents());
   const paletteItems = useMemo(() => {
     if (!paletteOpenFor(text)) {
       return [];
@@ -194,6 +280,16 @@ function ComposerBody({
     const query = text.trim().replace(/^\//, "").toLowerCase();
     return buildPaletteItems(query, recents);
   }, [text, recents]);
+  // Clearing the draft clears the dismissal, so retyping the same command
+  // reopens the palette instead of staying closed for that exact text.
+  const [prevText, setPrevText] = useState(text);
+  if (text !== prevText) {
+    setPrevText(text);
+    if (text === "") {
+      setDismissedFor(null);
+      setGhostDismissedFor(null);
+    }
+  }
   const open = paletteOpenFor(text) && dismissedFor !== text;
   const activeIndex = Math.min(highlight, Math.max(paletteItems.length - 1, 0));
   const activeItem = paletteItems[activeIndex];
@@ -209,6 +305,11 @@ function ComposerBody({
   const showGhost = Boolean(suggestion && text !== "" && !isWrapped);
 
   function choose(item: PaletteItem) {
+    if (item.destination.kind === "panel") {
+      addPaletteRecent(item.destination.panel);
+      setRecents(readPaletteRecents());
+    }
+    seededDraftRef.current = null;
     aui.composer.setText("");
     setHighlight(0);
     setDismissedFor("");
@@ -236,13 +337,16 @@ function ComposerBody({
       registerComposer({
         focus: () => document.getElementById(inputId)?.focus(),
         startCommand: () => {
+          // An unsent draft is remembered, not thrown away: `/` seeds the palette
+          // and Escape restores the text (#1182).
+          seededDraftRef.current = text === "" ? null : text;
           aui.composer.setText("/");
           setHighlight(0);
           setDismissedFor("");
           document.getElementById(inputId)?.focus();
         },
       }),
-    [aui, inputId],
+    [aui, inputId, text],
   );
 
   function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -251,6 +355,10 @@ function ComposerBody({
     // recall history, or send. `keyCode === 229` covers WebKit shells that leave
     // `isComposing` unset on the keydown that commits the candidate.
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+      return;
+    }
+
+    if (mentionOpen && (mentionHasMatch || event.key === "Escape")) {
       return;
     }
 
@@ -274,6 +382,12 @@ function ComposerBody({
       }
       if (event.key === "Escape") {
         event.preventDefault();
+        const draft = seededDraftRef.current;
+        if (draft !== null && text === "/") {
+          seededDraftRef.current = null;
+          aui.composer.setText(draft);
+          return;
+        }
         setDismissedFor(text);
         return;
       }
@@ -363,7 +477,12 @@ function ComposerBody({
         activeIndex={activeIndex}
         onHover={setHighlight}
         onChoose={choose}
+        onClose={() => {
+          setDismissedFor(text);
+          (inputRef.current ?? document.getElementById(inputId))?.focus();
+        }}
       />
+      {text !== "" ? <MentionPopover /> : null}
       <ConnectorChips />
       <ContextChip />
       <DraftRestoreBanner />
@@ -412,6 +531,7 @@ function ComposerBody({
           ) : null}
           <ComposerPrimitive.Input
             id={inputId}
+            ref={inputRef}
             className="composer__input"
             rows={1}
             autoFocus={autoFocus}
@@ -421,11 +541,14 @@ function ComposerBody({
                 ? suggestion.fullText
                 : offline
                   ? "Model offline — type / for commands, or capture what you know…"
-                  : "What do you want to make happen?")
+                  : "Ask anything, or paste notes from a customer…")
             }
             aria-autocomplete="list"
             aria-haspopup="listbox"
             aria-controls={open ? paletteId : undefined}
+            // The library's trigger-popover ARIA is empty when closed and
+            // names the popover listbox and active option when open.
+            {...triggerAria}
             onKeyDown={onKeyDown}
             // This composer owns pasting: the library's built-in handler would
             // preventDefault whenever the clipboard carries a file, which is the
@@ -456,6 +579,7 @@ function ComposerBody({
           />
         </div>
         <ComposerActions className="composer__actions">
+          <ModelPicker />
           {/* No microphone where recognition is unavailable, and no second
               voice system: this is the documented dictation seam. */}
           {dictationSupported() ? (
@@ -500,16 +624,25 @@ function ComposerBody({
             <ComposerPrimitive.Send
               className="composer__send"
               aria-label="Send message"
+              aria-keyshortcuts="Enter"
+              aria-describedby={readBlocked ? readBlockHelpId : undefined}
               disabled={readBlocked}
             >
               <ArrowUpIcon size={18} />
             </ComposerPrimitive.Send>
           )}
         </ComposerActions>
+        {/* A disabled control is announced as unavailable and nothing more, so
+            the reason rides beside it as a description rather than a tooltip
+            nobody on the tab path can reach. */}
+        {readBlocked ? (
+          <p id={readBlockHelpId} className="sr-only" role="status">
+            Send is held back until every attached file is ready.
+          </p>
+        ) : null}
       </ComposerBar>
       <ComposerHint
         minimal={messages.length === 0 && text.trim() === ""}
-        trailing={<ModelPicker />}
       />
       <SuggestionPills />
     </>
@@ -526,6 +659,9 @@ function ComposerDropSurface({
   return (
     <ComposerPrimitive.Root {...rest} className="composer" data-dragging={dragging}>
       {dragging === "true" ? <p className="composer__drop-hint">Drop to attach</p> : null}
+      <div className="composer__drop-overlay" aria-hidden="true">
+        <span>Drop files to attach</span>
+      </div>
       {children}
     </ComposerPrimitive.Root>
   );
@@ -582,7 +718,7 @@ export function ThreadComposer(props: {
         continue;
       }
       if (attachments.length + accepted.length >= MAX_ATTACHMENTS) {
-        const message = `${file.name} exceeds the ${MAX_ATTACHMENTS}-file attachment limit.`;
+        const message = tooManyMessage(file.name);
         pushToast("error", message);
         setRefusal(message);
         if (suppressErrors) {
@@ -617,15 +753,17 @@ export function ThreadComposer(props: {
   }
 
   return (
-    <ComposerPrimitive.AttachmentDropzone asChild onDropCapture={handlePreDrop}>
-      <ComposerDropSurface>
-        <ComposerBody
-          {...props}
-          onFiles={attachFiles}
-          attachmentRefusal={refusal}
-          onClearAttachmentRefusal={() => setRefusal(null)}
-        />
-      </ComposerDropSurface>
-    </ComposerPrimitive.AttachmentDropzone>
+    <ComposerPrimitive.TriggerPopoverRoot>
+      <ComposerPrimitive.AttachmentDropzone asChild onDropCapture={handlePreDrop}>
+        <ComposerDropSurface>
+          <ComposerBody
+            {...props}
+            onFiles={attachFiles}
+            attachmentRefusal={refusal}
+            onClearAttachmentRefusal={() => setRefusal(null)}
+          />
+        </ComposerDropSurface>
+      </ComposerPrimitive.AttachmentDropzone>
+    </ComposerPrimitive.TriggerPopoverRoot>
   );
 }
