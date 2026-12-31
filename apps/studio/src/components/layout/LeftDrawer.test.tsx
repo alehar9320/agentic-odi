@@ -432,8 +432,10 @@ describe("LeftDrawer", () => {
       }
     };
 
+    const pushToast = vi.fn();
     vi.mocked(useStudio).mockReturnValue(
       stubContext({
+        pushToast,
         messages: [
           { role: "user", content: "Show me the top outcomes." },
           { role: "assistant", content: "Here they are." },
@@ -450,6 +452,11 @@ describe("LeftDrawer", () => {
     expect(click).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(0);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:conversation");
+    // The confirmation names the file that was written, dated to the export day.
+    expect(pushToast).toHaveBeenCalledWith(
+      "success",
+      `Exported agentic-odi-conversation-${new Date().toISOString().slice(0, 10)}.md`,
+    );
   });
 
   it("puts the unread count in the bell's accessible name and opens the inbox", () => {
@@ -547,7 +554,11 @@ describe("LeftDrawer", () => {
     expect(refreshConversations).toHaveBeenCalledOnce();
     expect(within(menu).getByText("Where does onboarding leak?")).toBeInTheDocument();
     expect(within(menu).getByText("Price the churn spike")).toBeInTheDocument();
-    expect(within(menu).getByText(/Just now · 4 turns/)).toBeInTheDocument();
+    // The relative time is its own <time>, so it is read as a date, and the
+    // turn count rides alongside it rather than inside the element.
+    const when = within(menu).getByText("Just now");
+    expect(when.tagName).toBe("TIME");
+    expect(within(menu).getByText(/· 4 turns/)).toBeInTheDocument();
   });
 
   it("marks the current conversation and loads another when one is chosen", () => {
@@ -1060,7 +1071,10 @@ describe("history says when and how much (#694 D12)", () => {
       ],
     });
 
-    expect(within(menu).getByText("2h ago · 6 turns")).toBeInTheDocument();
+    const when = within(menu).getByText("2h ago");
+    expect(when.tagName).toBe("TIME");
+    expect(when).toHaveAttribute("dateTime", new Date(2026, 9, 22, 8, 0).toISOString());
+    expect(within(menu).getByText(/· 6 turns/)).toBeInTheDocument();
   });
 
   it("gives a thread with no turns no meta line at all", () => {
@@ -1351,6 +1365,8 @@ describe("StudioBar export (#695 D20)", () => {
     expect(screen.queryByRole("menuitem", { name: /export.*markdown/i })).toBeNull();
     const menu = await openStudioMenu();
     const item = within(menu).getByRole("menuitem", { name: /export.*markdown/i });
+    expect(item).toHaveAttribute("aria-keyshortcuts", "Control+Shift+E Meta+Shift+E");
+    expect(screen.getByRole("button", { name: "Commands" })).toHaveAttribute("aria-keyshortcuts", "/");
     expect(item).not.toHaveAttribute("aria-disabled", "true");
   });
 
@@ -1361,6 +1377,18 @@ describe("StudioBar export (#695 D20)", () => {
     render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
     fireEvent.keyDown(window, { key: "e", metaKey: true, shiftKey: true });
 
+    expect(createObjectURL).toHaveBeenCalledOnce();
+  });
+
+  it("ignores held-key repeats so one press downloads once", () => {
+    const createObjectURL = stubDownload();
+    vi.mocked(useStudio).mockReturnValue(stubContext(aThread) as never);
+
+    render(<StudioBar onHome={() => {}} onNew={() => {}} onChangelog={() => {}} />);
+    fireEvent.keyDown(window, { key: "e", metaKey: true, shiftKey: true, repeat: true });
+    expect(createObjectURL).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "e", metaKey: true, shiftKey: true });
     expect(createObjectURL).toHaveBeenCalledOnce();
   });
 
