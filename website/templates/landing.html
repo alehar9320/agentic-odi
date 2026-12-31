@@ -322,12 +322,13 @@
       <div class="run__downloads" data-reveal>
         <h3 class="run__label">Download a prebuilt archive</h3>
         <div class="run__download-list">
-          {% for download in landing.run.downloads %}
-          <a class="btn btn--ghost badge-link" href="{{ download.url }}" aria-label="{{ download.label }}">
-            <img src="{{ download.badge_url }}" alt="{{ download.label }}">
-          </a>
+          {% for item in landing.run.desktop_downloads %}
+          <a class="btn btn--ghost badge-link" href="{{ item.url }}" rel="noopener">{{ item.label }}</a>
           {% endfor %}
         </div>
+        {% if landing.run.desktop_missing_note %}
+        <p class="run__note run__note--downloads">{{ landing.run.desktop_missing_note }} Desktop packaging for these systems is tracked in #89 and #573.</p>
+        {% endif %}
       </div>
 
       <p class="run__note">

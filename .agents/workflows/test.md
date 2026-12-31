@@ -8,7 +8,7 @@ Pick the smallest tier that matches your time budget. CI owns the full matrix; a
 
 | Tier | Command | When | Notes |
 |---|---|---|---|
-| `--changed` (fast gate) | `uv run python scripts/verify.py --changed` | **Bar for opening a PR.** Run before opening or updating a PR. Fits inside a 10–30 minute agent budget. | Ruff check and format on touched paths, version parity, the generated docs blocks, the docs drift check, bandit for touched Python trees, pytest for selected packages, the brand render, Studio lint + typecheck, website pytest. Prints elapsed seconds and the CI-job coverage table. Fails if the diff selects no check. |
+| `--changed` (fast gate) | `uv run python scripts/verify.py --changed` | **Bar for opening a PR.** Run before opening or updating a PR. Fits inside a 10–30 minute agent budget. | Ruff check and format on touched paths, version parity, the generated docs blocks, the docs drift check, bandit for touched Python trees, pytest for selected packages, the brand render, Studio lint + typecheck (run `npm --prefix apps/studio run tooling:install` once after `npm ci` so `tsconfig.e2e.json` and `tsconfig.visual.json` resolve), website pytest. Prints elapsed seconds and the CI-job coverage table. Fails if the diff selects no check. |
 | `--default` | `uv run python scripts/verify.py --default` | Before asking for merge review. | Adds repo-wide `mypy`, Studio units + build + bundle budget, and the site build. Still not a substitute for CI. |
 | `--full` | `uv run python scripts/verify.py --full` | **CI's job.** Do not run by default in agent runs. | Runs the whole local matrix (Python, website, Studio, docs, bandit, mypy). E2E, Tauri, and the dependency audit stay CI-only; the coverage table says why. Per-job budgets are 5–20 minutes in CI. |
 
@@ -63,7 +63,7 @@ uv run ruff format --check <touched .py files>
 uv run python scripts/check_version_parity.py
 uv run python scripts/docs_index.py --check
 uv run python scripts/doc_check.py
-uv run bandit -c pyproject.toml -r apps packages   # when app/package Python changed
+uv run bandit -c pyproject.toml -r apps packages scripts  # when workspace Python changed
 uv run pytest -q <selected packages>               # plus tests/ for docs or contract changes
 npm --prefix apps/studio run lint                  # when the Studio changed
 npm --prefix apps/studio run typecheck             # when the Studio changed
@@ -91,6 +91,7 @@ toolchain, and they are CI's job.
 ## 3. Full tier — CI's job
 
 ```bash
+npm --prefix apps/studio run tooling:install  # Playwright, Chromatic, Tauri CLI
 npm --prefix apps/studio run build
 npm --prefix apps/studio run test:e2e
 npm --prefix apps/studio run test:e2e:smoke
@@ -144,4 +145,5 @@ Tests live next to the package they cover (`packages/*/tests`,
   shared studio before each test.
 - **Browser mode** needs Chromium locally: `npx --prefix apps/studio playwright
   install chromium`. The unit suite deliberately ignores `*.visual.test.tsx`;
-  those run under Chromatic on every branch push.
+  those run under the `Chromatic` workflow when a push changes `apps/studio`,
+  with TurboSnap capturing only the tests affected by the change.

@@ -62,6 +62,7 @@ function segmentNode(segment: Segment, outcomes: Outcome[]): UiNode {
       name: segment.name,
       people: segment.people,
       peopleInferred: segment.people_inferred ?? false,
+      basis: segment.basis ?? "job_step_inference",
       jobStatement: segment.job_statement,
       verdict: segment.verdict ?? "unknown",
       confidence: segment.confidence,

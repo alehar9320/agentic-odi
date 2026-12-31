@@ -15,6 +15,7 @@ from agentic_odi_core.errors import (
     ConflictError,
     ConsentRequired,
     RateLimitError,
+    StoreCorrupt,
     StoreError,
     ValidationError,
 )
@@ -76,8 +77,17 @@ def _envelope_text(exc: BaseException) -> str:
         (ConsentRequired("the PM has not approved this workspace"), "consent_required", False),
         (RateLimitError("too many requests"), "rate_limited", True),
         (StoreError("the event log is unwritable"), "internal", False),
+        (StoreCorrupt("/tmp/odi.db", ["database disk image is malformed"]), "store_corrupt", False),
     ],
-    ids=["validation", "out-of-range", "conflict", "consent", "rate-limit", "store"],
+    ids=[
+        "validation",
+        "out-of-range",
+        "conflict",
+        "consent",
+        "rate-limit",
+        "store",
+        "store-corrupt",
+    ],
 )
 def test_each_failure_kind_arrives_with_a_code_of_its_own(
     exc: BaseException, code: str, retryable: bool

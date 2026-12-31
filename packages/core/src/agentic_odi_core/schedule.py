@@ -1,5 +1,6 @@
 """Parsing and next-run computation for scheduled work."""
 
+import re
 from datetime import datetime, timedelta, timezone
 
 _CRON_ALIASES = {
@@ -54,7 +55,9 @@ def _parse_field(field: str, lo: int, hi: int) -> set[int]:
     return values
 
 
-def _parse_cron(expr: str) -> tuple[set[int], set[int], set[int], set[int], set[int]]:
+def _parse_cron(
+    expr: str,
+) -> tuple[set[int], set[int], set[int], set[int], set[int], bool, bool]:
     fields = expr.split()
     if len(fields) != 5:
         raise ValueError("cron expression must have 5 fields")
@@ -63,20 +66,30 @@ def _parse_cron(expr: str) -> tuple[set[int], set[int], set[int], set[int], set[
     dom = _parse_field(fields[2], 1, 31)
     month = _parse_field(fields[3], 1, 12)
     dow = _parse_field(fields[4], 0, 6)
-    return minute, hour, dom, month, dow
+    # Vixie cron sets DOM_STAR/DOW_STAR from the field's first character, so
+    # ``*/2`` is a star field even though it selects only some days.
+    dom_star = fields[2].startswith("*")
+    dow_star = fields[4].startswith("*")
+    return minute, hour, dom, month, dow, dom_star, dow_star
 
 
-def _cron_matches(dt: datetime, parsed) -> bool:
-    minute, hour, dom, month, dow = parsed
+def _day_matches(day: datetime, parsed) -> bool:
+    """Month + day-rule match for one calendar day.
+
+    Vixie cron ORs the day fields when neither starts with ``*``; if either
+    starts with ``*`` (including ``*/2``), it ANDs them. A bare ``*`` matches
+    every value, so only the other field restricts that AND.
+    """
+    _minute, _hour, dom, month, dow, dom_star, dow_star = parsed
+    if day.month not in month:
+        return False
     # python weekday: Monday=0..Sunday=6; cron dow: Sunday=0
-    cron_dow = (dt.weekday() + 1) % 7
-    return (
-        dt.minute in minute
-        and dt.hour in hour
-        and dt.day in dom
-        and dt.month in month
-        and cron_dow in dow
-    )
+    cron_dow = (day.weekday() + 1) % 7
+    dom_match = day.day in dom
+    dow_match = cron_dow in dow
+    if dom_star or dow_star:
+        return dom_match and dow_match
+    return dom_match or dow_match
 
 
 def _parse_relative(expr: str) -> timedelta:
@@ -114,6 +127,29 @@ def _parse_relative(expr: str) -> timedelta:
     return total
 
 
+_BASIC_ISO = re.compile(r"^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(.*))?$")
+_HOUR_ONLY_OFFSET = re.compile(r"([+-]\d{2})$")
+
+
+def _normalize_iso(text: str) -> str:
+    """Expand the ISO forms ``fromisoformat`` only accepts from Python 3.11.
+
+    The Studio port normalizes the same shapes, so whether a schedule is a valid
+    one-shot must not depend on the interpreter running the sidecar.
+    """
+    basic = _BASIC_ISO.match(text)
+    if basic:
+        year, month, day, hour, minute, second, rest = basic.groups()
+        text = (
+            f"{year}-{month}-{day}T{hour}:{minute}:{second}{rest or ''}"
+            if hour
+            else f"{year}-{month}-{day}"
+        )
+    if "T" in text or " " in text:
+        return _HOUR_ONLY_OFFSET.sub(r"\1:00", text)
+    return text
+
+
 def _looks_like_iso(expr: str) -> bool:
     """True for strings shaped like a date/timestamp attempt, never cron."""
     if "T" in expr:
@@ -145,7 +181,7 @@ def compute_next_run(expression: str, now: datetime | None = None) -> datetime:
     # fall through to cron; a parsed timestamp decides here, so a past time
     # raises its own error instead of being swallowed into a cron complaint.
     try:
-        dt = datetime.fromisoformat(expr.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(_normalize_iso(expr.replace("Z", "+00:00")))
     except ValueError:
         dt = None
     if dt is not None:
@@ -156,14 +192,23 @@ def compute_next_run(expression: str, now: datetime | None = None) -> datetime:
         return dt.astimezone(timezone.utc)
     if _looks_like_iso(expr):
         raise ValueError(f"invalid ISO-8601 timestamp: {expr!r}")
-    # cron
+    # cron: step by day over a multi-year horizon (Feb-29 recurs every four
+    # years, eight across a non-leap century year), then take the earliest
+    # hour/minute inside the first matching day.
     parsed = _parse_cron(expr)
-    candidate = now.replace(second=0, microsecond=0, tzinfo=timezone.utc) + timedelta(minutes=1)
-    limit = now + timedelta(days=366)
-    while candidate <= limit:
-        if _cron_matches(candidate, parsed):
-            return candidate.astimezone(timezone.utc)
-        candidate += timedelta(minutes=1)
+    minute, hour = parsed[0], parsed[1]
+    start = now.astimezone(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    first_day = start.date()
+    for offset in range(366 * 9 + 1):
+        day = first_day + timedelta(days=offset)
+        probe = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+        if not _day_matches(probe, parsed):
+            continue
+        for h in sorted(hour):
+            for m in sorted(minute):
+                candidate = probe.replace(hour=h, minute=m)
+                if candidate >= start:
+                    return candidate.astimezone(timezone.utc)
     raise ValueError("no upcoming run for schedule expression")
 
 

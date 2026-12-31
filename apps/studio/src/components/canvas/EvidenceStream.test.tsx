@@ -270,6 +270,13 @@ describe("EvidenceStream", () => {
     expect(link).toHaveAttribute("target", "_blank");
   });
 
+  it("renders an unsafe stored URL as text, never a link", () => {
+    renderWith([{ ...evidence[0], url: "javascript:alert(1)" }]);
+
+    expect(screen.queryByRole("link", { name: /open in gong/i })).toBeNull();
+    expect(document.body.textContent).toContain("Open in Gong");
+  });
+
   it("shows the supported outcome statement instead of the id", () => {
     const itemWithOutcome = { ...evidence[0], outcome_id: "o-1" };
     vi.mocked(useStudio).mockReturnValue({

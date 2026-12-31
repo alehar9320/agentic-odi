@@ -10,6 +10,24 @@
       "integrity": "sha256-6a39a4bf858a78a952c9122a93bc5fd0891efd566fa7b517d43b33efdc128b07",
       "localEdits": "extracted only the CodeHeader component because Markdown.tsx owns the remaining markdown elements; replaced TooltipIconButton with a plain button using lucide-react icons and @/hooks/use-copy-to-clipboard; replaced shadcn/tw-animate-css classes with Studio md-code-header classes so it styles via theme.css; scoped the copied confirmation to the code value that was copied so a streaming block can still be copied again once more tokens arrive"
     },
+    "components/assistant/composer-trigger-popover.tsx": {
+      "source": "https://r.assistant-ui.com/composer-trigger-popover.json",
+      "retrievedBy": "fetched the assistant-ui `composer-trigger-popover` registry item",
+      "retrieved": "2026-11-27",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item composer-trigger-popover",
+      "integrity": "sha256-5fb14a2b4873f0e908921285b1c376f2bc20ad8be05464cb52bf419d259ea505",
+      "localEdits": "kept only the directive popover with flat items and an @ glyph; dropped categories, back, loading, action mode and icon map; replaced shadcn/Tailwind utility classes with Studio .aui-composer-trigger-popover classes"
+    },
+    "components/assistant/composer.tsx": {
+      "source": "https://r.assistant-ui.com/elements-composer.json",
+      "retrievedBy": "fetched the assistant-ui elements-composer registry item",
+      "retrieved": "2026-12-20",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item elements-composer",
+      "integrity": "sha256-0cca303b0ea1f5ab1623e41ec58141be2e72d60d10d2ff4bef95986610367753",
+      "localEdits": "kept only ComposerBar and ComposerActions, the shell/actions family the thread composer needs; the registry menu, voice, context, attachment-chip and model-item pieces are dropped because the Studio owns its slash palette, dictation, model picker and usage display; the registry shadcn/Tailwind surface utilities are replaced with the Studio composer classes so the visual baseline is preserved; props, data-slot markers, drag-active passthrough and composition are unchanged"
+    },
     "components/assistant/conversation-search.tsx": {
       "source": "https://r.assistant-ui.com/elements-conversation-search.json",
       "retrievedBy": "fetched the assistant-ui `elements-conversation-search` registry item",
@@ -19,6 +37,15 @@
       "integrity": "sha256-37c00290304b9ad73b3273dfefb717884cc4d2e07d278687459bbd5c59e605f1",
       "localEdits": "replaced shadcn/Tailwind surface utilities with Studio .aui-conversation-search classes and added optional messageId/onClose plus Enter/Escape keyboard navigation while preserving SearchHit and ConversationSearch props"
     },
+    "components/assistant/directive-text.tsx": {
+      "source": "https://r.assistant-ui.com/elements-directive-text.json",
+      "retrievedBy": "fetched the assistant-ui `elements-directive-text` and `directive-text` registry items",
+      "retrieved": "2026-11-27",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item elements-directive-text",
+      "integrity": "sha256-d519c538ca5319749fad7af84831dcd5f5b00c4640ae3a8d848888ae88086b14",
+      "localEdits": "kept only DirectiveTextPart with explicit formatter, renderText and isMention props; uses the Studio .aui-directive-chip badge and drops unused icon, factory and default formatter code"
+    },
     "components/assistant/draft-restore.tsx": {
       "source": "https://r.assistant-ui.com/elements-draft-restore.json",
       "retrievedBy": "fetched the assistant-ui `elements-draft-restore` registry item",
@@ -26,7 +53,16 @@
       "licence": "MIT",
       "upstreamIssue": "assistant-ui, registry item elements-draft-restore",
       "integrity": "sha256-e28a02ee4278a006da96036befdb357ee5aae426215b4350b9ad52451fb3a6d3",
-      "localEdits": "replaced shadcn/Tailwind surface utilities with Studio .aui-draft-restore classes while preserving DraftRestore props and Restore/Discard controls"
+      "localEdits": "replaced shadcn/Tailwind surface utilities with Studio .aui-draft-restore classes while preserving DraftRestore props and Restore/Discard controls; savedAt accepts a React node so a caller can render a semantic <time>"
+    },
+    "components/assistant/sources.tsx": {
+      "source": "https://r.assistant-ui.com/sources.json",
+      "retrievedBy": "fetched the assistant-ui `sources` registry item",
+      "retrieved": "2026-11-26",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item sources",
+      "integrity": "sha256-1cc7ad41ba65c6b822fb45afc939bacfc42caa1b8c504f4c2e3bb73b0c9f64fd",
+      "localEdits": "dropped duckDuckGoFaviconUrl and the unused opt-in favicon image/ref path for local-first domain-initial icons, replaced shadcn Badge and upstream color/variant classes with Studio source-chip classes, dropped lucide-react FileTextIcon dependency, preserved filename/title tooltip support, and removed unused static subcomponent exports"
     },
     "components/assistant/thread.tsx": {
       "source": "https://r.assistant-ui.com/thread.json",
@@ -36,6 +72,24 @@
       "upstreamIssue": "assistant-ui, registry item thread",
       "integrity": "sha256-5730679ac3e85e5fdf1f89647ec6ce689f4e1f490dbfc3b1382ced8bfcea4fd2",
       "localEdits": "only the frame is kept (root, viewport, viewport footer); the message, composer, attachment, markdown, reasoning, and tool-group sections are dropped because Conversation/parts.tsx and ThreadComposer render them, the frame keeps the Studio's classes, the viewport keeps auto-scroll, a float slot carries the jump-to-latest control, and the empty state is a prop rather than derived from the runtime"
+    },
+    "components/assistant/threadlist-sidebar.tsx": {
+      "source": "https://r.assistant-ui.com/thread-list.json",
+      "retrievedBy": "copied the item presentation from the assistant-ui `thread-list` registry item, reached through the `threadlist-sidebar` Element",
+      "retrieved": "2026-12-21",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item thread-list (Element threadlist-sidebar)",
+      "integrity": "sha256-3921072b0ff4737e8dae8bc8dc418aa741ecf209af06f1b75859b352159a766e",
+      "localEdits": "kept only the list item root, its trigger, the title line and an actions slot; dropped the search box, day grouping, skeleton, load-more, rename input and more-menu because the Studio drawer owns grouping, rename, delete and ordering; replaced shadcn/tailwind classes with the drawer's bar__history-* and drawer__thread-* classes; title, meta, active state, trigger ref and actions arrive as props instead of being read from the runtime; meta is a React node so a caller can render a semantic <time>"
+    },
+    "components/ui/badge.tsx": {
+      "source": "https://r.assistant-ui.com/badge.json",
+      "retrievedBy": "fetched the assistant-ui `badge` registry item",
+      "retrieved": "2026-11-27",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item badge",
+      "integrity": "sha256-1391fa746525405e94f873f4f4da59316e98d15abf180da21aee3935c071ac2a",
+      "localEdits": "kept only the span with Studio .aui-badge classes; dropped unused variants, asChild, cva and radix Slot imports"
     },
     "components/ui/button.tsx": {
       "source": "https://ui.shadcn.com/r/styles/new-york-v4/button.json",
@@ -64,7 +118,7 @@
       "licence": "MIT",
       "upstreamIssue": "shadcn-ui/ui, registry item new-york-v4/sheet",
       "integrity": "sha256-bdf118300491675f05a9181af491217ba690929338aefd108437c2b07d25432f",
-      "localEdits": "the class-merger import moves from the \"cn\" package to \"@/lib/utils\"; the six-line header above it is ours",
+      "localEdits": "the class-merger import moves from the \"cn\" package to \"@/lib/utils\"; non-modal sheets (modal={false}) omit SheetOverlay, use z-40 so persistent mobile nav stays above them, and stop Tab bubbling to Radix FocusScope so focus can leave the sheet; the six-line header above it is ours",
       "ourCommit": "95ed73e"
     },
     "hooks/use-copy-to-clipboard.ts": {
@@ -75,6 +129,15 @@
       "upstreamIssue": "assistant-ui, registry item use-copy-to-clipboard",
       "integrity": "sha256-fa6b3e0631a82bd22b52b0794d66036e18964c4db1dcb55716773dbdf8b5421f",
       "localEdits": "prepended the canonical provenance header"
+    },
+    "utils/href.ts": {
+      "source": "https://r.assistant-ui.com/elements-href.json",
+      "retrievedBy": "fetched the assistant-ui `elements-href` registry item",
+      "retrieved": "2026-11-26",
+      "licence": "MIT",
+      "upstreamIssue": "assistant-ui, registry item elements-href",
+      "integrity": "sha256-a164464d396e6ac7ad87001b7215d24ae98b7c18374aa9adaeca296eb9b2c57c",
+      "localEdits": "kept safeHref and hostOf used by Sources, omitted unused preload and CSS background-image helpers, and added the provenance header"
     }
   },
   "firstParty": {

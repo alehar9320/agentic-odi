@@ -24,26 +24,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-PYPROJECTS = (
-    "pyproject.toml",
-    "packages/core/pyproject.toml",
-    "packages/connectors/pyproject.toml",
-    "apps/cli/pyproject.toml",
-    "apps/mcp-server/pyproject.toml",
-    "apps/studio-api/pyproject.toml",
-)
 BUILD_INFO = "apps/cli/src/agentic_odi_cli/_build_info.py"
 STUDIO_PACKAGE_JSON = "apps/studio/package.json"
 TAURI_CONF = "apps/studio/src-tauri/tauri.conf.json"
 TAURI_CARGO = "apps/studio/src-tauri/Cargo.toml"
 WRANGLER_CONF = "wrangler.jsonc"
+README_CONF = "README.md"
 
 _PROJECT_SECTION = re.compile(r"^\[project\]\s*$")
+_WORKSPACE_SECTION = re.compile(r"^\[tool\.uv\.workspace\]\s*$")
 _VERSION_LINE = re.compile(r'^version\s*=\s*"([^"]+)"\s*$')
 _BUILD_INFO_VERSION = re.compile(r'^VERSION\s*=\s*"([^"]+)"')
 # Unanchored, because the key sits inside `"vars": { ... }`, which may be
 # written on one line or spread over several.
 _WRANGLER_VERSION = re.compile(r'"RELEASE_VERSION"\s*:\s*"([^"]+)"')
+# The README's per-platform archive links name the release in the file name
+# (``odi_<version>_<os>_<arch>.tar.gz``); release-please does not bump them.
+_README_LINK_VERSION = re.compile(r"odi_(\d+\.\d+\.\d+)_(?:linux|macos|windows)")
 # The onboarding User-Agent must name the running build, so a literal version
 # here is a claim the release cannot keep true.
 CLI_SOURCE = "apps/cli/src"
@@ -99,6 +96,84 @@ def _version_on_a_line(path: Path, pattern: re.Pattern[str], what: str) -> str:
     raise AssertionError(f"no {what} in {path}")
 
 
+def _readme_version(path: Path) -> str:
+    """The one version every README download link names.
+
+    The links are badge URLs, so the version is read out of the file names
+    rather than out of a structured field. Links that disagree with each
+    other are drift no single declared value can represent, so they fail
+    here, by name.
+    """
+    versions = _README_LINK_VERSION.findall(path.read_text(encoding="utf-8"))
+    if not versions:
+        raise AssertionError(f"no download-link version in {path}")
+    if len(set(versions)) != 1:
+        raise AssertionError(
+            f"inconsistent download-link versions in {path}: {sorted(set(versions))}"
+        )
+    return versions[0]
+
+
+def _strip_toml_comment(line: str) -> str:
+    """Drop a trailing ``#`` comment, keeping a ``#`` inside a quoted string.
+
+    A comment may quote a path that is no longer a member ("was
+    ``packages/oldpkg``"), and reading that quote as a member would fail the
+    check on nothing worse than a comment.
+    """
+    quote = ""
+    for index, char in enumerate(line):
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char == "#":
+            return line[:index]
+    return line
+
+
+def _workspace_pyprojects(root: Path) -> tuple[str, ...]:
+    """Root pyproject plus each declared workspace member's pyproject.
+
+    Derived from ``[tool.uv.workspace] members`` in the root pyproject —
+    the same declaration uv consumes — so a new member is parity-checked
+    from day one instead of escaping via a stale hardcoded list. A
+    missing section or members list fails loud rather than silently
+    narrowing the checked set. Comments are ignored, and a glob member is
+    refused: expanding one here would check nothing when the paths move.
+    """
+    root_pyproject = root / "pyproject.toml"
+    in_workspace = False
+    section_lines: list[str] = []
+    found_section = False
+    for line in root_pyproject.read_text(encoding="utf-8").splitlines():
+        if line.startswith("["):
+            if in_workspace:
+                break
+            in_workspace = bool(_WORKSPACE_SECTION.match(line))
+            found_section = found_section or in_workspace
+            continue
+        if in_workspace:
+            section_lines.append(line)
+    if not found_section:
+        raise AssertionError(f"no [tool.uv.workspace] section in {root_pyproject}")
+    body = "\n".join(_strip_toml_comment(line) for line in section_lines)
+    match = re.search(r"members\s*=\s*\[(.*?)\]", body, re.DOTALL)
+    if not match:
+        raise AssertionError(f"no [tool.uv.workspace] members in {root_pyproject}")
+    members = re.findall(r"[\"']([^\"']+)[\"']", match.group(1))
+    if not members:
+        raise AssertionError(f"no [tool.uv.workspace] members in {root_pyproject}")
+    for member in members:
+        if any(char in member for char in "*?["):
+            raise AssertionError(
+                f"glob workspace member {member!r} in {root_pyproject}: glob members are not "
+                "supported here, list each member path exactly as uv expands it"
+            )
+    return ("pyproject.toml", *(f"{member}/pyproject.toml" for member in members))
+
+
 def released_version(root: Path) -> str:
     manifest = json.loads((root / ".release-please-manifest.json").read_text(encoding="utf-8"))
     return manifest["."]
@@ -106,7 +181,7 @@ def released_version(root: Path) -> str:
 
 def declared_versions(root: Path) -> list[tuple[str, str]]:
     """Every version the workspace declares, as ``(relative_path, version)``."""
-    declared = [(rel, _declared_version(root / rel)) for rel in PYPROJECTS]
+    declared = [(rel, _declared_version(root / rel)) for rel in _workspace_pyprojects(root)]
     declared.append(
         (BUILD_INFO, _version_on_a_line(root / BUILD_INFO, _BUILD_INFO_VERSION, "VERSION"))
     )
@@ -121,6 +196,7 @@ def declared_versions(root: Path) -> list[tuple[str, str]]:
             _version_on_a_line(root / WRANGLER_CONF, _WRANGLER_VERSION, "vars.RELEASE_VERSION"),
         )
     )
+    declared.append((README_CONF, _readme_version(root / README_CONF)))
     return declared
 
 

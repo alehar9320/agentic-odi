@@ -44,6 +44,14 @@ async with Client(mcp) as client:
 42 tools the contract declares — so an agent can build its tool list at runtime
 instead of hard-coding names.
 
+When connecting over HTTP (default `http://localhost:8000/mcp`), the server
+always requires the per-install bearer token issued on first boot to
+`~/.config/agentic-odi/studio-token` (or `$XDG_CONFIG_HOME/agentic-odi/studio-token`
+when `XDG_CONFIG_HOME` is set; override the file path with
+`AGENTIC_ODI_STUDIO_TOKEN`). External clients pass
+`Authorization: Bearer <token>`; local Python clients can attach it only for
+loopback URLs via `agentic_odi_core.sidecar_token.sidecar_auth_headers(url)`.
+
 ### Read the contract before you call it
 
 Two read-only tools describe the surface and the data, so an agent can learn
@@ -149,7 +157,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 
 <!-- BEGIN GENERATED TOOLS (scripts/integration_guide.py) -->
 
-132 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
+133 tools. Generated from the tool contract in `packages/core/src/agentic_odi_core/contract.py` and the server source; the effect column is the write contract, read from `TOOL_SPECS`.
 
 | Tool | Effect | Stage | Required arguments | Purpose |
 | ---- | ------ | ----- | ------------------ | ------- |
@@ -271,6 +279,7 @@ the MCP endpoint, catch `OdiError` and use `error_status` to translate.
 | `get_traceability_report` | `read` | 6 | — | Report which outcomes trace to a method and which do not. |
 | `open_study` | `write` | — | `job_id`, `name`, `wave` | Open a named study pass over a Job at a given wave number. |
 | `list_studies` | `read` | — | — | List the studies opened for a Job. |
+| `list_study_usage` | `read` | — | `study_id` |  |
 | `links_add` | `write` | — | `source_type`, `source_id`, `target_type`, `target_id`, `relationship_type` | Create a typed link between two agentic-odi entities. |
 | `links_list` | `read` | — | — | List links, optionally filtered by source, target, or relationship type. |
 | `links_remove` | `write` | — | `link_id` | Remove a link by ID. |

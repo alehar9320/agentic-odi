@@ -15,6 +15,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from agentic_odi_core.settings import config_dir
+
 #: Directory ODI data files live under, relative to the user's home.
 DEFAULT_DATA_DIR_NAME = ".agentic-odi"
 
@@ -29,6 +31,12 @@ ODI_DB_ENV = "AGENTIC_ODI_DB"
 
 #: Environment variable that overrides the Studio database path.
 STUDIO_DB_ENV = "AGENTIC_ODI_STUDIO_DB"
+
+#: Environment variable that overrides the sidecar token file (#704).
+STUDIO_TOKEN_ENV = "AGENTIC_ODI_STUDIO_TOKEN"  # nosec B105 - env var name, not a secret
+
+#: Default filename for the per-install sidecar token.
+STUDIO_TOKEN_NAME = "studio-token"  # nosec B105 - file name, not a secret
 
 
 def default_data_dir() -> Path:
@@ -77,3 +85,19 @@ def default_studio_db_path() -> Path:
     if configured is not None:
         return configured
     return default_data_dir() / DEFAULT_STUDIO_DB_NAME
+
+
+def sidecar_token_path() -> Path:
+    """Resolve the per-install sidecar token file (#704).
+
+    Resolution order:
+
+    1. ``AGENTIC_ODI_STUDIO_TOKEN`` environment variable
+    2. ``studio-token`` inside :func:`agentic_odi_core.settings.config_dir`,
+       so ``XDG_CONFIG_HOME`` moves the token with the rest of the profile;
+       without it this is the historical ``~/.config/agentic-odi/studio-token``
+    """
+    configured = _configured_path(STUDIO_TOKEN_ENV)
+    if configured is not None:
+        return configured
+    return config_dir() / STUDIO_TOKEN_NAME

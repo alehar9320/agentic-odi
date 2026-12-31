@@ -47,13 +47,14 @@ const SUGGESTION_SETTLE_MS = 2_000;
  * conversation out of the way, and the desktop navigation drawer open.
  *
  * The wizard is a full-screen modal that auto-opens on a fresh browser, the
- * guided tour auto-starts after 450ms when uncompleted, the setup conversation
- * replaces the chat until the Studio has a context, and the desktop drawer
- * defaults to collapsed on a fresh browser. None of those are what general
- * workspace/a11y tests are about, and they would hide or block the surfaces
- * under test, so they are switched off or seeded the way a QA engineer would:
- * the tours through their documented query flags and storage key, the setup
- * conversation through `studio.setupDismissed`, and the drawer through
+ * guided tour is a manual Studio menu entry that would still overlay the
+ * surfaces under test once opened, the setup conversation replaces the chat
+ * until the Studio has a context, and the desktop drawer defaults to collapsed
+ * on a fresh browser. None of those are what general workspace/a11y tests are
+ * about, and they would hide or block the surfaces under test, so they are
+ * switched off or seeded the way a QA engineer would: the tours through their
+ * documented query flags and storage key, the setup conversation through
+ * `studio.setupDismissed`, and the drawer through
  * `studio.layout.leftDrawerOpen`.
  *
  * A fresh studio with no connectors also offers one in a modal. That is real
@@ -98,15 +99,27 @@ export async function waitForStudioReady(page: Page): Promise<void> {
   await expect(page.locator("#boot")).toHaveCount(0, { timeout: READY_TIMEOUT_MS });
 
   const composer = page.getByRole("textbox", { name: COMPOSER });
-  // One of the two is what first paint puts on screen; which one is the app's
-  // decision, and it depends on whether the studio has a context yet.
-  await expect(composer.or(connectorSuggestion(page))).toBeVisible({
-    timeout: READY_TIMEOUT_MS,
-  });
-  // Also covers an offer that renders after its listing arrives, rather than
-  // with the first paint, which would otherwise open over the next click.
-  await dismissConnectorSuggestion(page);
+  const deadline = Date.now() + READY_TIMEOUT_MS;
 
+  // An offer can render after the first check, over the composer, and a
+  // one-shot dismissal would then leave it open over everything the next
+  // click touches. Answer it and wait again until the composer is what the
+  // screen shows, inside the same budget as any other readiness wait.
+  while (Date.now() < deadline) {
+    if (await connectorSuggestion(page).isVisible().catch(() => false)) {
+      await dismissConnectorSuggestion(page);
+      continue;
+    }
+    if (await composer.isVisible().catch(() => false)) {
+      // A late-rendering connector offer can cover the composer right after
+      // the readiness check. Dismiss it now so every caller gets a clean
+      // workspace instead of racing a dialog that appears a beat later.
+      await dismissConnectorOffer(page);
+      return;
+    }
+    await page.waitForTimeout(100);
+  }
+  // Fails with the composer's own message if the studio never became ready.
   await expect(composer).toBeVisible({ timeout: READY_TIMEOUT_MS });
 }
 
@@ -123,6 +136,51 @@ export function connectorSuggestion(page: Page) {
   return page
     .getByRole("dialog")
     .filter({ has: page.getByRole("button", { name: "Not now" }) });
+}
+
+/**
+ * Wait out the connector offer's first render and dismiss it if it appears.
+ *
+ * A fresh studio can offer a system after the composer is already visible,
+ * which covers the workspace and turns the next click into a click on a dialog.
+ * The visual harness needs an unobstructed canvas before it opens a view or
+ * the capture panel, so it waits for the offer to settle here rather than
+ * racing it. Dismissing it once inline is not enough when it lands a beat
+ * later, which is what a cold CI runner does.
+ */
+export async function settleStudioOffers(page: Page): Promise<void> {
+  const started = Date.now();
+  let lastDismissal = 0;
+  while (Date.now() - started < 3_000) {
+    if (await connectorSuggestion(page).isVisible().catch(() => false)) {
+      await dismissConnectorSuggestion(page);
+      lastDismissal = Date.now();
+      continue;
+    }
+    if (lastDismissal !== 0) {
+      if (Date.now() - lastDismissal >= 1_000) return;
+    } else if (Date.now() - started >= 1_500) {
+      return;
+    }
+    await page.waitForTimeout(100);
+  }
+}
+
+/** Dismiss the connector offer when one is showing, waiting briefly for it
+ * to surface. A fresh studio can offer a system a beat after boot, so this
+ * gives it a short window to appear rather than missing it with an instant
+ * check. */
+export async function dismissConnectorOffer(page: Page): Promise<void> {
+  const offered = await connectorSuggestion(page)
+    .waitFor({ state: "visible", timeout: 500 })
+    .then(
+      () => true,
+      () => false,
+    );
+  if (!offered) {
+    return;
+  }
+  await dismissConnectorSuggestion(page);
 }
 
 /**
@@ -143,17 +201,8 @@ export async function dismissConnectorSuggestion(page: Page): Promise<void> {
   if (!offered) {
     return;
   }
-  // The guided tour auto-starts shortly after first paint when no dialog is
-  // present yet, so an offer that renders later opens underneath the tour
-  // overlay, whose stage intercepts the click on "Not now" until the test
-  // times out. The tour allows closing (`allowClose`), so dismiss it the
-  // way a person would — Escape — before answering the offer. Specs that
-  // go through `openStudio` have the tour switched off and never see it.
-  const overlay = page.locator(".driver-overlay").first();
-  if (await overlay.isVisible()) {
-    await page.keyboard.press("Escape");
-    await expect(overlay).toBeHidden({ timeout: 5_000 });
-  }
+  // The connector offer renders slightly after first paint. The guided tour
+  // never opens by itself, so nothing overlays the offer here.
   await suggestion.getByRole("button", { name: "Not now" }).click();
   await expect(suggestion).toBeHidden();
 }
@@ -287,6 +336,22 @@ export async function resetRepository(
       deleted.ok() || deleted.status() === 404,
       `DELETE /api/jobs/${job.id} -> ${deleted.status()}`,
     ).toBeTruthy();
+  }
+
+  const evidenceResponse = await request.get(`/api/evidence${query}`);
+  if (evidenceResponse.ok()) {
+    const body = (await evidenceResponse.json()) as {
+      result?: { id: string }[];
+    };
+    for (const record of body.result ?? []) {
+      const deleted = await request.delete(
+        `/api/evidence/${encodeURIComponent(record.id)}${query}`,
+      );
+      expect(
+        deleted.ok() || deleted.status() === 404,
+        `DELETE /api/evidence/${record.id} -> ${deleted.status()}`,
+      ).toBeTruthy();
+    }
   }
 }
 

@@ -1,5 +1,11 @@
 {
+  "$schema": "https://www.chromatic.com/config-file.schema.json",
   "vitest": true,
+  "onlyChanged": true,
+  "externals": [
+    "apps/studio/public/**",
+    "apps/studio/vitest.visual.config.ts"
+  ],
   "autoAcceptChanges": "main",
   "exitZeroOnChanges": "!(main)",
   "skipUpdateCheck": true

@@ -23,6 +23,7 @@ COLOUR_TOKENS = {
     "--accent-ink",
     "--green",
     "--amber",
+    "--red",
     "--line",
     "--line-strong",
     "--surface",

@@ -14,7 +14,11 @@ import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 
 import { formatFileSize, preparedAttachmentById } from "./attachments";
 import { CheckIcon, ChevronDownIcon, SparkIcon } from "../components/icons";
-import { mdPrimitiveComponents, mdRemarkPlugins } from "../components/chat/Markdown";
+import {
+  CopyableCode,
+  mdPrimitiveComponents,
+  mdRemarkPlugins,
+} from "../components/chat/Markdown";
 import { useStudio } from "../state/StudioContext";
 import type { Claim } from "../types";
 import type { UiNode } from "../ui/protocol";
@@ -28,6 +32,7 @@ import {
 } from "./claims";
 import { CLAIMS_PART, SURFACE_PART, isArguments } from "./convert";
 import { describeConsequence } from "./consequence";
+import { Sources } from "../vendor/components/assistant/sources";
 
 /** Prose. Rendered by the assistant-ui markdown primitive, so the transcript
  * reads through the library's own engine with the shared class vocabulary. */
@@ -98,6 +103,22 @@ export function ClaimText({ content, claims }: { content: string; claims: Claim[
           </span>
         );
       }
+      if (claim.status === "unavailable") {
+        return (
+          <span
+            key={index}
+            className="claim claim--unavailable"
+            title="This sentence was grounded when written, but its record is no longer in the store."
+          >
+            {claim.text}{" "}
+            <span className="claim-tag">evidence no longer in the store</span>
+            <span className="sr-only">
+              This sentence was grounded when written, but its evidence is no longer in the
+              store.
+            </span>
+          </span>
+        );
+      }
       return (
         <span key={index} className="claim claim--cited">
           {claim.text}
@@ -150,9 +171,11 @@ export function ClaimText({ content, claims }: { content: string; claims: Claim[
       {blocks.map((block, index) => {
         if (block.kind === "code") {
           return (
-            <pre key={index} className="claim-text__code">
-              <code>{block.items[0]?.[0]?.text ?? ""}</code>
-            </pre>
+            <CopyableCode
+              key={index}
+              className="claim-text__code"
+              code={block.items[0]?.[0]?.text ?? ""}
+            />
           );
         }
         if (block.kind === "heading") {
@@ -283,14 +306,7 @@ export function SourcePart() {
   if (!source) {
     return null;
   }
-  const title = source.sourceType === "url" ? (source.title ?? source.url) : source.title;
-  const filename = source.sourceType === "document" ? source.filename : undefined;
-  return (
-    <span className="source-chip" title={filename ?? title}>
-      <span className="source-chip__label">Source</span>
-      <span className="source-chip__title">{title}</span>
-    </span>
-  );
+  return <Sources {...source} />;
 }
 
 /** An agent-composed ODI surface, validated before it ever reached React. */

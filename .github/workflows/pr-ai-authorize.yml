@@ -25,8 +25,12 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # `github.ref` is `refs/heads/main` for every `workflow_run` and scheduled
+  # sweep, so a group keyed on it cancelled every pull request's run but one
+  # (issue #1267, RC2). Key on the pull request, the commit, or the run, and
+  # never cancel: a cancelled authorization leaves a stale label behind.
+  group: pr-ai-authorize-${{ github.event.pull_request.number || github.event.workflow_run.head_sha || github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -93,15 +97,14 @@ jobs:
       # The gate below runs scripts/pr_ai_authorize.py, so the job has to have
       # the repository on disk. Without this checkout that step died with exit
       # code 2 and every pull request in the repository showed a red label job.
-      # Check out `main` (not the base ref): stacked pull requests may target an
-      # older feature branch that does not yet carry this script, while `main`
-      # always does. `main` is a regular branch, not the merge commit, so it
-      # avoids the `git submodule foreach` / auth-header failure (exit 128)
-      # that the default pull_request merge-commit ref triggers.
-      - uses: actions/checkout@v7
+      # Pin the base ref for the same reason as the other labelers: the default
+      # pull_request ref is the merge commit, and actions/checkout runs
+      # `git submodule foreach` while stripping its auth header, which exits 128
+      # on a branch carrying a stray gitlink.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: ${{ ! github.event.pull_request.head.repo.fork }}
         with:
-          ref: main
+          ref: ${{ github.event.pull_request.base.ref || github.ref }}
 
       - name: Process each pull request
         if: ${{ ! github.event.pull_request.head.repo.fork }}

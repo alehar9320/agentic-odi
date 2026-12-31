@@ -18,7 +18,13 @@ import {
 } from "../../lib/commands";
 import { useReducedMotion } from "../../lib/useReducedMotion";
 import { useStudio } from "../../state/StudioContext";
-import type { WorkspacePanelId } from "../../types";
+import {
+  isStarterRecordId,
+  planSampleRemoval,
+  removeSampleRecords,
+  starterRecordsIn,
+} from "../../onboarding/sampleCleanup";
+import type { StudioBrief, WorkspacePanelId } from "../../types";
 import { IntroConversation } from "../setup/IntroConversation";
 import { SetupConversation } from "../setup/SetupConversation";
 import { BlockedReasonNote } from "../BlockedReasonNote";
@@ -31,7 +37,8 @@ import { Hero } from "./Hero";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { ThreadComposer } from "./ThreadComposer";
 import { addPaletteRecent } from "../../lib/paletteRecents";
-import { registerCommandRunner } from "../../lib/composerFocus";
+import { dialogOpen, registerCommandRunner } from "../../lib/composerFocus";
+import { shortcutHint } from "../../lib/shortcuts";
 
 const VIEW_COMMANDS = new Set<string>([
   "records",
@@ -92,6 +99,54 @@ function LatestMessageButton({ messageCount }: { messageCount: number }) {
   );
 }
 
+/**
+ * Reference-mode strip shown when the inquiry began from a starter reference.
+ * Names the source so the person always knows they are in reference mode, and
+ * offers one-click paths to switch references or start fresh with their own
+ * context. Only rendered when `brief?.starter_reference` is set.
+ */
+function StarterReferenceStrip({
+  starterReference,
+  onTryAnother,
+  onStartOwn,
+}: {
+  starterReference: NonNullable<StudioBrief["starter_reference"]>;
+  onTryAnother: () => void;
+  onStartOwn: () => void;
+}) {
+  return (
+    <div className="mainstage__starter-reference" role="region" aria-label="Starter reference">
+      <span className="mainstage__provenance">Starter reference</span>
+      <span className="mainstage__starter-title">{starterReference.title}</span>
+      {starterReference.source_label ? (
+        <a
+          href={starterReference.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mainstage__starter-link"
+        >
+          {starterReference.source_label}
+        </a>
+      ) : (
+        <a
+          href={starterReference.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mainstage__starter-link"
+        >
+          {starterReference.title}
+        </a>
+      )}
+      <button type="button" className="quiet-action" onClick={onTryAnother}>
+        Try another reference
+      </button>
+      <button type="button" className="quiet-action" onClick={onStartOwn}>
+        Start with my own context
+      </button>
+    </div>
+  );
+}
+
 export function ChatStage({
   onClearWorkspace,
 }: {
@@ -101,6 +156,8 @@ export function ChatStage({
     messages,
     threadRestoring,
     restoreFailed,
+    sidecarAuthRefused,
+    retrySidecarAuth,
     sendMessage,
     pushNotice,
     openPanel,
@@ -111,10 +168,16 @@ export function ChatStage({
     canvas,
     brief,
     settings,
+    capabilities,
     mcpReachable,
     llmHealth,
     hostPolicyReason,
     importInterview,
+    deleteEvidence,
+    deleteOutcome,
+    deleteStep,
+    deleteJob,
+    saveBrief,
   } = useStudio();
   const aui = useAui();
   // Guards a double-run: a second `/interview` while the first is in flight
@@ -126,6 +189,7 @@ export function ChatStage({
   // own bar says whether the board it describes is real or a sample (#737).
   const provenance = canvasStatus(canvas);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchFocusRequest, setSearchFocusRequest] = useState(0);
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   async function importFromComposer() {
@@ -172,6 +236,29 @@ export function ChatStage({
       importing.current = false;
     }
   }
+
+  useEffect(() => {
+    if (empty || setupOpen) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "f"
+      ) {
+        if (dialogOpen()) {
+          return;
+        }
+        event.preventDefault();
+        setSearchOpen(true);
+        setSearchFocusRequest((request) => request + 1);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [empty, setupOpen]);
 
   function runCommand(command: StudioCommand) {
     if (VIEW_COMMANDS.has(command.id)) {
@@ -229,7 +316,10 @@ export function ChatStage({
           "I want to capture an outcome I heard from a customer. Ask me what they said.",
         );
         return;
-      case "status":
+      case "status": {
+        const unavailable = capabilities.filter(
+          (capability) => capability.status === "unavailable",
+        );
         pushNotice(
           [
             "**Studio status**",
@@ -245,9 +335,14 @@ export function ChatStage({
               brief ? `${brief.product_name || "named job"} — ${brief.job_statement}` : "not set"
             }`,
             `- Canvas: ${canvas?.jobs.length ?? 0} jobs, ${canvas?.outcomes.length ?? 0} outcomes`,
+            ...unavailable.map(
+              (capability) =>
+                `- Unavailable: ${capability.label}${capability.reason ? ` — ${capability.reason}` : ""}`,
+            ),
           ].join("\n"),
         );
         return;
+      }
       default:
         return;
     }
@@ -290,6 +385,39 @@ export function ChatStage({
     <BlockedReasonNote capability="endpoint-model" />
   ) : null;
 
+  // Starter-reference strip handlers, only relevant when the brief came from
+  // a starter reference (#1394).
+  const showStarterStrip = Boolean(brief?.starter_reference);
+  const onTryAnotherReference = () => {
+    openSetup();
+  };
+  const onStartOwnContext = async () => {
+    if (!brief) {
+      return;
+    }
+    // Remove only starter-reference and sample records; user records survive.
+    const records = starterRecordsIn(canvas);
+    if (records.length) {
+      try {
+        await removeSampleRecords(
+          planSampleRemoval(records),
+          { deleteEvidence, deleteOutcome, deleteStep, deleteJob },
+        );
+      } catch {
+        // A failed cleanup must not trap the person; continue to own context.
+      }
+    }
+    // Clear the starter-reference marker so the strip no longer shows.
+    // Drop any starter REF-*-JOB id so the next intro creates a real job
+    // instead of trying to update a removed starter record.
+    saveBrief({
+      ...brief,
+      starter_reference: undefined,
+      ...(brief.job_id && isStarterRecordId(brief.job_id) ? { job_id: undefined } : {}),
+    });
+    openSetup();
+  };
+
   const auraBackdrop = (
     <div className="chat__aura" aria-hidden="true">
       <div className="chat__aura-orb chat__aura-orb--indigo" />
@@ -315,7 +443,19 @@ export function ChatStage({
             {threadRestoring ? null : (
               <>
                 <Hero />
-                {restoreFailed ? (
+                {sidecarAuthRefused ? (
+                  <p className="chat__restore-note" role="alert">
+                    The local service refused this browser (401). It is running, but this
+                    page has no valid access token.{" "}
+                    <button
+                      type="button"
+                      className="quiet-action"
+                      onClick={() => void retrySidecarAuth()}
+                    >
+                      Retry
+                    </button>
+                  </p>
+                ) : restoreFailed ? (
                   <p className="chat__restore-note">
                     Your last thread could not be reopened. Starting fresh here.
                   </p>
@@ -358,6 +498,7 @@ export function ChatStage({
                 type="button"
                 className="quiet-action mainstage__find"
                 aria-label="Find in conversation"
+                title={`Find in conversation (${shortcutHint("find")})`}
                 aria-expanded={searchOpen}
                 onClick={() => setSearchOpen((open) => !open)}
               >
@@ -366,8 +507,16 @@ export function ChatStage({
               </button>
             </div>
           </header>
+          {showStarterStrip && brief?.starter_reference && (
+            <StarterReferenceStrip
+              starterReference={brief.starter_reference}
+              onTryAnother={onTryAnotherReference}
+              onStartOwn={onStartOwnContext}
+            />
+          )}
           {searchOpen ? (
             <ConversationSearchBar
+              focusRequest={searchFocusRequest}
               onClose={() => {
                 setSearchOpen(false);
                 searchTriggerRef.current?.focus();

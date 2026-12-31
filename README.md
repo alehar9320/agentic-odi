@@ -58,15 +58,15 @@ The project card, rendered from the committed source by
 |---|---|
 | **A brain for customer needs.** Jobs, desired outcomes, evidence, and opportunity scores in one store — queryable by any MCP client. | [The method →](docs/method.md) |
 | **The other half of ODI.** Stage 5 clusters the scored outcomes into segments — a group of people plus a functional job, never a demographic — and Stage 6 recommends the one innovation path those segments support, with every path it rejected and why. | [The method →](docs/method.md) |
-| **A conversation, not a form.** The Living Studio opens on one question — **What do you want to win?** — with the composer focused. When you ask for context, the agent speaks first, and the answers come back as a brief you can edit line by line. Every claim in a reply names the record behind it, or says it is a hypothesis. | [The Living Studio →](docs/living-studio.md) |
+| **A conversation, not a form.** The Living Studio opens on a quiet anchor — **Find what's worth building.** — with the composer focused. When you ask for context, the agent speaks first, and the answers come back as a brief you can edit line by line. Every claim in a reply names the record behind it, or says it is a hypothesis. | [The Living Studio →](docs/living-studio.md) |
 | **One palette for the whole studio.** `Cmd/Ctrl`+`K` opens the same command palette from the thread, a lens, Settings, and Customize: filter the slash commands and panel destinations, move with the arrow keys, open with `Enter`, and `Escape` returns focus without touching your draft. It never sends a message to the model. | [The Living Studio →](docs/living-studio.md) |
 | **A document when the conversation needs one.** `/brief` writes the decision brief from the canvas — the ranked bets, the records behind each, what argues against them, and the next evidence to collect — as Markdown a review can read with or without the Studio. Provenance travels with it: demo rows are excluded from every count and labelled. | [The Living Studio →](docs/living-studio.md) |
 | **Evidence becomes outcomes.** An ingested record is mined into a scored, approvable outcome proposal — statement, direction, importance, satisfaction, and a stated confidence, with its rationale and the quote it came from. The mining is deterministic and offline. | [The method →](docs/method.md) |
 | **Candidates linked to underserved outcomes.** Evidence is mined into candidate proposals (statement, importance, satisfaction, confidence, rationale) that can be reviewed, edited, approved as outcomes, or rejected — all with full traceability. | [The method →](docs/method.md) |
-| **A catch-up that means something.** Writes emit signals — an outcome re-scored, evidence promoted, a job map completed — stored in the same event log and read by the CLI, any MCP client, and the Studio's bell. Nothing is invented, and the feed is deduped and budgeted. | [CLI reference →](docs/cli.md) |
+| **A catch-up that means something.** Writes emit signals — an outcome re-scored, evidence promoted, a job map completed — stored in the same event log and read by the CLI, any MCP client, and the Studio's bell. In the browser with no sidecar, local job, outcome-score, opportunity-crossing, and evidence-capture facts (`job_added`, `outcome_scored`, `opportunity_crossed`, and `evidence_ingested`) are recorded into the device store, so the bell still fills. Nothing is invented, the feed is deduped, and sidecar feeds are daily-budgeted. | [CLI reference →](docs/cli.md) |
 | **Connectors, without storing a credential.** Register MCP or REST connectors (Notion, PostHog, Exa, Linear, GitHub) from a trusted vendor marketplace, conversationally, or from the CLI. A listing that needs a token names the environment variable to set. | [External Connectors →](docs/connectors.md) |
 | **Accepted bets written to delivery tools.** Approved outcomes and strategy bets push to Linear, GitHub, Jira, and other delivery trackers via MCP connectors — closing the loop from evidence to execution. | [External Connectors →](docs/connectors.md) |
-| **Browser-first, local-second.** The Studio opens in any browser and is fully usable with no account, no server, and no sidecar: jobs, outcomes, memory, and the assistant all run locally on your device. The desktop app (any OS) and the sidecar elevate your capabilities — local LLM proxy, connectors, MCP passthrough, updates — when you choose to add them. Start on web or mobile, then graduate to the CLI or local app as you get deeper. | [Local LLM Backend →](docs/local-llm.md) |
+| **Browser-first, local-second.** The Studio opens in any browser and is fully usable with no account, no server, and no sidecar: jobs, outcomes, memory, and the assistant all run locally on your device. When no sidecar is reachable the browser store is the primary path — edits save instantly with no failed `/api` calls and the receipt says "saved on this device". The desktop app (any OS) and the sidecar elevate your capabilities — local LLM proxy, connectors, MCP passthrough, updates — when you choose to add them. Start on web or mobile, then graduate to the CLI or local app as you get deeper. | [Local LLM Backend →](docs/local-llm.md) |
 | **Candidates and delivery write-back.** Candidate solutions link to the underserved outcomes they serve, with opportunity scores that rank the bets worth taking; accepted candidates are written to delivery tools such as Linear so the roadmap moves from the evidence that justifies it. | [The method →](docs/method.md) |
 
 **How you start.** Open the Studio on the web (desktop or mobile) or connect any
@@ -91,7 +91,10 @@ service.
 - **One artifact you can hand over.** A read-only link opens a single artifact
   and its evidence on its own page — no rail, no composer, no way into the rest
   of the workspace — and states when the link expires. The link is a capability,
-  not a copy of the database.
+  not a copy of the database. With no sidecar, **Share** encodes a read-only
+  landscape snapshot into the URL fragment (`/shared#s=…`) — which browsers
+  never send to a server — or downloads a self-contained HTML file when a
+  landscape outgrows a link.
 - **A check on whether onboarding works.** Five counters — launch, first message,
   first outcome, first score, return session — appended to the same local event
   log and read back by `agentic-odi stats`. The numbers never leave the machine,
@@ -99,10 +102,10 @@ service.
 - **The agent knows what you are looking at.** Select a job, step, outcome, or
   evidence record and the Studio tells the sidecar only *which* record — kind and
   id — never what it says.
-- **A desktop app and an offline shell.** Tauri 2 desktop builds open in a
-  focused window that remembers its size and place, update themselves in the
-  background, and a service worker precaches the built shell so the Studio opens
-  with no network.
+- **A desktop app and an offline shell.** Tauri 2 desktop builds open on a
+  branded splash that hands over to a focused window remembering its size and
+  place, update themselves in the background, and a service worker precaches the
+  built shell so the Studio opens with no network.
 - **Odi the Otter.** The mascot appears in the CLI, the Studio, the desktop icon,
   and this page. See [Brand](#brand).
 
@@ -110,13 +113,10 @@ service.
 
 ### Living Studio (Desktop App)
 
-Download the Living Studio desktop app for your platform — each badge links to the
-latest release asset:
-
-[![Download macOS (Universal .dmg)](https://img.shields.io/badge/Download-macOS%20Universal%20.dmg-F38020?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_x86_64.dmg)
-[![Download Windows (.exe)](https://img.shields.io/badge/Download-Windows%20.exe-F38020?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_x64-setup.exe)
-[![Download Linux (.AppImage)](https://img.shields.io/badge/Download-Linux%20.AppImage-F38020?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_x86_64.AppImage)
-[![Download Linux (.deb)](https://img.shields.io/badge/Download-Linux%20.deb-F38020?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/Agentic%20ODI%20Living%20Studio_latest_amd64.deb)
+<!-- BEGIN GENERATED: desktop-downloads -->
+Desktop builds for v0.16.0: [Linux (.deb)](https://github.com/alehar9320/agentic-odi/releases/download/v0.16.0/Living.Studio_0.16.0_amd64.deb) · [Linux (.AppImage)](https://github.com/alehar9320/agentic-odi/releases/download/v0.16.0/Living.Studio_0.16.0_amd64.AppImage)
+macOS and Windows desktop builds are not published for v0.16.0 yet. See #89 and #573.
+<!-- END GENERATED: desktop-downloads -->
 
 > The desktop app self-updates in place via the Tauri updater. macOS may quarantine
 > the app bundle (`xattr -d -r com.apple.quarantine '/Applications/Agentic ODI Living Studio.app'`
@@ -187,7 +187,9 @@ today for each Job — a product, a service, a workaround, a manual process, or
 nothing" from "we have not asked", so an un-inventoried outcome is never rendered
 as "no solution". Record it with `odi alternatives add|list|link|show`, the
 `add_alternative` / `link_alternative` / `get_outcome_alternatives` tools, or the
-Studio API. Read a whole Job's inventory in one call with `odi alternatives
+Studio API. The browser-only Studio records and reads the same inventory from
+its local store, so the outcome card and landscape facets work without a
+sidecar. Read a whole Job's inventory in one call with `odi alternatives
 links`, the `list_alternative_links` tool, or `GET /api/alternative-links`, and
 one outcome's solution state with `get_has_existing_solution` or `GET
 /api/outcomes/{id}/existing-solution`. The Studio shows the recorded
@@ -236,6 +238,7 @@ uv run odi --version
 git clone https://github.com/alehar9320/agentic-odi.git
 cd agentic-odi
 uv sync --all-packages              # install the whole workspace
+npm --prefix apps/studio ci         # install the Studio's dependencies
 npm --prefix apps/studio run build  # build the Living Studio once
 uv run python scripts/dev.py        # start the MCP server + Studio together
 ```
@@ -251,6 +254,14 @@ or `AGENTIC_ODI_MCP_PORT=8010`. The flag wins over the environment variable.
 - **Hot reload:** `npm --prefix apps/studio run dev:full` (Vite on
   http://localhost:5173).
 - **Desktop app:** `npm --prefix apps/studio run tauri dev`.
+- **Optional test tooling.** The default `npm ci` above deliberately skips
+  Playwright, Chromatic, and the Tauri CLI so a clone, a lint-only job, and a
+  restricted sandbox never wait on a browser they will not use. Install that
+  tooling in one command when you need the end-to-end, visual, or desktop
+  paths: `npm --prefix apps/studio run tooling:install` (then
+  `npm --prefix apps/studio run test:e2e` or `... run test:visual`). The e2e
+  scripts call the tooling check first, so a missing browser is a named error
+  rather than a silent skip.
 - **No model? No problem.** Without an OpenAI-compatible LLM every job, step,
   and outcome stays editable by hand. See [Local LLM Backend](docs/local-llm.md).
 - **See the tree with its counts.** `odi themes rollup <id>` says how many outcomes a theme and
@@ -320,6 +331,17 @@ weights the two inputs **before** the formula runs — `verified` counts in full
 built on verified interviews. The formula above is unchanged; the stored inputs
 are the weighted ones, so the score always matches them.
 
+In the Studio a scored chat outcome is a two-turn act: the agent must first ask
+the person three to five questions about the claim — one of them about what the
+customer does today and what that costs — and the person answers, or skips with
+a reason, on the card in the thread before the number is recorded. The questions
+travel with the score as its `claim_check`, so a number never arrives without
+the basis behind it. The sidecar refuses a scored `add_outcome` without a
+resolved plan, opening a three-question fallback plan if the agent skipped
+`prepare_score`, and refuses a scored `update_outcome` because it cannot carry
+a plan's basis. By-hand `POST /api/outcomes`, the CLI, and direct MCP use stay ungated.
+See [The Living Studio →](docs/living-studio.md).
+
 A score says *which outcome* to chase; the job map says *who* is underserved.
 Stage 5 clusters a job's scored outcomes by the step they attach to, and Stage 6
 recommends one of three paths — differentiated for an underserved segment,
@@ -339,12 +361,22 @@ odi summary demo-job-1 --top 3       # the landscape
 
 ## Connect your agent
 
-The server speaks the Model Context Protocol. Any MCP client can reach it:
+The server speaks the Model Context Protocol over HTTP and gates every request
+with the per-install bearer token issued on first boot to
+`~/.config/agentic-odi/studio-token` (or `$XDG_CONFIG_HOME/agentic-odi/studio-token`
+when `XDG_CONFIG_HOME` is set; override the file path with
+`AGENTIC_ODI_STUDIO_TOKEN`). Any MCP client can reach it with that token in the
+`Authorization` header:
 
 ```json
 {
   "mcpServers": {
-    "agentic-odi": { "url": "http://localhost:8000/mcp" }
+    "agentic-odi": {
+      "url": "http://localhost:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer <token-from-studio-token-file>"
+      }
+    }
   }
 }
 ```
@@ -443,12 +475,12 @@ Before proposing features or architectural changes, read [`VISION.md`](VISION.md
 (long-term product direction) and [`CONSTITUTION.md`](CONSTITUTION.md)
 (non-negotiable principles and boundaries).
 
-Open a pull request against the **default** tier in
-[`.agents/workflows/test.md`](.agents/workflows/test.md) — that is the bar.
-The fast tier (pytest on the changed packages, `uv run ruff check .`) is a
-quick answer on the changed slice; the full tier (the studio build and the
-browser e2e suite) is CI's job and is not asked of anyone before they open a
-pull request.
+Open a pull request against the `--changed` (fast) tier in
+[`.agents/workflows/test.md`](.agents/workflows/test.md) — that is the bar;
+run `--default` before asking for merge review (adds repo-wide `mypy`, Studio
+units/build/bundle budget, and the site build). The `--full` tier (and
+CI-only e2e/Tauri/audit jobs) is CI's job and is not asked of anyone before
+they open a pull request.
 
 ```bash
 uv run ruff check . && uv run ruff format --check .

@@ -1,7 +1,11 @@
 import { apiUrl } from "../bridge/desktopBridge";
 import { LocalAnonymousSession, STUDIO_TOKEN_KEY } from "../bff/auth/session";
 import { getStudioBff } from "../bff/index";
-import { endpointReachability, isPrivateHost } from "../lib/modelEndpoint";
+import {
+  endpointReachability,
+  isEndpointConfigured,
+  isPrivateHost,
+} from "../lib/modelEndpoint";
 import type {
   AddConnectorPayload,
   ScoreSnapshot,
@@ -39,8 +43,10 @@ import type {
   ObservationStatus,
   ObservationSubjectType,
   Outcome,
+  ResolveScorePlanPayload,
   ScoreBatchResponse,
   ScoreOutcomePayload,
+  ScorePlan,
   Segment,
   SettingsSummary,
   Signal,
@@ -55,12 +61,17 @@ import type {
   Thesis,
   V2MOM,
   Study,
+  FeedbackSummary,
+  MessageFeedback,
+  StudyUsageReport,
   Theme,
 } from "../types";
 import { createSseParser, type RawSseEvent } from "./sse";
 import { recordStudioError } from "../diagnostics/bundle";
 import { BffError } from "../bff/errors";
 import { applyPendingWrites } from "../bff/pending";
+import { compareIsoTimestamps } from "../bff/store/types";
+import { currentDataPort, hasSyncTarget, recordWriteDestination, type DataPort } from "./dataPort";
 
 /** A failure the sidecar reported, kept whole so the UI can show it. */
 export class StudioApiError extends Error {
@@ -79,9 +90,14 @@ export class StudioApiError extends Error {
 }
 
 let workerHasNoSidecar = false;
+const signalOrigins = new Map<string, DataPort>();
 
 export function resetSidecarPresenceForTests(): void {
   workerHasNoSidecar = false;
+  signalOrigins.clear();
+  sidecarFeedbackEpochs.clear();
+  deletedConversationFeedbackEpochs.clear();
+  clearFeedbackEpoch = 0;
 }
 
 /** Network or sidecar-proxy failures are transport failures; application errors are not. */
@@ -326,6 +342,11 @@ async function withLocal<T>(
   sidecar: () => Promise<T>,
   local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<T>,
 ): Promise<T> {
+  // The port is chosen once per runtime, so a hosted page with no sidecar never
+  // pays for a doomed `/api` call before falling back.
+  if (currentDataPort() === "local") {
+    return local(await getStudioBff());
+  }
   try {
     return await sidecar();
   } catch (error) {
@@ -345,16 +366,26 @@ async function withLocal<T>(
  *
  * The returned record carries `pending: true` when the write was queued rather
  * than acknowledged, so the caller can show a receipt that says where the change
- * lives. A sidecar that answers with an application error (400/401/409) is a real
- * failure and is rethrown untouched — the fallback is for a sidecar that is not
- * there, not for one that refused.
+ * lives. When the selected port is `local` there is nothing to sync to, so the
+ * write is stored directly and returns `pending: false`. A sidecar that answers
+ * with an application error (400/401/409) is a real failure and is rethrown
+ * untouched — the fallback is for a sidecar that is not there, not for one that
+ * refused.
  */
 async function queuedWrite<T>(
   sidecar: () => Promise<T>,
   local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<T>,
+  options: { queueable?: boolean } = {},
 ): Promise<T> {
+  const queueable = options.queueable ?? true;
+  // Nothing will sync when the browser is primary, so the write is not queued
+  // and the receipt must not promise a sync that can never happen.
+  if (currentDataPort() === "local") {
+    const record = await local(await getStudioBff());
+    return recordWriteDestination({ ...record, pending: false } as T, "local");
+  }
   try {
-    return await sidecar();
+    return recordWriteDestination(await sidecar(), "sidecar");
   } catch (error) {
     if (!isTransportFailure(error)) {
       throw error;
@@ -363,12 +394,24 @@ async function queuedWrite<T>(
     const record = await local(bff);
     // `pending` rides along on the record so the caller's receipt can say where
     // the change lives; it is not part of the entity the sidecar returns.
-    return { ...record, pending: true } as T;
+    // Writes with no outbox entity (`queueable: false`, such as local signal
+    // read/dismiss) stay local-only and must never report `pending: true`.
+    const destination: DataPort = queueable && hasSyncTarget() ? "sidecar" : "local";
+    return recordWriteDestination(
+      { ...record, pending: destination === "sidecar" } as T,
+      destination,
+    );
   }
 }
 
 /** Overlay the writes still queued on this device onto a canvas read. */
 async function overlayPending(canvas: CanvasData): Promise<CanvasData> {
+  // When there is no sync target, the local store already holds the
+  // authoritative canvas; overlaying retained outbox rows from an earlier
+  // sidecar session would resurrect locally deleted records.
+  if (!hasSyncTarget()) {
+    return canvas;
+  }
   const bff = await getStudioBff();
   return applyPendingWrites(canvas, await bff.listOutbox());
 }
@@ -514,7 +557,17 @@ export async function healthLlm(config: {
         message: "This endpoint is on your machine and cannot be reached from a hosted page.",
       };
     }
-    if (!config.base_url.trim()) {
+    // The shipped sidecar placeholder is not an endpoint the browser may call
+    // directly: it names the local proxy, and a public URL with no key is not
+    // configured either. Say so instead of probing localhost or sending an
+    // unauthenticated request (#1698).
+    if (
+      !isEndpointConfigured({
+        base_url: config.base_url,
+        api_key: config.api_key,
+        model: config.model || "probe",
+      })
+    ) {
       return { healthy: false, message: "No model endpoint configured." };
     }
     const res = await directModelsRequest(config);
@@ -542,7 +595,18 @@ export function fetchModels(config: {
         { ...config, model: "probe" },
         { originClass: browserOriginClass() },
       );
-      if (reachability === "device-only" || !config.base_url.trim()) {
+      if (reachability === "device-only") {
+        return { models: [], error: null };
+      }
+      // Same guard as the health probe: the sidecar placeholder and an
+      // unconfigured public URL must not become a direct request (#1698).
+      if (
+        !isEndpointConfigured({
+          base_url: config.base_url,
+          api_key: config.api_key,
+          model: "probe",
+        })
+      ) {
         return { models: [], error: null };
       }
       const res = await directModelsRequest(config);
@@ -555,6 +619,37 @@ export function fetchModels(config: {
         : [];
       return { models, error: null };
     },
+  );
+}
+
+export function fetchModelCatalog(): Promise<import("../types").ModelCatalog> {
+  return getJson<import("../types").ModelCatalog>("/api/models/catalog");
+}
+
+export function updateModelPreferences(patch: {
+  selection?: string;
+  provider_priority?: string[];
+  custom_provider?: import("../types").CustomProviderConfig;
+  custom_api_key?: string;
+}): Promise<import("../types").ModelCatalog> {
+  return putJson<import("../types").ModelCatalog>("/api/models/preferences", patch);
+}
+
+export function saveProviderKey(
+  providerId: string,
+  value: string,
+): Promise<{ provider_id: string; configured: boolean; set_at: string | null }> {
+  return putJson<{ provider_id: string; configured: boolean; set_at: string | null }>(
+    `/api/providers/${encodeURIComponent(providerId)}/key`,
+    { value },
+  );
+}
+
+export function deleteProviderKey(
+  providerId: string,
+): Promise<{ provider_id: string; configured: boolean; set_at: string | null }> {
+  return deleteJson<{ provider_id: string; configured: boolean; set_at: string | null }>(
+    `/api/providers/${encodeURIComponent(providerId)}/key`,
   );
 }
 
@@ -659,6 +754,43 @@ export function updateOutcome(
   );
 }
 
+export interface OutcomeSearchParams {
+  text?: string;
+  stage?: string;
+  confidence?: string;
+  minScore?: number;
+  jobId?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface OutcomeSearchResult {
+  items: Outcome[];
+  total: number;
+  facets: {
+    stage: Record<string, number>;
+    stage_total?: number;
+    theme: Record<string, number>;
+    confidence: Record<string, number>;
+  };
+}
+
+/** Narrow the outcome library at the store (#680), not the loaded page. */
+export function searchOutcomes(
+  params: OutcomeSearchParams,
+  mcpUrl: string,
+): Promise<OutcomeSearchResult> {
+  const query = new URLSearchParams({ mcp_url: mcpUrl });
+  if (params.text) query.set("text", params.text);
+  if (params.stage) query.set("stage", params.stage);
+  if (params.confidence) query.set("confidence", params.confidence);
+  if (params.minScore !== undefined) query.set("min_score", String(params.minScore));
+  if (params.jobId) query.set("job_id", params.jobId);
+  if (params.limit !== undefined) query.set("limit", String(params.limit));
+  if (params.offset) query.set("offset", String(params.offset));
+  return getJson<OutcomeSearchResult>(`/api/outcomes/search?${query.toString()}`);
+}
+
 export function fetchOutcomeHistory(
   outcomeId: string,
   mcpUrl: string,
@@ -711,9 +843,13 @@ export function fetchOutcomeInputs(
 
 /** Fetch the alternatives recorded for a job (M2-07). */
 export function fetchAlternatives(jobId: string, mcpUrl: string): Promise<Alternative[]> {
-  return getJson<{ result: Alternative[] }>(
-    `/api/alternatives?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: Alternative[] }>(
+        `/api/alternatives?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.list(jobId),
+  );
 }
 
 /** Record what a customer uses today for one job (M2-07). */
@@ -721,18 +857,29 @@ export function addAlternative(
   input: { job_id: string; name: string; kind: string; notes?: string; source_kind?: string },
   mcpUrl: string,
 ): Promise<Alternative> {
-  return postJson<{ result: Alternative }>("/api/alternatives", {
-    ...input,
-    mcp_url: mcpUrl,
-  }).then((body) => body.result);
+  return queuedWrite(
+    () =>
+      postJson<{ result: Alternative }>("/api/alternatives", {
+        ...input,
+        mcp_url: mcpUrl,
+      }).then((body) => body.result),
+    (bff) => bff.alternatives.add(input),
+  );
 }
 
 export function deleteAlternative(
   alternativeId: string,
   mcpUrl: string,
 ): Promise<{ ok: boolean }> {
-  return deleteJson<{ ok: boolean }>(
-    `/api/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return queuedWrite(
+    () =>
+      deleteJson<{ ok: boolean }>(
+        `/api/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ),
+    async (bff) => {
+      await bff.alternatives.remove(alternativeId);
+      return { ok: true };
+    },
   );
 }
 
@@ -742,10 +889,14 @@ export function linkAlternative(
   input: { alternative_id: string; adequacy: number; usage_n?: number; note?: string },
   mcpUrl: string,
 ): Promise<AlternativeLink> {
-  return postJson<{ result: AlternativeLink }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives`,
-    { ...input, mcp_url: mcpUrl },
-  ).then((body) => body.result);
+  return queuedWrite(
+    () =>
+      postJson<{ result: AlternativeLink }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives`,
+        { ...input, mcp_url: mcpUrl },
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.link(outcomeId, input),
+  );
 }
 
 export function unlinkAlternative(
@@ -753,8 +904,15 @@ export function unlinkAlternative(
   alternativeId: string,
   mcpUrl: string,
 ): Promise<{ ok: boolean }> {
-  return deleteJson<{ ok: boolean }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return queuedWrite(
+    () =>
+      deleteJson<{ ok: boolean }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives/${encodeURIComponent(alternativeId)}?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ),
+    async (bff) => {
+      await bff.alternatives.unlink(outcomeId, alternativeId);
+      return { ok: true };
+    },
   );
 }
 
@@ -763,9 +921,13 @@ export function fetchOutcomeAlternatives(
   outcomeId: string,
   mcpUrl: string,
 ): Promise<OutcomeAlternative[]> {
-  return getJson<{ result: OutcomeAlternative[] }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: OutcomeAlternative[] }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/alternatives?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.outcomeAlternatives(outcomeId),
+  );
 }
 
 /** Whether an existing solution is recorded for an outcome (M2-07). */
@@ -773,9 +935,13 @@ export function fetchExistingSolution(
   outcomeId: string,
   mcpUrl: string,
 ): Promise<ExistingSolution> {
-  return getJson<{ result: { outcome_id: string; existing_solution: ExistingSolution } }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/existing-solution?mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result.existing_solution);
+  return withLocal(
+    () =>
+      getJson<{ result: { outcome_id: string; existing_solution: ExistingSolution } }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/existing-solution?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result.existing_solution),
+    (bff) => bff.alternatives.existingSolution(outcomeId),
+  );
 }
 
 /** Every recorded alternative for one job, with its outcome and link (M2-07.2). */
@@ -783,9 +949,13 @@ export function fetchAlternativeLinks(
   jobId: string,
   mcpUrl: string,
 ): Promise<OutcomeAlternativeLink[]> {
-  return getJson<{ result: OutcomeAlternativeLink[] }>(
-    `/api/alternative-links?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
-  ).then((body) => body.result);
+  return withLocal(
+    () =>
+      getJson<{ result: OutcomeAlternativeLink[] }>(
+        `/api/alternative-links?job_id=${encodeURIComponent(jobId)}&mcp_url=${encodeURIComponent(mcpUrl)}`,
+      ).then((body) => body.result),
+    (bff) => bff.alternatives.links(jobId),
+  );
 }
 
 export function deleteOutcome(outcomeId: string, mcpUrl: string): Promise<{ deleted: string }> {
@@ -843,8 +1013,15 @@ export function fetchOutcomeEvidence(
   mcpUrl?: string,
 ): Promise<{ ok: boolean; result: Evidence[] }> {
   const query = mcpUrl ? `?mcp_url=${encodeURIComponent(mcpUrl)}` : "";
-  return getJson<{ ok: boolean; result: Evidence[] }>(
-    `/api/outcomes/${encodeURIComponent(outcomeId)}/evidence${query}`,
+  return withLocal(
+    () =>
+      getJson<{ ok: boolean; result: Evidence[] }>(
+        `/api/outcomes/${encodeURIComponent(outcomeId)}/evidence${query}`,
+      ),
+    async (bff) => ({
+      ok: true,
+      result: await bff.data.listOutcomeEvidence(outcomeId),
+    }),
   );
 }
 
@@ -925,11 +1102,129 @@ export async function streamChat(
   onEvent: ChatEventHandler,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (workerHasNoSidecar && !request.base_url.trim()) {
+  if (currentDataPort() === "local" || (workerHasNoSidecar && !request.base_url.trim())) {
     const bff = await getStudioBff();
     await bff.chat.stream(request, onEvent, signal);
     return;
   }
+
+  // One parser per HTTP attempt: `resumeLoop` creates a fresh parser before
+  // every GET so a partial frame from a dropped connection is never merged into
+  // the next replay, and `drain` uses a fresh TextDecoder per HTTP response so
+  // partial UTF-8 bytes from a dropped socket never corrupt the next stream (#344).
+  let parser = createSseParser();
+  let sawTerminal = false;
+  const emit = (event: RawSseEvent) => {
+    if (event.event === "message" || event.event === "error") {
+      sawTerminal = true;
+    }
+    onEvent(event);
+  };
+  const resumable = () =>
+    Boolean(request.assistant_id) && (parser.lastEventId !== null || parser.retryMs !== null);
+  const flushEnd = () => {
+    for (const event of parser.end()) {
+      emit(event);
+    }
+  };
+  const drain = async (body: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder();
+    const reader = body.getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      for (const event of parser.push(decoder.decode(value, { stream: true }))) {
+        emit(event);
+      }
+    }
+    // Flush a split multi-byte character still held by the decoder; the
+    // parser itself stays open in case this stream must be resumed.
+    for (const event of parser.push(decoder.decode())) {
+      emit(event);
+    }
+  };
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      signal?.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+    });
+  const abortedError = () => {
+    const error = new Error("Aborted");
+    error.name = "AbortError";
+    return error;
+  };
+  const resumeLoop = async (): Promise<void> => {
+    const resumeId = request.assistant_id ?? "";
+    let resumeFrom = parser.lastEventId;
+    const retryDelay = parser.retryMs ?? 1500;
+    let failures = 0;
+    for (;;) {
+      if (signal?.aborted) {
+        throw abortedError();
+      }
+      await sleep(retryDelay);
+      if (signal?.aborted) {
+        throw abortedError();
+      }
+      parser = createSseParser();
+      try {
+        const response = await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(resumeId)}`), {
+          headers: {
+            Accept: "text/event-stream",
+            ...(resumeFrom ? { "Last-Event-ID": resumeFrom } : {}),
+            ...authHeaders(),
+          },
+          signal,
+        });
+        if (!response.ok || !response.body) {
+          throw await studioError(response);
+        }
+        ensureApiPayload(response);
+        await drain(response.body);
+        if (sawTerminal) {
+          flushEnd();
+          return;
+        }
+        // A resume GET that closes before a terminal frame was still cut short;
+        // advance the cursor to the last complete frame and keep retrying.
+        resumeFrom = parser.lastEventId ?? resumeFrom;
+        failures += 1;
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") {
+          throw error;
+        }
+        resumeFrom = parser.lastEventId ?? resumeFrom;
+        failures += 1;
+      }
+      if (failures >= 3) {
+        emit({
+          event: "error",
+          data: {
+            transport_exhausted: true,
+            error: {
+              code: "internal",
+              message: "That reply could not be resumed.",
+              suggestion: "Ask again — your question is still here.",
+              retryable: true,
+              request_id: null,
+            },
+            request_id: "",
+          },
+        });
+        return;
+      }
+    }
+  };
+
   try {
     const response = await fetch(apiUrl("/api/chat"), {
       method: "POST",
@@ -975,19 +1270,14 @@ export async function streamChat(
 
     ensureApiPayload(response);
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    const parser = createSseParser();
-
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) {
-        break;
-      }
-      for (const event of parser.push(decoder.decode(value, { stream: true }))) {
-        onEvent(event);
-      }
+    await drain(response.body);
+    if (!sawTerminal && resumable()) {
+      // The socket closed cleanly but no terminal frame arrived: resume
+      // rather than report a turn that may still be running (#344).
+      await resumeLoop();
+      return;
     }
+    flushEnd();
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
       throw error;
@@ -995,18 +1285,116 @@ export async function streamChat(
     if (!isTransportFailure(error)) {
       throw error;
     }
+    if (sawTerminal) {
+      flushEnd();
+      return;
+    }
+    if (resumable()) {
+      // The sidecar turn is resumable; starting a second answer in the
+      // browser BFF would give the person two replies to one question.
+      await resumeLoop();
+      return;
+    }
     const bff = await getStudioBff();
     await bff.chat.stream(request, onEvent, signal);
   }
 }
+
+/**
+ * Rejoin a turn from the last event the client received (#424). It is a GET,
+ * never a second POST: the sidecar replays only the frames after `lastEventId`,
+ * so the accumulated answer continues instead of starting over.
+ */
+export async function resumeChatStream(
+  assistantId: string,
+  lastEventId: string,
+  onEvent: ChatEventHandler,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(assistantId)}`), {
+    headers: {
+      Accept: "text/event-stream",
+      "Last-Event-ID": lastEventId,
+      ...authHeaders(),
+    },
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    throw await studioError(response);
+  }
+  ensureApiPayload(response);
+  const parser = createSseParser();
+  const decoder = new TextDecoder();
+  const reader = response.body.getReader();
+  let sawTerminal = false;
+  const emit = (event: RawSseEvent) => {
+    if (event.event === "message" || event.event === "error") {
+      sawTerminal = true;
+    }
+    onEvent(event);
+  };
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      for (const event of parser.push(decoder.decode(value, { stream: true }))) {
+        emit(event);
+      }
+    }
+    for (const event of parser.push(decoder.decode())) {
+      emit(event);
+    }
+    for (const event of parser.end()) {
+      emit(event);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
+    if (!isTransportFailure(error) || !sawTerminal) {
+      throw error;
+    }
+    for (const event of parser.end()) {
+      emit(event);
+    }
+  }
+}
+
+/**
+ * Tell the sidecar to cancel a running resumable turn after an explicit user Stop.
+ * Never called on passive socket drops so stream resumption stays intact (#344).
+ */
+export async function cancelChatStream(assistantId: string): Promise<void> {
+  if (!assistantId || workerHasNoSidecar) {
+    return;
+  }
+  try {
+    await fetch(apiUrl(`/api/chat/streams/${encodeURIComponent(assistantId)}/cancel`), {
+      method: "POST",
+      headers: { ...authHeaders() },
+      keepalive: true,
+    });
+  } catch {
+    // Client reader was already aborted; best-effort stop avoids surfacing a
+    // secondary error when the sidecar itself is unreachable.
+  }
+}
 /**
  * The signal inbox. Signals live in the shared store, so the CLI and the Studio
- * read the same feed; there is no browser-side copy to diverge into.
+ * read the same feed; a browser-only Studio records the same kinds locally
+ * instead, so the bell still fills (#1290).
  */
-export async function fetchSignals(
+function buildSignalParams(
   mcpUrl: string,
-  options: { unreadOnly?: boolean; limit?: number } = {},
-): Promise<Signal[]> {
+  options: {
+    unreadOnly?: boolean;
+    limit?: number;
+    subjectKind?: string;
+    subjectIds?: string[];
+  } = {},
+): URLSearchParams {
   const params = new URLSearchParams({ mcp_url: mcpUrl });
   if (options.unreadOnly) {
     params.set("unread_only", "true");
@@ -1014,34 +1402,141 @@ export async function fetchSignals(
   if (options.limit !== undefined) {
     params.set("limit", String(options.limit));
   }
-  return getJson<Signal[]>(`/api/signals?${params.toString()}`);
+  if (options.subjectKind) {
+    params.set("subject_kind", options.subjectKind);
+  }
+  for (const id of options.subjectIds ?? []) {
+    params.append("subject_ids", id);
+  }
+  return params;
+}
+
+export async function fetchSignals(
+  mcpUrl: string,
+  options: {
+    unreadOnly?: boolean;
+    limit?: number;
+    /** Narrow to one kind of subject, so a page reads one history. */
+    subjectKind?: string;
+    /** Read only these subjects; the filter applies before the page. */
+    subjectIds?: string[];
+  } = {},
+): Promise<Signal[]> {
+  if (options.subjectIds !== undefined && options.subjectIds.length === 0) {
+    return [];
+  }
+  return withLocal(
+    async () => {
+      const params = buildSignalParams(mcpUrl, options);
+      const rows = await getJson<Signal[]>(`/api/signals?${params.toString()}`);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "sidecar");
+      }
+      return rows;
+    },
+    async (bff) => {
+      const rows = await bff.signals.list(options);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "local");
+      }
+      return rows;
+    },
+  );
 }
 
 export async function fetchUnreadSignalCount(mcpUrl: string): Promise<number> {
-  const body = await getJson<{ count: number }>(
-    `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
+  return withLocal(
+    async () => {
+      const body = await getJson<{ count: number }>(
+        `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
+      );
+      return body.count;
+    },
+    (bff) => bff.signals.unreadCount(),
   );
-  return body.count;
+}
+
+/**
+ * Fetch the catch-up feed and its full unread count from one chosen store,
+ * so a partial transport failure never pairs sidecar rows with a local count.
+ */
+export async function fetchSignalInbox(
+  mcpUrl: string,
+  options: { unreadOnly?: boolean; limit?: number } = {},
+): Promise<{ signals: Signal[]; unreadCount: number }> {
+  return withLocal(
+    async () => {
+      const params = buildSignalParams(mcpUrl, options);
+      const [rows, countBody] = await Promise.all([
+        getJson<Signal[]>(`/api/signals?${params.toString()}`),
+        getJson<{ count: number }>(
+          `/api/signals/unread-count?mcp_url=${encodeURIComponent(mcpUrl)}`,
+        ),
+      ]);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "sidecar");
+      }
+      return { signals: rows, unreadCount: countBody.count };
+    },
+    async (bff) => {
+      const [rows, unreadCount] = await Promise.all([
+        bff.signals.list(options),
+        bff.signals.unreadCount(),
+      ]);
+      for (const row of rows) {
+        signalOrigins.set(row.id, "local");
+      }
+      return { signals: rows, unreadCount };
+    },
+  );
+}
+
+async function writeSignalState(
+  signalId: string,
+  sidecar: () => Promise<Signal>,
+  local: (bff: Awaited<ReturnType<typeof getStudioBff>>) => Promise<Signal>,
+): Promise<Signal> {
+  if (signalOrigins.get(signalId) === "local") {
+    const bff = await getStudioBff();
+    const record = await local(bff);
+    return recordWriteDestination({ ...record, pending: false }, "local");
+  }
+  return queuedWrite(sidecar, local, { queueable: false });
 }
 
 export async function markSignalRead(signalId: string, mcpUrl: string): Promise<Signal> {
-  return sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/read`, {
-    mcp_url: mcpUrl,
-  });
+  return writeSignalState(
+    signalId,
+    () =>
+      sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/read`, {
+        mcp_url: mcpUrl,
+      }),
+    (bff) => bff.signals.markRead(signalId),
+  );
 }
 
 export async function dismissSignal(signalId: string, mcpUrl: string): Promise<Signal> {
-  return sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/dismiss`, {
-    mcp_url: mcpUrl,
-  });
+  return writeSignalState(
+    signalId,
+    () =>
+      sendJson<Signal>("POST", `/api/signals/${encodeURIComponent(signalId)}/dismiss`, {
+        mcp_url: mcpUrl,
+      }),
+    (bff) => bff.signals.dismiss(signalId),
+  );
 }
 
 export async function fetchSegments(mcpUrl: string, jobId?: string): Promise<Segment[]> {
-  const params = new URLSearchParams({ mcp_url: mcpUrl });
-  if (jobId) {
-    params.set("job_id", jobId);
-  }
-  return getJson<Segment[]>(`/api/segments?${params.toString()}`);
+  return withLocal(
+    () => {
+      const params = new URLSearchParams({ mcp_url: mcpUrl });
+      if (jobId) {
+        params.set("job_id", jobId);
+      }
+      return getJson<Segment[]>(`/api/segments?${params.toString()}`);
+    },
+    (bff) => bff.data.listSegments(jobId),
+  );
 }
 
 /** The opened studies, or an empty list before any study has been opened. */
@@ -1051,6 +1546,17 @@ export async function fetchStudies(mcpUrl: string, jobId?: string): Promise<Stud
     params.set("job_id", jobId);
   }
   return getJson<Study[]>(`/api/studies?${params.toString()}`);
+}
+
+/** The recorded model runs for one wave, or an empty report when none. */
+export async function fetchStudyUsage(
+  mcpUrl: string,
+  studyId: string,
+): Promise<StudyUsageReport> {
+  const params = new URLSearchParams({ mcp_url: mcpUrl });
+  return getJson<StudyUsageReport>(
+    `/api/studies/${encodeURIComponent(studyId)}/usage?${params.toString()}`,
+  );
 }
 
 export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme[]> {
@@ -1063,15 +1569,24 @@ export async function fetchThemes(mcpUrl: string, jobId?: string): Promise<Theme
 
 /** The recorded Stage 6 path, or null when no strategy has been proposed yet. */
 export async function fetchStrategy(mcpUrl: string): Promise<Strategy | null> {
-  const params = new URLSearchParams({ mcp_url: mcpUrl });
-  return getJson<Strategy | null>(`/api/strategy?${params.toString()}`);
+  return withLocal(
+    () => {
+      const params = new URLSearchParams({ mcp_url: mcpUrl });
+      return getJson<Strategy | null>(`/api/strategy?${params.toString()}`);
+    },
+    (bff) => bff.data.getStrategy(),
+  );
 }
 
 export async function proposeStrategy(mcpUrl: string, jobId?: string): Promise<Strategy> {
-  return sendJson<Strategy>("POST", "/api/strategy/propose", {
-    mcp_url: mcpUrl,
-    job_id: jobId ?? null,
-  });
+  return withLocal(
+    () =>
+      sendJson<Strategy>("POST", "/api/strategy/propose", {
+        mcp_url: mcpUrl,
+        job_id: jobId ?? null,
+      }),
+    (bff) => bff.data.proposeStrategy(jobId),
+  );
 }
 
 
@@ -1156,11 +1671,28 @@ export function deleteObservation(observationId: string): Promise<{ ok: boolean 
   );
 }
 
-export function clearMemory(): Promise<{ ok: boolean }> {
-  return withLocal(
-    () => deleteJson<{ ok: boolean }>("/api/memory"),
+export async function clearMemory(): Promise<{ ok: boolean }> {
+  let viaSidecar = false;
+  const result = await withLocal(
+    async () => {
+      const body = await deleteJson<{ ok: boolean }>("/api/memory");
+      viaSidecar = true;
+      return body;
+    },
     async (bff) => bff.memory.clearMemory(),
   );
+  clearFeedbackEpoch += 1;
+  if (viaSidecar) {
+    await clearMirroredFeedback();
+  }
+  localBriefRevision += 1;
+  try {
+    globalThis.localStorage?.removeItem(LOCAL_BRIEF_KEY);
+    globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+  } catch {
+    /* best-effort cleanup */
+  }
+  return result;
 }
 
 /** Every thread the PM can reopen, most recently touched first. */
@@ -1196,39 +1728,101 @@ export function saveSettings(payload: {
 }
 
 const LOCAL_BRIEF_KEY = "agentic_odi_studio_brief_v1";
+const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
+let localBriefRevision = 0;
+
+function readLocalBrief(): StudioBrief | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY);
+    return raw ? (JSON.parse(raw) as StudioBrief) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The brief the CLI and MCP server also read; `localStorage` holds it in standalone web mode. */
 export async function fetchBrief(): Promise<StudioBrief | null> {
   return withLocal(
     async () => {
-      const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
-      return body.brief ? toBrief(body.brief) : null;
-    },
-    async () => {
+      let pending: boolean;
       try {
-        const raw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY);
-        return raw ? (JSON.parse(raw) as StudioBrief) : null;
+        pending = globalThis.localStorage?.getItem(LOCAL_BRIEF_PENDING_KEY) === "1";
       } catch {
-        return null;
+        pending = false;
       }
+      if (pending) {
+        let capturedRaw: string | null;
+        try {
+          capturedRaw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY) ?? null;
+        } catch {
+          capturedRaw = null;
+        }
+        const capturedRevision = localBriefRevision;
+        const localBrief = readLocalBrief();
+        if (localBrief) {
+          try {
+            const synced = await putJson<{ brief: StoredBrief | null }>("/api/brief", localBrief);
+            let currentRaw: string | null;
+            try {
+              currentRaw = globalThis.localStorage?.getItem(LOCAL_BRIEF_KEY) ?? null;
+            } catch {
+              currentRaw = null;
+            }
+            if (localBriefRevision === capturedRevision && currentRaw === capturedRaw) {
+              try {
+                globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+              } catch {
+                /* best-effort cleanup */
+              }
+              return synced.brief ? toBrief(synced.brief) : localBrief;
+            }
+            return readLocalBrief();
+          } catch {
+            return readLocalBrief() ?? localBrief;
+          }
+        }
+      }
+      const capturedRevision = localBriefRevision;
+      const body = await getJson<{ brief: StoredBrief | null }>("/api/brief");
+      const remote = body.brief ? toBrief(body.brief) : null;
+      let pendingAfterGet: boolean;
+      try {
+        pendingAfterGet = globalThis.localStorage?.getItem(LOCAL_BRIEF_PENDING_KEY) === "1";
+      } catch {
+        pendingAfterGet = false;
+      }
+      if (localBriefRevision !== capturedRevision || pendingAfterGet) {
+        return pendingAfterGet ? (readLocalBrief() ?? remote) : remote;
+      }
+      if (remote) {
+        try {
+          globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(remote));
+        } catch {
+          /* best-effort local cache */
+        }
+      }
+      return remote;
     },
+    async () => readLocalBrief(),
   );
 }
 
-const LOCAL_BRIEF_PENDING_KEY = "agentic_odi_studio_brief_pending_v1";
-
 export function saveBrief(brief: StudioBrief): Promise<StudioBrief | null> {
+  const capturedRevision = localBriefRevision;
   return withLocal(
     () =>
       putJson<{ brief: StoredBrief | null }>("/api/brief", brief).then((body) => {
-        try {
-          globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
-        } catch {
-          /* best-effort cleanup */
+        if (localBriefRevision === capturedRevision) {
+          try {
+            globalThis.localStorage?.removeItem(LOCAL_BRIEF_PENDING_KEY);
+          } catch {
+            /* best-effort cleanup */
+          }
         }
         return body.brief ? toBrief(body.brief) : null;
       }),
     async () => {
+      localBriefRevision += 1;
       try {
         globalThis.localStorage?.setItem(LOCAL_BRIEF_KEY, JSON.stringify(brief));
         globalThis.localStorage?.setItem(LOCAL_BRIEF_PENDING_KEY, "1");
@@ -1249,6 +1843,9 @@ function toBrief(stored: StoredBrief): StudioBrief {
   }
   if (stored.job_id !== undefined) {
     brief.job_id = stored.job_id;
+  }
+  if (stored.starter_reference !== undefined) {
+    brief.starter_reference = stored.starter_reference;
   }
   return brief;
 }
@@ -1281,7 +1878,7 @@ export async function fetchConversation(conversationId: string): Promise<Convers
       return {
         conversation: tree.conversation,
         messages: tree.messages.map((turn) => ({
-          id: turn.id,
+          id: turn.message_id ?? turn.id,
           parent_id: turn.parent_id ?? null,
           role: turn.role,
           content: turn.content,
@@ -1330,7 +1927,7 @@ export async function fetchConversationTree(conversationId: string): Promise<Con
       return {
         conversation: tree.conversation,
         messages: tree.messages.map((turn) => ({
-          id: turn.id,
+          id: turn.message_id ?? turn.id,
           parent_id: turn.parent_id ?? null,
           role: turn.role,
           content: turn.content,
@@ -1382,14 +1979,37 @@ export function renameConversation(
  * Remove one thread and its turns. Falls through to the local store, so a
  * delete still lands when the sidecar is down.
  */
-export function deleteConversation(conversationId: string): Promise<{ ok: boolean }> {
-  return withLocal(
-    () =>
-      deleteJson<{ ok: boolean }>(
+export async function deleteConversation(conversationId: string): Promise<{ ok: boolean }> {
+  let viaSidecar = false;
+  const result = await withLocal(
+    async () => {
+      const body = await deleteJson<{ ok: boolean }>(
         `/api/conversations/${encodeURIComponent(conversationId)}`,
-      ),
+      );
+      viaSidecar = true;
+      return body;
+    },
     (bff) => bff.memory.deleteConversation(conversationId),
   );
+  deletedConversationFeedbackEpochs.set(
+    conversationId,
+    (deletedConversationFeedbackEpochs.get(conversationId) ?? 0) + 1,
+  );
+  if (viaSidecar) {
+    await deleteMirroredFeedbackForConversation(conversationId);
+  }
+  return result;
+}
+
+/** Answer or skip a score plan; the next chat turn files the score with its basis. */
+export function resolveScorePlan(
+  planId: string,
+  payload: ResolveScorePlanPayload,
+): Promise<ScorePlan> {
+  return postJson<{ plan: ScorePlan }>(
+    `/api/score-plans/${encodeURIComponent(planId)}`,
+    payload,
+  ).then((body) => body.plan);
 }
 
 /** Answer one paused write. The turn resumes on the stream it came from. */
@@ -1404,7 +2024,233 @@ export async function resolveApproval(
         `/api/approvals/${encodeURIComponent(approvalId)}`,
         { approved, reason },
       ),
-    async () => ({ ok: true, id: approvalId }),
+    async (bff) => bff.chat.resolveApproval(approvalId, approved, reason),
+  );
+}
+
+const feedbackQueues = new Map<string, Promise<unknown>>();
+const sidecarFeedbackEpochs = new Map<string, number>();
+let clearFeedbackEpoch = 0;
+const deletedConversationFeedbackEpochs = new Map<string, number>();
+
+function enqueueFeedbackOp<T>(messageId: string, run: () => Promise<T>): Promise<T> {
+  const previous = feedbackQueues.get(messageId) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(run);
+  feedbackQueues.set(messageId, next);
+  void next.finally(() => {
+    if (feedbackQueues.get(messageId) === next) {
+      feedbackQueues.delete(messageId);
+    }
+  });
+  return next;
+}
+
+function isFeedbackScopeCurrent(
+  conversationId: string,
+  startClearEpoch: number,
+  startConversationEpoch: number,
+): boolean {
+  return (
+    clearFeedbackEpoch === startClearEpoch &&
+    (deletedConversationFeedbackEpochs.get(conversationId) ?? 0) === startConversationEpoch
+  );
+}
+
+async function clearMirroredFeedback(): Promise<void> {
+  try {
+    const bff = await getStudioBff();
+    const rows = (await bff.store.listFeedback()) ?? [];
+    await Promise.all(rows.map((row) => bff.store.deleteFeedback(row.id)));
+  } catch (error) {
+    recordStudioError(asStudioError(error), "/api/memory");
+  }
+}
+
+async function deleteMirroredFeedbackForConversation(conversationId: string): Promise<void> {
+  try {
+    const bff = await getStudioBff();
+    const rows = (await bff.store.listFeedback()) ?? [];
+    await Promise.all(
+      rows
+        .filter((row) => row.conversation_id === conversationId)
+        .map((row) => bff.store.deleteFeedback(row.id)),
+    );
+  } catch (error) {
+    recordStudioError(asStudioError(error), `/api/conversations/${conversationId}`);
+  }
+}
+
+function isNewerFeedback(candidate: MessageFeedback, current: MessageFeedback): boolean {
+  return compareIsoTimestamps(candidate.created_at, current.created_at) > 0;
+}
+
+/** Keep one browser mirror row per reply so an outage never loses a verdict. */
+async function mirrorFeedbackLocally(feedback: MessageFeedback): Promise<void> {
+  try {
+    const bff = await getStudioBff();
+    const allRows = (await bff.store.listFeedback()) ?? [];
+    const rows = allRows.filter((row) => row.message_id === feedback.message_id);
+    const id = rows[0]?.id ?? `feedback-${feedback.message_id}`;
+    for (const duplicate of rows.slice(1)) {
+      await bff.store.deleteFeedback(duplicate.id);
+    }
+    await bff.store.putFeedback({ ...feedback, id });
+  } catch (error) {
+    recordStudioError(asStudioError(error), "/api/feedback");
+  }
+}
+
+function writeFeedbackToSidecar(feedback: MessageFeedback): Promise<MessageFeedback> {
+  return postJson<{ feedback: MessageFeedback }>("/api/feedback", {
+    conversation_id: feedback.conversation_id,
+    message_id: feedback.message_id,
+    type: feedback.type,
+    comment: feedback.comment,
+  }).then((body) => body.feedback);
+}
+
+/** Store one verdict on one reply. A later verdict on the same reply replaces it. */
+export async function recordFeedback(payload: {
+  conversation_id: string;
+  message_id: string;
+  type: "positive" | "negative";
+  comment?: string | null;
+}): Promise<MessageFeedback> {
+  const startClear = clearFeedbackEpoch;
+  const startConv = deletedConversationFeedbackEpochs.get(payload.conversation_id) ?? 0;
+  return enqueueFeedbackOp(payload.message_id, () =>
+    withLocal(
+      () =>
+        postJson<{ feedback: MessageFeedback }>("/api/feedback", payload).then(async (body) => {
+          sidecarFeedbackEpochs.set(
+            payload.message_id,
+            (sidecarFeedbackEpochs.get(payload.message_id) ?? 0) + 1,
+          );
+          if (isFeedbackScopeCurrent(payload.conversation_id, startClear, startConv)) {
+            await mirrorFeedbackLocally(body.feedback);
+          }
+          return body.feedback;
+        }),
+      async (bff) => bff.memory.recordFeedback(payload),
+    ),
+  );
+}
+
+/**
+ * The stored verdicts for one conversation, newest first. A sidecar answer is
+ * mirrored locally; a browser-only verdict is replayed to a returning sidecar.
+ */
+export async function listFeedback(conversationId: string): Promise<MessageFeedback[]> {
+  if (currentDataPort() === "local") {
+    const bff = await getStudioBff();
+    return bff.memory.listFeedback(conversationId);
+  }
+  const startClear = clearFeedbackEpoch;
+  const startConv = deletedConversationFeedbackEpochs.get(conversationId) ?? 0;
+  const startSidecarEpochs = new Map(sidecarFeedbackEpochs);
+  let sidecarRows: MessageFeedback[] | null = null;
+  try {
+    sidecarRows = await getJson<{ feedback: MessageFeedback[] }>(
+      `/api/conversations/${encodeURIComponent(conversationId)}/feedback`,
+    ).then((body) => body.feedback);
+  } catch (error) {
+    if (!isTransportFailure(error)) {
+      throw error;
+    }
+  }
+  let localRows: MessageFeedback[] = [];
+  let localError: unknown;
+  let bffRef: Awaited<ReturnType<typeof getStudioBff>> | null = null;
+  try {
+    bffRef = await getStudioBff();
+    localRows = (await bffRef.memory.listFeedback(conversationId)) ?? [];
+  } catch (error) {
+    localError = error;
+    recordStudioError(asStudioError(error), "/api/feedback");
+  }
+  if (sidecarRows === null) {
+    if (localError) {
+      throw localError;
+    }
+    return localRows;
+  }
+  const sidecarByMessage = new Map<string, MessageFeedback>();
+  for (const row of sidecarRows) {
+    sidecarByMessage.set(row.message_id, row);
+  }
+  const localByMessage = new Map<string, MessageFeedback>();
+  for (const row of localRows) {
+    const existing = localByMessage.get(row.message_id);
+    if (!existing || isNewerFeedback(row, existing)) {
+      localByMessage.set(row.message_id, row);
+    }
+  }
+  const messageIds = new Set([...sidecarByMessage.keys(), ...localByMessage.keys()]);
+  const resolved = await Promise.all(
+    [...messageIds].map((messageId) =>
+      enqueueFeedbackOp(messageId, async (): Promise<MessageFeedback | null> => {
+        if (!isFeedbackScopeCurrent(conversationId, startClear, startConv)) {
+          return null;
+        }
+        const sidecarRow = sidecarByMessage.get(messageId);
+        let currentLocal = localByMessage.get(messageId);
+        if (bffRef) {
+          try {
+            const refreshed = await bffRef.memory.listFeedback(conversationId);
+            if (Array.isArray(refreshed)) {
+              currentLocal = undefined;
+              for (const row of refreshed) {
+                if (
+                  row.message_id === messageId &&
+                  (!currentLocal || isNewerFeedback(row, currentLocal))
+                ) {
+                  currentLocal = row;
+                }
+              }
+            }
+          } catch {
+            /* keep captured local snapshot if re-read fails */
+          }
+        }
+        const sidecarUpdatedConcurrently =
+          (sidecarFeedbackEpochs.get(messageId) ?? 0) !==
+          (startSidecarEpochs.get(messageId) ?? 0);
+        if (sidecarUpdatedConcurrently) {
+          return currentLocal ?? sidecarRow ?? null;
+        }
+        if (currentLocal && (!sidecarRow || isNewerFeedback(currentLocal, sidecarRow))) {
+          let chosen = currentLocal;
+          try {
+            chosen = await writeFeedbackToSidecar(currentLocal);
+          } catch (error) {
+            if (!isTransportFailure(error)) {
+              throw error;
+            }
+          }
+          if (isFeedbackScopeCurrent(conversationId, startClear, startConv)) {
+            await mirrorFeedbackLocally(chosen);
+          }
+          return chosen;
+        }
+        if (sidecarRow) {
+          if (isFeedbackScopeCurrent(conversationId, startClear, startConv)) {
+            await mirrorFeedbackLocally(sidecarRow);
+          }
+          return sidecarRow;
+        }
+        return null;
+      }),
+    ),
+  );
+  const rows = resolved.filter((row): row is MessageFeedback => row !== null);
+  return rows.sort((left, right) => compareIsoTimestamps(right.created_at, left.created_at));
+}
+
+/** Counts by verdict for the current month, computed from stored rows only. */
+export async function fetchFeedbackSummary(): Promise<FeedbackSummary> {
+  return withLocal(
+    () => getJson<FeedbackSummary>("/api/feedback/summary"),
+    async (bff) => bff.memory.feedbackSummary(),
   );
 }
 
@@ -1494,12 +2340,17 @@ export function promoteEvidence(
     name?: string;
     importance?: number;
     satisfaction?: number;
+    force?: boolean;
     mcp_url: string;
   },
-): Promise<{ ok: boolean }> {
-  return postJson<{ ok: boolean }>(
-    `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
-    payload,
+): Promise<{ ok: boolean; result: Job | Outcome }> {
+  return queuedWrite(
+    () =>
+      postJson<{ ok: boolean; result: Job | Outcome }>(
+        `/api/evidence/${encodeURIComponent(evidenceId)}/promote`,
+        payload,
+      ),
+    (bff) => bff.promoteEvidence(evidenceId, payload),
   );
 }
 

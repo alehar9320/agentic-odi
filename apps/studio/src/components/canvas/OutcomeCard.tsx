@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { getRemedies, type Remedy } from "../../domain/Remedies";
+import { getSessionEvidence, type SessionEvidence } from "../../domain/Verbatims";
 import {
   fetchExistingSolution,
   fetchOutcomeAlternatives,
@@ -8,26 +10,158 @@ import {
 } from "../../api/studioApi";
 import {
   existingSolutionLabel,
+  confidenceLadder,
   confidencePill,
   formatAdvances,
   formatBandProvenance,
   formatOpportunityScore,
+  formatSample,
   hasScore,
   isUnderserved,
+  nAdvisory,
   opportunityPill,
   scoreConfidence,
 } from "../../lib/odi";
 import { useStudio } from "../../state/StudioContext";
 import type { ExistingSolution, Evidence, Outcome, OutcomeAlternative, OutcomeInterval } from "../../types";
-import { CopyIcon } from "../icons";
+import { CheckIcon, CopyIcon } from "../icons";
 import { DetailBlock } from "../workspace/DetailBlock";
 import { ScorePopover } from "./ScorePopover";
+
+/**
+ * The illustrative results behind a finding, labelled where they are used.
+ *
+ * Both interfaces in `domain/` have no backend yet (#741). A remedy or a
+ * session quote that came from a mock must say so on the control the reader is
+ * about to press, not in a note underneath it — an unlabelled "2 ways to fix
+ * this" gets quoted onward as if it were analysis. The amber badge is the same
+ * one the bundled sample rows use.
+ */
+export function WaysToFix({ remedies }: { remedies: Remedy[] }) {
+  const [open, setOpen] = useState(false);
+  const illustrative = remedies.some((remedy) => remedy.source !== "real");
+
+  return (
+    <section className="card__support">
+      <div className="card__support-head">
+        <button
+          type="button"
+          className="quiet-action"
+          aria-expanded={open}
+          title="Show the changes that would move this finding"
+          onClick={() => setOpen((prev) => !prev)}
+        >
+          {open ? "Hide" : "Ways to fix this"} ({remedies.length})
+        </button>
+        {illustrative ? (
+          <span
+            className="badge badge--amber"
+            title="No backend computes remedies yet; these are labelled examples."
+          >
+            Simulated
+          </span>
+        ) : null}
+      </div>
+
+      {open && (
+        <>
+          <ul className="card__support-list">
+            {remedies.map((remedy) => (
+              <li key={remedy.id}>
+                <p className="card__support-title">
+                  {remedy.title}
+                  <span className="badge badge--blue">{remedy.effort}</span>
+                  {remedy.source !== "real" ? (
+                    <span
+                      className="badge badge--amber"
+                      title="An example, not a computed recommendation."
+                    >
+                      Simulated
+                    </span>
+                  ) : null}
+                </p>
+                <p className="card__support-rationale">{remedy.rationale}</p>
+              </li>
+            ))}
+          </ul>
+          {illustrative ? (
+            <p className="ui-caption card__support-note">
+              Simulated — no backend computes remedies yet
+            </p>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The customer words behind a finding.
+ *
+ * The count is the honest part: it is the canvas's real evidence count when a
+ * provenance says what that is, and it is absent — never estimated — when none
+ * does. The quotes themselves say "Simulated" until a session layer exists.
+ */
+export function CustomerWords({ evidence }: { evidence: SessionEvidence }) {
+  const [open, setOpen] = useState(false);
+  const illustrative = evidence.basis !== "real";
+  const count = evidence.count;
+  const label =
+    count == null
+      ? "View customer quotes & session data"
+      : `View customer quotes & session data (${count})`;
+
+  return (
+    <section className="card__support">
+      <div className="card__support-head">
+        <button
+          type="button"
+          className="quiet-action"
+          aria-expanded={open}
+          title="Show the customer words recorded against this canvas"
+          onClick={() => setOpen((prev) => !prev)}
+        >
+          {open ? "Hide customer quotes" : label}
+        </button>
+        {illustrative ? (
+          <span
+            className="badge badge--amber"
+            title="The store has no session or verbatim layer yet; these are labelled examples."
+          >
+            Simulated
+          </span>
+        ) : null}
+      </div>
+
+      {open && (
+        <>
+          <ul className="card__support-list">
+            {evidence.quotes.map((quote, index) => (
+              <li key={`${quote.source_name}-${index}`}>
+                <p className="card__evidence">“{quote.content}”</p>
+                <p className="card__support-source">
+                  {quote.source_name} ({quote.source_kind})
+                </p>
+              </li>
+            ))}
+          </ul>
+          {illustrative ? (
+            <p className="ui-caption card__support-note">
+              Simulated — no session layer in this store yet
+            </p>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
 
 export function OutcomeCard({
   outcome,
   sample = false,
   detail = false,
   startEditing = false,
+  onSelect,
 }: {
   outcome: Outcome;
   sample?: boolean;
@@ -35,6 +169,9 @@ export function OutcomeCard({
   /** Opens the score form on mount or when it flips true, so a caller can send
    * the reader straight to the one control that fixes a missing score. */
   startEditing?: boolean;
+  /** Selects this outcome, opening its peek drawer. Provided by the Visual
+   * Cards view; kept separate from the card's own actions. */
+  onSelect?: (id: string) => void;
 }) {
   const {
     ask,
@@ -53,9 +190,33 @@ export function OutcomeCard({
   const [evidence, setEvidence] = useState<Evidence[] | null>(null);
   const [evidenceError, setEvidenceError] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const statement = outcome.statement ?? "Untitled outcome";
+  // The copy button keeps its confirmation in place for a beat: a green check
+  // that pops in, so the action feels answered before the toast fades. Bind it
+  // to the copied statement so a late clipboard resolution or prop update
+  // cannot mark a newer statement as copied.
+  const [copiedStatement, setCopiedStatement] = useState<string | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statementRef = useRef(statement);
+  const copied = copiedStatement !== null && copiedStatement === statement;
+
+  useEffect(() => {
+    statementRef.current = statement;
+  }, [statement]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimer.current !== null) {
+        clearTimeout(copiedTimer.current);
+      }
+    };
+  }, []);
   // The score panel is the one place the arithmetic and its two inputs are seen
   // together, so the card opens it rather than growing a second edit surface.
   const [scorePopoverOpen, setScorePopoverOpen] = useState(startEditing);
+  // The badge opens the read-only explanation (#499); Adjust scores opens
+  // the editable panel (#500). They never share one open flag.
+  const [explainOpen, setExplainOpen] = useState(false);
   const [thesisOpen, setThesisOpen] = useState(false);
   const [rationale, setRationale] = useState("");
   // The reason recorded with the most recent accepted score change. It is
@@ -151,9 +312,18 @@ export function OutcomeCard({
       : null;
 
   const opp = outcome.opportunity_score;
-  const statement = outcome.statement ?? "Untitled outcome";
+  // The finding this card is about, read through the #741 interfaces rather
+  // than inline literals; a real backend fills both without a UI change.
+  const findings = useMemo(() => ({ kind: "outcome", id: outcomeId }), [outcomeId]);
+  const remedies = useMemo(() => getRemedies(findings), [findings]);
+  const provenance = canvasState.data?.provenance ?? null;
+  const sessionEvidence = useMemo(
+    () => getSessionEvidence(findings, provenance),
+    [findings, provenance],
+  );
   const scored = hasScore(opp);
   const underserved = scored && isUnderserved(opp);
+  const advisory = scored ? nAdvisory(outcome) : null;
   const pill = scored
     ? opportunityPill(opp)
     : { label: "Not scored — no ratings recorded", variant: "blue" };
@@ -165,6 +335,34 @@ export function OutcomeCard({
   const check = outcome.claim_check ?? null;
   const confidence = scoreConfidence(outcome, linkedEvidence);
   const confidenceBadge = confidencePill(confidence);
+  const ladder = confidenceLadder(confidence);
+  // The ladder animates once when the level rises while the card is mounted;
+  // a fresh mount at the same level, and any fall, stay still.
+  const [rising, setRising] = useState(false);
+  const previousLevel = useRef<{ id: string | null; filled: number }>({
+    id: null,
+    filled: 0,
+  });
+
+  useEffect(() => {
+    const previous = previousLevel.current;
+    const currentId = outcome.id ?? null;
+    if (previous.id !== currentId) {
+      previousLevel.current = { id: currentId, filled: ladder.filled };
+      setRising(false);
+      return;
+    }
+    if (ladder.filled > previous.filled) {
+      setRising(true);
+    }
+    previousLevel.current = { id: currentId, filled: ladder.filled };
+  }, [outcome.id, ladder.filled]);
+
+  useEffect(() => {
+    if (!rising) return;
+    const timer = window.setTimeout(() => setRising(false), 240);
+    return () => window.clearTimeout(timer);
+  }, [rising]);
   // Sample rows are already badged as not the reader's work; a backing notice
   // belongs to the numbers they are being asked to trust.
   const showConfidence = scored && !sample;
@@ -190,17 +388,51 @@ export function OutcomeCard({
     >
       <header className="card__head">
         {detail ? (
-          <span className="card__id">{outcomeId}</span>
+          <span className="card__id" title={outcomeId}>
+            {outcomeId}
+          </span>
         ) : null}
-        <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
+        {outcome.id && !sample && scored ? (
+          <button
+            type="button"
+            className={`badge badge--${pill.variant} badge--button`}
+            aria-haspopup="dialog"
+            aria-expanded={explainOpen}
+            aria-controls="score-popover"
+            aria-label={`Explain score ${formatOpportunityScore(outcome.opportunity_score)} for ${statement}`}
+            onClick={() => setExplainOpen((prev) => !prev)}
+          >
+            {pill.label}
+          </button>
+        ) : (
+          <span className={`badge badge--${pill.variant}`}>{pill.label}</span>
+        )}
         {showConfidence && (
           <button
             type="button"
-            className={`badge badge--${confidenceBadge.variant} badge--button`}
+            className={`badge badge--${confidenceBadge.variant} badge--button confidence-badge__button`}
             aria-expanded={showEvidence}
+            aria-label={`Evidence level: ${confidence.label}. ${ladder.filled} of 3 steps.`}
             title={`${confidence.label} — ${confidence.basis}. Show the evidence behind this score.`}
             onClick={toggleEvidence}
+            data-rising={rising ? "true" : null}
           >
+            <span
+              className="confidence-pips"
+              aria-hidden="true"
+              onAnimationEnd={() => setRising(false)}
+            >
+              {[0, 1, 2].map((index) => (
+                <span
+                  key={index}
+                  className={
+                    "confidence-pip" +
+                    (index < ladder.filled ? " is-filled" : "") +
+                    (index === ladder.filled - 1 ? " is-current" : "")
+                  }
+                />
+              ))}
+            </span>
             {confidence.label}
           </button>
         )}
@@ -212,7 +444,23 @@ export function OutcomeCard({
             Sample
           </span>
         ) : null}
+        {onSelect && (
+          <button
+            type="button"
+            className="quiet-action"
+            aria-label={`Select ${statement}`}
+            onClick={() => onSelect(outcomeId)}
+          >
+            Select
+          </button>
+        )}
       </header>
+
+      {showConfidence && ladder.nextStep ? (
+        <p className="confidence-next" role="status">
+          {ladder.nextStep}
+        </p>
+      ) : null}
 
       <DetailBlock eyebrow="What's happening">
         <p className="card__statement">{statement}</p>
@@ -224,19 +472,22 @@ export function OutcomeCard({
         Satisfaction <b>{outcome.satisfaction ?? "—"}</b>
         <span aria-hidden="true"> · </span>
         Opportunity <b>{formatOpportunityScore(opp)}</b>
+        {scored ? (
+          <>
+            <span aria-hidden="true"> · </span>
+            Sample: <b>{formatSample(outcome)}</b>
+          </>
+        ) : null}
       </p>
 
-      <p className="card__advances">{formatAdvances(outcome)}</p>
-      <DetailBlock eyebrow="Impact">
-        <p className="card__meta">
-          Importance <b>{outcome.importance ?? "—"}</b>
-          <span aria-hidden="true"> · </span>
-          Satisfaction <b>{outcome.satisfaction ?? "—"}</b>
-          <span aria-hidden="true"> · </span>
-          Opportunity <b>{formatOpportunityScore(opp)}</b>
+      {advisory ? (
+        <p className="card__meta card__advisory" data-testid="outcome-advisory">
+          <span className="landscape-table__advisory">n&lt;{advisory.threshold}</span>{" "}
+          <span>{advisory.message}</span>
         </p>
+      ) : null}
 
-      </DetailBlock>
+      <p className="card__advances">{formatAdvances(outcome)}</p>
 
       {latestNote ? (
         <p className="card__meta" data-testid="outcome-note">
@@ -270,6 +521,13 @@ export function OutcomeCard({
             </ul>
           ) : null}
         </div>
+      ) : null}
+
+      {detail ? (
+        <>
+          <WaysToFix remedies={remedies} />
+          <CustomerWords evidence={sessionEvidence} />
+        </>
       ) : null}
 
       {showConfidence && (
@@ -329,8 +587,21 @@ export function OutcomeCard({
         </div>
       )}
 
+      {explainOpen && outcome.id ? (
+        <ScorePopover
+          outcome={outcome}
+          evidenceCount={linkedEvidence.length}
+          readOnly
+          onClose={() => setExplainOpen(false)}
+        />
+      ) : null}
+
       {scorePopoverOpen && outcome.id ? (
-        <ScorePopover outcome={outcome} onClose={() => setScorePopoverOpen(false)} />
+        <ScorePopover
+          outcome={outcome}
+          evidenceCount={linkedEvidence.length}
+          onClose={() => setScorePopoverOpen(false)}
+        />
       ) : null}
 
       <div className="card__actions">
@@ -339,18 +610,33 @@ export function OutcomeCard({
           className="quiet-action"
           aria-label="Copy outcome statement"
           title="Copy the statement"
+          data-copied={copied ? "true" : undefined}
           onClick={() => {
             if (!navigator.clipboard) {
               pushToast("error", "Could not copy the statement.");
               return;
             }
+            const targetStatement = statement;
             void navigator.clipboard
-              .writeText(statement)
-              .then(() => pushToast("success", "Copied"))
+              .writeText(targetStatement)
+              .then(() => {
+                pushToast("success", "Copied");
+                if (statementRef.current !== targetStatement) {
+                  return;
+                }
+                setCopiedStatement(targetStatement);
+                if (copiedTimer.current !== null) {
+                  clearTimeout(copiedTimer.current);
+                }
+                copiedTimer.current = setTimeout(() => {
+                  copiedTimer.current = null;
+                  setCopiedStatement(null);
+                }, 1800);
+              })
               .catch(() => pushToast("error", "Could not copy the statement."));
           }}
         >
-          <CopyIcon size={14} /> Copy
+          {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />} Copy
         </button>
         <button
           type="button"

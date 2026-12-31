@@ -2,14 +2,20 @@ import type { WorkspacePanelId } from "../types";
 
 /**
  * The tour's copy and structure live here so the flow can be rewritten without
- * touching a component. Adding a goal is a data edit.
+ * touching a component. Adding a starting point is a data edit.
+ *
+ * The tour rehearses the loop on one labelled sample instead of describing it:
+ * it hears a quote, scores the outcome the quote implies, then places that
+ * outcome on the landscape. Nothing in it is stored, and no scene needs a
+ * network call — the sample and its score are already in `lib/sampleLoop`.
  */
 
 export type GoalId =
   | "have-opportunity"
   | "boss-priority"
   | "find-opportunity"
-  | "pressure-test";
+  | "pressure-test"
+  | "try-reference";
 
 export type GoalDestination =
   | { kind: "setup" }
@@ -18,7 +24,7 @@ export type GoalDestination =
 
 export type GoalIconName = "spark" | "bolt" | "compass" | "signal";
 
-export type WizardStepId = "welcome" | "goal" | "readiness" | "land";
+export type WizardStepId = "hear" | "goal" | "score" | "land";
 
 export interface OnboardingGoal {
   id: GoalId;
@@ -37,12 +43,12 @@ export interface OnboardingStep {
 
 export const STEPS: OnboardingStep[] = [
   {
-    id: "welcome",
-    label: "Welcome",
-    title: "What do you want to win?",
+    id: "hear",
+    label: "Hear it",
+    title: "Start with one quote.",
     lead:
-      "You already have a sense of the opportunity. The studio helps you test it — " +
-      "against customers, the business, and what you can actually do next.",
+      "One sentence from one onboarding call. Read it, then say what it implies. " +
+      "It is sample data: the tour never writes it anywhere.",
   },
   {
     id: "goal",
@@ -51,12 +57,12 @@ export const STEPS: OnboardingStep[] = [
     lead: "Pick the one that sounds like your week. You can change direction any time by saying so.",
   },
   {
-    id: "readiness",
-    label: "Instruments",
-    title: "A quick look at your instruments.",
+    id: "score",
+    label: "Score it",
+    title: "Two numbers, one score.",
     lead:
-      "The studio runs locally. The copilot needs an OpenAI-compatible model to " +
-      "answer; everything else works by hand.",
+      "Importance says how much the job matters; satisfaction says how well it is served today. " +
+      "The gap between them is the opportunity.",
   },
   {
     id: "land",
@@ -112,6 +118,14 @@ export const GOALS: OnboardingGoal[] = [
         "I have a bet I'm about to make. Pressure-test it with me: ask what it is, then tell me what would have to be true and what evidence I'm missing.",
     },
     icon: "signal",
+  },
+  {
+    id: "try-reference",
+    title: "Explore a starter problem",
+    blurb:
+      "Start from a problem you already know and see how ODI scores it, before you spend a call on your own.",
+    destination: { kind: "setup" },
+    icon: "compass",
   },
 ];
 
