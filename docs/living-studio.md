@@ -889,9 +889,10 @@ the same run replaces its own briefing rather than stacking a second, and
 `complete_scheduled_work` in `packages/core`, which a triggered run reaches; the
 read route answers 204 only when no run has ever finished.
 
-The history list is also where a thread gets its name. **Rename** on any row swaps
-the row into a field holding the current name: Enter or leaving the field commits
-it, Escape puts the old name back, and a blank name is refused without a request.
+The history list is also where a thread gets its name. **More actions** on a row
+opens one assistant-ui overflow menu for that row; **Rename** swaps the row into a
+field holding the current name: Enter or leaving the field commits it, Escape puts
+the old name back, and a blank name is refused without a request.
 The name is stored with the conversation, so it survives a reload. Renaming never
 opens the thread it renames and never touches the branch that was visible — a
 name is not a reason to move the person off the reply they were reading.
