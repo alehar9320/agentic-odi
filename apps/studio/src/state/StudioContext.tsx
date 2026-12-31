@@ -51,6 +51,7 @@ import {
   fetchConversationTree,
   fetchFeatured,
   fetchLatestConversation,
+  listFeedback as apiListFeedback,
   fetchMarketplace,
   fetchMemory,
   fetchModels,
@@ -66,6 +67,7 @@ import {
   markSignalRead as apiMarkSignalRead,
   promoteEvidence as apiPromoteEvidence,
   resolveApproval as apiResolveApproval,
+  resolveScorePlan as apiResolveScorePlan,
   renameConversation as apiRenameConversation,
   scoreOutcomes as apiScoreOutcomes,
   setConversationHead as apiSetConversationHead,
@@ -165,6 +167,8 @@ import type {
   Observation,
   Outcome,
   PeekTarget,
+  ResolveScorePlanPayload,
+  ScorePlan,
   Segment,
   Signal,
   SignalSubjectKind,
@@ -223,10 +227,16 @@ export function pathToHead(nodes: TurnNode[], headId: string | null): TurnNode[]
   return path.reverse();
 }
 
-/** Persisted turns as the thread renders them. */
+/**
+ * Persisted turns as the thread renders them.
+ *
+ * `ratings` carries the local verdict per message id, so a reload restores the
+ * rating the person left instead of showing every reply as unrated.
+ */
 export function turnsToMessages(
   nodes: TurnNode[],
   headId: string | null,
+  ratings: Map<string, "positive" | "negative"> = new Map(),
 ): ChatMessage[] {
   return pathToHead(nodes, headId).flatMap((node) => {
     if (node.role !== "user" && node.role !== "assistant") {
@@ -234,6 +244,7 @@ export function turnsToMessages(
     }
     const content = node.content ?? "";
     const claims = node.claims ?? [];
+    const rating = ratings.get(node.id);
     return [
       {
         id: node.id,
@@ -249,9 +260,23 @@ export function turnsToMessages(
           : content
             ? [{ kind: "text" as const, text: content }]
             : [],
+        ...(rating ? { rating } : {}),
       },
     ];
   });
+}
+
+/** The stored verdict per message id for one conversation, so a reload restores it. */
+async function ratingsFor(conversationId: string): Promise<Map<string, "positive" | "negative">> {
+  const map = new Map<string, "positive" | "negative">();
+  try {
+    for (const row of await apiListFeedback(conversationId)) {
+      map.set(row.message_id, row.type);
+    }
+  } catch {
+    // A missing feedback store must never block opening a thread.
+  }
+  return map;
 }
 
 const CLAIM_STATUSES = new Set<ClaimStatus>([
@@ -303,6 +328,56 @@ function readClaims(raw: unknown): Claim[] {
     });
   }
   return claims;
+}
+
+/** Read the score plan a `score_plan` frame carries, defensively. */
+function readScorePlan(raw: unknown): ScorePlan | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const value = raw as Record<string, unknown>;
+  if (typeof value.id !== "string" || !value.id || typeof value.statement !== "string") {
+    return null;
+  }
+  const strings = (candidate: unknown): string[] =>
+    Array.isArray(candidate)
+      ? candidate.filter((item): item is string => typeof item === "string")
+      : [];
+  const skips = Array.isArray(value.skips)
+    ? value.skips.flatMap((entry) => {
+        if (!entry || typeof entry !== "object") {
+          return [];
+        }
+        const record = entry as Record<string, unknown>;
+        return typeof record.question === "string" && typeof record.reason === "string"
+          ? [{ question: record.question, reason: record.reason }]
+          : [];
+      })
+    : [];
+  const status =
+    value.status === "answered" || value.status === "skipped" ? value.status : "open";
+  return {
+    id: value.id,
+    conversation_id: typeof value.conversation_id === "string" ? value.conversation_id : "",
+    statement: value.statement,
+    job_id: typeof value.job_id === "string" ? value.job_id : null,
+    importance:
+      typeof value.importance === "number" && Number.isFinite(value.importance)
+        ? value.importance
+        : null,
+    satisfaction:
+      typeof value.satisfaction === "number" && Number.isFinite(value.satisfaction)
+        ? value.satisfaction
+        : null,
+    questions: strings(value.questions),
+    status,
+    answers: strings(value.answers),
+    skips,
+    skip_reason: typeof value.skip_reason === "string" ? value.skip_reason : null,
+    created_at: typeof value.created_at === "string" ? value.created_at : "",
+    updated_at: typeof value.updated_at === "string" ? value.updated_at : "",
+    expires_at: typeof value.expires_at === "string" ? value.expires_at : "",
+  };
 }
 
 /**
@@ -570,6 +645,13 @@ export interface StudioContextValue {
   switchBranch: (messages: ChatMessage[]) => void;
   /** Answer a paused write. The turn resumes on its own stream. */
   respondToApproval: (approvalId: string, approved: boolean, reason?: string) => Promise<void>;
+  /** Open or resolved score plans streamed in this conversation. */
+  scorePlans: ScorePlan[];
+  /** Answer or skip a plan; returns the resolved plan, or null on failure. */
+  resolveScorePlan: (
+    planId: string,
+    payload: ResolveScorePlanPayload,
+  ) => Promise<ScorePlan | null>;
   stopStreaming: () => void;
   /**
    * Follow-ups typed while a reply is running (#410): a quiet lane that runs
@@ -1007,6 +1089,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
   const [migrationError, setMigrationError] = useState<StudioError | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [scorePlans, setScorePlans] = useState<ScorePlan[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(
     currentRoute.name === "thread" ||
     currentRoute.name === "threadPanel" ||
@@ -1523,6 +1606,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       abortLiveTurn();
       openRequestIdRef.current += 1;
       setMessages([]);
+      setScorePlans([]);
       setToolActivity([]);
       setStreaming(false);
       setThinkingPhase(null);
@@ -3200,6 +3284,26 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             publish();
             break;
           }
+          case "score_plan": {
+            const plan = readScorePlan(event.data);
+            if (plan) {
+              setScorePlans((prev) => {
+                const others = prev.filter(
+                  (item) =>
+                    item.id !== plan.id &&
+                    !(
+                      item.status === "open" &&
+                      plan.status === "open" &&
+                      item.conversation_id === plan.conversation_id &&
+                      item.statement === plan.statement &&
+                      (item.job_id ?? null) === (plan.job_id ?? null)
+                    ),
+                );
+                return [...others, plan];
+              });
+            }
+            break;
+          }
           case "ui": {
             // Validate again on arrival: the connection is local but the
             // renderer must never trust a shape it has not checked.
@@ -3666,6 +3770,25 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [pushToast],
   );
 
+  const resolveScorePlan = useCallback(
+    async (
+      planId: string,
+      payload: ResolveScorePlanPayload,
+    ): Promise<ScorePlan | null> => {
+      try {
+        const plan = await apiResolveScorePlan(planId, payload);
+        setScorePlans((prev) => prev.map((item) => (item.id === plan.id ? plan : item)));
+        return plan;
+      } catch (error) {
+        const problem = asStudioError(error);
+        recordStudioError(problem, `/api/score-plans/${planId}`);
+        pushToast("error", problem.message);
+        return null;
+      }
+    },
+    [pushToast],
+  );
+
 
   /** The single conversational exit from any lens, whichever region holds it. */
   const ask = useCallback(
@@ -3748,6 +3871,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setConversationId(null);
       saveConversationId(null);
       setMessages([]);
+      setScorePlans([]);
       setToolActivity([]);
       briefRef.current = null;
       setBrief(null);
@@ -3776,19 +3900,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setStreaming(false);
       setThinkingPhase(null);
       setOfflineReplyFor(null);
+      setScorePlans([]);
       setToolActivity([]);
       // The tree, not the flat turn list: a thread with branches must open on
       // the branch that was visible when it was left. A conversation is never
       // opened without its turns.
       try {
         const tree = await fetchConversationTree(targetId);
+        const ratings = await ratingsFor(targetId);
         if (openRequestIdRef.current !== requestId) {
           return;
         }
         openingThreadRef.current = null;
         conversationIdRef.current = targetId;
+        setThreadRestoring(false);
         setConversationId(targetId);
-        setMessages(turnsToMessages(tree.messages, tree.head_id));
+        setMessages(turnsToMessages(tree.messages, tree.head_id, ratings));
         if (options?.syncRoute !== false) {
           navigateTo({ name: "thread", threadId: targetId });
         }
@@ -3834,7 +3961,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   const deleteConversation = useCallback(
     async (targetId: string) => {
       const wasOpen = targetId === conversationId;
-      if (wasOpen) {
+      if (wasOpen || targetId === openingThreadRef.current) {
         // Stop the reply before the delete is asked for, not after it answers:
         // a turn that arrives while the sidecar is deleting would be appended
         // to a conversation that is about to be gone.
@@ -3855,6 +3982,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       }
       if (wasOpen) {
         setToolActivity([]);
+        setScorePlans([]);
         setMessages([]);
         setConversationId(null);
       }
@@ -3894,6 +4022,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     // conversation must not fire into the new one.
     turnQueueRef.current?.clear();
     setMessages([]);
+    setScorePlans([]);
     setToolActivity([]);
     setStreaming(false);
     setThinkingPhase(null);
@@ -3920,6 +4049,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   //      the tour, not the stage, so they wait for idle.
   useEffect(() => {
     let cancelled = false;
+    const bootRequestId = openRequestIdRef.current;
 
     // A restore that never answers must not hide the hero forever: after a
     // bounded wait the home stage owns the screen and a late result is ignored.
@@ -3929,6 +4059,9 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         setThreadRestoring(false);
       }
     }, RESTORE_TIMEOUT_MS);
+
+    const isStaleRestore = () =>
+      cancelled || restoreAbandoned.current || openRequestIdRef.current !== bootRequestId;
 
     // Capture a legacy key a previous version left in the browser *before*
     // anything else: it must survive a config failure and must not be raced by
@@ -3941,22 +4074,38 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     // first thing painted is the shell and not a render inside a render.
     const loadLocalData = async () => {
       await Promise.resolve();
+      if (isStaleRestore()) {
+        window.clearTimeout(restoreTimer);
+        if (!cancelled) {
+          setThreadRestoring(false);
+        }
+        return;
+      }
       void refreshCanvas();
       void refreshMemory();
       void refreshConversations();
       let storedId = await fetchActiveConversationId().catch(() => null);
       storedId ??= loadConversationId();
-      if (cancelled || restoreAbandoned.current) {
+      if (isStaleRestore()) {
+        window.clearTimeout(restoreTimer);
+        if (!cancelled) {
+          setThreadRestoring(false);
+        }
         return;
       }
       if (storedId) {
         try {
           const tree = await fetchConversationTree(storedId);
-          if (cancelled || restoreAbandoned.current) {
+          const ratings = await ratingsFor(tree.conversation.id);
+          if (isStaleRestore()) {
+            window.clearTimeout(restoreTimer);
+            if (!cancelled) {
+              setThreadRestoring(false);
+            }
             return;
           }
           setConversationId(tree.conversation.id);
-          setMessages(turnsToMessages(tree.messages, tree.head_id));
+          setMessages(turnsToMessages(tree.messages, tree.head_id, ratings));
           saveConversationId(tree.conversation.id);
           void apiSetActiveConversationId(tree.conversation.id).catch(() => undefined);
           window.clearTimeout(restoreTimer);
@@ -3966,38 +4115,55 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           // The preference can outlive its conversation after a data reset.
           saveConversationId(null);
           void apiSetActiveConversationId(null).catch(() => undefined);
-          if (cancelled || restoreAbandoned.current) {
+          if (isStaleRestore()) {
+            window.clearTimeout(restoreTimer);
+            if (!cancelled) {
+              setThreadRestoring(false);
+            }
             return;
           }
         }
       }
       const { conversation } = await fetchLatestConversation();
-      if (cancelled || restoreAbandoned.current) {
+      if (isStaleRestore()) {
+        window.clearTimeout(restoreTimer);
+        if (!cancelled) {
+          setThreadRestoring(false);
+        }
         return;
       }
       if (!conversation) {
         // Nothing to reopen: home paints once, and it is the truth.
+        window.clearTimeout(restoreTimer);
         setThreadRestoring(false);
         return;
       }
       // The tree, not the flat turn list: a conversation with branches
       // must open on the branch that was visible when it was left.
       const tree = await fetchConversationTree(conversation.id);
-      if (cancelled || restoreAbandoned.current) {
+      const ratings = await ratingsFor(conversation.id);
+      if (isStaleRestore()) {
+        window.clearTimeout(restoreTimer);
+        if (!cancelled) {
+          setThreadRestoring(false);
+        }
         return;
       }
       // The thread is named only once its turns are in hand: a tree that fails
       // leaves no id behind, so the next turn starts fresh rather than appending
       // to the thread that could not be reopened (#695 D17).
       setConversationId(conversation.id);
-      setMessages(turnsToMessages(tree.messages, tree.head_id));
+      setMessages(turnsToMessages(tree.messages, tree.head_id, ratings));
       window.clearTimeout(restoreTimer);
       setThreadRestoring(false);
     };
     void loadLocalData().catch((error) => {
       // A restore that fails still paints home; the flag must settle either way.
       window.clearTimeout(restoreTimer);
-      if (cancelled || restoreAbandoned.current) {
+      if (isStaleRestore()) {
+        if (!cancelled) {
+          setThreadRestoring(false);
+        }
         return;
       }
       const problem = asStudioError(error);
@@ -4379,6 +4545,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       resumeTurn,
       switchBranch,
       respondToApproval,
+      scorePlans,
+      resolveScorePlan,
       stopStreaming,
       queue: turnQueue?.adapter ?? null,
       clearChat,
@@ -4530,6 +4698,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       resumeTurn,
       switchBranch,
       respondToApproval,
+      scorePlans,
+      resolveScorePlan,
       stopStreaming,
       turnQueue,
       clearChat,

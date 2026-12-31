@@ -524,4 +524,8 @@ describe("component surface and focus invariants", () => {
     expect(view).toContain("background: transparent");
     expect(view).toContain("color: var(--muted-foreground)");
   });
+
+  it("uses the foreground --primary token for a submitted rating label", () => {
+    expect(readBlock('.quiet-action[data-submitted="true"] {')).toContain("color: var(--primary)");
+  });
 });

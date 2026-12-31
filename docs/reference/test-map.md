@@ -158,6 +158,7 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_error_status_map.py` | Status-to-error-code mapping and retryability for sidecar HTTP errors. |
 | `apps/studio-api/tests/test_studio_errors.py` | HTTP error shape, status mapping, and request-id correlation. |
 | `apps/studio-api/tests/test_studio_evidence.py` | The evidence routes: capture with a link, promote it, delete it. |
+| `apps/studio-api/tests/test_studio_feedback.py` | Message feedback stays local: one row per reply, replaceable, summarised honestly. |
 | `apps/studio-api/tests/test_studio_focus.py` | The record a PM is looking at must reach the model — in the store's own words. |
 | `apps/studio-api/tests/test_studio_funnel.py` | The sidecar is the thing that launches, so the sidecar is the thing that counts. |
 | `apps/studio-api/tests/test_studio_llm_proxy.py` | Tests for the sidecar LLM chat proxy. |
@@ -179,6 +180,8 @@ isolation, and coverage rules stay in
 | `apps/studio-api/tests/test_studio_roadmap.py` | C7 / C7.2 (ALH-38, ALH-160): the roadmap derivation endpoint. |
 | `apps/studio-api/tests/test_studio_router.py` | Tests for successful passthrough responses from the Studio router. |
 | `apps/studio-api/tests/test_studio_schedule_retry.py` | The schedule route tells the truth about a failed run, not just its status. |
+| `apps/studio-api/tests/test_studio_score_gate.py` | The Studio's two-turn score gate: ``prepare_score`` before any scored write. |
+| `apps/studio-api/tests/test_studio_score_plans.py` | The score-plan store: the questions a score must answer before it is written. |
 | `apps/studio-api/tests/test_studio_search.py` | ``GET /api/search``: grouped, bounded search over every stored artifact (#538). |
 | `apps/studio-api/tests/test_studio_secrets.py` | The model key leaves the browser for the sidecar's write-only store. |
 | `apps/studio-api/tests/test_studio_segments.py` | Stages 5 and 6 through the sidecar: the same records under both backends. |
@@ -206,6 +209,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/assistant/extract/common.test.ts` | — |
 | `apps/studio/src/assistant/extract/docx.test.ts` | Vitest runs with the studio package as its working directory. |
 | `apps/studio/src/assistant/extract/pdf.test.ts` | Vitest runs with the studio package as its working directory. |
+| `apps/studio/src/assistant/feedback.test.ts` | — |
 | `apps/studio/src/assistant/interview/Interview.test.tsx` | The interview host's wiring (issue #397). |
 | `apps/studio/src/assistant/interview/conductor.test.ts` | The interview conductor's rules (issue #397). |
 | `apps/studio/src/assistant/interview/persistence.test.ts` | The interview draft's rules (issue #402). |
@@ -279,6 +283,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/canvas/OpportunityLandscape.test.tsx` | Mock StudioContext |
 | `apps/studio/src/components/canvas/OpportunityLandscapeFacet.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/canvas/OutcomeCard.test.tsx` | The card lists the records captured against its outcome, so the canvas |
+| `apps/studio/src/components/canvas/OutcomeCard.visual.test.tsx` | Visual: the finding card's labelled remedies and customer-words controls (#741). |
 | `apps/studio/src/components/canvas/OutcomeCardAlternatives.test.tsx` | — |
 | `apps/studio/src/components/canvas/OutcomeCardBand.test.tsx` | — |
 | `apps/studio/src/components/canvas/OutcomeCardNote.test.tsx` | The note is a value, so it must never be parsed as markup. |
@@ -306,6 +311,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/ProviderKeysDialog.test.tsx` | — |
 | `apps/studio/src/components/chat/QueueLane.test.tsx` | A turn that only settles when the test says so: everything queued behind it |
 | `apps/studio/src/components/chat/ResumeCard.test.tsx` | Tests for the returning-session card: render, continue, thread, and dismissal. |
+| `apps/studio/src/components/chat/ScoreBasisCard.test.tsx` | The score-plan card (issue #341). |
 | `apps/studio/src/components/chat/SelectionToolbar.test.tsx` | jsdom has a Range but no layout; assistant-ui only needs a rectangle to |
 | `apps/studio/src/components/chat/Speech.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/StallNotice.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
@@ -365,6 +371,8 @@ isolation, and coverage rules stay in
 | `apps/studio/src/diagnostics/DiagnosticsModal.test.tsx` | The primitive hides the page behind from assistive technology (and marks |
 | `apps/studio/src/diagnostics/bundle.test.ts` | #1711: the desktop shell seeds localStorage["studio.token"] before React |
 | `apps/studio/src/diagnostics/redact.test.ts` | — |
+| `apps/studio/src/domain/Remedies.test.ts` | Remedies interface: the effort vocabulary and the labelled examples (#741). |
+| `apps/studio/src/domain/Verbatims.test.ts` | Session verbatims interface: provenance decides what the quotes claim (#741). |
 | `apps/studio/src/domain/schedule.test.ts` | The browser's schedule port, checked against the sidecar (issue #1296). |
 | `apps/studio/src/domain/segmentation.test.ts` | Generated by `uv run python scripts/export_domain_fixtures.py segments`. |
 | `apps/studio/src/domain/strategy.test.ts` | Generated by `uv run python scripts/export_domain_fixtures.py strategy`. |
@@ -381,6 +389,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/commands.test.ts` | — |
 | `apps/studio/src/lib/cspViolation.test.ts` | — |
 | `apps/studio/src/lib/dashboard.test.ts` | The days really held zero signals, so a flat zero line is honest here — |
+| `apps/studio/src/lib/desktopSplash.test.ts` | #963: the desktop splash is a window and a page, neither of which vitest can |
 | `apps/studio/src/lib/download.test.ts` | The download helper defers blob-URL revocation (issue #1134). |
 | `apps/studio/src/lib/export.test.ts` | The list item lost its terminal punctuation, so the claim cannot be |
 | `apps/studio/src/lib/firstWins.test.ts` | — |
@@ -413,12 +422,14 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/shareSnapshot.test.ts` | Incompressible text, so the encoded length is a real bound rather than a |
 | `apps/studio/src/lib/shareUrl.test.ts` | — |
 | `apps/studio/src/lib/shortcuts.test.ts` | — |
+| `apps/studio/src/lib/splash.test.ts` | — |
 | `apps/studio/src/lib/starterCanvases.test.ts` | — |
 | `apps/studio/src/lib/starterReferences.test.ts` | — |
 | `apps/studio/src/lib/swRouting.test.ts` | A request that never settles: the timeout is the only way out. |
 | `apps/studio/src/lib/swUpdate.test.ts` | A worker whose state a test drives. |
 | `apps/studio/src/lib/theme.test.ts` | The provider keeps a subscription open and passes what it holds, so a |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — |
+| `apps/studio/src/lib/toolingManifest.test.ts` | #752: Playwright, Chromatic, and the Tauri CLI are optional tooling. They |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | The preference is live, not read once at mount: toggling the OS setting has |
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |
 | `apps/studio/src/lib/windowSize.test.ts` | advancing time should not trigger another call |
