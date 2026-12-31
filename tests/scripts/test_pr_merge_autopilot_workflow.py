@@ -172,3 +172,60 @@ def test_it_never_arms_a_pull_request_that_edits_itself():
 def test_the_summary_reports_every_pull_request_it_considered():
     assert "GITHUB_STEP_SUMMARY" in TEXT
     assert re.search(r"\|\s*#\$PR_NUMBER\s*\|", TEXT), "the summary table has one row per PR"
+
+
+# --- The whole merge path, not just the autopilot -------------------------
+#
+# #1267's requirements 4 and 7 are properties of the merge path, not of one
+# file: a legacy workflow that is still reachable must obey them too, or the
+# old cascade reintroduces the cancellation and the truncated sweep.
+
+MERGE_PATH = [
+    "pr-merge-autopilot.yml",
+    "pr-ai-authorize.yml",
+    "pr-ai-merge.yml",
+    "pr-ai-merge-act.yml",
+    "label-merge-conflicts.yml",
+]
+
+
+def _merge_path_workflows() -> list[tuple[str, str]]:
+    return [
+        (name, (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+        for name in MERGE_PATH
+    ]
+
+
+def _concurrency_group(text: str) -> str:
+    block = yaml.safe_load(text)["concurrency"]
+    return block["group"] if isinstance(block, dict) else block
+
+
+def _commands(text: str) -> list[str]:
+    """One string per shell command, with backslash continuations joined."""
+    return text.replace("\\\n", " ").splitlines()
+
+
+def test_no_merge_path_workflow_keys_concurrency_on_the_ref_alone():
+    """Requirement 4: ``github.ref`` is ``refs/heads/main`` for every
+    ``workflow_run`` and scheduled sweep, so a group keyed on it alone cancels
+    every pull request's run but one."""
+    for name, text in _merge_path_workflows():
+        group = _concurrency_group(text)
+        if "github.ref" not in group:
+            continue
+        assert "github.event.pull_request.number" in group or "head_sha" in group, (
+            f"{name} keys concurrency on github.ref without a per-PR or per-commit key"
+        )
+
+
+def test_every_pull_request_list_in_the_merge_path_passes_a_limit():
+    """Requirement 7: ``gh pr list`` caps at 30 rows, so an unqualified call
+    silently truncates the queue."""
+    offenders = [
+        (name, line.strip())
+        for name, text in _merge_path_workflows()
+        for line in _commands(text)
+        if "gh pr list" in line and not line.strip().startswith("#") and "--limit" not in line
+    ]
+    assert not offenders, offenders
