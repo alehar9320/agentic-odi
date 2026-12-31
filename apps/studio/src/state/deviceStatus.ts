@@ -26,9 +26,10 @@ export interface DeviceStatus {
 }
 
 function idsInGroup(group: CapabilityGroup): CapabilityId[] {
-  return CAPABILITY_CATALOG.filter((definition) => capabilityGroup(definition.id) === group).map(
-    (definition) => definition.id,
-  );
+  return CAPABILITY_CATALOG.filter(
+    (definition) =>
+      capabilityGroup(definition.id) === group && !definition.defaultUnavailableReason,
+  ).map((definition) => definition.id);
 }
 
 const LOCAL_IDS = idsInGroup("device");

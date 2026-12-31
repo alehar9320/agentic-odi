@@ -73,7 +73,7 @@ const LOCAL_CAPABILITIES = {
     id: definition.id,
     label: definition.label,
     description: definition.description,
-    available: definition.group === "device",
+    available: definition.group === "device" && !definition.defaultUnavailableReason,
   })),
 } satisfies Record<string, unknown>;
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CAPABILITY_CATALOG, definitionFor } from "./catalog";
 
 describe("capability catalog", () => {
-  it("lists the ten ids in stable order", () => {
+  it("lists the twelve ids in stable order", () => {
     expect(CAPABILITY_CATALOG.map((entry) => entry.id)).toEqual([
       "local-data",
       "local-memory",
@@ -15,6 +15,8 @@ describe("capability catalog", () => {
       "sidecar-connectors",
       "sidecar-mcp",
       "sidecar-import",
+      "remedies",
+      "session-verbatims",
     ]);
   });
 

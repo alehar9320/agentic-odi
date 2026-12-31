@@ -18,7 +18,9 @@ export type CapabilityId =
   | "chat-resume"
   | "sidecar-connectors"
   | "sidecar-mcp"
-  | "sidecar-import";
+  | "sidecar-import"
+  | "remedies"
+  | "session-verbatims";
 
 /**
  * `downloadable` is a setup state, not an available one: the browser offers the
@@ -35,6 +37,8 @@ export interface CapabilityDefinition {
   description: string;
   /** The same three groups the Studio uses everywhere (#517). */
   group: "device" | "model" | "sidecar";
+  /** When set, the capability has no backend yet and always reports unavailable (#741). */
+  defaultUnavailableReason?: string;
 }
 
 export const CAPABILITY_CATALOG: CapabilityDefinition[] = [
@@ -97,6 +101,22 @@ export const CAPABILITY_CATALOG: CapabilityDefinition[] = [
     label: "Sidecar import",
     description: "Imports canvas data and memory from a reachable sidecar.",
     group: "sidecar",
+  },
+  {
+    id: "remedies",
+    label: "Suggested ways to fix a finding",
+    description:
+      "Computes remedies for a finding. The interface exists; nothing fills it yet, so the panel shows labelled examples.",
+    group: "device",
+    defaultUnavailableReason: "No backend computes remedies yet.",
+  },
+  {
+    id: "session-verbatims",
+    label: "Customer quotes and session data",
+    description:
+      "Reads the quotes behind a finding. The interface exists; the store has no session or verbatim layer yet.",
+    group: "device",
+    defaultUnavailableReason: "No session or verbatim layer in the store yet.",
   },
 ];
 

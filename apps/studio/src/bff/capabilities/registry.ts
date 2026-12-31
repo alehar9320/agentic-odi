@@ -345,6 +345,13 @@ export class CapabilityRegistry {
             ...(probed.reason ? { reason: probed.reason } : {}),
           };
         }
+        if (definition.defaultUnavailableReason) {
+          return {
+            ...base,
+            status: "unavailable",
+            reason: definition.defaultUnavailableReason,
+          };
+        }
         if (capabilityGroup(definition.id) === "device") {
           return this.withLocalFacts({ ...base, status: "available" });
         }
