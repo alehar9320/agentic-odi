@@ -2,7 +2,9 @@ import type {
   Conversation,
   ConversationSummary,
   ConversationTurn,
+  FeedbackSummary,
   LatestConversation,
+  MessageFeedback,
   Observation,
   ObservationKind,
   ObservationStatus,
@@ -11,7 +13,12 @@ import type {
 import { LocalAnonymousSession, type AuthSession } from "../auth/session";
 import { notFound, validation } from "../errors";
 import { newId, nowIso } from "../id";
-import type { LocalStore, StoredConversation, StoredTurn } from "../store/types";
+import {
+  compareIsoTimestamps,
+  type LocalStore,
+  type StoredConversation,
+  type StoredTurn,
+} from "../store/types";
 
 const OBSERVATION_KINDS = new Set<ObservationKind>([
   "career",
@@ -48,6 +55,12 @@ const MAX_CONTEXT_CHARS = 4000;
 const MAX_SUGGESTED_IN_CONTEXT = 10;
 /** How many threads the history list carries; the switcher UI (#408) owns paging. */
 const MAX_CONVERSATIONS = 20;
+
+/** Midnight UTC on the first of the current month, as an ISO string. */
+function monthStart(): string {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+}
 
 function cleanText(text: string): string {
   const cleaned = text.trim();
@@ -249,6 +262,12 @@ export class LocalMemoryService {
       // the server-side clear, or the thread list survives "forget everything".
       await this.store.deleteConversation(conversation.id);
     }
+    // Forget everything clears the ratings too: a verdict belongs to the reply
+    // it was left on, and `docs/living-studio.md` promises this button clears
+    // it. One delete per row, so unrelated workspace data stays.
+    for (const feedback of await this.store.listFeedback()) {
+      await this.store.deleteFeedback(feedback.id);
+    }
     await this.store.setPreference("active_conversation_id", null);
     return { ok: true };
   }
@@ -313,6 +332,59 @@ export class LocalMemoryService {
     }
     await this.store.deleteConversation(id);
     return { ok: true };
+  }
+
+  /** The verdicts stored for one conversation, newest first. */
+  async listFeedback(conversationId?: string): Promise<MessageFeedback[]> {
+    const rows = await this.store.listFeedback();
+    const scoped = conversationId
+      ? rows.filter((row) => row.conversation_id === conversationId)
+      : rows;
+    return scoped.sort((left, right) => compareIsoTimestamps(right.created_at, left.created_at));
+  }
+
+  /**
+   * Store one verdict on one reply, replacing any earlier verdict for that
+   * reply. `message_id` is unique, so a second rating overwrites the first.
+   */
+  async recordFeedback(input: {
+    conversation_id: string;
+    message_id: string;
+    type: "positive" | "negative";
+    comment?: string | null;
+  }): Promise<MessageFeedback> {
+    if (input.type !== "positive" && input.type !== "negative") {
+      throw validation(`Unknown feedback type: ${String(input.type)}.`);
+    }
+    const comment = input.comment?.trim() ? input.comment.trim().slice(0, MAX_CONTEXT_TEXT) : null;
+    const stored = await this.store.upsertFeedback(
+      {
+        id: `feedback-${input.message_id}`,
+        conversation_id: input.conversation_id,
+        message_id: input.message_id,
+        type: input.type,
+        comment,
+        created_at: nowIso(),
+      },
+      { requireConversation: true },
+    );
+    if (!stored) {
+      throw notFound("Conversation", input.conversation_id);
+    }
+    return stored;
+  }
+
+  /** Counts by verdict for the current month, computed from rows only. */
+  async feedbackSummary(since?: string): Promise<FeedbackSummary> {
+    const start = since ?? monthStart();
+    const rows = await this.store.listFeedback();
+    const summary: FeedbackSummary = { positive: 0, negative: 0 };
+    for (const row of rows) {
+      if (compareIsoTimestamps(row.created_at, start) >= 0) {
+        summary[row.type] += 1;
+      }
+    }
+    return summary;
   }
 
   async latestConversation(): Promise<LatestConversation> {

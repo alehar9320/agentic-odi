@@ -142,6 +142,10 @@ test("shows recorded alternatives on the outcome detail card after reload withou
   await expect(landscape).toContainText("Existing solution: yes — a solution is recorded.");
   await expect(landscape).toContainText(`${ALT_NAME} (workaround, adequacy 3), n=5`);
 
+  // Selecting an outcome opens the peek detail overlay over the landscape;
+  // Escape dismisses the overlay while keeping the landscape open.
+  await page.keyboard.press("Escape");
+
   const workaroundFacet = landscape.getByRole("checkbox", { name: "Only Workaround" });
   await expect(workaroundFacet).toBeEnabled();
   await workaroundFacet.check();

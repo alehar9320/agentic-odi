@@ -22,6 +22,7 @@ const LISTING: MarketplaceListing = {
   repository: null,
   docs: null,
   env_vars: ["GONG_TOKEN"],
+  missing_env_vars: [],
   headers: {},
   auth: "none",
   installable: true,
@@ -35,7 +36,6 @@ const LISTING: MarketplaceListing = {
 const stubContext = (overrides: Record<string, unknown> = {}) =>
   ({
     connectorSuggestion: null,
-    dismissConnectorModal: vi.fn(),
     dismissConnectorSuggestion: vi.fn(),
     openCustomize: vi.fn(),
     installFromMarketplace: vi.fn().mockResolvedValue(true),
@@ -81,7 +81,26 @@ describe("ConnectorSuggestionModal", () => {
     expect(screen.getByText("Give the studio something to read")).toBeInTheDocument();
   });
 
-  it("names the environment variable the connector needs", () => {
+  it("does not offer Add it when a required env var is missing", () => {
+    const unready = { ...LISTING, missing_env_vars: ["GONG_TOKEN"], env_vars: ["GONG_TOKEN"] };
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        connectorSuggestion: { id: "gong", listing: unready, reason: "agent" },
+      }),
+    );
+
+    render(<ConnectorSuggestionModal />);
+
+    expect(screen.queryByRole("button", { name: "Add it" })).not.toBeInTheDocument();
+    const creds = screen.getByText((_content, element) =>
+      element!.classList.contains("suggestion-modal__creds"),
+    );
+    expect(creds.textContent).toBe(
+      "Set GONG_TOKEN in the environment where the Studio's local service runs before the studio can use it.",
+    );
+  });
+
+  it("offers Add it when the listing has no missing env vars", () => {
     vi.mocked(useStudio).mockReturnValue(
       stubContext({
         connectorSuggestion: { id: "gong", listing: LISTING, reason: "agent" },
@@ -90,7 +109,7 @@ describe("ConnectorSuggestionModal", () => {
 
     render(<ConnectorSuggestionModal />);
 
-    expect(screen.getByText("GONG_TOKEN")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add it" })).toBeInTheDocument();
   });
 
   it("browses all when the suggestion has no listing to install", () => {
@@ -123,28 +142,27 @@ describe("ConnectorSuggestionModal", () => {
   });
 
   it("closes when Escape is pressed", () => {
-    const dismissModal = vi.fn();
+    const dismissSuggestion = vi.fn();
     vi.mocked(useStudio).mockReturnValue(
       stubContext({
         connectorSuggestion: { id: "gong", listing: LISTING, reason: "agent" },
-        dismissConnectorModal: dismissModal,
+        dismissConnectorSuggestion: dismissSuggestion,
       }),
     );
 
     render(<ConnectorSuggestionModal />);
     fireEvent.keyDown(document, { key: "Escape" });
 
-    expect(dismissModal).toHaveBeenCalledOnce();
+    expect(dismissSuggestion).toHaveBeenCalledOnce();
+    expect(dismissSuggestion).toHaveBeenCalledWith("gong");
   });
 
   it("dismisses for good when the user says not now", () => {
     const dismissSuggestion = vi.fn();
-    const dismissModal = vi.fn();
     vi.mocked(useStudio).mockReturnValue(
       stubContext({
         connectorSuggestion: { id: "gong", listing: LISTING, reason: "agent" },
         dismissConnectorSuggestion: dismissSuggestion,
-        dismissConnectorModal: dismissModal,
       }),
     );
 
@@ -152,6 +170,5 @@ describe("ConnectorSuggestionModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));
 
     expect(dismissSuggestion).toHaveBeenCalledWith("gong");
-    expect(dismissModal).toHaveBeenCalled();
   });
 });

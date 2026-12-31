@@ -11,24 +11,27 @@ The store is deliberately small and boring: stdlib ``sqlite3``, one file under
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 import sqlite3
 import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from agentic_odi_core import Brief
+from agentic_odi_core import Brief, ClaimCheck, ClaimSkip
 from agentic_odi_core.errors import SchemaVersionError, StoreCorrupt
 from agentic_odi_core.integrity import ensure_intact
 from agentic_odi_core.migrations import Migration, current_version, migrate
 from agentic_odi_core.paths import default_studio_db_path
 
 from agentic_odi_studio_api.studio.claims import (
+    EVIDENCE_NO_LONGER_STORED,
     Claim,
     EvidenceSnapshot,
     split_claims,
@@ -56,6 +59,8 @@ OBSERVATION_STATUSES: frozenset[str] = frozenset({"suggested", "confirmed", "dis
 #: it is a note about the person or the work as a whole.
 OBSERVATION_SUBJECT_TYPES: frozenset[str] = frozenset({"job", "step", "outcome", "evidence"})
 TURN_ROLES: frozenset[str] = frozenset({"user", "assistant", "system", "tool"})
+#: The two verdicts a person can give a reply.
+FEEDBACK_TYPES: frozenset[str] = frozenset({"positive", "negative"})
 
 MAX_TEXT = 2_000
 MAX_CONTEXT_TEXT = 500
@@ -65,6 +70,27 @@ MAX_SUGGESTED_IN_CONTEXT = 10
 #: How many threads the history list carries. The switcher's full UI (#408)
 #: owns paging; this slice shows the recent ones and stops.
 MAX_CONVERSATIONS = 20
+
+#: A score is interrogated by three to five questions, never one and never a
+#: questionnaire.
+MIN_SCORE_PLAN_QUESTIONS = 3
+MAX_SCORE_PLAN_QUESTIONS = 5
+MIN_SCORE_PLAN_QUESTION = 8
+MAX_SCORE_PLAN_QUESTION = 160
+MAX_SCORE_PLAN_STATEMENT = 400
+#: A plan that is not resolved within a day is stale: it is re-asked rather than
+#: silently reused, and the card says so.
+SCORE_PLAN_TTL_SECONDS = 24 * 60 * 60
+#: At least one question must ask about the current workaround or what it costs,
+#: or the basis is opinion rather than evidence. Whole words only, so "current"
+#: in "current team size" and "now" in "know" cannot stand in for evidence.
+_WORKAROUND_HINTS = re.compile(r"\b(?:workarounds?|work[\s-]+around)\b")
+_COST_HINTS = re.compile(
+    r"\b(?:cost|costs|costing|costly|pay|pays|paying|paid|spend|spends|spending|"
+    r"price|prices|priced|pricing|budget|budgets|charge|charges|charged|fee|fees|"
+    r"expense|expenses)\b"
+)
+_TIME_HINTS = re.compile(r"\b(?:today|currently|right now|now|day to day|these days)\b")
 
 _SYNTHESIZED_TURN_ID_RE = re.compile(r"^turn-(0|[1-9][0-9]*)$")
 
@@ -78,6 +104,10 @@ class ObservationNotFoundError(MemoryError):
 
 
 class ConversationNotFoundError(MemoryError):
+    pass
+
+
+class ScorePlanNotFoundError(MemoryError):
     pass
 
 
@@ -312,6 +342,85 @@ class Share:
         }
 
 
+@dataclass
+class Feedback:
+    """One person's verdict on one reply. Local only, never sent anywhere."""
+
+    id: str
+    conversation_id: str
+    message_id: str
+    type: str
+    comment: str | None
+    created_at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "conversation_id": self.conversation_id,
+            "message_id": self.message_id,
+            "type": self.type,
+            "comment": self.comment,
+            "created_at": self.created_at,
+        }
+
+
+@dataclass
+class ScorePlan:
+    """The questions that must be answered before a score may be written.
+
+    A plan is the two-turn half of scoring: the agent proposes a statement and
+    two numbers, the person answers or skips with a reason, and only then does
+    the plan resolve and the score become writable. Until it resolves the
+    proposed numbers are *not recorded* — they never reach the canvas.
+
+    ``basis`` is the ``ClaimCheck`` the resolved plan hands to the outcome, so
+    a score carries the questions that produced it rather than a bare number.
+    """
+
+    id: str
+    conversation_id: str
+    statement_hash: str
+    statement: str
+    job_id: str | None
+    importance: float | None
+    satisfaction: float | None
+    questions: list[str]
+    status: str = "open"
+    answers: list[str] = field(default_factory=list)
+    skips: list[ClaimSkip] = field(default_factory=list)
+    skip_reason: str | None = None
+    created_at: str = ""
+    updated_at: str = ""
+    expires_at: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "conversation_id": self.conversation_id,
+            "statement": self.statement,
+            "job_id": self.job_id,
+            "importance": self.importance,
+            "satisfaction": self.satisfaction,
+            "questions": list(self.questions),
+            "status": self.status,
+            "answers": list(self.answers),
+            "skips": [skip.model_dump(mode="json") for skip in self.skips],
+            "skip_reason": self.skip_reason,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+            "expires_at": self.expires_at,
+        }
+
+    def is_expired(self, *, now: datetime | None = None) -> bool:
+        return _plan_expired(self.expires_at, now=now)
+
+    def basis(self) -> ClaimCheck:
+        """The claim check this resolved plan hands to the outcome it produced."""
+        return ClaimCheck(
+            asked=list(self.questions), answers=list(self.answers), skips=list(self.skips)
+        )
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
@@ -406,6 +515,17 @@ CREATE TABLE IF NOT EXISTS shares (
 
 CREATE INDEX IF NOT EXISTS shares_by_hash ON shares(token_hash);
 
+CREATE TABLE IF NOT EXISTS message_feedback (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id TEXT NOT NULL UNIQUE,
+    type TEXT NOT NULL,
+    comment TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS feedback_by_created ON message_feedback(created_at);
+
 CREATE TABLE IF NOT EXISTS idempotency_receipts (
     method TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -458,6 +578,35 @@ def _studio_migration_2(connection: sqlite3.Connection) -> None:
 
 
 def _studio_migration_3(connection: sqlite3.Connection) -> None:
+    """Store the questions that must be answered before a Studio score is written."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS score_plans (
+            id TEXT PRIMARY KEY,
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            statement_hash TEXT NOT NULL,
+            statement TEXT NOT NULL,
+            job_id TEXT,
+            importance REAL,
+            satisfaction REAL,
+            questions TEXT NOT NULL DEFAULT '[]',
+            status TEXT NOT NULL DEFAULT 'open',
+            answers TEXT NOT NULL DEFAULT '[]',
+            skips TEXT NOT NULL DEFAULT '[]',
+            skip_reason TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS score_plans_by_statement "
+        "ON score_plans(conversation_id, statement_hash)"
+    )
+
+
+def _studio_migration_4(connection: sqlite3.Connection) -> None:
     """Remember the outcome a capture key already stored, so a replay is a read."""
     connection.execute(
         "CREATE TABLE IF NOT EXISTS outcome_idempotency (\n"
@@ -475,10 +624,11 @@ STUDIO_MIGRATIONS: tuple[Migration, ...] = (
         1, "Add head_id, message_id, parent_id, and observation subjects.", _studio_migration_1
     ),
     Migration(2, "Index turns by conversation and message id.", _studio_migration_2),
+    Migration(3, "Add score_plans for the two-turn Studio score gate.", _studio_migration_3),
     Migration(
-        3,
+        4,
         "Remember a capture's idempotency key with the outcome it stored.",
-        _studio_migration_3,
+        _studio_migration_4,
     ),
 )
 
@@ -506,6 +656,12 @@ def _validate_status(status: str) -> str:
     if status not in OBSERVATION_STATUSES:
         raise MemoryError(f"unknown observation status: {status}")
     return status
+
+
+def _validate_feedback_type(kind: str) -> str:
+    if kind not in FEEDBACK_TYPES:
+        raise MemoryError(f"unknown feedback type: {kind}")
+    return kind
 
 
 def _validate_confidence(confidence: float) -> float:
@@ -536,6 +692,97 @@ def _validate_subject(
     if subject_id is None or not str(subject_id).strip():
         raise MemoryError("a subject_type requires a non-empty subject_id")
     return subject_type, str(subject_id).strip()
+
+
+def _normalize_statement(statement: str) -> str:
+    return " ".join(statement.split()).casefold()
+
+
+def _statement_hash(statement: str) -> str:
+    return hashlib.sha256(_normalize_statement(statement).encode("utf-8")).hexdigest()
+
+
+def _plan_expired(expires_at: str, *, now: datetime | None = None) -> bool:
+    if not expires_at:
+        return False
+    try:
+        deadline = datetime.fromisoformat(expires_at)
+    except ValueError:
+        return False
+    moment = now or datetime.now(timezone.utc)
+    return moment >= deadline
+
+
+def _validate_score_plan_statement(statement: str) -> str:
+    cleaned = statement.strip()
+    if not cleaned:
+        raise MemoryError("a score plan needs the outcome statement it scores")
+    if len(cleaned) > MAX_SCORE_PLAN_STATEMENT:
+        raise MemoryError(
+            f"a score plan statement cannot exceed {MAX_SCORE_PLAN_STATEMENT} characters"
+        )
+    return cleaned
+
+
+def _validate_score_plan_questions(questions: list[str] | None) -> list[str]:
+    """Three to five distinct questions, one of which asks about today's workaround.
+
+    The count is the spec's, not a preference: fewer than three does not
+    interrogate a claim, and more than five turns the check into a
+    questionnaire the person will not finish.
+    """
+    cleaned: list[str] = []
+    for raw in questions or []:
+        question = str(raw).strip()
+        if not question:
+            continue
+        if not MIN_SCORE_PLAN_QUESTION <= len(question) <= MAX_SCORE_PLAN_QUESTION:
+            raise MemoryError(
+                "each score question must be "
+                f"{MIN_SCORE_PLAN_QUESTION}–{MAX_SCORE_PLAN_QUESTION} characters"
+            )
+        cleaned.append(question)
+    if len(cleaned) < MIN_SCORE_PLAN_QUESTIONS:
+        raise MemoryError(
+            f"a score plan needs at least {MIN_SCORE_PLAN_QUESTIONS} questions; "
+            "one or two does not interrogate the claim"
+        )
+    if len(cleaned) > MAX_SCORE_PLAN_QUESTIONS:
+        raise MemoryError(
+            f"a score plan cannot carry more than {MAX_SCORE_PLAN_QUESTIONS} questions"
+        )
+    if len({_normalize_statement(question) for question in cleaned}) != len(cleaned):
+        raise MemoryError("score plan questions must be distinct")
+    if not any(_asks_about_workaround(question) for question in cleaned):
+        raise MemoryError(
+            "a score plan needs at least one question about the current workaround or what it costs"
+        )
+    return cleaned
+
+
+def _asks_about_workaround(question: str) -> bool:
+    """Whether this question asks about today's workaround or what it costs.
+
+    Naming the workaround is enough. Otherwise the question has to name a price
+    **and** a time: "what does that cost you today" passes, "who feels this most
+    sharply today" does not.
+    """
+    text = _normalize_statement(question)
+    if _WORKAROUND_HINTS.search(text):
+        return True
+    return bool(_COST_HINTS.search(text)) and bool(_TIME_HINTS.search(text))
+
+
+def _validate_score(value: Any, name: str) -> float | None:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise MemoryError(f"{name} must be a number between 1 and 10") from exc
+    if not 1.0 <= number <= 10.0:
+        raise MemoryError(f"{name} must be between 1 and 10")
+    return number
 
 
 class StudioMemory:
@@ -815,21 +1062,52 @@ class StudioMemory:
                     ),
                 )
 
-    def citations_for_turn(self, turn_id: int) -> list[TurnCitation]:
+    def citations_for_turn(
+        self,
+        turn_id: int,
+        resolve: Callable[[str], object | None] | None = None,
+    ) -> list[TurnCitation]:
+        """Stored citations, re-checked against the live store when asked.
+
+        Classification is read-only: a citation whose evidence is gone reads as
+        ``unavailable`` for this response only. The row is never rewritten,
+        because the evidence may come back (a restored backup, a re-import).
+        """
         with self._lock:
             rows = self._connection.execute(
                 "SELECT * FROM turn_citations WHERE turn_id = ? ORDER BY claim_index ASC",
                 (turn_id,),
             ).fetchall()
-        return [self._citation_from_row(row) for row in rows]
+        citations = [self._citation_from_row(row) for row in rows]
+        if resolve is None:
+            return citations
+        return [self._reclassify(citation, resolve) for citation in citations]
 
-    def claims_for_turn(self, turn: Turn) -> list[Claim]:
+    @staticmethod
+    def _reclassify(
+        citation: TurnCitation, resolve: Callable[[str], object | None]
+    ) -> TurnCitation:
+        if citation.status != "cited":
+            return citation
+        if all(resolve(snapshot.id) is not None for snapshot in citation.evidence):
+            return citation
+        return TurnCitation(
+            turn_id=citation.turn_id,
+            claim_index=citation.claim_index,
+            status="unavailable",
+            evidence=citation.evidence,
+            reason=EVIDENCE_NO_LONGER_STORED,
+        )
+
+    def claims_for_turn(
+        self, turn: Turn, resolve: Callable[[str], object | None] | None = None
+    ) -> list[Claim]:
         """Attach stored citations to a turn by splitting its content again.
 
         A mismatch in counts means the content and its citations disagree; the
         citations are dropped rather than attached to the wrong sentence.
         """
-        rows = self.citations_for_turn(turn.id)
+        rows = self.citations_for_turn(turn.id, resolve=resolve)
         if not rows:
             return []
         claims = split_claims(turn.content)
@@ -964,7 +1242,11 @@ class StudioMemory:
             raise ConversationNotFoundError(conversation_id)
         return conversation
 
-    def conversation_tree(self, conversation_id: str) -> list[Turn]:
+    def conversation_tree(
+        self,
+        conversation_id: str,
+        resolve: Callable[[str], object | None] | None = None,
+    ) -> list[Turn]:
         """Turns in insertion order, with a linear chain synthesized for old rows.
 
         Rows written before message ids existed have no ``message_id``; they are
@@ -978,8 +1260,250 @@ class StudioMemory:
                 turn.message_id = f"turn-{turn.id}"
                 turn.parent_id = previous
             previous = turn.message_id
-            turn.claims = self.claims_for_turn(turn)
+            turn.claims = self.claims_for_turn(turn, resolve=resolve)
         return turns
+
+    # -- score plans -------------------------------------------------------
+
+    def open_score_plan(
+        self,
+        conversation_id: str,
+        statement: str,
+        questions: list[str],
+        importance: float | None = None,
+        satisfaction: float | None = None,
+        job_id: str | None = None,
+    ) -> ScorePlan:
+        """Open the questions that must be answered before this score is written.
+
+        Re-opening the same statement for the same job in the same conversation
+        replaces any still-open plan for it rather than stacking a second one:
+        one statement has one live interrogation per job at a time.
+        """
+        clean_statement = _validate_score_plan_statement(statement)
+        clean_questions = _validate_score_plan_questions(questions)
+        clean_importance = _validate_score(importance, "importance")
+        clean_satisfaction = _validate_score(satisfaction, "satisfaction")
+        if self.get_conversation(conversation_id) is None:
+            raise ConversationNotFoundError(conversation_id)
+        now = datetime.now(timezone.utc)
+        statement_hash = _statement_hash(clean_statement)
+        plan = ScorePlan(
+            id=uuid.uuid4().hex,
+            conversation_id=conversation_id,
+            statement_hash=statement_hash,
+            statement=clean_statement,
+            job_id=job_id,
+            importance=clean_importance,
+            satisfaction=clean_satisfaction,
+            questions=clean_questions,
+            created_at=now.isoformat(),
+            updated_at=now.isoformat(),
+            expires_at=(now + timedelta(seconds=SCORE_PLAN_TTL_SECONDS)).isoformat(),
+        )
+        with self._lock, self._connection:
+            existing = self._connection.execute(
+                "SELECT id, job_id FROM score_plans WHERE conversation_id = ? "
+                "AND statement_hash = ? AND status = 'open'",
+                (conversation_id, statement_hash),
+            ).fetchall()
+            for row in existing:
+                if row["job_id"] == job_id:
+                    self._connection.execute("DELETE FROM score_plans WHERE id = ?", (row["id"],))
+            self._connection.execute(
+                "INSERT INTO score_plans "
+                "(id, conversation_id, statement_hash, statement, job_id, importance, "
+                "satisfaction, questions, status, answers, skips, skip_reason, "
+                "created_at, updated_at, expires_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    plan.id,
+                    plan.conversation_id,
+                    plan.statement_hash,
+                    plan.statement,
+                    plan.job_id,
+                    plan.importance,
+                    plan.satisfaction,
+                    json.dumps(plan.questions),
+                    plan.status,
+                    json.dumps(plan.answers),
+                    json.dumps([]),
+                    plan.skip_reason,
+                    plan.created_at,
+                    plan.updated_at,
+                    plan.expires_at,
+                ),
+            )
+        return plan
+
+    def open_score_plan_for(
+        self, conversation_id: str, statement: str, job_id: str | None = None
+    ) -> ScorePlan | None:
+        """The live open plan for this statement and job, if one is waiting."""
+        statement_hash = _statement_hash(statement)
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM score_plans WHERE conversation_id = ? AND statement_hash = ? "
+                "AND status = 'open' ORDER BY updated_at DESC",
+                (conversation_id, statement_hash),
+            ).fetchall()
+        for row in rows:
+            plan = self._score_plan_from_row(row)
+            if plan.job_id == job_id and not plan.is_expired():
+                return plan
+        return None
+
+    def get_score_plan(self, plan_id: str) -> ScorePlan | None:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM score_plans WHERE id = ?", (plan_id,)
+            ).fetchone()
+        return self._score_plan_from_row(row) if row is not None else None
+
+    def resolved_score_plan(
+        self, conversation_id: str, statement: str, job_id: str | None = None
+    ) -> ScorePlan | None:
+        """The resolved, unexpired plan for this statement, or ``None``.
+
+        An expired plan is not resolved: the person is asked again rather than
+        having a day-old answer silently reused for a fresh score. A live open
+        plan blocks an older answer for the same statement, so fresh questions
+        cannot be routed around, and a plan for one job never answers a score on
+        another: two jobs can carry the same outcome statement.
+        """
+        statement_hash = _statement_hash(statement)
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM score_plans WHERE conversation_id = ? AND statement_hash = ? "
+                "ORDER BY updated_at DESC",
+                (conversation_id, statement_hash),
+            ).fetchall()
+        plans = [self._score_plan_from_row(row) for row in rows]
+        # A plan answers only the job it was opened for (or a score with no job
+        # when the plan itself names no job); answers never cross between jobs.
+        covers = [plan for plan in plans if plan.job_id == job_id]
+        if any(plan.status == "open" and not plan.is_expired() for plan in covers):
+            return None
+        for plan in covers:
+            if plan.status != "open" and not plan.is_expired():
+                return plan
+        return None
+
+    def recent_resolved_score_plans(self, conversation_id: str, limit: int = 5) -> list[ScorePlan]:
+        """The latest unexpired resolved plans, newest first, so the model can read them.
+
+        The answers a person gave are the reason a score exists; without them in
+        context the next turn can only see the number. A stale plan is left out:
+        the person is asked again rather than the old answers read as given.
+        """
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM score_plans WHERE conversation_id = ? AND status != 'open' "
+                "ORDER BY updated_at DESC",
+                (conversation_id,),
+            ).fetchall()
+        plans = [self._score_plan_from_row(row) for row in rows]
+        return [plan for plan in plans if not plan.is_expired()][:limit]
+
+    def answer_score_plan(self, plan_id: str, answers: list[str]) -> ScorePlan:
+        """Resolve a plan with the person's answers, one per question asked."""
+        plan = self._require_score_plan(plan_id)
+        cleaned = [str(answer).strip() for answer in answers or []]
+        if not cleaned or any(not answer for answer in cleaned):
+            raise MemoryError("every question needs an answer, or skip the plan with a reason")
+        if len(cleaned) != len(plan.questions):
+            raise MemoryError(
+                f"this plan asked {len(plan.questions)} questions; provide one answer for each"
+            )
+        return self._resolve_score_plan(plan, answers=cleaned, skips=[], skip_reason=None)
+
+    def skip_score_plan(self, plan_id: str, reason: str) -> ScorePlan:
+        """Resolve a plan as skipped, with a reason that says what would change it."""
+        plan = self._require_score_plan(plan_id)
+        cleaned = str(reason or "").strip()
+        if not cleaned:
+            raise MemoryError("a skip needs a reason: what would you need to believe this instead?")
+        skips = [ClaimSkip(question=question, reason=cleaned) for question in plan.questions]
+        return self._resolve_score_plan(plan, answers=[], skips=skips, skip_reason=cleaned)
+
+    def _resolve_score_plan(
+        self,
+        plan: ScorePlan,
+        *,
+        answers: list[str],
+        skips: list[ClaimSkip],
+        skip_reason: str | None,
+    ) -> ScorePlan:
+        now = _now()
+        status = "answered" if answers else "skipped"
+        with self._lock, self._connection:
+            # The open check and the write are one statement: two overlapping
+            # answers cannot both see "open" and let the later one overwrite the
+            # earlier, accepted set.
+            cursor = self._connection.execute(
+                "UPDATE score_plans SET status = ?, answers = ?, skips = ?, skip_reason = ?, "
+                "updated_at = ? WHERE id = ? AND status = 'open'",
+                (
+                    status,
+                    json.dumps(answers),
+                    json.dumps([skip.model_dump(mode="json") for skip in skips]),
+                    skip_reason,
+                    now,
+                    plan.id,
+                ),
+            )
+            if cursor.rowcount == 0:
+                raise MemoryError("this score plan is already resolved")
+        plan.status = status
+        plan.answers = answers
+        plan.skips = skips
+        plan.skip_reason = skip_reason
+        plan.updated_at = now
+        return plan
+
+    def _require_score_plan(self, plan_id: str) -> ScorePlan:
+        plan = self.get_score_plan(plan_id)
+        if plan is None:
+            raise ScorePlanNotFoundError(plan_id)
+        if plan.status != "open":
+            raise MemoryError("this score plan is already resolved")
+        if plan.is_expired():
+            raise MemoryError("this score plan expired; ask again before scoring")
+        return plan
+
+    @staticmethod
+    def _score_plan_from_row(row: sqlite3.Row) -> ScorePlan:
+        skips: list[ClaimSkip] = []
+        try:
+            decoded = json.loads(row["skips"])
+        except (TypeError, ValueError):
+            decoded = []
+        if isinstance(decoded, list):
+            for entry in decoded:
+                if isinstance(entry, dict) and entry.get("question"):
+                    skips.append(
+                        ClaimSkip(
+                            question=str(entry.get("question", "")),
+                            reason=str(entry.get("reason", "")),
+                        )
+                    )
+        return ScorePlan(
+            id=row["id"],
+            conversation_id=row["conversation_id"],
+            statement_hash=row["statement_hash"],
+            statement=row["statement"],
+            job_id=row["job_id"],
+            importance=row["importance"],
+            satisfaction=row["satisfaction"],
+            questions=_json_values(row["questions"]),
+            status=row["status"],
+            answers=_json_values(row["answers"]),
+            skips=skips,
+            skip_reason=row["skip_reason"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            expires_at=row["expires_at"],
+        )
 
     # -- brief -------------------------------------------------------------
 
@@ -1286,6 +1810,11 @@ class StudioMemory:
             self._connection.execute("DELETE FROM turns")
             self._connection.execute("DELETE FROM observations")
             self._connection.execute("DELETE FROM theses")
+            self._connection.execute("DELETE FROM message_feedback")
+            self._connection.execute(
+                "DELETE FROM idempotency_receipts WHERE method = ? AND path = ?",
+                ("POST", "/api/feedback"),
+            )
             self._connection.execute("DELETE FROM conversations")
             self._connection.execute("DELETE FROM outcome_idempotency")
             # Forget everything means everything: the standing brief (else
@@ -1329,6 +1858,92 @@ class StudioMemory:
                 "VALUES (?, ?, ?)",
                 (key, json.dumps(outcome, sort_keys=True), _now()),
             )
+
+    # -- message feedback --------------------------------------------------
+
+    def record_feedback(
+        self,
+        *,
+        conversation_id: str,
+        message_id: str,
+        type: str,
+        comment: str | None = None,
+    ) -> Feedback:
+        """Store one verdict on one reply, replacing any earlier verdict.
+
+        ``message_id`` is unique, so rating a reply a second time overwrites the
+        first verdict rather than stacking a second row.
+        """
+        clean_type = _validate_feedback_type(type)
+        clean_comment = None
+        if comment is not None:
+            stripped = comment.strip()
+            clean_comment = stripped[:MAX_CONTEXT_TEXT] if stripped else None
+        feedback = Feedback(
+            id=uuid.uuid4().hex,
+            conversation_id=conversation_id,
+            message_id=message_id,
+            type=clean_type,
+            comment=clean_comment,
+            created_at=_now(),
+        )
+        with self._lock, self._connection:
+            self._connection.execute(
+                "INSERT OR REPLACE INTO message_feedback "
+                "(id, conversation_id, message_id, type, comment, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    feedback.id,
+                    feedback.conversation_id,
+                    feedback.message_id,
+                    feedback.type,
+                    feedback.comment,
+                    feedback.created_at,
+                ),
+            )
+        return feedback
+
+    def list_feedback(self, conversation_id: str | None = None) -> list[Feedback]:
+        """The stored verdicts, newest first, optionally for one conversation."""
+        query = "SELECT * FROM message_feedback"
+        params: tuple[Any, ...] = ()
+        if conversation_id is not None:
+            query += " WHERE conversation_id = ?"
+            params = (conversation_id,)
+        query += " ORDER BY created_at DESC, rowid DESC"
+        with self._lock:
+            rows = self._connection.execute(query, params).fetchall()
+        return [self._feedback_from_row(row) for row in rows]
+
+    @staticmethod
+    def _feedback_from_row(row: sqlite3.Row) -> Feedback:
+        return Feedback(
+            id=row["id"],
+            conversation_id=row["conversation_id"],
+            message_id=row["message_id"],
+            type=row["type"],
+            comment=row["comment"],
+            created_at=row["created_at"],
+        )
+
+    def feedback_summary(self, since: str | None = None) -> dict[str, int]:
+        """Counts by verdict, from rows only — never estimated.
+
+        The summary is computed over stored rows; an empty store yields zeroes
+        for both verdicts rather than a guess.
+        """
+        query = "SELECT type, COUNT(*) AS count FROM message_feedback"
+        params: tuple[Any, ...] = ()
+        if since is not None:
+            query += " WHERE created_at >= ?"
+            params = (since,)
+        query += " GROUP BY type"
+        counts = {kind: 0 for kind in FEEDBACK_TYPES}
+        with self._lock:
+            rows = self._connection.execute(query, params).fetchall()
+        for row in rows:
+            counts[row["type"]] = int(row["count"])
+        return counts
 
     # -- shares ------------------------------------------------------------
 
@@ -1661,15 +2276,20 @@ def _import_legacy(connection: sqlite3.Connection, live: str, path: Path) -> Non
 __all__ = [
     "MAX_CONTEXT_CHARS",
     "MAX_CONVERSATIONS",
+    "MAX_SCORE_PLAN_QUESTIONS",
     "MAX_SUGGESTED_IN_CONTEXT",
+    "MIN_SCORE_PLAN_QUESTIONS",
     "OBSERVATION_KINDS",
     "OBSERVATION_STATUSES",
     "OBSERVATION_SUBJECT_TYPES",
+    "SCORE_PLAN_TTL_SECONDS",
     "Conversation",
     "ConversationNotFoundError",
     "MemoryError",
     "Observation",
     "ObservationNotFoundError",
+    "ScorePlan",
+    "ScorePlanNotFoundError",
     "Share",
     "StudioMemory",
     "Thesis",

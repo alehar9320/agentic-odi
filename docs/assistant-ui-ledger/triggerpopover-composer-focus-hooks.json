@@ -1,8 +1,8 @@
 {
   "capability": "`unstable_useTriggerPopoverAriaProps` / `unstable_useComposerInput` / `unstable_useComposerRunStartFocusGuard`",
   "group": "state-hooks-and-utilities",
-  "status": "Decision",
-  "file": null,
+  "status": "Partial",
+  "file": "apps/studio/src/components/chat/ThreadComposer.tsx",
   "delivered": null,
-  "notes": "Trigger ARIA, input-state, and focus-guard hooks exported in `0.15.37`; evaluate alongside `ComposerPrimitive.TriggerPopover` rather than hand-maintaining popover ARIA attributes."
+  "notes": "`ThreadComposer.tsx` spreads `unstable_useTriggerPopoverAriaProps` onto the composer input so an open popover names its listbox and active option; `unstable_useComposerInput` and `unstable_useComposerRunStartFocusGuard` remain unused."
 }

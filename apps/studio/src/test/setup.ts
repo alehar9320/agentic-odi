@@ -1,6 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 import { beforeEach } from "vitest";
 
+import { setDataPort } from "../api/dataPort";
+
 // assistant-ui's viewport measures the scroll container. jsdom has no layout,
 // so the observer only needs to exist and to be inert.
 class ResizeObserverMock {
@@ -69,6 +71,9 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 // starts at the home address instead of inheriting a deep link from the test
 // before it.
 beforeEach(() => {
+  // The data port is runtime state, not React state. A test is a fresh page, so
+  // it starts on the sidecar default instead of inheriting a local choice.
+  setDataPort("sidecar");
   window.history.replaceState({}, "", "/");
 });
 // jsdom 31 does not implement object URLs. Node's `URL.createObjectURL` is still
@@ -119,4 +124,23 @@ document.head.append(
     textContent: "[popover]:not([hidden]) { display: block !important }",
   }),
 );
+
+// jsdom 31.3+ implements window.matchMedia and defaults (prefers-color-scheme: light)
+// to true, flipping tests that expect THEME_FALLBACK ("dark") when no theme is stored.
+// Stub a deterministic baseline (no media query matches) while leaving it configurable
+// for tests that exercise light mode, reduced motion, mobile breakpoints, or missing matchMedia.
+Object.defineProperty(window, "matchMedia", {
+  configurable: true,
+  writable: true,
+  value: (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  }),
+});
 

@@ -7,7 +7,16 @@
  * added in exactly two files.
  */
 
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   ActionBarMorePrimitive,
@@ -36,8 +45,11 @@ import {
   TypingPart,
 } from "../../assistant/parts";
 import { downloadMarkdown, messageFilename, messageToMarkdown } from "../../lib/export";
+import { InlineMarkdown } from "./Markdown";
+import { MENTION_DIRECTIVE_FORMATTER } from "../../assistant/mentions";
 import { formatDayHeading, formatTurnTime, startsNewDay } from "../../lib/relativeTime";
 import { useStudio } from "../../state/StudioContext";
+import { useCanvasState } from "../../state/canvas/CanvasContext";
 import { DEFAULT_USER_PROFILE } from "../../lib/profile";
 import { UserAvatar } from "../profile/UserAvatar";
 import type { ChatMessage, StudioError } from "../../types";
@@ -46,6 +58,7 @@ import { FailurePanel } from "../FailurePanel";
 import { CheckIcon, CopyIcon, DownloadIcon, MoreIcon, SpeakerIcon } from "../icons";
 import { Markdown } from "./Markdown";
 import { PendingCalls } from "./PendingCalls";
+import { ScoreBasisCard } from "./ScoreBasisCard";
 import { StallNotice } from "./StallNotice";
 import { WorkBlock } from "./WorkBlock";
 import { workGrouping } from "./workGrouping";
@@ -116,7 +129,15 @@ function DayDivider() {
 }
 
 function AssistantMessage() {
-  const { messages, thinkingPhase, offlineReplyFor, sendMessage, dismissFailedTurn } = useStudio();
+  const {
+    messages,
+    thinkingPhase,
+    offlineReplyFor,
+    sendMessage,
+    dismissFailedTurn,
+    resumeTurn,
+    capabilities,
+  } = useStudio();
   const aui = useAui();
   const id = useAuiState((state) => state.message.id);
   const stamp = useMessageStamp();
@@ -133,6 +154,17 @@ function AssistantMessage() {
   const retryText = useAuiState(
     (state) => state.message.metadata.custom?.retryText as string | undefined,
   );
+  const rating = useAuiState((state) => state.message.metadata.submittedFeedback?.type);
+  // Only a turn the sidecar can rejoin carries this, and Resume also requires
+  // the sidecar to advertise `chat-resume` (#424).
+  const resumeFrom = useAuiState(
+    (state) => state.message.metadata.custom?.resumeFrom as string | undefined,
+  );
+  const canResume =
+    Boolean(resumeFrom) &&
+    (capabilities ?? []).some(
+      (capability) => capability.id === "chat-resume" && capability.status === "available",
+    );
 
   return (
     <>
@@ -206,7 +238,8 @@ function AssistantMessage() {
           <FailurePanel
             error={error}
             retryText={retryText}
-            onRetry={(text) => void sendMessage(text)}
+            onResume={canResume ? () => void resumeTurn(id) : undefined}
+            onRetry={canResume ? undefined : (text) => void sendMessage(text)}
             onDelete={() => dismissFailedTurn(id)}
           />
         ) : null}
@@ -289,6 +322,27 @@ function AssistantMessage() {
             <ActionBarPrimitive.Reload className="quiet-action" aria-label="Regenerate reply">
               Regenerate
             </ActionBarPrimitive.Reload>
+            {/* One verdict per reply, restored across a reload. The accessible
+                name follows the stored verdict, so a reader hears the state
+                rather than a control that looks the same either way. */}
+            <ActionBarPrimitive.FeedbackPositive
+              className="quiet-action"
+              aria-label={
+                rating === "positive" ? "Rated helpful" : "Rate this answer helpful"
+              }
+            >
+              Helpful
+            </ActionBarPrimitive.FeedbackPositive>
+            <ActionBarPrimitive.FeedbackNegative
+              className="quiet-action"
+              aria-label={
+                rating === "negative"
+                  ? "Rated not helpful"
+                  : "Rate this answer not helpful"
+              }
+            >
+              Not helpful
+            </ActionBarPrimitive.FeedbackNegative>
             <ActionBarMorePrimitive.Root>
               <ActionBarMorePrimitive.Trigger
                 className="quiet-action"
@@ -334,6 +388,59 @@ function AssistantMessage() {
   );
 }
 
+const UserMentionText = lazy(async () => {
+  const { DirectiveTextPart } = await import(
+    "../../vendor/components/assistant/directive-text"
+  );
+  // A chip sits inside the message, not in place of it: the text around it
+  // still renders as markdown, and an id the canvas does not hold stays text.
+  const MentionText = ({ text, known }: { text: string; known: readonly string[] }) => (
+    <DirectiveTextPart
+      text={text}
+      formatter={MENTION_DIRECTIVE_FORMATTER}
+      renderText={InlineMarkdown}
+      isMention={(segment) => known.includes(segment.id)}
+    />
+  );
+  return { default: MentionText };
+});
+
+/** Every record id the active canvas holds, so `@nothing` stays plain text. */
+function useCanvasRecordIds(): string[] {
+  const { canvas } = useCanvasState();
+  return useMemo(
+    () =>
+      [
+        ...(canvas?.jobs ?? []),
+        ...(canvas?.steps ?? []),
+        ...(canvas?.outcomes ?? []),
+        ...(canvas?.evidence ?? []),
+      ]
+        .map((row) => row.id)
+        .filter((id): id is string => Boolean(id)),
+    [canvas],
+  );
+}
+
+function UserTextPart() {
+  const text = useAuiState((state) => (state.part.type === "text" ? state.part.text : ""));
+  const known = useCanvasRecordIds();
+  const hasMention = useMemo(
+    () =>
+      MENTION_DIRECTIVE_FORMATTER.parse(text).some(
+        (seg) => seg.kind === "mention" && known.includes(seg.id),
+      ),
+    [text, known],
+  );
+  return hasMention ? (
+    <Suspense fallback={<TextPart />}>
+      <UserMentionText text={text} known={known} />
+    </Suspense>
+  ) : (
+    <TextPart />
+  );
+}
+
 function UserMessage() {
   const { displayName = "", userProfile = DEFAULT_USER_PROFILE } = useStudio();
   const messageId = useAuiState((state) => state.message.id);
@@ -373,7 +480,7 @@ function UserMessage() {
         ref={bubbleRef}
         className={`message__bubble${clamped && !expanded ? " is-clamped" : ""}`}
       >
-        <MessagePrimitive.Parts components={{ Text: TextPart }} />
+        <MessagePrimitive.Parts components={{ Text: UserTextPart }} />
       </div>
       {clamped && (
         <button
@@ -537,6 +644,7 @@ export function Conversation() {
               is the record of what happened, and this is the one place that
               answers what has not happened yet. */}
           <PendingCalls />
+          <ScoreBasisCard />
         </div>
       </TranscriptClockContext.Provider>
     </UiActionContext.Provider>

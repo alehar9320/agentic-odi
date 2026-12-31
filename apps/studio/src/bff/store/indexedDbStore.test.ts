@@ -11,6 +11,8 @@ import {
   DB_VERSION,
   IDENTITY_BACKFILL_KEY,
   IDENTITY_STORES,
+  migrationSteps,
+  type StudioDb,
 } from "./migrations";
 import { MemoryLocalStore } from "./memoryStore";
 import type { LocalStore, StoredJob, StoredOutcome, StoredStep, StoredTurn } from "./types";
@@ -210,6 +212,26 @@ describe("IndexedDbLocalStore", () => {
     store.close();
   });
 
+  it("keeps receipts across store instances and drops them with the workspace", async () => {
+    const first = await makeStore();
+    await first.putReceipt({
+      recordId: "o-1",
+      kind: "outcome",
+      state: "saved",
+      attempts: 0,
+      error: null,
+      at: "2026-01-01T00:00:00Z",
+      seq: 1,
+    });
+    first.close();
+
+    const second = await makeStore();
+    expect(await second.listReceipts()).toHaveLength(1);
+    await second.restore(await second.snapshot());
+    expect(await second.listReceipts()).toEqual([]);
+    second.close();
+  });
+
   it("snapshots and restores the whole workspace across store instances", async () => {
     const first = await makeStore();
     await first.setPreference("active_conversation_id", "c-1");
@@ -252,6 +274,21 @@ describe("IndexedDbLocalStore", () => {
       note: null,
       score_method: "estimate",
     });
+    await first.putSignal({
+      id: "sig-1",
+      kind: "job_added",
+      title: 'Job added: "Job A"',
+      detail: null,
+      subject_kind: "job",
+      subject_id: "j-1",
+      severity: "info",
+      created_at: "2026-01-01T00:00:00Z",
+      read_at: null,
+      dismissed_at: null,
+      suppressed: false,
+      fingerprint: "job_added|job|j-1|j-1",
+      seq: 5,
+    });
     await first.putAlternative({
       id: "alt-1",
       job_id: "j-1",
@@ -287,6 +324,14 @@ describe("IndexedDbLocalStore", () => {
       message_id: "m-1",
       parent_id: null,
     });
+    await first.putFeedback({
+      id: "f-1",
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
     const snapshot = await first.snapshot();
     first.close();
 
@@ -304,11 +349,161 @@ describe("IndexedDbLocalStore", () => {
     expect(tree.messages.map((m) => m.message_id)).toEqual(["m-1"]);
     const history = await second.listScoreSnapshots("o-1");
     expect(history.map((snapshot) => snapshot.id)).toEqual(["s-1"]);
+    // A restore clears the store first, so the rating has to travel in the
+    // snapshot or the round trip would delete it.
+    expect((await second.listFeedback()).map((entry) => entry.id)).toEqual(["f-1"]);
+    const signals = await second.listSignals();
+    expect(signals.map((signal) => signal.id)).toEqual(["sig-1"]);
     const alternatives = await second.listAlternatives("j-1");
     expect(alternatives.map((alternative) => alternative.name)).toEqual(["Manual spreadsheet"]);
     const links = await second.listAlternativeLinks("o-1");
     expect(links.map((link) => [link.alternative_id, link.adequacy])).toEqual([["alt-1", 4]]);
     second.close();
+  });
+
+  it("replaces prior signals on restore and clears them when a snapshot omits signals", async () => {
+    const store = await makeStore();
+    await store.putSignal({
+      id: "sig-old",
+      kind: "job_added",
+      title: "Old signal",
+      detail: null,
+      subject_kind: "job",
+      subject_id: "j-old",
+      severity: "info",
+      created_at: "2026-01-01T00:00:00Z",
+      read_at: null,
+      dismissed_at: null,
+      suppressed: false,
+      fingerprint: "old",
+      seq: 1,
+    });
+
+    await store.restore({
+      version: 1,
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      observations: [],
+      conversations: [],
+      turns: [],
+      signals: [
+        {
+          id: "sig-new",
+          kind: "job_added",
+          title: "New signal",
+          detail: null,
+          subject_kind: "job",
+          subject_id: "j-new",
+          severity: "info",
+          created_at: "2026-01-02T00:00:00Z",
+          read_at: null,
+          dismissed_at: null,
+          suppressed: false,
+          fingerprint: "new",
+          seq: 2,
+        },
+      ],
+    });
+    expect((await store.listSignals()).map((s) => s.id)).toEqual(["sig-new"]);
+    expect(await store.getSignal("sig-old")).toBeUndefined();
+
+    // Importing an older snapshot without `signals` must clear prior signals rather than retaining them.
+    await store.restore({
+      version: 1,
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      observations: [],
+      conversations: [],
+      turns: [],
+    });
+    expect(await store.listSignals()).toEqual([]);
+    store.close();
+  });
+
+  it("rejects unclonable signals on restore without wiping existing rows", async () => {
+    const store = await makeStore();
+    await store.putSignal({
+      id: "sig-keep",
+      kind: "job_added",
+      title: "Keep me",
+      detail: null,
+      subject_kind: "job",
+      subject_id: "j-1",
+      severity: "info",
+      created_at: "2026-01-01T00:00:00Z",
+      read_at: null,
+      dismissed_at: null,
+      suppressed: false,
+      fingerprint: "keep",
+      seq: 1,
+    });
+
+    const base = await store.snapshot();
+    await expect(
+      store.restore({
+        ...base,
+        signals: [{ ...base.signals![0], fn: () => 1 }],
+      } as never),
+    ).rejects.toThrow();
+
+    expect((await store.listSignals()).map((s) => s.id)).toEqual(["sig-keep"]);
+    store.close();
+  });
+
+  it("lists signals newest-first excluding dismissed and stamps read/dismissed atomically", async () => {
+    const store = await makeStore();
+    await store.putSignal({
+      id: "sig-1",
+      kind: "job_added",
+      title: "First",
+      detail: null,
+      subject_kind: "job",
+      subject_id: "j-1",
+      severity: "info",
+      created_at: "2026-01-01T00:00:00Z",
+      read_at: null,
+      dismissed_at: null,
+      suppressed: false,
+      fingerprint: "fp-1",
+      seq: 1,
+    });
+    await store.putSignal({
+      id: "sig-2",
+      kind: "job_added",
+      title: "Second",
+      detail: null,
+      subject_kind: "job",
+      subject_id: "j-2",
+      severity: "info",
+      created_at: "2026-01-02T00:00:00Z",
+      read_at: null,
+      dismissed_at: null,
+      suppressed: false,
+      fingerprint: "fp-2",
+      seq: 2,
+    });
+
+    expect((await store.listSignals({ limit: 1 })).map((s) => s.id)).toEqual(["sig-2"]);
+
+    const dismissed = await store.stampSignal("sig-2", "dismissed_at", "2026-01-03T00:00:00Z");
+    expect(dismissed?.dismissed_at).toBe("2026-01-03T00:00:00Z");
+    expect(dismissed?.read_at).toBe("2026-01-03T00:00:00Z");
+
+    // A concurrent/later read stamp must not erase the earlier dismissal.
+    const afterRead = await store.stampSignal("sig-2", "read_at", "2026-01-04T00:00:00Z");
+    expect(afterRead?.dismissed_at).toBe("2026-01-03T00:00:00Z");
+    expect(afterRead?.read_at).toBe("2026-01-03T00:00:00Z");
+
+    expect((await store.listSignals()).map((s) => s.id)).toEqual(["sig-1"]);
+    expect((await store.listSignals({ includeDismissed: true })).map((s) => s.id)).toEqual([
+      "sig-2",
+      "sig-1",
+    ]);
+    store.close();
   });
 
   it("keeps the stored work when a restore is refused partway through the refill", async () => {
@@ -611,8 +806,10 @@ describe("IndexedDbLocalStore", () => {
     // The later stores are added, and they start empty.
     expect(after.outbox).toEqual([]);
     expect(after.evidence).toEqual([]);
+    expect(after.receipts).toEqual([]);
     expect(after.interview_drafts).toEqual([]);
     expect(after.score_snapshots).toEqual([]);
+    expect(after.signals).toEqual([]);
     store.close();
 
     // The migrated schema equals a fresh database: same stores, key paths,
@@ -623,6 +820,60 @@ describe("IndexedDbLocalStore", () => {
     fresh.close();
     expect(migrated).toEqual(await schemaOf(DB_NAME, DB_VERSION));
     expect(migrated).toEqual(expectedSchema());
+  });
+
+  it("upgrades a v7 database to v8 and keeps alternatives while adding feedback", async () => {
+    const legacy = await openDB<StudioDb>(DB_NAME, 7, {
+      upgrade(database, oldVersion, newVersion) {
+        for (const step of migrationSteps(oldVersion, newVersion ?? 7)) {
+          step(database);
+        }
+      },
+    });
+    await legacy.put("alternatives", {
+      id: "alt-1",
+      job_id: "j-1",
+      name: "Manual spreadsheet",
+      kind: "manual",
+      notes: null,
+      source_kind: "customer",
+      workspace_id: "local",
+      created_by: "local",
+      updated_by: "local",
+      seq: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    await legacy.put("alternative_links", {
+      outcome_id: "o-1",
+      alternative_id: "alt-1",
+      adequacy: 4,
+      usage_n: null,
+      note: null,
+      workspace_id: "local",
+      created_by: "local",
+      updated_by: "local",
+      seq: 2,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    legacy.close();
+
+    const store = await makeStore();
+    expect((await store.listAlternatives("j-1")).map((row) => row.id)).toEqual(["alt-1"]);
+    expect((await store.listAlternativeLinks("o-1")).map((row) => row.alternative_id)).toEqual([
+      "alt-1",
+    ]);
+    await store.putFeedback({
+      id: "f-1",
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+    expect((await store.listFeedback()).map((row) => row.id)).toEqual(["f-1"]);
+    store.close();
   });
 
   it("closes the old connection and flags a reload when another tab upgrades", async () => {
@@ -705,14 +956,31 @@ describe("IndexedDbLocalStore", () => {
     await store.appendTurn(turn("c-1", "m-1"));
     await store.appendTurn(turn("c-1", "m-2"));
     await store.appendTurn(turn("c-2", "m-3"));
+    await store.putFeedback({
+      id: "f-1",
+      conversation_id: "c-1",
+      message_id: "m-2",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+    await store.putFeedback({
+      id: "f-2",
+      conversation_id: "c-2",
+      message_id: "m-3",
+      type: "negative",
+      comment: null,
+      created_at: "2026-01-02T00:00:00Z",
+    });
 
     await store.deleteConversation("c-1");
 
     expect(await store.getConversation("c-1")).toBeUndefined();
     expect(await store.countTurns("c-1")).toBe(0);
-    // The other thread keeps its row and its turn.
+    // The other thread keeps its row, its turn and its rating.
     expect(await store.getConversation("c-2")).toBeDefined();
     expect(await store.countTurns("c-2")).toBe(1);
+    expect((await store.listFeedback()).map((entry) => entry.id)).toEqual(["f-2"]);
     store.close();
   });
 
@@ -736,6 +1004,114 @@ describe("IndexedDbLocalStore", () => {
       "c-first",
     ]);
     indexed.close();
+  });
+
+  it("upserts feedback atomically by message_id and refuses deleted conversations", async () => {
+    const store = await makeStore();
+    await store.putConversation(conversation("c-1", "2026-01-01T00:00:00Z"));
+    await store.putFeedback({
+      id: "legacy-id",
+      conversation_id: "c-1",
+      message_id: "m-1",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+
+    const updated = await store.upsertFeedback(
+      {
+        id: "feedback-m-1",
+        conversation_id: "c-1",
+        message_id: "m-1",
+        type: "negative",
+        comment: "replaced",
+        created_at: "2026-01-02T00:00:00Z",
+      },
+      { requireConversation: true },
+    );
+    expect(updated?.id).toBe("legacy-id");
+    expect(updated?.type).toBe("negative");
+    expect(await store.listFeedback()).toHaveLength(1);
+
+    await store.deleteConversation("c-1");
+    const orphaned = await store.upsertFeedback(
+      {
+        id: "feedback-m-2",
+        conversation_id: "c-1",
+        message_id: "m-2",
+        type: "positive",
+        comment: null,
+        created_at: "2026-01-03T00:00:00Z",
+      },
+      { requireConversation: true },
+    );
+    expect(orphaned).toBeNull();
+    expect(await store.listFeedback()).toEqual([]);
+    store.close();
+  });
+
+  it("routes feedback mutations through StorageWriteGuard in both IndexedDbLocalStore and MemoryLocalStore", async () => {
+    const quotaError = new DOMException("Quota exceeded", "QuotaExceededError");
+    const idbStore = await makeStore();
+    const idbDb = (idbStore as unknown as { db: { put: (...args: unknown[]) => Promise<unknown> } }).db;
+    vi.spyOn(idbDb, "put").mockRejectedValueOnce(quotaError);
+
+    await expect(
+      idbStore.putFeedback({
+        id: "f-1",
+        conversation_id: "c-1",
+        message_id: "m-1",
+        type: "positive",
+        comment: null,
+        created_at: "2026-01-01T00:00:00Z",
+      }),
+    ).rejects.toBeInstanceOf(StorageFullError);
+    expect(idbStore.storageFull).toBe(true);
+    await expect(idbStore.deleteFeedback("f-1")).rejects.toBeInstanceOf(StorageFullError);
+    idbStore.close();
+
+    const memStore = new MemoryLocalStore();
+    const memMap = (memStore as unknown as { feedback: { set: (...args: unknown[]) => unknown } }).feedback;
+    vi.spyOn(memMap, "set").mockImplementationOnce(() => {
+      throw quotaError;
+    });
+    await expect(
+      memStore.putFeedback({
+        id: "f-1",
+        conversation_id: "c-1",
+        message_id: "m-1",
+        type: "positive",
+        comment: null,
+        created_at: "2026-01-01T00:00:00Z",
+      }),
+    ).rejects.toBeInstanceOf(StorageFullError);
+    expect(memStore.storageFull).toBe(true);
+    await expect(memStore.deleteFeedback("f-1")).rejects.toBeInstanceOf(StorageFullError);
+  });
+
+  it("restores older snapshots that omit feedback without failing", async () => {
+    const store = await makeStore();
+    await store.putFeedback({
+      id: "f-old",
+      conversation_id: "c-old",
+      message_id: "m-old",
+      type: "positive",
+      comment: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+
+    await store.restore({
+      version: 1,
+      jobs: [],
+      steps: [],
+      outcomes: [],
+      evidence: [],
+      observations: [],
+      conversations: [],
+      turns: [],
+    });
+    expect(await store.listFeedback()).toEqual([]);
+    store.close();
   });
 });
 
@@ -890,6 +1266,12 @@ function expectedSchema() {
       indexes: ["by-job", "by-seq"],
     },
     {
+      store: "feedback",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-message"],
+    },
+    {
       store: "interview_drafts",
       keyPath: "id",
       autoIncrement: false,
@@ -926,10 +1308,28 @@ function expectedSchema() {
       indexes: ["by-job", "by-seq"],
     },
     {
+      store: "receipts",
+      keyPath: "recordId",
+      autoIncrement: false,
+      indexes: ["by-seq"],
+    },
+    {
       store: "score_snapshots",
       keyPath: "id",
       autoIncrement: false,
       indexes: ["by-outcome"],
+    },
+    {
+      store: "secrets",
+      keyPath: "name",
+      autoIncrement: false,
+      indexes: [],
+    },
+    {
+      store: "signals",
+      keyPath: "id",
+      autoIncrement: false,
+      indexes: ["by-created"],
     },
     {
       store: "steps",
@@ -1016,6 +1416,71 @@ describe("IndexedDbLocalStore persistence ask (#519)", () => {
       expect(jobs).toHaveLength(1);
     } finally {
       restore();
+    }
+  });
+});
+
+describe("receipt mutations respect StorageWriteGuard", () => {
+  const receipt = {
+    recordId: "o-1",
+    kind: "outcome" as const,
+    state: "pending" as const,
+    attempts: 1,
+    error: null,
+    at: "2026-01-01T00:00:00Z",
+    seq: 1,
+  };
+
+  it("pauses IndexedDbLocalStore and notifies subscribers when putReceipt hits quota", async () => {
+    const store = await makeStore();
+    const onFull = vi.fn();
+    store.subscribeStorageFull(onFull);
+
+    const putSpy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+      throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    });
+    const deleteSpy = vi.spyOn(IDBObjectStore.prototype, "delete");
+
+    try {
+      await expect(store.putReceipt(receipt)).rejects.toBeInstanceOf(StorageFullError);
+      expect(store.storageFull).toBe(true);
+      expect(onFull).toHaveBeenCalledTimes(1);
+
+      // Paused store refuses subsequent receipt mutations before touching IDB.
+      await expect(store.putReceipt(receipt)).rejects.toBeInstanceOf(StorageFullError);
+      await expect(store.deleteReceipt("o-1")).rejects.toBeInstanceOf(StorageFullError);
+      expect(putSpy).toHaveBeenCalledTimes(1);
+      expect(deleteSpy).not.toHaveBeenCalled();
+    } finally {
+      putSpy.mockRestore();
+      deleteSpy.mockRestore();
+      store.close();
+    }
+  });
+
+  it("pauses MemoryLocalStore on quota errors and blocks later receipt mutations", async () => {
+    const store = new MemoryLocalStore();
+    const onFull = vi.fn();
+    store.subscribeStorageFull(onFull);
+
+    const setSpy = vi.spyOn(Map.prototype, "set").mockImplementationOnce(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    const deleteSpy = vi.spyOn(Map.prototype, "delete");
+
+    try {
+      await expect(store.putReceipt(receipt)).rejects.toBeInstanceOf(StorageFullError);
+      expect(store.storageFull).toBe(true);
+      expect(onFull).toHaveBeenCalledTimes(1);
+
+      await expect(store.putReceipt(receipt)).rejects.toBeInstanceOf(StorageFullError);
+      await expect(store.deleteReceipt("o-1")).rejects.toBeInstanceOf(StorageFullError);
+      expect(setSpy).toHaveBeenCalledTimes(1);
+      expect(deleteSpy).not.toHaveBeenCalled();
+    } finally {
+      setSpy.mockRestore();
+      deleteSpy.mockRestore();
+      store.close();
     }
   });
 });
