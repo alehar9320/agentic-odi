@@ -13,6 +13,7 @@ import {
   PALETTE_COMMAND_IDS,
   buildPaletteItems,
   paletteOptionId,
+  threadPaletteItems,
   type PaletteItem,
 } from "../../lib/palette";
 import { addPaletteRecent, readPaletteRecents } from "../../lib/paletteRecents";
@@ -98,8 +99,11 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     return new Map<string, string>();
   }, [commandsAvailable]);
   const items = useMemo(
-    () => buildPaletteItems(query, recents, disabledReasons, conversations),
-    [query, recents, disabledReasons, conversations],
+    () => [
+      ...threadPaletteItems(query, conversations, conversationId),
+      ...buildPaletteItems(query, recents, disabledReasons),
+    ],
+    [query, conversations, conversationId, recents, disabledReasons],
   );
   // Filtering can shrink the list under the highlight; clamp at read instead of
   // writing state from an effect.
@@ -109,6 +113,25 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
 
   function choose(item: PaletteItem) {
     if (!item.enabled) {
+      return;
+    }
+    if (item.destination.kind === "thread") {
+      closeCustomize();
+      closeSetup?.();
+      closeStageView();
+      // Choosing the thread already on the mainstage means "stay here":
+      // reopening it would stop its reply and reload the saved turns.
+      if (item.destination.conversationId === conversationId) {
+        const threadRoute = { name: "thread" as const, threadId: item.destination.conversationId };
+        if (currentPath() !== routeToPath(threadRoute)) {
+          navigateTo?.(threadRoute);
+        }
+      } else if (openConversation) {
+        void openConversation(item.destination.conversationId).catch(() =>
+          pushToast?.("error", "I couldn't open that conversation."),
+        );
+      }
+      onClose();
       return;
     }
     if (item.destination.kind === "panel") {
@@ -144,6 +167,11 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   }
 
   function onInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    // An input method owns the keys while it composes: Enter accepts a
+    // candidate and Escape cancels it, instead of running a row or closing.
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+      return;
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (!items.length) {

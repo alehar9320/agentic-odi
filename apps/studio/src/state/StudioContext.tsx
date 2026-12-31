@@ -66,6 +66,7 @@ import {
   markSignalRead as apiMarkSignalRead,
   promoteEvidence as apiPromoteEvidence,
   resolveApproval as apiResolveApproval,
+  resolveScorePlan as apiResolveScorePlan,
   renameConversation as apiRenameConversation,
   scoreOutcomes as apiScoreOutcomes,
   setConversationHead as apiSetConversationHead,
@@ -162,6 +163,8 @@ import type {
   Observation,
   Outcome,
   PeekTarget,
+  ResolveScorePlanPayload,
+  ScorePlan,
   Segment,
   Signal,
   SignalSubjectKind,
@@ -300,6 +303,56 @@ function readClaims(raw: unknown): Claim[] {
     });
   }
   return claims;
+}
+
+/** Read the score plan a `score_plan` frame carries, defensively. */
+function readScorePlan(raw: unknown): ScorePlan | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const value = raw as Record<string, unknown>;
+  if (typeof value.id !== "string" || !value.id || typeof value.statement !== "string") {
+    return null;
+  }
+  const strings = (candidate: unknown): string[] =>
+    Array.isArray(candidate)
+      ? candidate.filter((item): item is string => typeof item === "string")
+      : [];
+  const skips = Array.isArray(value.skips)
+    ? value.skips.flatMap((entry) => {
+        if (!entry || typeof entry !== "object") {
+          return [];
+        }
+        const record = entry as Record<string, unknown>;
+        return typeof record.question === "string" && typeof record.reason === "string"
+          ? [{ question: record.question, reason: record.reason }]
+          : [];
+      })
+    : [];
+  const status =
+    value.status === "answered" || value.status === "skipped" ? value.status : "open";
+  return {
+    id: value.id,
+    conversation_id: typeof value.conversation_id === "string" ? value.conversation_id : "",
+    statement: value.statement,
+    job_id: typeof value.job_id === "string" ? value.job_id : null,
+    importance:
+      typeof value.importance === "number" && Number.isFinite(value.importance)
+        ? value.importance
+        : null,
+    satisfaction:
+      typeof value.satisfaction === "number" && Number.isFinite(value.satisfaction)
+        ? value.satisfaction
+        : null,
+    questions: strings(value.questions),
+    status,
+    answers: strings(value.answers),
+    skips,
+    skip_reason: typeof value.skip_reason === "string" ? value.skip_reason : null,
+    created_at: typeof value.created_at === "string" ? value.created_at : "",
+    updated_at: typeof value.updated_at === "string" ? value.updated_at : "",
+    expires_at: typeof value.expires_at === "string" ? value.expires_at : "",
+  };
 }
 
 /**
@@ -567,6 +620,13 @@ export interface StudioContextValue {
   switchBranch: (messages: ChatMessage[]) => void;
   /** Answer a paused write. The turn resumes on its own stream. */
   respondToApproval: (approvalId: string, approved: boolean, reason?: string) => Promise<void>;
+  /** Open or resolved score plans streamed in this conversation. */
+  scorePlans: ScorePlan[];
+  /** Answer or skip a plan; returns the resolved plan, or null on failure. */
+  resolveScorePlan: (
+    planId: string,
+    payload: ResolveScorePlanPayload,
+  ) => Promise<ScorePlan | null>;
   stopStreaming: () => void;
   /**
    * Follow-ups typed while a reply is running (#410): a quiet lane that runs
@@ -1004,6 +1064,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
   );
   const [migrationError, setMigrationError] = useState<StudioError | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [scorePlans, setScorePlans] = useState<ScorePlan[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(
     currentRoute.name === "thread" ||
     currentRoute.name === "threadPanel" ||
@@ -1520,6 +1581,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       abortLiveTurn();
       openRequestIdRef.current += 1;
       setMessages([]);
+      setScorePlans([]);
       setToolActivity([]);
       setStreaming(false);
       setThinkingPhase(null);
@@ -3129,6 +3191,26 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             publish();
             break;
           }
+          case "score_plan": {
+            const plan = readScorePlan(event.data);
+            if (plan) {
+              setScorePlans((prev) => {
+                const others = prev.filter(
+                  (item) =>
+                    item.id !== plan.id &&
+                    !(
+                      item.status === "open" &&
+                      plan.status === "open" &&
+                      item.conversation_id === plan.conversation_id &&
+                      item.statement === plan.statement &&
+                      (item.job_id ?? null) === (plan.job_id ?? null)
+                    ),
+                );
+                return [...others, plan];
+              });
+            }
+            break;
+          }
           case "ui": {
             // Validate again on arrival: the connection is local but the
             // renderer must never trust a shape it has not checked.
@@ -3595,6 +3677,25 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     [pushToast],
   );
 
+  const resolveScorePlan = useCallback(
+    async (
+      planId: string,
+      payload: ResolveScorePlanPayload,
+    ): Promise<ScorePlan | null> => {
+      try {
+        const plan = await apiResolveScorePlan(planId, payload);
+        setScorePlans((prev) => prev.map((item) => (item.id === plan.id ? plan : item)));
+        return plan;
+      } catch (error) {
+        const problem = asStudioError(error);
+        recordStudioError(problem, `/api/score-plans/${planId}`);
+        pushToast("error", problem.message);
+        return null;
+      }
+    },
+    [pushToast],
+  );
+
 
   /** The single conversational exit from any lens, whichever region holds it. */
   const ask = useCallback(
@@ -3677,6 +3778,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setConversationId(null);
       saveConversationId(null);
       setMessages([]);
+      setScorePlans([]);
       setToolActivity([]);
       briefRef.current = null;
       setBrief(null);
@@ -3705,6 +3807,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       setStreaming(false);
       setThinkingPhase(null);
       setOfflineReplyFor(null);
+      setScorePlans([]);
       setToolActivity([]);
       // The tree, not the flat turn list: a thread with branches must open on
       // the branch that was visible when it was left. A conversation is never
@@ -3784,6 +3887,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       }
       if (wasOpen) {
         setToolActivity([]);
+        setScorePlans([]);
         setMessages([]);
         setConversationId(null);
       }
@@ -3823,6 +3927,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
     // conversation must not fire into the new one.
     turnQueueRef.current?.clear();
     setMessages([]);
+    setScorePlans([]);
     setToolActivity([]);
     setStreaming(false);
     setThinkingPhase(null);
@@ -4308,6 +4413,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       resumeTurn,
       switchBranch,
       respondToApproval,
+      scorePlans,
+      resolveScorePlan,
       stopStreaming,
       queue: turnQueue?.adapter ?? null,
       clearChat,
@@ -4459,6 +4566,8 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
       resumeTurn,
       switchBranch,
       respondToApproval,
+      scorePlans,
+      resolveScorePlan,
       stopStreaming,
       turnQueue,
       clearChat,
