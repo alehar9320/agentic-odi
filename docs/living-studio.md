@@ -59,7 +59,8 @@ Functional type never goes below `--text-sm` (0.78rem). Anything a person must r
 | **Hero** | One quiet anchor line above the composer, with generous negative space and no redundant subtext. Secondary navigation (`Start with you and your team`, `Browse problem spaces`, `Quick tour`, `Show me around`) lives in `LeftDrawer` and the Studio menu. A first run holds a single invitation — *Find what's worth building.* — and never changes while you think. A returning person with a saved job, outcome, or thread sees one calm **Pick up where you left off** card above the composer instead of that anchor; it names the record's own words and one derived next step, hides on a fresh, empty, or sample-only canvas, and is dismissed per saved target. |
 | **Starter cards** | Above the composer, three canvas-aware conversation cards name a situation the person is actually in rather than one of our nouns: **Sort through customer notes**, **Spot where customers get stuck**, and **Test a product idea**. An empty canvas always offers those three, in that order; once the canvas holds outcomes or jobs the second and third swap to **Pressure-test a bet** and **Capture what you heard**. Each card carries a subtitle and the artifact it produces (`artifact` on `StudioSuggestion`), which the card layout (#317) renders. Select one to start that prompt in the thread — the prompt is sent verbatim, and it opens with the material the person brings. **Where to focus** remains a separate, quiet shortcut. |
 | **Composer** | Docked at the bottom of the transcript; its shell and actions row are the vendored assistant-ui `composer` Element (`ComposerBar`/`ComposerActions`), with the Studio's runtime primitives and controls inside. `Enter` sends, `Shift`+`Enter` adds a line, `Cmd/Ctrl`+`K` opens the one command palette from any view, `/` opens the composer's slash palette, and the paperclip attaches a text file or an image. When the draft is empty, the placeholder shows a local, journey-aware hint; while typing a single-line prompt, inline ghost text predicts the rest of the intent — `Tab` inserts it and `Esc` dismisses it. Files can also be dropped anywhere on the composer or pasted from the clipboard (a clipboard carrying both text and a file keeps the text and attaches the file), and each one is shown with a size (and a thumbnail, for images) plus a remove control before it is sent; a file whose format the studio does not accept is refused with the reason instead of becoming a chip that promises content the model will never see, and a file it accepts but cannot turn into content stays on the chip marked *Could not read this file*, with send disabled, until it is removed. The hint row's **Model** control lists the ids the configured backend reports and writes the choice through the same Settings store as the Base URL field. The send button becomes a stop button while a reply streams. Selecting prose in a reply shows **Quote**; one click puts the passage in the composer as a verbatim blockquote attributed to the reply, removable without touching the question you typed, and it is sent as part of the question. On an empty draft `↑` recalls the message you sent last — again for the one before it — and `↓` walks forward and finally restores the draft you were typing; inside a multi-line draft the arrows keep their native caret behavior. |
-| **Command palette** | `Cmd/Ctrl`+`K` opens the same overlay from the thread, a lens, Settings, and Customize. Typing filters the slash-command index, the panel destinations, and conversation titles (up to eight matches under **Conversations**); choosing a conversation closes Customize, setup, or an open center-stage view and opens that thread. `ArrowUp`/`ArrowDown` move the active item, `Enter` opens an enabled one, and `Escape` closes it and returns focus to whatever had it. Command destinations (help, new, start, jobs, status, impact) stay listed but disabled with the reason while the conversation stage is not mounted, so the palette never runs a command against a canvas the person cannot see. It never sends a message to the model and never touches the composer draft. |
+| **Finding card** | The outcome selected on the landscape opens as a detail card: its score, the objective it advances, and the two results behind that finding. On the detail card only — list cards leave them out — **Ways to fix this (N)** lists each fix with its effort and rationale, and **View customer quotes & session data (N)** lists the customer words with the source each came from. Neither has a backend yet (#741), so both controls carry an amber **Simulated** label before they are pressed and name the stub in one caption line inside; the count is the canvas's real evidence count and is absent — never estimated — when the canvas reports no provenance. Both capabilities are registered as unavailable, so Settings and `/status` name the missing backends. |
+| **Command palette** | `Cmd/Ctrl`+`K` opens the same overlay from the thread, a lens, Settings, and Customize. Recent threads are listed under **Threads** (up to six) as soon as it opens, matched by title; the thread already on the mainstage is marked **Current thread**, and choosing it keeps you where you are so its running reply is not stopped. Typing filters the thread rows, the slash-command index, the panel destinations, and conversation titles (up to eight matches under **Conversations**); choosing a conversation opens that thread. `ArrowUp`/`ArrowDown` move the active item, `Enter` opens an enabled one, and `Escape` closes it and returns focus to whatever had it. Command destinations (help, new, start, jobs, status, impact) stay listed but disabled with the reason while the conversation stage is not mounted, so the palette never runs a command against a canvas the person cannot see. It never sends a message to the model and never touches the composer draft. |
 | **Regions** | Three regions, one direction. The **drawer** (left) holds what you are working on, the **mainstage** (middle) holds the work itself — the conversation, or one primary workspace view opened full width by `openStageView(panel)` — and the **right region** holds exactly one detail at a time. `openDetail(panel, subject?)` is the only way into the right region and it is reached from a mainstage element that offers it, so deeper is right and backing out is left; the top bar's settings, health, and version controls may open it directly because the bar is the system region, not a navigation region. Opening a detail closes nothing else, and no state exists in which two regions show the same subject: **Side-by-side** moves the stage's view into the right region, and **Open in center stage** moves a right-region view back into the stage. The contract is declared once in `src/state/regions.ts`. |
 | **Bar** | The only persistent chrome: home, **New thread**, catch-up, live model status, **Customize**, and settings. **New thread** shows its words above 720px and is named *Start a new thread* at every width; it is switched off with the reason *This thread is already new.* when there is nothing to leave, asks — *A reply is still coming. Stop it and start a new thread?* — only while a reply is in flight, and otherwise gives the thread back for ten seconds through **Undo** on the toast. Starting one creates no conversation until the first message, and moves nothing on the canvas.  Home starts a new thread (clears the transcript, closes any open surface, returns to the empty stage), with the same mid-stream confirmation and ten-second Undo as the New thread control. The drawer's recent conversations group by day and render through the vendored `threadlist-sidebar` item presentation (`src/vendor/components/assistant/threadlist-sidebar.tsx`, #997): the row frame and title come from the assistant-ui Element, while the title text, the time-and-turns line, the active state and the rename/delete controls are handed in as props, so the drawer's store stays the one authority on ordering and focus. |
 | **Home control** | The drawer's home button carries Odi at 32 px instead of a house glyph, still named *Living Studio, go to home* and still the only home control (the top bar keeps its own). The mascot is decoration (`aria-hidden`) and reacts once, silently, to real work — the first non-sample score, a score crossing above 10, or the first completed job map — with one finite pass from the existing motion tokens. It never plays on load, navigation, or a timer, never repeats on an unchanged canvas, and shows the still mark under `prefers-reduced-motion`. |
@@ -562,6 +563,25 @@ one next rung with the real answer and skip counts. On the card the indicator is
 itself the control that reveals the linked quotes, through the same reveal path
 the **Evidence** button drives.
 
+Scoring itself is a two-turn act, not one, in a Studio conversation. Before an
+outcome carries an importance or satisfaction, the agent calls `prepare_score`
+with the job id, the statement, the two numbers it proposes, and three to five
+questions —
+at least one about what the customer does today and what that costs. The
+sidecar streams the open plan as a `score_plan` event and records nothing yet;
+the thread renders it as a card showing the statement, the proposed numbers as
+**not recorded**, the questions, and the expiry. The person answers or skips
+with a reason, which posts to `POST /api/score-plans/{id}`. Only a resolved plan
+lets the write through: the sidecar refuses a scored `add_outcome` that has no
+resolved plan for that statement and job, streaming the refusal as a
+`score_gate` event and a three-question fallback plan if no plan is open, and it
+writes the plan's basis as the `claim_check`, ignoring any the model supplied. A scored `update_outcome` is refused too,
+because it cannot carry a basis; score changes to an existing outcome are
+outside this flow. A plan expires after 24 hours, after which the person is
+asked again rather than a stale answer being reused. By-hand `POST /api/outcomes`,
+the CLI, and direct MCP use stay ungated and record `manual_claim_check()` or
+their supplied check.
+
 #### A transcript becomes an interview
 
 The command line already turns a transcript file into an interview and its
@@ -766,7 +786,19 @@ Storage is a separate SQLite file from the ODI repository:
 | `PATCH` | `/api/memory/observations/{id}` | Edit text, confidence, or status |
 | `DELETE` | `/api/memory/observations/{id}` | Forget one note |
 | `DELETE` | `/api/memory` | Forget all notes and conversations |
+| `POST` | `/api/feedback` | Rate one reply helpful or not helpful |
+| `GET` | `/api/conversations/{id}/feedback` | The verdicts stored for one thread |
+| `GET` | `/api/feedback/summary` | Counts by verdict for the current month |
 | `GET` | `/api/diagnostics` | App/runtime and database metadata/counts only; never config, database paths, or row contents |
+
+**Rating a reply** is local-only: each reply's Helpful / Not helpful control
+writes one verdict keyed by the reply's message id, so rating the same reply
+again replaces the first verdict rather than stacking a second. The verdict
+lives in the browser's own store and in the sidecar's `message_feedback` table
+inside `~/.agentic-odi/studio.db`; it is never sent to the model or a vendor,
+and **Forget everything** clears it. `turnsToMessages` carries the verdict back
+onto the reply when a thread is reopened, so the rating survives a reload. The
+summary counts stored rows only — an empty store reads zero, never a guess.
 
 **Forget everything** is a two-step confirmation and also clears the visible
 thread, because the server deletes the conversations behind it.
@@ -1198,8 +1230,36 @@ full-desktop canvas — with a usable floor of 900 × 600 and `resizable: true`,
 the person grows it rather than shrinking it. Size, position, and the maximized
 flag are restored on the next launch by `tauri-plugin-window-state`, so the
 small default only applies to the first run. Only those three are restored:
-decorations, fullscreen, and visibility stay the shell's business, and a stale
-`visible: false` would open a window nobody can see.
+decorations, fullscreen, and visibility stay the shell's business — the shell
+keeps `main` hidden until the splash hands over.
+
+### The launch splash (#963)
+
+The desktop app opens on a branded splash — Odi the otter, the *Living Studio*
+wordmark, and a short status line — then hands over to the main window. It
+follows Tauri's splash pattern: `tauri.conf.json` declares two windows, `main`
+with `visible: false` and a `splashscreen` window that setup shows only when the
+splash is enabled, loading `splashscreen.html`. The frontend signals
+`set_complete` one frame after React's first commit (with a short timer fallback
+when a hidden window suspends animation frames); it does not wait for first-boot
+work, so `main` can appear while background initialization continues. The Rust
+shell reveals `main`, focuses it, and closes the splash.
+
+Three details keep the splash from becoming a boot tax:
+
+- **A short minimum display.** The splash stays up for at least 900 ms from
+  visibility so a fast boot cannot blink it past, but a boot under 250 ms skips
+  the wait entirely.
+- **A bounded call and a watchdog.** The frontend stops waiting for the shell
+  after 2 s, so a lost acknowledgement cannot hang startup; the shell's 8 s
+  watchdog still reveals `main` if the report never arrives, so a bundle that
+  failed to load or a renderer that crashed still gets a window.
+- **An opt-out.** `AGENTIC_ODI_SPLASH=off` (or `0`) launches straight into `main`
+  with no splash window at all.
+
+The splash is a desktop window only. The browser build never renders it and keeps
+its existing boot shell in `index.html`; the handover helper
+(`src/lib/splash.ts`) is a no-op where Tauri is absent.
 
 > [!NOTE]
 > **Tauri prerequisites.** The desktop build needs the WebKitGTK toolchain and
@@ -1210,8 +1270,9 @@ decorations, fullscreen, and visibility stay the shell's business, and a stale
 >   libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils libfuse2t64
 > ```
 >
-> The Tauri CLI ships as the `@tauri-apps/cli` npm dev dependency
-> (`npm --prefix apps/studio run tauri`). The shell looks for sidecars in one
+> The Tauri CLI (`@tauri-apps/cli`) is optional tooling installed via
+> `npm --prefix apps/studio run tooling:install` (`apps/studio/package.tooling.json`,
+> then `npm --prefix apps/studio run tauri`). The shell looks for sidecars in one
 > order: the frozen binaries bundled under `resources/sidecars/<target-triple>/`,
 > then `AGENTIC_ODI_REPO_ROOT`, then a repo walk from the cwd, then standalone.
 > Bundled mode sets `AGENTIC_ODI_DB` and `AGENTIC_ODI_STUDIO_DB` under the OS

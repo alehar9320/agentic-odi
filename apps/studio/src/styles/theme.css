@@ -3650,6 +3650,54 @@ html.theme-light .composer__shell[data-state="offline"] {
   line-height: 1.5;
 }
 
+/* The two illustrative results behind a finding (#741): a disclosure whose
+   trigger carries the label, so the reader knows what they are about to read. */
+.card__support {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.card__support-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.card__support-list {
+  margin: 0;
+  padding-left: var(--space-4);
+  display: grid;
+  gap: var(--space-2);
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.card__support-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.card__support-rationale {
+  margin: var(--space-1) 0 0;
+}
+
+.card__support-source {
+  margin: var(--space-1) 0 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+
+.card__support-note {
+  margin: 0;
+}
+
 .card__evidence p {
   margin: 0 0 6px;
 }
@@ -8520,6 +8568,10 @@ details[open] summary {
   color: var(--success);
 }
 
+.quiet-action[data-submitted="true"] {
+  color: var(--primary);
+}
+
 /* A running tool reads as active, not as another grey line. */
 .tool-trace.is-running .tool-trace__dot {
   background: var(--primary);
@@ -9950,6 +10002,145 @@ textarea,
 .pending-calls__prompt {
   color: var(--muted-foreground);
   font-size: 12.5px;
+}
+
+/* The score plan card: the questions a person answers or skips before a scored
+   outcome is written. Shared theme variables keep it readable in both themes. */
+.score-basis__list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 2px 0 12px;
+}
+
+.score-basis {
+  margin: 2px 0 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.score-basis__list .score-basis {
+  margin: 0;
+}
+
+.score-basis__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.score-basis__title {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.4;
+}
+
+.score-basis__tag {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+
+.score-basis__proposal,
+.score-basis__expiry,
+.score-basis__status {
+  margin: 6px 0 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+
+.score-basis__form {
+  margin-top: 12px;
+}
+
+.score-basis__questions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.score-basis__question {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.score-basis__question label {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.score-basis__question textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+}
+
+.score-basis__question textarea:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.score-basis__hint {
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+
+.score-basis__error {
+  margin: 8px 0 0;
+  color: var(--destructive);
+  font-size: var(--text-sm);
+}
+
+.score-basis__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.score-basis__record,
+.score-basis__skip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.score-basis__record {
+  background: var(--primary-strong);
+  border-color: transparent;
+  color: var(--primary-foreground);
+}
+
+.score-basis__record:hover:not(:disabled),
+.score-basis__skip:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.score-basis__record:disabled,
+.score-basis__skip:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 /* blocked actions */

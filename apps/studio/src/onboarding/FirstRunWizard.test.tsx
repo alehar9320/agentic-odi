@@ -86,7 +86,7 @@ function continueButton() {
   return screen.getByRole("button", { name: "Continue" });
 }
 
-/** Walk the whole tour to scene three: choose a goal, clear readiness. */
+/** Walk the whole tour to scene four: hear, choose a goal, score. */
 function walkToLand() {
   fireEvent.click(continueButton());
   fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
@@ -131,7 +131,7 @@ describe("FirstRunWizard", () => {
 
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
     const heading = screen.getByRole("heading", { level: 2 });
-    expect(heading).toHaveTextContent("Find what's worth building.");
+    expect(heading).toHaveTextContent("Start with one quote.");
     expect(heading).toHaveFocus();
   });
 
@@ -149,14 +149,14 @@ describe("FirstRunWizard", () => {
     fireEvent.click(continueButton());
 
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "A quick look at your instruments.",
+      "Two numbers, one score.",
     );
     fireEvent.click(continueButton());
 
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Where it lands.");
     expect(screen.getByRole("img", { name: "Opportunity map" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start with my own" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(studio.sendMessage).toHaveBeenCalledWith(
@@ -183,7 +183,7 @@ describe("FirstRunWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
     fireEvent.click(continueButton());
     fireEvent.click(continueButton());
-    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start with my own" }));
 
     await waitFor(() => expect(studio.closeSetup).toHaveBeenCalledTimes(1));
     expect(studio.sendMessage).toHaveBeenCalledWith(
@@ -201,7 +201,7 @@ describe("FirstRunWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: /Explore a starter problem/ }));
     fireEvent.click(continueButton());
     fireEvent.click(continueButton());
-    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start with my own" }));
 
     await waitFor(() => expect(studio.openSetup).toHaveBeenCalledTimes(1));
     expect(studio.sendMessage).not.toHaveBeenCalled();
@@ -234,7 +234,7 @@ describe("FirstRunWizard", () => {
     renderWizard();
     walkToLand();
 
-    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start with my own" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
@@ -257,13 +257,13 @@ describe("FirstRunWizard", () => {
     }
   });
 
-  it("keeps the marked sample when she keeps it", async () => {
+  it("keeps the marked sample when she opens the full landscape", async () => {
     renderWizard();
     walkToLand();
 
     // The sample is marked before the choice and left marked after it.
     expect(screen.getByText("Sample")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Keep the sample to poke at" }));
+    fireEvent.click(screen.getByRole("button", { name: "See the full landscape" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(studio.deleteOutcome).not.toHaveBeenCalled();
@@ -292,7 +292,7 @@ describe("FirstRunWizard", () => {
     renderWizard();
     walkToLand();
 
-    fireEvent.click(screen.getByRole("button", { name: "Start your own job" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start with my own" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     const jobsRemoved = studio.deleteJob.mock.calls.map((call) => call[0]);
@@ -318,7 +318,7 @@ describe("FirstRunWizard", () => {
   it("skips one step without ending the tour", () => {
     renderWizard();
 
-    fireEvent.click(screen.getByRole("button", { name: "Skip this step" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip this scene" }));
 
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
       "What's on your mind?",
@@ -343,7 +343,9 @@ describe("FirstRunWizard", () => {
     last.focus();
     fireEvent.keyDown(last, { key: "Tab" });
 
-    expect(screen.getByRole("button", { name: "Skip the tour" })).toHaveFocus();
+    // Tab from the last control wraps to the first control in the scene.
+    const first = screen.getAllByRole("button")[0];
+    expect(first).toHaveFocus();
   });
 
   it("does not let Shift+Tab escape from the step heading", () => {
@@ -362,7 +364,7 @@ describe("FirstRunWizard", () => {
     renderWizard();
 
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "A quick look at your instruments.",
+      "Two numbers, one score.",
     );
   });
 
@@ -372,7 +374,7 @@ describe("FirstRunWizard", () => {
     renderWizard();
 
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Find what's worth building.",
+      "Start with one quote.",
     );
   });
 
@@ -406,44 +408,7 @@ describe("FirstRunWizard", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("probes the instruments when their state is unknown", async () => {
-    studio.sidecarReachable = null;
-    studio.llmHealth = { healthy: null, message: "checking" };
-    renderWizard();
 
-    fireEvent.click(continueButton());
-    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
-    fireEvent.click(continueButton());
-
-    await waitFor(() => expect(studio.checkConnections).toHaveBeenCalled());
-  });
-
-  it("offers inline repair when the model is unreachable", async () => {
-    studio.llmHealth = { healthy: false, message: "Connection refused" };
-    renderWizard();
-
-    fireEvent.click(continueButton());
-    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
-    fireEvent.click(continueButton());
-
-    expect(screen.getByText("Connection refused")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Base URL"), {
-      target: { value: "http://127.0.0.1:11434/v1" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save & test" }));
-
-    await waitFor(() => expect(studio.saveSettings).toHaveBeenCalled());
-    expect(studio.saveSettings.mock.calls[0][0]).toMatchObject({
-      base_url: "http://127.0.0.1:11434/v1",
-      model_name: "local-tools-model",
-    });
-    expect(studio.checkConnections).toHaveBeenCalledWith(
-      expect.objectContaining({ base_url: "http://127.0.0.1:11434/v1" }),
-    );
-    await waitFor(() =>
-      expect(screen.getByText("The model answered. You are ready.")).toBeInTheDocument(),
-    );
-  });
 
   it("can be replayed from anywhere in the app", async () => {
     seed({ status: "done", step: 3, goal: "have-opportunity", version: 1 });
@@ -468,11 +433,28 @@ describe("FirstRunWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Replay tour" }));
 
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Find what's worth building.",
+      "Start with one quote.",
     );
     await waitFor(() =>
       expect(stored()).toMatchObject({ status: "active", step: 0, goal: null }),
     );
+  });
+
+  it("carries the ratings chosen in ScoreScene into LandScene and hides Skip this scene on the final scene", () => {
+    renderWizard();
+    fireEvent.click(continueButton());
+    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
+    fireEvent.click(continueButton());
+
+    const satisfaction = screen.getByRole("slider", { name: /Satisfaction today/ });
+    fireEvent.change(satisfaction, { target: { value: "9" } });
+    fireEvent.click(continueButton());
+
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Where it lands.");
+    expect(screen.queryByRole("button", { name: "Skip this scene" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Skip the tour" })).toBeInTheDocument();
+    // 9 importance / 9 satisfaction -> score 9.0 (instead of fixed 9/3 -> 15.0)
+    expect(screen.getByRole("button", { name: /score 9/i })).toBeInTheDocument();
   });
 });
 
@@ -488,73 +470,5 @@ describe("the starter-problem goal (#1392)", () => {
     // The extra starting point must not cost a wizard step: existing progress
     // guarantees are pinned to four.
     expect(STEPS).toHaveLength(4);
-  });
-});
-
-describe("onboarding readiness lead reads the capability sentence (#517)", () => {
-  beforeEach(() => {
-    window.localStorage.clear();
-    studio.checkConnections.mockReset();
-    studio.checkConnections.mockResolvedValue({
-      sidecarReachable: true,
-      mcpReachable: true,
-      llmHealthy: true,
-    });
-  });
-
-  it("stays neutral while the model probe is pending or unknown and updates on completion", () => {
-    studio.llmHealth = { healthy: null, message: "" };
-    const { rerender } = renderWizard();
-
-    fireEvent.click(continueButton());
-    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
-    fireEvent.click(continueButton());
-
-    expect(screen.getByText(/Checking whether a model can answer/i)).toBeInTheDocument();
-    expect(screen.queryByText(/A model is connected/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/No model endpoint is reachable/i)).not.toBeInTheDocument();
-
-    studio.llmHealth = { healthy: true, message: "ok" };
-    rerender(
-      <OnboardingProvider enabled>
-        <FirstRunWizard />
-        <TourOpener />
-      </OnboardingProvider>,
-    );
-    expect(screen.getByText(/A model is connected/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Checking whether a model can answer/i)).not.toBeInTheDocument();
-
-    studio.llmHealth = { healthy: false, message: "Connection refused" };
-    rerender(
-      <OnboardingProvider enabled>
-        <FirstRunWizard />
-        <TourOpener />
-      </OnboardingProvider>,
-    );
-    expect(screen.getByText(/No model endpoint is reachable/i)).toBeInTheDocument();
-    expect(screen.queryByText(/A model is connected/i)).not.toBeInTheDocument();
-  });
-
-  it("does not claim the model is unreachable when it answers", async () => {
-    studio.llmHealth = { healthy: true, message: "ok" };
-    renderWizard();
-
-    fireEvent.click(continueButton());
-    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
-    fireEvent.click(continueButton());
-
-    expect(screen.getByText(/A model is connected/i)).toBeInTheDocument();
-    expect(screen.queryByText(/No model endpoint is reachable/i)).not.toBeInTheDocument();
-  });
-
-  it("states the block in the shared sentence when the model is not reachable", async () => {
-    studio.llmHealth = { healthy: false, message: "Connection refused" };
-    renderWizard();
-
-    fireEvent.click(continueButton());
-    fireEvent.click(screen.getByRole("button", { name: /I have one in mind/ }));
-    fireEvent.click(continueButton());
-
-    expect(screen.getByText(/No model endpoint is reachable/i)).toBeInTheDocument();
   });
 });

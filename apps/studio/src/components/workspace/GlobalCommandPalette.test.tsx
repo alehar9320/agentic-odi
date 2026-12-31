@@ -42,7 +42,7 @@ describe("GlobalCommandPalette", () => {
   afterEach(() => {
     window.history.replaceState({}, "", "/");
   });
-  it("displays matching conversation under Conversations when typing title", () => {
+  it("displays matching conversation under Threads when typing title", () => {
     vi.mocked(useStudio).mockReturnValue(stubContext);
     const onClose = vi.fn();
 
@@ -54,7 +54,25 @@ describe("GlobalCommandPalette", () => {
     const option = screen.getByRole("option");
     expect(option).toBeInTheDocument();
     expect(option).toHaveTextContent("Project Alpha Discussion");
-    expect(screen.getByText("Conversations")).toBeInTheDocument();
+    expect(screen.getByText("Threads")).toBeInTheDocument();
+  });
+
+  it("keeps blank-title thread label and Current thread description consistent while filtering", () => {
+    vi.mocked(useStudio).mockReturnValue({
+      ...stubContext,
+      conversations: [{ id: "conv-blank", title: "   " }],
+      conversationId: "conv-blank",
+    } as unknown as StudioContextValue);
+    const onClose = vi.fn();
+
+    render(<GlobalCommandPalette open={true} onClose={onClose} />);
+
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "New conversation" } });
+
+    const option = screen.getByRole("option", { name: /thread.*New conversation.*Current thread/i });
+    expect(option).toBeInTheDocument();
+    expect(screen.getByText("Threads")).toBeInTheDocument();
   });
 
   it("selecting conversation closes overlays and opens the conversation", () => {

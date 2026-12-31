@@ -7,7 +7,7 @@ import { CONVERSATION_KEY, SESSION_KEY, SESSION_SCHEMA_VERSION } from "../lib/se
 import { queuedUserMessage } from "../assistant/queue";
 import { currentDataPort, recordWriteDestination, setDataPort } from "../api/dataPort";
 import { capabilityRegistry, type Capability } from "../bff/capabilities/registry";
-import { getStudioBff } from "../bff/index";
+import { getStudioBff, resetStudioBffForTests } from "../bff/index";
 import {
   CountedStudio,
   expectRenderBudget,
@@ -18,9 +18,10 @@ import {
 } from "../test/renderCounts";
 import type { StudioContextValue } from "./StudioContext";
 import { SETTINGS_KEY } from "./settings/SettingsContext";
-import { StudioProvider, useStudio, writeReceipt } from "./StudioContext";
+import { StudioProvider, turnsToMessages, useStudio, writeReceipt } from "./StudioContext";
 import type { MarketplaceListing } from "../types";
 import { isSimulatedCanvas, LOCAL_BOARD_NOTE } from "../lib/canvasProvenance";
+import { resetAnnouncer } from "../lib/announce";
 import { useToasts } from "./notices/NoticesContext";
 import { PROBE_BASE_MS, PROBE_JITTER, PROBE_SETTINGS_DEBOUNCE_MS } from "./scheduleProbe";
 
@@ -152,6 +153,7 @@ let featuredListings: MarketplaceListing[] = [];
 let capabilityProbes = 0;
 let advertisedCapabilities: { id: string; available: boolean }[] = [];
 let approvalCalls: Record<string, unknown>[] = [];
+let scorePlanCalls: { url: string; body: Record<string, unknown> }[] = [];
 let cancelCalls: string[] = [];
 /** Manual rejoin (#424): the GETs a Resume makes and the id each carried. */
 let resumeRequests: { url: string; lastEventId: string | null }[] = [];
@@ -173,6 +175,8 @@ let conversationDeleteHangs = false;
 let releaseConversationDelete: (() => void) | null = null;
 let activeConversationPreference: string | null = null;
 let latestConversationFetches = 0;
+/** Verdicts the feedback route answers with; empty keeps other tests unrated. */
+let replyFeedback: Record<string, unknown>[] = [];
 /** When true, the canvas/evidence write routes answer 503 with no structured error. */
 let writeFails = false;
 
@@ -416,6 +420,9 @@ function route(
     }
     return json({ conversation_id: activeConversationPreference });
   }
+  if (url === "/api/conversations/c-1/feedback") {
+    return json({ feedback: replyFeedback });
+  }
   if (url === "/api/conversations/latest") {
     latestConversationFetches += 1;
     return json({
@@ -441,6 +448,28 @@ function route(
   if (url.startsWith("/api/approvals/")) {
     approvalCalls.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
     return json({ ok: true, id: url.split("/").pop() });
+  }
+  if (url.startsWith("/api/score-plans/")) {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    scorePlanCalls.push({ url, body });
+    return json({
+      plan: {
+        id: url.split("/").pop(),
+        conversation_id: "c-1",
+        statement: "Minimize the time it takes to file a claim",
+        job_id: "JOB-1",
+        importance: 8.6,
+        satisfaction: 4.9,
+        questions: ["Who feels it?", "What workaround?", "What does it cost?"],
+        status: "answers" in body ? "answered" : "skipped",
+        answers: body.answers ?? [],
+        skips: [],
+        skip_reason: body.skip_reason ?? null,
+        created_at: "2026-12-22T10:00:00+00:00",
+        updated_at: "2026-12-22T10:00:00+00:00",
+        expires_at: "2026-12-23T10:00:00+00:00",
+      },
+    });
   }
   if (init?.method === "DELETE" && url.startsWith("/api/conversations/")) {
     if (conversationDeleteHangs) {
@@ -637,6 +666,7 @@ describe("StudioContext memory and resume", () => {
     headPatches = [];
     activeConversationPreference = null;
     latestConversationFetches = 0;
+    replyFeedback = [];
     memoryWriteFails = false;
     renamePatches = [];
     renameFails = false;
@@ -1066,6 +1096,29 @@ describe("StudioContext memory and resume", () => {
       "I own activation.",
       "Tell me more.",
     ]);
+    expect(latestConversationFetches).toBe(0);
+  });
+
+  it("restores a stored verdict when reopening the saved thread at boot", async () => {
+    localStorage.setItem(CONVERSATION_KEY, "c-1");
+    replyFeedback = [
+      {
+        id: "f-1",
+        conversation_id: "c-1",
+        message_id: "t-2",
+        type: "positive",
+        comment: null,
+        created_at: "2026-10-22T10:00:02+00:00",
+      },
+    ];
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+    await waitFor(() =>
+      expect(result.current.messages.find((message) => message.id === "t-2")?.rating).toBe(
+        "positive",
+      ),
+    );
     expect(latestConversationFetches).toBe(0);
   });
 
@@ -2415,6 +2468,11 @@ describe("StudioContext writes with no sidecar (#523)", () => {
     expect(messages).toContain("Saved on this device · will sync");
     expect(messages.some((message) => message.startsWith("Error"))).toBe(false);
     expect(messages.some((message) => message.startsWith("Could not"))).toBe(false);
+
+    const receipts = await (await getStudioBff()).receipts.list();
+    expect(receipts.map((receipt) => `${receipt.kind}:${receipt.state}`)).toEqual(
+      expect.arrayContaining(["job:saved", "outcome:saved"]),
+    );
   });
 
   it("marks the optimistic outcome pending", async () => {
@@ -3185,6 +3243,38 @@ describe("StudioContext write approval and branches", () => {
     });
 
     expect(approvalCalls).toEqual([{ approved: true, reason: "yes please" }]);
+  });
+
+  it("keeps a streamed score plan and posts the person's answers", async () => {
+    chatStream =
+      'event: score_plan\ndata: {"id":"plan-1","conversation_id":"c-1","statement":"Minimize the time it takes to file a claim","job_id":"JOB-1","importance":8.6,"satisfaction":4.9,"questions":["Who feels it?","What workaround?","What does it cost?"],"status":"open","answers":[],"skips":[],"skip_reason":null,"created_at":"2026-12-22T10:00:00+00:00","updated_at":"2026-12-22T10:00:00+00:00","expires_at":"2026-12-23T10:00:00+00:00"}\n\n' +
+      'event: message\ndata: {"content":"Answer the questions first."}\n\n';
+    scorePlanCalls = [];
+    const { result } = renderHook(
+      () => {
+        const studio = useStudio();
+        const toasts = useToasts();
+        return { ...studio, toasts };
+      },
+      { wrapper: StudioProvider },
+    );
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    await act(async () => {
+      await result.current.sendMessage("score this claim");
+    });
+
+    expect(result.current.scorePlans).toHaveLength(1);
+    expect(result.current.scorePlans[0].status).toBe("open");
+
+    await act(async () => {
+      await result.current.resolveScorePlan("plan-1", { answers: ["a", "b", "c"] });
+    });
+
+    expect(scorePlanCalls).toEqual([
+      { url: "/api/score-plans/plan-1", body: { answers: ["a", "b", "c"] } },
+    ]);
+    expect(result.current.scorePlans[0].status).toBe("answered");
   });
 
   it("asks the server for approval before any write", async () => {
@@ -4718,6 +4808,101 @@ describe("conversation switching race guard", () => {
     expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript B"]);
     window.history.replaceState({}, "", "/");
   });
+
+  it("ignores a stale conversation load when its feedback fetch finishes after another thread opens", async () => {
+    window.history.replaceState({}, "", "/");
+    let resolveFeedbackA!: (response: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/api/conversations/c-a/tree") {
+          return json({
+            conversation: { ...CONVERSATION, id: "c-a", title: "Thread A" },
+            messages: [
+              {
+                id: "ta-1",
+                parent_id: null,
+                role: "user",
+                content: "Transcript A",
+                created_at: "2026-10-22T10:00:00+00:00",
+              },
+            ],
+            head_id: "ta-1",
+          });
+        }
+        if (url === "/api/conversations/c-a/feedback") {
+          return new Promise<Response>((resolve) => {
+            resolveFeedbackA = resolve;
+          });
+        }
+        if (url === "/api/conversations/c-b/tree") {
+          return json({
+            conversation: { ...CONVERSATION, id: "c-b", title: "Thread B" },
+            messages: [
+              {
+                id: "tb-1",
+                parent_id: null,
+                role: "user",
+                content: "Transcript B",
+                created_at: "2026-10-22T10:01:00+00:00",
+              },
+            ],
+            head_id: "tb-1",
+          });
+        }
+        if (url === "/api/conversations/c-b/feedback") {
+          return json({ feedback: [] });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.conversationId).toBe("c-1"));
+
+    let openA!: Promise<void>;
+    act(() => {
+      openA = result.current.openConversation("c-a");
+    });
+    await waitFor(() => expect(resolveFeedbackA).toBeTypeOf("function"));
+
+    await act(async () => {
+      await result.current.openConversation("c-b");
+    });
+    expect(result.current.conversationId).toBe("c-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript B"]);
+
+    await act(async () => {
+      resolveFeedbackA(json({ feedback: [] }));
+      await openA;
+    });
+    expect(result.current.conversationId).toBe("c-b");
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Transcript B"]);
+    window.history.replaceState({}, "", "/");
+  });
+});
+
+describe("turnsToMessages restores a reply's rating", () => {
+  it("attaches the stored verdict to the message it belongs to", () => {
+    const nodes = [
+      { id: "m-1", parent_id: null, role: "user", content: "hi", created_at: "2026-01-01T00:00:00Z" },
+      { id: "m-2", parent_id: "m-1", role: "assistant", content: "hello", created_at: "2026-01-01T00:00:01Z" },
+    ];
+    const ratings = new Map<string, "positive" | "negative">([["m-2", "positive"]]);
+
+    const messages = turnsToMessages(nodes, "m-2", ratings);
+    expect(messages.map((message) => message.rating)).toEqual([undefined, "positive"]);
+  });
+
+  it("leaves every reply unrated when nothing was stored", () => {
+    const nodes = [
+      { id: "m-1", parent_id: null, role: "user", content: "hi", created_at: "2026-01-01T00:00:00Z" },
+      { id: "m-2", parent_id: "m-1", role: "assistant", content: "hello", created_at: "2026-01-01T00:00:01Z" },
+    ];
+    const messages = turnsToMessages(nodes, "m-2");
+    expect(messages.every((message) => message.rating === undefined)).toBe(true);
+  });
 });
 
 describe("StudioContext scoring", () => {
@@ -5300,5 +5485,196 @@ describe("StudioContext starter canvases (#1393)", () => {
 
     expect(result.current.brief).toBeNull();
     expect(result.current.canvas?.jobs.map((j) => j.id)).toEqual(["JOB-USER-1"]);
+  });
+});
+
+describe("StudioContext durable write receipts (#307)", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    document.body.innerHTML = "";
+    resetAnnouncer();
+    setDataPort("sidecar");
+    await resetStudioBffForTests();
+    const bff = await getStudioBff();
+    await bff.store.clearAll();
+  });
+
+  afterEach(async () => {
+    setDataPort("sidecar");
+    vi.unstubAllGlobals();
+    resetAnnouncer();
+    await resetStudioBffForTests();
+  });
+
+  it("records a pending receipt before known-ID updates and increments attempts across retries", async () => {
+    let failUpdate = true;
+    let sawPendingDuringCall = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/api/outcomes/OUT-1" && init?.method === "PATCH") {
+          const inFlight = await (await getStudioBff()).receipts.get("OUT-1");
+          sawPendingDuringCall = inFlight?.state === "pending" && inFlight?.attempts === 1;
+          if (failUpdate) {
+            return new Response(
+              JSON.stringify({
+                error: { code: "validation", message: "Score out of range", retryable: false },
+              }),
+              { status: 422, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          return json({
+            id: "OUT-1",
+            job_id: "JOB-1",
+            statement: "Updated statement",
+            importance: 9,
+            satisfaction: 3,
+            opportunity_score: 15,
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    await act(async () => {
+      await result.current.updateOutcome("OUT-1", { statement: "Updated statement" });
+    });
+
+    expect(sawPendingDuringCall).toBe(true);
+    const failed = await (await getStudioBff()).receipts.get("OUT-1");
+    expect(failed?.state).toBe("failed");
+    expect(failed?.attempts).toBe(1);
+    expect(failed?.error).toContain("Score out of range");
+
+    failUpdate = false;
+    await act(async () => {
+      await result.current.updateOutcome("OUT-1", { statement: "Updated statement" });
+    });
+
+    const saved = await (await getStudioBff()).receipts.get("OUT-1");
+    expect(saved?.state).toBe("saved");
+    expect(saved?.attempts).toBe(2);
+  });
+
+  it("records saved receipts on promoteEvidence and a failed receipt while propagating errors", async () => {
+    let failPromote = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/api/evidence/EV-1/promote" && init?.method === "POST") {
+          if (failPromote) {
+            return new Response(
+              JSON.stringify({
+                error: { code: "validation", message: "Missing job", retryable: false },
+              }),
+              { status: 422, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          return json({
+            ok: true,
+            result: {
+              id: "OUT-PROMOTED",
+              job_id: "JOB-1",
+              statement: "Promoted outcome",
+              importance: 8,
+              satisfaction: 2,
+              opportunity_score: 14,
+            },
+          });
+        }
+        return route(input, init);
+      }),
+    );
+
+    const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+    await waitFor(() => expect(result.current.canvas).not.toBeNull());
+
+    await act(async () => {
+      await result.current.promoteEvidence("EV-1", {
+        target: "outcome",
+        job_id: "JOB-1",
+        statement: "Promoted outcome",
+        importance: 8,
+        satisfaction: 2,
+      });
+    });
+
+    const bff = await getStudioBff();
+    expect((await bff.receipts.get("EV-1"))?.state).toBe("saved");
+    expect((await bff.receipts.get("OUT-PROMOTED"))?.state).toBe("saved");
+    expect((await bff.receipts.get("OUT-PROMOTED"))?.kind).toBe("outcome");
+
+    failPromote = true;
+    await expect(
+      act(async () => {
+        await result.current.promoteEvidence("EV-1", {
+          target: "outcome",
+          job_id: "JOB-1",
+          statement: "Promoted outcome",
+          importance: 8,
+          satisfaction: 2,
+        });
+      }),
+    ).rejects.toThrow("Missing job");
+
+    const failed = await bff.receipts.get("EV-1");
+    expect(failed?.state).toBe("failed");
+    expect(failed?.error).toContain("Missing job");
+  });
+
+  it("includes the session-only limit in the spoken receipt when memory fallback is active", async () => {
+    const statuses = vi.spyOn(capabilityRegistry, "statuses").mockResolvedValue([
+      {
+        id: "local-data",
+        label: "Local board",
+        description: "Session only",
+        status: "unknown",
+      },
+      ...(["sidecar-llm", "sidecar-connectors", "sidecar-mcp", "sidecar-import"] as const).map(
+        (id) => ({
+          id,
+          label: id,
+          description: id,
+          status: "unavailable" as const,
+        }),
+      ),
+    ]);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("/api/canvas")) {
+          return json({ jobs: [], steps: [], outcomes: [], evidence: [], source: "browser" });
+        }
+        return route(input, init);
+      }),
+    );
+
+    try {
+      const { result } = renderHook(() => useStudio(), { wrapper: StudioProvider });
+      await waitFor(() => expect(result.current.canvas).not.toBeNull());
+      await act(async () => {
+        await result.current.refreshCapabilities();
+      });
+      expect(result.current.boardStoredLocally).toBe(true);
+
+      await act(async () => {
+        await result.current.createJob({ name: "Session job" });
+      });
+
+      await waitFor(() => {
+        expect(document.querySelector("#studio-announcer")?.textContent).toBe(
+          "Job saved on this device. (This session only — export before closing.)",
+        );
+      });
+    } finally {
+      statuses.mockRestore();
+    }
   });
 });
