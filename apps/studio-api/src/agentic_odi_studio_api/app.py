@@ -60,7 +60,7 @@ CSP_POLICY = (
     "default-src 'self'; "
     "script-src 'self'; "
     "style-src 'self'; "
-    "img-src 'self' data:; "
+    "img-src 'self' data: blob:; "
     "connect-src 'self' http://localhost:5173 http://127.0.0.1:5173 "
     "http://localhost:8100 http://127.0.0.1:8100 ws://localhost:5173; "
     "font-src 'self'; "
