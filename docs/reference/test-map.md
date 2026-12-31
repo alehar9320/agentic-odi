@@ -645,6 +645,7 @@ isolation, and coverage rules stay in
 | `tests/scripts/test_cli_docs.py` | Assert that docs/cli.md stays synchronized with registered Typer CLI commands. |
 | `tests/scripts/test_coverage_floor.py` | Unit tests for scripts/coverage_floor.py (issue #88). |
 | `tests/scripts/test_coverage_map.py` | Unit tests for scripts/coverage_map.py (issue #88). |
+| `tests/scripts/test_dependabot_config.py` | Dependabot must not re-open a TypeScript major the Studio cannot install. |
 | `tests/scripts/test_desktop_downloads.py` | Tests for scripts/desktop_downloads.py. |
 | `tests/scripts/test_dev.py` | — |
 | `tests/scripts/test_dev_main.py` | Tests for the launcher lifecycle: start, poll, and shut down both services. |
