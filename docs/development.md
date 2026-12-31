@@ -101,6 +101,7 @@ Each capability in [The assistant-ui ledger](assistant-ui-ledger.md) is stored i
 The SPA and Tauri shell mirror their CI jobs locally:
 
 ```bash
+npm --prefix apps/studio run tooling:install # optional Playwright/Chromatic/Tauri CLI (needed for full typecheck & visual/e2e)
 npm --prefix apps/studio run lint        # ESLint
 npm --prefix apps/studio run typecheck   # tsc --noEmit
 npm --prefix apps/studio test -- --run   # Vitest on jsdom (run once)
@@ -199,9 +200,13 @@ The agent-composed surfaces, first-minute guidance, and the product tour are
 covered at these levels. `ChatStage.test.tsx` covers the jump-to-latest control
 while following a streamed turn — the arrival count, the polite announcement, the
 return to the live end, and the keyboard path — and `arrivalCount.test.ts` holds
-the pure count arithmetic. Every test file, with the one line it says about
-itself, is in [the test map](reference/test-map.md); it is generated from the
-files, so adding a test means writing a docstring, not editing a list here.
+the pure count arithmetic. The two-turn score flow is covered by
+`test_studio_score_plans.py` and `test_studio_score_gate.py` on the sidecar, the
+answer/skip route in `test_studio_conversations.py`, and the card and stream
+resolution in `ScoreBasisCard.test.tsx` and `StudioContext.test.tsx`. Every test
+file, with the one line it says about itself, is in
+[the test map](reference/test-map.md); it is generated from the files, so adding
+a test means writing a docstring, not editing a list here.
 
 ## Website Checks (GitHub Pages)
 

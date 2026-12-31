@@ -15,6 +15,7 @@ import {
   type StoredAlternativeLink,
   type StoredConversation,
   type StoredEvidence,
+  type StoredFeedback,
   type StoredJob,
   type StoredOutcome,
   type StoredScoreSnapshot,
@@ -39,6 +40,7 @@ export class MemoryLocalStore implements LocalStore {
   private readonly evidence = new Map<string, StoredEvidence>();
   private readonly observations = new Map<string, Observation>();
   private readonly conversations = new Map<string, StoredConversation>();
+  private readonly feedback = new Map<string, StoredFeedback>();
   private readonly turns: StoredTurn[] = [];
   private readonly drafts = new Map<string, InterviewDraft>();
   private readonly outbox = new Map<string, OutboxRecord>();
@@ -551,7 +553,49 @@ export class MemoryLocalStore implements LocalStore {
   async deleteConversation(id: string): Promise<void> {
     return this.write(async () => {
       this.conversations.delete(id);
+      for (const entry of [...this.feedback.values()]) {
+        if (entry.conversation_id === id) {
+          this.feedback.delete(entry.id);
+        }
+      }
       await this.clearTurns(id);
+    });
+  }
+
+  async listFeedback(): Promise<StoredFeedback[]> {
+    return [...this.feedback.values()];
+  }
+
+  async putFeedback(entry: StoredFeedback): Promise<void> {
+    return this.write(async () => {
+      this.feedback.set(entry.id, entry);
+    });
+  }
+
+  async upsertFeedback(
+    entry: StoredFeedback,
+    options?: { requireConversation?: boolean },
+  ): Promise<StoredFeedback | null> {
+    return this.write(async () => {
+      if (options?.requireConversation && !this.conversations.has(entry.conversation_id)) {
+        return null;
+      }
+      const existing = [...this.feedback.values()].filter(
+        (row) => row.message_id === entry.message_id,
+      );
+      const id = existing[0]?.id ?? entry.id;
+      const stored: StoredFeedback = { ...entry, id };
+      for (const duplicate of existing.slice(1)) {
+        this.feedback.delete(duplicate.id);
+      }
+      this.feedback.set(id, stored);
+      return stored;
+    });
+  }
+
+  async deleteFeedback(id: string): Promise<void> {
+    return this.write(async () => {
+      this.feedback.delete(id);
     });
   }
 
@@ -574,6 +618,7 @@ export class MemoryLocalStore implements LocalStore {
       score_snapshots: [...this.scoreSnapshots.values()].sort(
         (left, right) => left.seq - right.seq,
       ),
+      feedback: [...this.feedback.values()],
       signals: [...this.signals.values()].sort((left, right) => left.seq - right.seq),
       alternatives: [...this.alternatives.values()].sort(bySeq),
       alternative_links: [...this.alternativeLinks.values()].sort(bySeq),
@@ -601,6 +646,9 @@ export class MemoryLocalStore implements LocalStore {
       const turns = [...snapshot.turns];
       const scoreSnapshots = new Map(
         (snapshot.score_snapshots ?? []).map((scoreSnapshot) => [scoreSnapshot.id, scoreSnapshot]),
+      );
+      const feedback = new Map(
+        (snapshot.feedback ?? []).map((entry) => [entry.id, entry]),
       );
       const signals = new Map((snapshot.signals ?? []).map((signal) => [signal.id, signal]));
       const alternatives = new Map(
@@ -642,6 +690,8 @@ export class MemoryLocalStore implements LocalStore {
       this.turns.push(...turns);
       this.scoreSnapshots.clear();
       for (const [id, scoreSnapshot] of scoreSnapshots) this.scoreSnapshots.set(id, scoreSnapshot);
+      this.feedback.clear();
+      for (const [id, entry] of feedback) this.feedback.set(id, entry);
       this.signals.clear();
       for (const [id, signal] of signals) this.signals.set(id, signal);
       this.alternatives.clear();
@@ -721,6 +771,7 @@ export class MemoryLocalStore implements LocalStore {
       this.conversations.clear();
       this.turns.length = 0;
       this.drafts.clear();
+      this.feedback.clear();
       this.outbox.clear();
       this.lease = null;
       this.preferences.clear();

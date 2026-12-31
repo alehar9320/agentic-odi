@@ -382,6 +382,9 @@ _LINE_COMMENT = re.compile(r"^[ \t]*//(.*)$", re.MULTILINE)
 def _first_prose_line(text: str) -> str | None:
     for raw in text.splitlines():
         line = raw.strip().lstrip("*/").strip()
+        # A one-line ``/** ... */`` comment keeps its terminator on the prose line.
+        if line.endswith("*/"):
+            line = line[:-2].rstrip()
         if line:
             return line
     return None
