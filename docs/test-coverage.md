@@ -189,6 +189,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/bff/data/localDataService.test.ts` | `apps/studio/src/bff/auth/session.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/data/localSignalService.ts`<br>`apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
 | `apps/studio/src/bff/data/localSignalService.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/data/localSignalService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/data/promote.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/id.ts`<br>`apps/studio/src/bff/store/indexedDbStore.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/bff/data/receiptService.test.ts` | `apps/studio/src/bff/data/receiptService.ts`<br>`apps/studio/src/bff/index.ts`<br>`apps/studio/src/bff/store/indexedDbStore.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/migrations.ts`<br>`apps/studio/src/lib/receipts.ts` |
 | `apps/studio/src/bff/data/scoreHistory.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/lib/odi.ts` |
 | `apps/studio/src/bff/data/segments.test.ts` | `apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
 | `apps/studio/src/bff/index.test.ts` | `apps/studio/src/api/dataPort.ts`<br>`apps/studio/src/bff/errors.ts`<br>`apps/studio/src/bff/index.ts`<br>`apps/studio/src/bff/store/memoryStore.ts` |
@@ -322,6 +323,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/domain/strategy.test.ts` | `apps/studio/src/domain/segmentation.ts`<br>`apps/studio/src/domain/strategy.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/features/flags.test.ts` | `apps/studio/src/features/flags.ts` |
 | `apps/studio/src/install.test.ts` | `apps/studio/src/install.ts` |
+| `apps/studio/src/lib/announce.test.ts` | `apps/studio/src/lib/announce.ts` |
 | `apps/studio/src/lib/autocomplete.test.ts` | `apps/studio/src/lib/autocomplete.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/blockedReason.test.ts` | `apps/studio/src/lib/blockedReason.ts` |
 | `apps/studio/src/lib/boot.test.ts` | `apps/studio/src/lib/boot.ts` |
@@ -351,6 +353,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/paletteRecents.test.ts` | `apps/studio/src/lib/paletteRecents.ts` |
 | `apps/studio/src/lib/profile.test.ts` | `apps/studio/src/lib/profile.ts` |
 | `apps/studio/src/lib/proofTrail.test.ts` | `apps/studio/src/lib/proofTrail.ts`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/lib/receipts.test.ts` | `apps/studio/src/lib/receipts.ts` |
 | `apps/studio/src/lib/records.test.ts` | `apps/studio/src/lib/odi.ts`<br>`apps/studio/src/lib/records.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/relativeTime.test.ts` | `apps/studio/src/lib/relativeTime.ts` |
 | `apps/studio/src/lib/resume.test.ts` | `apps/studio/src/lib/resume.ts`<br>`apps/studio/src/types.ts` |
@@ -383,7 +386,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/onboarding/machine.test.ts` | `apps/studio/src/onboarding/machine.ts`<br>`apps/studio/src/onboarding/storage.ts` |
 | `apps/studio/src/onboarding/sampleCleanup.test.ts` | `apps/studio/src/lib/sampleLoop.ts`<br>`apps/studio/src/onboarding/sampleCleanup.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/onboarding/scenes.test.tsx` | `apps/studio/src/onboarding/HearScene.tsx`<br>`apps/studio/src/onboarding/ScoreScene.tsx` |
-| `apps/studio/src/state/StudioContext.test.tsx` | `apps/studio/src/api/dataPort.ts`<br>`apps/studio/src/assistant/queue.ts`<br>`apps/studio/src/bff/capabilities/registry.ts`<br>`apps/studio/src/bff/index.ts`<br>`apps/studio/src/lib/canvasProvenance.ts`<br>`apps/studio/src/lib/session.ts`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/state/notices/NoticesContext.tsx`<br>`apps/studio/src/state/scheduleProbe.ts`<br>`apps/studio/src/state/settings/SettingsContext.tsx`<br>`apps/studio/src/test/renderCounts.tsx`<br>`apps/studio/src/types.ts` |
+| `apps/studio/src/state/StudioContext.test.tsx` | `apps/studio/src/api/dataPort.ts`<br>`apps/studio/src/assistant/queue.ts`<br>`apps/studio/src/bff/capabilities/registry.ts`<br>`apps/studio/src/bff/index.ts`<br>`apps/studio/src/lib/announce.ts`<br>`apps/studio/src/lib/canvasProvenance.ts`<br>`apps/studio/src/lib/session.ts`<br>`apps/studio/src/state/StudioContext.tsx`<br>`apps/studio/src/state/notices/NoticesContext.tsx`<br>`apps/studio/src/state/scheduleProbe.ts`<br>`apps/studio/src/state/settings/SettingsContext.tsx`<br>`apps/studio/src/test/renderCounts.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/state/canvas/CanvasContext.test.tsx` | `apps/studio/src/state/canvas/CanvasContext.tsx`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/state/connection.test.ts` | `apps/studio/src/state/connection.ts` |
 | `apps/studio/src/state/deviceStatus.test.ts` | `apps/studio/src/bff/capabilities/registry.ts`<br>`apps/studio/src/state/deviceStatus.ts` |

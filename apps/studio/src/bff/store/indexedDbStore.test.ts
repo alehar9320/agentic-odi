@@ -212,6 +212,26 @@ describe("IndexedDbLocalStore", () => {
     store.close();
   });
 
+  it("keeps receipts across store instances and drops them with the workspace", async () => {
+    const first = await makeStore();
+    await first.putReceipt({
+      recordId: "o-1",
+      kind: "outcome",
+      state: "saved",
+      attempts: 0,
+      error: null,
+      at: "2026-01-01T00:00:00Z",
+      seq: 1,
+    });
+    first.close();
+
+    const second = await makeStore();
+    expect(await second.listReceipts()).toHaveLength(1);
+    await second.restore(await second.snapshot());
+    expect(await second.listReceipts()).toEqual([]);
+    second.close();
+  });
+
   it("snapshots and restores the whole workspace across store instances", async () => {
     const first = await makeStore();
     await first.setPreference("active_conversation_id", "c-1");
@@ -786,6 +806,7 @@ describe("IndexedDbLocalStore", () => {
     // The later stores are added, and they start empty.
     expect(after.outbox).toEqual([]);
     expect(after.evidence).toEqual([]);
+    expect(after.receipts).toEqual([]);
     expect(after.interview_drafts).toEqual([]);
     expect(after.score_snapshots).toEqual([]);
     expect(after.signals).toEqual([]);
@@ -1287,6 +1308,12 @@ function expectedSchema() {
       indexes: ["by-job", "by-seq"],
     },
     {
+      store: "receipts",
+      keyPath: "recordId",
+      autoIncrement: false,
+      indexes: ["by-seq"],
+    },
+    {
       store: "score_snapshots",
       keyPath: "id",
       autoIncrement: false,
@@ -1389,6 +1416,71 @@ describe("IndexedDbLocalStore persistence ask (#519)", () => {
       expect(jobs).toHaveLength(1);
     } finally {
       restore();
+    }
+  });
+});
+
+describe("receipt mutations respect StorageWriteGuard", () => {
+  const receipt = {
+    recordId: "o-1",
+    kind: "outcome" as const,
+    state: "pending" as const,
+    attempts: 1,
+    error: null,
+    at: "2026-01-01T00:00:00Z",
+    seq: 1,
+  };
+
+  it("pauses IndexedDbLocalStore and notifies subscribers when putReceipt hits quota", async () => {
+    const store = await makeStore();
+    const onFull = vi.fn();
+    store.subscribeStorageFull(onFull);
+
+    const putSpy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+      throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    });
+    const deleteSpy = vi.spyOn(IDBObjectStore.prototype, "delete");
+
+    try {
+      await expect(store.putReceipt(receipt)).rejects.toBeInstanceOf(StorageFullError);
+      expect(store.storageFull).toBe(true);
+      expect(onFull).toHaveBeenCalledTimes(1);
+
+      // Paused store refuses subsequent receipt mutations before touching IDB.
+      await expect(store.putReceipt(receipt)).rejects.toBeInstanceOf(StorageFullError);
+      await expect(store.deleteReceipt("o-1")).rejects.toBeInstanceOf(StorageFullError);
+      expect(putSpy).toHaveBeenCalledTimes(1);
+      expect(deleteSpy).not.toHaveBeenCalled();
+    } finally {
+      putSpy.mockRestore();
+      deleteSpy.mockRestore();
+      store.close();
+    }
+  });
+
+  it("pauses MemoryLocalStore on quota errors and blocks later receipt mutations", async () => {
+    const store = new MemoryLocalStore();
+    const onFull = vi.fn();
+    store.subscribeStorageFull(onFull);
+
+    const setSpy = vi.spyOn(Map.prototype, "set").mockImplementationOnce(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    const deleteSpy = vi.spyOn(Map.prototype, "delete");
+
+    try {
+      await expect(store.putReceipt(receipt)).rejects.toBeInstanceOf(StorageFullError);
+      expect(store.storageFull).toBe(true);
+      expect(onFull).toHaveBeenCalledTimes(1);
+
+      await expect(store.putReceipt(receipt)).rejects.toBeInstanceOf(StorageFullError);
+      await expect(store.deleteReceipt("o-1")).rejects.toBeInstanceOf(StorageFullError);
+      expect(setSpy).toHaveBeenCalledTimes(1);
+      expect(deleteSpy).not.toHaveBeenCalled();
+    } finally {
+      setSpy.mockRestore();
+      deleteSpy.mockRestore();
+      store.close();
     }
   });
 });
