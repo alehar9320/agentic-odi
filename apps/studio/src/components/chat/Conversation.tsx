@@ -60,6 +60,7 @@ import { FailurePanel } from "../FailurePanel";
 import { CheckIcon, CopyIcon, DownloadIcon, MoreIcon, SpeakerIcon } from "../icons";
 import { Markdown } from "./Markdown";
 import { PendingCalls } from "./PendingCalls";
+import { ScoreBasisCard } from "./ScoreBasisCard";
 import { StallNotice } from "./StallNotice";
 import { WorkBlock } from "./WorkBlock";
 import { workGrouping } from "./workGrouping";
@@ -164,6 +165,7 @@ function AssistantMessage() {
   const retryText = useAuiState(
     (state) => state.message.metadata.custom?.retryText as string | undefined,
   );
+  const rating = useAuiState((state) => state.message.metadata.submittedFeedback?.type);
   // Only a turn the sidecar can rejoin carries this, and Resume also requires
   // the sidecar to advertise `chat-resume` (#424).
   const resumeFrom = useAuiState(
@@ -331,6 +333,27 @@ function AssistantMessage() {
             <ActionBarPrimitive.Reload className="quiet-action" aria-label="Regenerate reply">
               Regenerate
             </ActionBarPrimitive.Reload>
+            {/* One verdict per reply, restored across a reload. The accessible
+                name follows the stored verdict, so a reader hears the state
+                rather than a control that looks the same either way. */}
+            <ActionBarPrimitive.FeedbackPositive
+              className="quiet-action"
+              aria-label={
+                rating === "positive" ? "Rated helpful" : "Rate this answer helpful"
+              }
+            >
+              Helpful
+            </ActionBarPrimitive.FeedbackPositive>
+            <ActionBarPrimitive.FeedbackNegative
+              className="quiet-action"
+              aria-label={
+                rating === "negative"
+                  ? "Rated not helpful"
+                  : "Rate this answer not helpful"
+              }
+            >
+              Not helpful
+            </ActionBarPrimitive.FeedbackNegative>
             <ActionBarMorePrimitive.Root>
               <ActionBarMorePrimitive.Trigger
                 className="quiet-action"
@@ -639,6 +662,7 @@ export function Conversation() {
               is the record of what happened, and this is the one place that
               answers what has not happened yet. */}
           <PendingCalls />
+          <ScoreBasisCard />
         </div>
       </TranscriptClockContext.Provider>
     </UiActionContext.Provider>

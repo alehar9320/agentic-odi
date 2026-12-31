@@ -1,7 +1,9 @@
+import type { WriteReceipt } from "../../lib/receipts";
 import type {
   Alternative,
   AlternativeLink,
   Conversation,
+  MessageFeedback,
   ConversationTurn,
   Evidence,
   Job,
@@ -137,6 +139,9 @@ export interface InterviewDraft {
   updatedAt: string;
 }
 
+/** One verdict on one reply, as it sits in the store. */
+export type StoredFeedback = MessageFeedback;
+
 export type OutboxKind = "create" | "update" | "delete";
 export type OutboxEntity = "job" | "step" | "outcome" | "evidence";
 export type OutboxState =
@@ -166,10 +171,61 @@ export interface OutboxRecord {
   acknowledged_at: string | null;
 }
 
+/**
+ * One durable receipt, keyed by the record it describes so a write's outcome
+ * outlives the toast that announced it.
+ */
+export interface StoredReceipt extends WriteReceipt {
+  seq: number;
+}
+
 /** The single-holder claim a drain takes when `navigator.locks` is missing. */
 export interface DrainLease {
   holder: string;
   expires_at: number;
+}
+
+const ISO_TIMESTAMP_RE =
+  /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})$/i;
+
+function parseIsoParts(value: string): { baseMs: number; fraction: string } | null {
+  const match = ISO_TIMESTAMP_RE.exec(value.trim());
+  if (!match) {
+    return null;
+  }
+  const [, head, rawFraction = "", tz] = match;
+  const normalizedTz =
+    tz.toUpperCase() === "Z"
+      ? "Z"
+      : tz.includes(":")
+        ? tz
+        : `${tz.slice(0, 3)}:${tz.slice(3)}`;
+  const baseMs = Date.parse(`${head}${normalizedTz}`);
+  if (!Number.isFinite(baseMs)) {
+    return null;
+  }
+  return { baseMs, fraction: rawFraction.padEnd(9, "0").slice(0, 9) };
+}
+
+/**
+ * Compare two ISO-8601 timestamps across `Z` and `+00:00` representations while
+ * preserving sub-millisecond precision (e.g. Python microseconds vs JS ms).
+ */
+export function compareIsoTimestamps(left: string, right: string): number {
+  const a = parseIsoParts(left);
+  const b = parseIsoParts(right);
+  if (a && b) {
+    if (a.baseMs !== b.baseMs) {
+      return a.baseMs - b.baseMs;
+    }
+    return a.fraction < b.fraction ? -1 : a.fraction > b.fraction ? 1 : 0;
+  }
+  const aMs = Date.parse(left);
+  const bMs = Date.parse(right);
+  if (Number.isFinite(aMs) && Number.isFinite(bMs) && aMs !== bMs) {
+    return aMs - bMs;
+  }
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 export function byCreated<T extends { created_at: string; id: string }>(
@@ -191,6 +247,8 @@ export interface WorkspaceSnapshot {
   turns: StoredTurn[];
   /** Accepted score snapshots, oldest first. Optional so older exports import. */
   score_snapshots?: StoredScoreSnapshot[];
+  /** One verdict per reply. Optional so an export written before #414 imports. */
+  feedback?: StoredFeedback[];
   /** The catch-up inbox, oldest first. Optional so older exports import. */
   signals?: StoredSignal[];
   /** Alternatives and their adequacy links. Optional so older exports import. */
@@ -210,6 +268,7 @@ const REQUIRED_SNAPSHOT_ARRAYS = [
 const OPTIONAL_SNAPSHOT_ARRAYS = [
   "evidence",
   "score_snapshots",
+  "feedback",
   "alternatives",
   "alternative_links",
   "signals",
@@ -233,7 +292,7 @@ function isSnapshotRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Fail loudly unless ``snapshot`` has the shape `restore` consumes: every
- * required collection present as an array (evidence, score_snapshots,
+ * required collection present as an array (evidence, score_snapshots, feedback,
  * alternatives, alternative_links, and signals may be absent for historical
  * exports, but when present must be arrays), every record an object carrying its
  * keyPath id (numeric ids allowed only for turns, whose IndexedDB key is
@@ -386,6 +445,10 @@ export interface LocalStore {
   putObservation(observation: Observation): Promise<void>;
   deleteObservation(id: string): Promise<void>;
   clearObservations(): Promise<void>;
+  listReceipts(): Promise<StoredReceipt[]>;
+  getReceipt(recordId: string): Promise<StoredReceipt | undefined>;
+  putReceipt(receipt: StoredReceipt): Promise<void>;
+  deleteReceipt(recordId: string): Promise<void>;
   enqueueOutbox(record: OutboxRecord): Promise<void>;
   getOutbox(id: string): Promise<OutboxRecord | undefined>;
   putOutbox(record: OutboxRecord): Promise<void>;
@@ -425,6 +488,19 @@ export interface LocalStore {
   getInterviewDraft(id: string): Promise<InterviewDraft | undefined>;
   putInterviewDraft(draft: InterviewDraft): Promise<void>;
   deleteInterviewDraft(id: string): Promise<void>;
+  listFeedback(): Promise<StoredFeedback[]>;
+  putFeedback(feedback: StoredFeedback): Promise<void>;
+  /**
+   * Atomically upsert one feedback row keyed by `message_id` (preserving any
+   * existing row's id and removing duplicates). When `requireConversation` is
+   * true, checks conversation existence in the same atomic step and returns
+   * `null` if the conversation is missing.
+   */
+  upsertFeedback(
+    feedback: StoredFeedback,
+    options?: { requireConversation?: boolean },
+  ): Promise<StoredFeedback | null>;
+  deleteFeedback(id: string): Promise<void>;
   /** Serialize every stored workspace record for export. */
   snapshot(): Promise<WorkspaceSnapshot>;
   /** Replace every stored workspace record with the imported snapshot. */
@@ -432,8 +508,9 @@ export interface LocalStore {
   /**
    * Run a multi-store write inside one atomic, serialized transaction. In
    * IndexedDB this spans `meta`, `jobs`, `steps`, `outcomes`, `evidence`,
-   * `score_snapshots`, and `outbox`, so overlapping transactions across tabs
-   * queue rather than interleave and any error rolls back every write.
+   * `score_snapshots`, `outbox`, and `receipts`, so overlapping transactions
+   * across tabs queue rather than interleave and any error rolls back every
+   * write.
    */
   writeTransaction<T>(run: (tx: StoreWriteTx) => Promise<T>): Promise<T>;
   clearAll(): Promise<void>;
@@ -457,6 +534,9 @@ export interface StoreWriteTx {
   listEvidence(): Promise<StoredEvidence[]>;
   putEvidence(evidence: StoredEvidence): Promise<void>;
   enqueueOutbox(record: OutboxRecord): Promise<void>;
+  getReceipt(recordId: string): Promise<StoredReceipt | undefined>;
+  listReceipts(): Promise<StoredReceipt[]>;
+  putReceipt(receipt: StoredReceipt): Promise<void>;
 }
 
 export function bySeq<T extends { seq: number }>(left: T, right: T): number {

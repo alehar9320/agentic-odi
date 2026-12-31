@@ -589,6 +589,7 @@ export function LeftDrawer({
           type="button"
           className="drawer__item"
           disabled={!hasActiveComposer}
+          aria-keyshortcuts="/"
           title="Open the command palette"
           onClick={() => {
             if (isMobile) {
@@ -862,7 +863,7 @@ export function LeftDrawer({
                   className="drawer__popover-item"
                   disabled={messages.length === 0}
                   onSelect={exportConversation}
-                  aria-keyshortcuts="Meta+Shift+E"
+                  aria-keyshortcuts="Control+Shift+E Meta+Shift+E"
                 >
                   <FileIcon size={15} />
                   <span className="drawer__popover-label">Export → Markdown</span>

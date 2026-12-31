@@ -22,6 +22,7 @@ describe("Announcer", () => {
   });
 
   it("speaks a burst one sentence at a time, in order", () => {
+    vi.useFakeTimers();
     render(<Announcer />);
     const region = screen.getByRole("status");
 
@@ -31,8 +32,20 @@ describe("Announcer", () => {
       announce("Saved");
     });
 
-    // One region, one sentence at a time: a burst is a sequence, not a jumble.
+    // One region, one sentence at a time: a burst drains in FIFO order.
     expect(region).toHaveTextContent("Copied");
+    act(() => {
+      vi.advanceTimersByTime(1200);
+    });
+    expect(region).toHaveTextContent("Exported");
+    act(() => {
+      vi.advanceTimersByTime(1200);
+    });
+    expect(region).toHaveTextContent("Saved");
+    act(() => {
+      vi.advanceTimersByTime(1200);
+    });
+    expect(region).toHaveTextContent("");
   });
 
   it("re-announces an identical sentence instead of deduplicating it", () => {

@@ -43,6 +43,15 @@ from agentic_odi_core.brief import (
     select_brief_strategy,
     select_underserved,
 )
+from agentic_odi_core.briefing import (
+    Briefing,
+    BriefingItem,
+    BriefingKind,
+    ChangeKind,
+    RecordChange,
+    RunResult,
+    build_briefing,
+)
 from agentic_odi_core.compare import (
     MAX_COMPARE_OUTCOMES,
     MIN_COMPARE_OUTCOMES,
@@ -442,6 +451,13 @@ from agentic_odi_core.trust import (
 )
 
 __all__ = [
+    "Briefing",
+    "BriefingItem",
+    "BriefingKind",
+    "ChangeKind",
+    "RecordChange",
+    "RunResult",
+    "build_briefing",
     "BET_TRANSITIONS",
     "Bet",
     "BetNotFoundError",

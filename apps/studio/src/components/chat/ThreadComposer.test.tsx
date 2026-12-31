@@ -869,19 +869,13 @@ describe("ThreadComposer Element shell", () => {
     expect(actions?.querySelector('button[aria-label="Send message"]')).not.toBeNull();
   });
 
-  it("declares the keyboard shortcuts on the composer, Send, and palette", () => {
+  it("declares the Enter shortcut on Send and avoids misattributing Meta+K to the composer", () => {
     const input = renderComposer();
 
-    expect(input).toHaveAttribute("aria-keyshortcuts", "Meta+K");
+    expect(input).not.toHaveAttribute("aria-keyshortcuts");
     expect(screen.getByRole("button", { name: "Send message" })).toHaveAttribute(
       "aria-keyshortcuts",
       "Enter",
-    );
-
-    fireEvent.change(input, { target: { value: "/" } });
-    expect(screen.getByRole("listbox", { name: "Commands" })).toHaveAttribute(
-      "aria-keyshortcuts",
-      "/",
     );
   });
 

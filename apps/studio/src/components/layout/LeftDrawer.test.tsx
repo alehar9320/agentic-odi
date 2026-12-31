@@ -1358,7 +1358,8 @@ describe("StudioBar export (#695 D20)", () => {
     expect(screen.queryByRole("menuitem", { name: /export.*markdown/i })).toBeNull();
     const menu = await openStudioMenu();
     const item = within(menu).getByRole("menuitem", { name: /export.*markdown/i });
-    expect(item).toHaveAttribute("aria-keyshortcuts", "Meta+Shift+E");
+    expect(item).toHaveAttribute("aria-keyshortcuts", "Control+Shift+E Meta+Shift+E");
+    expect(screen.getByRole("button", { name: "Commands" })).toHaveAttribute("aria-keyshortcuts", "/");
     expect(item).not.toHaveAttribute("aria-disabled", "true");
   });
 

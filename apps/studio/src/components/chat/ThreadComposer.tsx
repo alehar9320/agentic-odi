@@ -458,7 +458,6 @@ function ComposerBody({
             className="composer__input"
             rows={1}
             autoFocus={autoFocus}
-            aria-keyshortcuts="Meta+K"
             placeholder={
               placeholder ??
               (suggestion && text === ""

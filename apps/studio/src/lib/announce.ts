@@ -1,31 +1,78 @@
 /**
- * One queue for the sentences a screen reader should hear.
+ * One polite live region for the whole app.
  *
- * A confirmation that had no region of its own — a copied reply, a copied
- * record id — is said through here instead of a live region per component, so
- * a burst of copies is three sentences in order rather than three voices at
- * once. A toast keeps the banner's own Radix live region, and the changelog
- * modal keeps its region while it hides the shell behind it.
- *
- * `announce` pushes a sentence onto a single queue. `Announcer` renders that
- * queue into one `aria-live="polite"` region, one sentence at a time.
+ * When `<Announcer />` is mounted at the root, `announce` hands each sentence
+ * to its single queued `aria-live="polite"` region so bursts read in order
+ * without talking over one another. When no React `<Announcer />` is subscribed
+ * (e.g. headless store/receipt callers or isolated tests), it falls back to a
+ * single shared `#studio-announcer` DOM node so write receipts are still heard.
  */
 
 type Listener = (message: string) => void;
 
 let listener: Listener | null = null;
+let region: HTMLElement | null = null;
+let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelPending(): void {
+  if (pendingTimer !== null) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+}
+
+function ensureRegion(): HTMLElement | null {
+  if (typeof document === "undefined" || !document.body) {
+    return null;
+  }
+  if (region && region.isConnected) {
+    return region;
+  }
+  const existing = document.getElementById("studio-announcer");
+  if (existing) {
+    region = existing;
+    return region;
+  }
+  const created = document.createElement("div");
+  created.id = "studio-announcer";
+  created.className = "sr-only";
+  created.setAttribute("aria-live", "polite");
+  created.setAttribute("aria-atomic", "true");
+  document.body.appendChild(created);
+  region = created;
+  return region;
+}
 
 /**
- * Say one sentence. Called from anywhere — a component, a state module — and
- * heard through whichever `Announcer` is mounted. When none is mounted the
- * sentence is dropped rather than queued forever.
+ * Say one sentence. An empty/nullish message is a no-op.
  */
-export function announce(message: string): void {
-  const sentence = message.trim();
-  if (!sentence || !listener) {
+export function announce(message: string | null | undefined): void {
+  if (!message) {
     return;
   }
-  listener(sentence);
+  const sentence = message.trim();
+  if (!sentence) {
+    return;
+  }
+  if (listener) {
+    listener(sentence);
+    return;
+  }
+  const node = ensureRegion();
+  if (!node) {
+    return;
+  }
+  cancelPending();
+  // Clear synchronously and restore on a later task: a live region only re-reads
+  // text that actually changed, so assistive technology needs an observable
+  // empty state between repeated identical sentences.
+  node.textContent = "";
+  pendingTimer = setTimeout(() => {
+    pendingTimer = null;
+    if (node.isConnected) {
+      node.textContent = sentence;
+    }
+  }, 0);
 }
 
 /**
@@ -40,4 +87,11 @@ export function subscribeToAnnouncements(next: Listener): () => void {
       listener = null;
     }
   };
+}
+
+/** Test seam: forget the cached region/listener and cancel any pending restore. */
+export function resetAnnouncer(): void {
+  cancelPending();
+  region = null;
+  listener = null;
 }
