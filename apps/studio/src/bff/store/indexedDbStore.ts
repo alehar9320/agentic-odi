@@ -26,6 +26,7 @@ import {
   type StoredEvidence,
   type StoredFeedback,
   type StoredJob,
+  type StoredNotice,
   type StoredOutcome,
   type StoredReceipt,
   type StoredSignal,
@@ -1035,11 +1036,13 @@ export class IndexedDbLocalStore implements LocalStore {
           "turns",
           "interview_drafts",
           "score_snapshots",
+          "notices",
           "feedback",
           "signals",
           "secrets",
           "alternatives",
           "alternative_links",
+
         ],
         "readwrite",
       );
@@ -1056,6 +1059,7 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("turns").clear(),
         tx.objectStore("interview_drafts").clear(),
         tx.objectStore("score_snapshots").clear(),
+        tx.objectStore("notices").clear(),
         tx.objectStore("feedback").clear(),
         tx.objectStore("signals").clear(),
         // `meta` held the wrapping key for these, so ciphertext left behind
@@ -1063,7 +1067,42 @@ export class IndexedDbLocalStore implements LocalStore {
         tx.objectStore("secrets").clear(),
         tx.objectStore("alternatives").clear(),
         tx.objectStore("alternative_links").clear(),
+
       ]);
+      await tx.done;
+    });
+  }
+
+  async listNotices(): Promise<StoredNotice[]> {
+    const notices = await this.db.getAllFromIndex("notices", "by-at");
+    return notices.sort((left, right) => right.at.localeCompare(left.at));
+  }
+
+  async getNotice(id: string): Promise<StoredNotice | undefined> {
+    return this.db.get("notices", id);
+  }
+
+  async putNotice(notice: StoredNotice): Promise<void> {
+    return this.write(async () => {
+      await this.db.put("notices", notice);
+    });
+  }
+
+  async deleteNotice(id: string): Promise<void> {
+    return this.write(async () => {
+      await this.db.delete("notices", id);
+    });
+  }
+
+  async markAllRead(): Promise<void> {
+    return this.write(async () => {
+      const tx = this.db.transaction("notices", "readwrite");
+      const notices = await tx.objectStore("notices").getAll();
+      for (const notice of notices) {
+        if (!notice.read) {
+          await tx.objectStore("notices").put({ ...notice, read: true });
+        }
+      }
       await tx.done;
     });
   }

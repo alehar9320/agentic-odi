@@ -2,7 +2,8 @@ import { useState, type RefObject } from "react";
 
 import { shortcutHint } from "../../lib/shortcuts";
 import { useStudio } from "../../state/StudioContext";
-import { PanelLeftIcon, PanelRightIcon, SparkIcon, SearchIcon } from "../icons";
+import { AlertIcon, PanelLeftIcon, PanelRightIcon, SearchIcon, SparkIcon } from "../icons";
+import { ActivityCentre } from "../activity/ActivityCentre";
 import { CapabilityPopover } from "../capabilities/CapabilityPopover";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { ViewsMenu } from "./ViewsMenu";
@@ -39,6 +40,7 @@ export function ShellBar({
     openSetup,
     recheckConnections,
   } = useStudio();
+  const [activityOpen, setActivityOpen] = useState(false);
   // On desktop the toggle lives in the drawer rail so Home and the toggle keep
   // one place; the bar only carries it where there is no rail.
   const showLeftToggle = isMobile;
@@ -96,6 +98,16 @@ export function ShellBar({
         </button>
         <button
           type="button"
+          className="icon-button bar__activity"
+          aria-label={activityOpen ? "Close activity centre" : "Open activity centre"}
+          aria-expanded={activityOpen}
+          title="Activity centre"
+          onClick={() => setActivityOpen((open) => !open)}
+        >
+          <AlertIcon size={17} />
+        </button>
+        <button
+          type="button"
           className="studio-pill pill-works"
           onClick={() => setCapabilityOpen((open) => !open)}
           aria-label="What works here"
@@ -120,6 +132,7 @@ export function ShellBar({
             void recheckConnections();
           }}
         />
+
         <UpdateIndicator />
         {!isMobile && (
           <>
@@ -149,6 +162,9 @@ export function ShellBar({
           ? `${unreadSignalCount} new ${unreadSignalCount === 1 ? "notification" : "notifications"}`
           : ""}
       </p>
+      {activityOpen && (
+        <ActivityCentre open={activityOpen} onClose={() => setActivityOpen(false)} />
+      )}
     </header>
   );
 }

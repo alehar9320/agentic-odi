@@ -300,11 +300,11 @@ export function StudioRuntimeProvider({ children }: { children: ReactNode }) {
   });
 
   useEffect(() => {
-    attachments.setAttachmentCountReader(
-      () => runtime.thread.composer.getState().attachments.length,
+    attachments.setAttachmentIdsReader(
+      () => runtime.thread.composer.getState().attachments.map((attachment) => attachment.id),
     );
     return () => {
-      attachments.setAttachmentCountReader(null);
+      attachments.setAttachmentIdsReader(null);
     };
   }, [attachments, runtime]);
 

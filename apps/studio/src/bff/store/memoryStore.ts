@@ -17,6 +17,7 @@ import {
   type StoredEvidence,
   type StoredFeedback,
   type StoredJob,
+  type StoredNotice,
   type StoredOutcome,
   type StoredReceipt,
   type StoredScoreSnapshot,
@@ -45,6 +46,7 @@ export class MemoryLocalStore implements LocalStore {
   private readonly turns: StoredTurn[] = [];
   private readonly drafts = new Map<string, InterviewDraft>();
   private readonly outbox = new Map<string, OutboxRecord>();
+  private readonly notices = new Map<string, StoredNotice>();
   private readonly receipts = new Map<string, StoredReceipt>();
   private lease: DrainLease | null = null;
   private readonly preferences = new Map<string, string>();
@@ -389,6 +391,38 @@ export class MemoryLocalStore implements LocalStore {
   async clearOutbox(): Promise<void> {
     return this.write(async () => {
       this.outbox.clear();
+    });
+  }
+
+  async listNotices(): Promise<StoredNotice[]> {
+    return [...this.notices.values()].sort((left, right) =>
+      right.at.localeCompare(left.at),
+    );
+  }
+
+  async getNotice(id: string): Promise<StoredNotice | undefined> {
+    return this.notices.get(id);
+  }
+
+  async putNotice(notice: StoredNotice): Promise<void> {
+    return this.write(async () => {
+      this.notices.set(notice.id, notice);
+    });
+  }
+
+  async deleteNotice(id: string): Promise<void> {
+    return this.write(async () => {
+      this.notices.delete(id);
+    });
+  }
+
+  async markAllRead(): Promise<void> {
+    return this.write(async () => {
+      for (const notice of this.notices.values()) {
+        if (!notice.read) {
+          this.notices.set(notice.id, { ...notice, read: true });
+        }
+      }
     });
   }
 
@@ -800,6 +834,7 @@ export class MemoryLocalStore implements LocalStore {
       this.conversations.clear();
       this.turns.length = 0;
       this.drafts.clear();
+      this.notices.clear();
       this.feedback.clear();
       this.outbox.clear();
       this.receipts.clear();
