@@ -6,6 +6,7 @@ import { authHeaders } from "../api/studioApi";
 import { assertWorkspaceSnapshotShape, type WorkspaceSnapshot } from "./store/types";
 import { openLocalStore } from "./store/openStore";
 import { LocalDataService } from "./data/localDataService";
+import { ReceiptService } from "./data/receiptService";
 import { LocalSignalService } from "./data/localSignalService";
 import { LocalAlternativesService } from "./data/localAlternativesService";
 import { LocalMemoryService } from "./memory/localMemoryService";
@@ -26,6 +27,7 @@ interface QueuedWriteInput {
 export class StudioBff {
   readonly store: LocalStore;
   readonly data: LocalDataService;
+  readonly receipts: ReceiptService;
   readonly signals: LocalSignalService;
   readonly alternatives: LocalAlternativesService;
   readonly memory: LocalMemoryService;
@@ -35,6 +37,7 @@ export class StudioBff {
   constructor(store: LocalStore) {
     this.store = store;
     this.data = new LocalDataService(store);
+    this.receipts = new ReceiptService(store);
     this.signals = new LocalSignalService(store);
     this.alternatives = new LocalAlternativesService(store);
     this.memory = new LocalMemoryService(store);
@@ -58,6 +61,7 @@ export class StudioBff {
   async init(): Promise<void> {
     // Forces the store to open eagerly so later calls are not awaiting open.
     await this.store.nextSeq().catch(() => undefined);
+    await this.receipts.recoverOnBoot().catch(() => undefined);
   }
 
   async fetchCanvas(): Promise<CanvasData> {

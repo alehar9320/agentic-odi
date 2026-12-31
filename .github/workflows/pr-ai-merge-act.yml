@@ -30,8 +30,10 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Dispatch-only today, but a group keyed on `github.ref` would still cancel a
+  # second run against the same ref (issue #1267, RC2). One run per dispatch.
+  group: pr-ai-merge-act-${{ github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: write

@@ -17,7 +17,9 @@ import {
   type StoredEvidence,
   type StoredFeedback,
   type StoredJob,
+  type StoredNotice,
   type StoredOutcome,
+  type StoredReceipt,
   type StoredScoreSnapshot,
   type StoredSignal,
   type StoredStep,
@@ -44,6 +46,8 @@ export class MemoryLocalStore implements LocalStore {
   private readonly turns: StoredTurn[] = [];
   private readonly drafts = new Map<string, InterviewDraft>();
   private readonly outbox = new Map<string, OutboxRecord>();
+  private readonly notices = new Map<string, StoredNotice>();
+  private readonly receipts = new Map<string, StoredReceipt>();
   private lease: DrainLease | null = null;
   private readonly preferences = new Map<string, string>();
   private readonly guard = new StorageWriteGuard();
@@ -338,6 +342,26 @@ export class MemoryLocalStore implements LocalStore {
     });
   }
 
+  async listReceipts(): Promise<StoredReceipt[]> {
+    return [...this.receipts.values()].sort(bySeq);
+  }
+
+  async getReceipt(recordId: string): Promise<StoredReceipt | undefined> {
+    return this.receipts.get(recordId);
+  }
+
+  async putReceipt(receipt: StoredReceipt): Promise<void> {
+    return this.write(async () => {
+      this.receipts.set(receipt.recordId, receipt);
+    });
+  }
+
+  async deleteReceipt(recordId: string): Promise<void> {
+    return this.write(async () => {
+      this.receipts.delete(recordId);
+    });
+  }
+
   async enqueueOutbox(record: OutboxRecord): Promise<void> {
     return this.write(async () => {
       this.outbox.set(record.id, record);
@@ -367,6 +391,38 @@ export class MemoryLocalStore implements LocalStore {
   async clearOutbox(): Promise<void> {
     return this.write(async () => {
       this.outbox.clear();
+    });
+  }
+
+  async listNotices(): Promise<StoredNotice[]> {
+    return [...this.notices.values()].sort((left, right) =>
+      right.at.localeCompare(left.at),
+    );
+  }
+
+  async getNotice(id: string): Promise<StoredNotice | undefined> {
+    return this.notices.get(id);
+  }
+
+  async putNotice(notice: StoredNotice): Promise<void> {
+    return this.write(async () => {
+      this.notices.set(notice.id, notice);
+    });
+  }
+
+  async deleteNotice(id: string): Promise<void> {
+    return this.write(async () => {
+      this.notices.delete(id);
+    });
+  }
+
+  async markAllRead(): Promise<void> {
+    return this.write(async () => {
+      for (const notice of this.notices.values()) {
+        if (!notice.read) {
+          this.notices.set(notice.id, { ...notice, read: true });
+        }
+      }
     });
   }
 
@@ -698,9 +754,10 @@ export class MemoryLocalStore implements LocalStore {
       for (const [id, alternative] of alternatives) this.alternatives.set(id, alternative);
       this.alternativeLinks.clear();
       for (const [key, link] of alternativeLinks) this.alternativeLinks.set(key, link);
-      // A snapshot carries no queued intents, so importing drops them, matching
-      // the IndexedDB store's restore.
+      // A snapshot carries no queued intents or receipts, so importing drops
+      // them, matching the IndexedDB store's restore.
       this.outbox.clear();
+      this.receipts.clear();
       this.lease = null;
       this.seq = seq;
       this.turnId = turnId;
@@ -722,6 +779,7 @@ export class MemoryLocalStore implements LocalStore {
         const savedScoreSnapshots = new Map(this.scoreSnapshots);
         const savedEvidence = new Map(this.evidence);
         const savedOutbox = new Map(this.outbox);
+        const savedReceipts = new Map(this.receipts);
         const tx: StoreWriteTx = {
           nextSeq: () => this.nextSeq(),
           getJob: (id) => this.getJob(id),
@@ -734,6 +792,9 @@ export class MemoryLocalStore implements LocalStore {
           listEvidence: () => this.listEvidence(),
           putEvidence: (evidence) => this.putEvidence(evidence),
           enqueueOutbox: (record) => this.enqueueOutbox(record),
+          getReceipt: (recordId) => this.getReceipt(recordId),
+          listReceipts: () => this.listReceipts(),
+          putReceipt: (receipt) => this.putReceipt(receipt),
         };
         try {
           return await run(tx);
@@ -749,6 +810,8 @@ export class MemoryLocalStore implements LocalStore {
           for (const [k, v] of savedEvidence) this.evidence.set(k, v);
           this.outbox.clear();
           for (const [k, v] of savedOutbox) this.outbox.set(k, v);
+          this.receipts.clear();
+          for (const [k, v] of savedReceipts) this.receipts.set(k, v);
           throw error;
         }
       });
@@ -771,8 +834,10 @@ export class MemoryLocalStore implements LocalStore {
       this.conversations.clear();
       this.turns.length = 0;
       this.drafts.clear();
+      this.notices.clear();
       this.feedback.clear();
       this.outbox.clear();
+      this.receipts.clear();
       this.lease = null;
       this.preferences.clear();
       this.seq = 0;
