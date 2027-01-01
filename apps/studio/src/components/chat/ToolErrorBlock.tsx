@@ -10,7 +10,7 @@
 
 import type { Ref } from "react";
 
-import { CopyableCode } from "../components/chat/Markdown";
+import { CopyableCode } from "./Markdown";
 
 export function ToolErrorBlock({
   label,

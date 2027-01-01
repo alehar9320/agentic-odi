@@ -99,6 +99,8 @@ describe("ToolPart outcome", () => {
     expect(screen.getByText(/Declined/)).toBeInTheDocument();
     const preview = container.querySelector(".tool-trace__preview--full");
     expect(preview?.textContent).toContain(reason);
+    // Where a person would look for retry, the copy says when it arrives.
+    expect(screen.getByText(/retry arrives with #82/i)).toBeInTheDocument();
   });
 
   it("names a successful call", () => {

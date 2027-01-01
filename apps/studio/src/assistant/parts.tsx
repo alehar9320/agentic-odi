@@ -32,7 +32,7 @@ import {
 } from "./claims";
 import { CLAIMS_PART, SURFACE_PART, isArguments } from "./convert";
 import { describeConsequence } from "./consequence";
-import { ToolErrorBlock } from "./ToolErrorBlock";
+import { ToolErrorBlock } from "../components/chat/ToolErrorBlock";
 import { Sources } from "../vendor/components/assistant/sources";
 
 /** Prose. Rendered by the assistant-ui markdown primitive, so the transcript
@@ -586,6 +586,9 @@ export function ToolPart({
         >
           {payload.preview}
         </span>
+      ) : null}
+      {declined ? (
+        <span className="tool-trace__next">Retry arrives with #82.</span>
       ) : null}
     </p>
   );

@@ -8031,7 +8031,9 @@ details[open] summary {
 }
 
 /* Where a person would look for a retry control, this says why there is none. */
-.tool-error__next {
+.tool-error__next,
+.tool-trace__next {
+  display: block;
   margin: 8px 0 0;
   color: var(--muted-foreground);
   font-size: 12.5px;
