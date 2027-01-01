@@ -237,3 +237,43 @@ async def test_solution_lifecycle_over_mcp() -> None:
     assert updated["status"] == "accepted"
     assert [item["id"] for item in accepted] == [solution.id]
     assert "shipped" in _text(refused)
+
+
+@pytest.mark.asyncio
+async def test_add_solution_gate_over_mcp() -> None:
+    """#988: the tool refuses served outcomes and records an underserved one."""
+    from agentic_odi_mcp_server import mcp_server
+
+    service = mcp_server.get_service()
+    job = service.add_job("Onboard a customer")
+    served = service.add_outcome(
+        job.id,
+        "Minimize the number of support calls when onboarding",
+        importance=4.0,
+        satisfaction=9.0,
+    )
+    underserved = service.add_outcome(
+        job.id,
+        "Minimize the time it takes to configure SSO when signing up",
+        importance=9.0,
+        satisfaction=2.0,
+    )
+
+    async with Client(mcp) as client:
+        refused = await client.call_tool(
+            "add_solution",
+            {"title": "Guided setup", "hypothesis": "Shorter setup", "outcome_ids": [served.id]},
+        )
+        created = await client.call_tool(
+            "add_solution",
+            {
+                "title": "Guided setup",
+                "hypothesis": "Shorter setup",
+                "outcome_ids": [underserved.id],
+            },
+        )
+
+    text = _text(refused)
+    assert "a solution must serve at least one underserved outcome (opportunity score > 10)" in text
+    assert f"{served.id}=4.0" in text
+    assert json.loads(_text(created))["outcome_ids"] == [underserved.id]

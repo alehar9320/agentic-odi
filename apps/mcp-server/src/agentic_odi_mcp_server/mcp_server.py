@@ -891,7 +891,7 @@ def add_solution(
         )
     except CoreValidationError as exc:
         return _fail(exc)
-    return json.dumps(solution.model_dump())
+    return json.dumps(solution.model_dump(mode="json"))
 
 
 @mcp.tool
