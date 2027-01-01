@@ -990,6 +990,8 @@ export class LocalDataService {
     step_id?: string | null;
     idempotencyKey?: string;
     jobSnapshot?: Job;
+    /** The MCP server this capture was made against, so replay can address it. */
+    mcp_url?: string;
   }): Promise<Outcome> {
     if (!(await this.store.getJob(input.job_id))) {
       if (input.jobSnapshot && input.jobSnapshot.id === input.job_id) {
@@ -1003,6 +1005,7 @@ export class LocalDataService {
     }
     const record = await enqueueCapture(this.store, {
       id: input.idempotencyKey,
+      mcp_url: input.mcp_url ?? "",
       job_id: input.job_id,
       statement: validateName(input.statement, "Outcome statement"),
       importance: validateScore(input.importance, "Importance"),

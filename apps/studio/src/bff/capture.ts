@@ -23,6 +23,12 @@ export interface CaptureIntent {
   importance: number | null;
   satisfaction: number | null;
   step_id?: string | null;
+  /**
+   * The MCP server the capture was made against, kept with the record so the
+   * background drain can address the same sidecar. An empty string means the
+   * local backend, which ignores it.
+   */
+  mcp_url?: string;
   /** Optional pre-minted idempotency key so the outbox record matches the first POST. */
   id?: string;
 }
@@ -54,6 +60,7 @@ export async function queueCapture(
     local_id: id,
     server_id: null,
     payload: {
+      mcp_url: intent.mcp_url ?? "",
       job_id: intent.job_id,
       statement: intent.statement,
       importance: intent.importance,

@@ -200,6 +200,8 @@ export class StudioBff {
     step_id?: string | null;
     idempotencyKey?: string;
     jobSnapshot?: Job;
+    /** The MCP server this capture was made against, so replay can address it. */
+    mcp_url?: string;
   }): Promise<Outcome> {
     const outcome = await this.data.addOutcome(input);
     await this.enqueue({
@@ -208,6 +210,7 @@ export class StudioBff {
       entity: "outcome",
       local_id: outcome.id ?? null,
       payload: {
+        mcp_url: input.mcp_url ?? "",
         job_id: input.job_id,
         statement: outcome.statement,
         importance: outcome.importance,
@@ -364,6 +367,8 @@ export class StudioBff {
     step_id?: string | null;
     idempotencyKey?: string;
     jobSnapshot?: Job;
+    /** The MCP server this capture was made against, so replay can address it. */
+    mcp_url?: string;
   }): Promise<Outcome> {
     return this.data.queueCapture(input);
   }

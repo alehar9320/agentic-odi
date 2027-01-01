@@ -75,6 +75,33 @@ describe("queueCapture", () => {
     const service = new LocalDataService(store);
     await expect(service.queueCapture({ job_id: "JOB-missing", ...CAPTURE })).rejects.toThrow();
   });
+
+  it("keeps the MCP server the capture was made against", async () => {
+    const store = new MemoryLocalStore();
+    const service = new LocalDataService(store);
+    const job = await service.createJob({ name: "Ship a service" });
+    await service.queueCapture({
+      job_id: job.id,
+      ...CAPTURE,
+      mcp_url: "http://localhost:8000/mcp",
+    });
+
+    // The drain sends the payload it stored, so an unrecorded destination
+    // would reach the sidecar as `mcp_url: ""` and be refused on the MCP
+    // backend — the capture would never arrive.
+    const [queued] = await listQueuedCaptures(store);
+    expect(queued.payload).toMatchObject({ mcp_url: "http://localhost:8000/mcp" });
+  });
+
+  it("records an empty destination for the local backend", async () => {
+    const store = new MemoryLocalStore();
+    const service = new LocalDataService(store);
+    const job = await service.createJob({ name: "Ship a service" });
+    await service.queueCapture({ job_id: job.id, ...CAPTURE });
+
+    const [queued] = await listQueuedCaptures(store);
+    expect(queued.payload).toMatchObject({ mcp_url: "" });
+  });
 });
 
 describe("replayCaptures", () => {

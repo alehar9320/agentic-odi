@@ -713,6 +713,10 @@ export function addOutcome(
         statement: payload.statement,
         importance: payload.importance,
         satisfaction: payload.satisfaction,
+        // Keep the destination with the queued record: the background drain
+        // sends the payload it stored, and the MCP backend refuses a capture
+        // that names no server.
+        ...(payload.mcp_url ? { mcp_url: payload.mcp_url } : {}),
         ...(payload.step_id !== undefined ? { step_id: payload.step_id } : {}),
         ...(idempotencyKey ? { idempotencyKey } : {}),
         ...(options.jobSnapshot ? { jobSnapshot: options.jobSnapshot } : {}),
