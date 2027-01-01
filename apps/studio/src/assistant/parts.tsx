@@ -7,7 +7,7 @@
  * decided what each part means.
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useAuiState, type ToolCallMessagePartProps } from "@assistant-ui/react";
 
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
@@ -434,8 +434,13 @@ export function ToolPart({
   const [reasonOpen, setReasonOpen] = useState(false);
   const [reason, setReason] = useState("");
   // Where the card's place went: after an answer the gate is replaced by the
-  // trace, and focus must follow the decision rather than drop to the body.
-  const traceRef = useRef<HTMLParagraphElement>(null);
+  // trace, and focus must follow the decision rather than drop to the body. A
+  // failed call is one of those replacements, so this target is shared with the
+  // error block instead of being a paragraph's ref.
+  const traceRef = useRef<HTMLElement | null>(null);
+  const traceTarget = useCallback((element: HTMLElement | null) => {
+    traceRef.current = element;
+  }, []);
   const payload = result as
     | {
         status?: string;
@@ -540,6 +545,7 @@ export function ToolPart({
   if (payload?.error) {
     return (
       <ToolErrorBlock
+        ref={traceTarget}
         label={toolLabel(toolName)}
         message={payload.error.message}
         durationMs={payload.durationMs}
@@ -564,7 +570,7 @@ export function ToolPart({
           : "";
   return (
     <p
-      ref={traceRef}
+      ref={traceTarget}
       tabIndex={-1}
       className={`tool-trace${tone}${running ? " is-running" : ""}${declined ? " is-declined" : ""}`}
       data-aui-quote-selectable="false"

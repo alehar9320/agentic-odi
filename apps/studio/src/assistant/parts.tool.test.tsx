@@ -7,7 +7,7 @@
  * state is named in text rather than only in colour.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ToolCallMessagePartProps } from "@assistant-ui/react";
 
@@ -123,5 +123,32 @@ describe("ToolPart outcome", () => {
     render(<ToolPart {...props({ toolName: "get_jobs", status: running })} />);
 
     expect(screen.getByText(/Working/)).toBeInTheDocument();
+  });
+
+  it("moves focus to the error block when an allowed call fails", async () => {
+    const respondToApproval = vi.fn(async () => undefined);
+    const { rerender } = render(
+      <ToolPart
+        {...props({ approval: { id: "apv_1", prompt: "Allow?" }, respondToApproval })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+
+    // The gate is spent and the result replaces it, exactly as the runtime
+    // does it: the error arrives on the same part the card was rendered for.
+    const failed = { status: "error", error: { ...error, message: "the job service did not respond" } };
+    rerender(
+      <ToolPart
+        {...props({
+          approval: { id: "apv_1", prompt: "Allow?", approved: true },
+          result: failed,
+          isError: true,
+        })}
+      />,
+    );
+
+    const block = screen.getByRole("group", { name: "delete job failed" });
+    await waitFor(() => expect(document.activeElement).toBe(block));
   });
 });
