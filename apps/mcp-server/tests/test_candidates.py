@@ -277,3 +277,18 @@ async def test_add_solution_gate_over_mcp() -> None:
     assert "a solution must serve at least one underserved outcome (opportunity score > 10)" in text
     assert f"{served.id}=4.0" in text
     assert json.loads(_text(created))["outcome_ids"] == [underserved.id]
+
+
+@pytest.mark.asyncio
+async def test_add_solution_names_an_unknown_outcome_over_mcp() -> None:
+    """#988: a missing outcome id answers with the envelope, not a crash."""
+    async with Client(mcp) as client:
+        result = await client.call_tool(
+            "add_solution",
+            {"title": "Guided setup", "hypothesis": "Shorter setup", "outcome_ids": ["missing"]},
+        )
+
+    text = _text(result)
+    payload = json.loads(text)
+    assert payload["error"]["code"] == "not_found"
+    assert "missing" in payload["message"]
