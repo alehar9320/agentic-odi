@@ -39,6 +39,7 @@ export function ToolErrorBlock({
       <CopyableCode code={message} className="tool-error__message">
         {message}
       </CopyableCode>
+      <p className="tool-error__next">Retry arrives with #82.</p>
     </div>
   );
 }

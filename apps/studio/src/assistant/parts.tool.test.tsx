@@ -77,6 +77,8 @@ describe("ToolPart outcome", () => {
 
     // No retry control in this slice.
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+    // Where a person would look for one, the copy says when it arrives.
+    expect(screen.getByText(/retry arrives with #82/i)).toBeInTheDocument();
   });
 
   it("names a refusal and keeps the reason the person gave", () => {
@@ -111,6 +113,19 @@ describe("ToolPart outcome", () => {
 
     expect(screen.getByText(/Succeeded/)).toBeInTheDocument();
     expect(screen.getByText("3 jobs")).toBeInTheDocument();
+
+    // The hue is the second signal; the words are the first. A failure and a
+    // success differ by class and by what they say, so dropping either one
+    // fails here.
+    render(
+      <ToolPart
+        {...props({ toolName: "list_jobs", isError: true, result: { status: "error", preview: "boom" } })}
+      />,
+    );
+    const [okRow, failedRow] = Array.from(document.querySelectorAll(".tool-trace"));
+    expect(failedRow?.className).not.toBe(okRow?.className);
+    expect(failedRow?.textContent).toContain("Failed");
+    expect(okRow?.textContent).toContain("Succeeded");
   });
 
   it("labels a failure even when no message survived", () => {
