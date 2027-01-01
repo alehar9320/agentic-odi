@@ -1996,22 +1996,20 @@ class ODIService:
         """
         if not outcome_ids:
             raise ValidationError("a solution must serve at least one outcome")
+        details = []
         underserved = False
         for outcome_id in outcome_ids:
-            outcome = self.repo.get_outcome(outcome_id)
+            outcome = self.get_outcome(outcome_id)
             if outcome is None:
-                raise NotFoundError(outcome_id, "Outcome")
-            importance = outcome.importance
-            satisfaction = outcome.satisfaction
-            if importance is None or satisfaction is None:
-                # An outcome with no recorded scores cannot be underserved.
-                continue
-            if compute_opportunity_score(importance, satisfaction) > 10:
+                raise OutcomeNotFoundError(outcome_id)
+            details.append((outcome_id, outcome.opportunity_score))
+            if classify_opportunity(outcome.opportunity_score) == "underserved":
                 underserved = True
         if not underserved:
             raise ValidationError(
-                "no linked outcome is underserved (opportunity score above 10); "
-                "refusing to record a solution for served outcomes"
+                "a solution must serve at least one underserved outcome "
+                "(opportunity score > 10); "
+                + ", ".join(f"{oid}={score}" for oid, score in details)
             )
         path: StrategyKind | None = None
         if strategy_path is not None:
