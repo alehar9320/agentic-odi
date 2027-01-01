@@ -394,18 +394,24 @@ function seqOfEventId(id: string): number {
   return Number(id.slice(id.lastIndexOf(":") + 1));
 }
 
+/** The `StudioError` envelope, normalized in one place. A turn-level `error`
+ * frame and a `tool` frame carry the same shape, so both readers below share
+ * this instead of keeping two copies that can drift apart. */
+function toStudioError(raw: Partial<StudioError>): StudioError {
+  return {
+    code: String(raw.code ?? "internal"),
+    message: String(raw.message ?? "The assistant could not finish this turn."),
+    detail: raw.detail ?? null,
+    suggestion: raw.suggestion ?? null,
+    retryable: Boolean(raw.retryable),
+    request_id: raw.request_id ?? null,
+  };
+}
+
 /** Read the failure the sidecar reported on an SSE `error` event. */
 function readStudioError(raw: unknown): StudioError {
   if (raw && typeof raw === "object" && "code" in raw) {
-    const error = raw as Partial<StudioError>;
-    const parsed = {
-      code: String(error.code ?? "internal"),
-      message: String(error.message ?? "The assistant could not finish this turn."),
-      detail: error.detail ?? null,
-      suggestion: error.suggestion ?? null,
-      retryable: Boolean(error.retryable),
-      request_id: error.request_id ?? null,
-    };
+    const parsed = toStudioError(raw as Partial<StudioError>);
     recordStudioError(parsed, "/api/chat");
     return parsed;
   }
@@ -418,20 +424,14 @@ function readStudioError(raw: unknown): StudioError {
   return parsed;
 }
 
-/** The tool error a `tool` frame carries, or undefined when it carries none. */
+/** The tool error a `tool` frame carries, or undefined when it carries none.
+ * A frame without the tool's own words keeps the trace's preview rather than
+ * rendering an empty block. */
 function readToolError(raw: unknown): StudioError | undefined {
   if (!raw || typeof raw !== "object" || !("code" in raw) || !("message" in raw)) {
     return undefined;
   }
-  const error = raw as Partial<StudioError>;
-  return {
-    code: String(error.code),
-    message: String(error.message),
-    detail: error.detail ?? null,
-    suggestion: error.suggestion ?? null,
-    retryable: Boolean(error.retryable),
-    request_id: error.request_id ?? null,
-  };
+  return toStudioError(raw as Partial<StudioError>);
 }
 
 const CANVAS_KEY = "studio.canvas";
