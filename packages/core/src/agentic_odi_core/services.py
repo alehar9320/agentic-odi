@@ -2008,8 +2008,7 @@ class ODIService:
         if not underserved:
             raise ValidationError(
                 "a solution must serve at least one underserved outcome "
-                "(opportunity score > 10); "
-                + ", ".join(f"{oid}={score}" for oid, score in details)
+                "(opportunity score > 10); " + ", ".join(f"{oid}={score}" for oid, score in details)
             )
         path: StrategyKind | None = None
         if strategy_path is not None:
