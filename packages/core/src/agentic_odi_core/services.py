@@ -39,6 +39,7 @@ from agentic_odi_core.errors import (
     ValidationError,
 )
 from agentic_odi_core.evaluation import (
+    UNDERSERVED_SCORE,
     OutcomeStatementError,
     classify_opportunity,
     evaluate_outcome_statement,
@@ -2006,9 +2007,10 @@ class ODIService:
             if classify_opportunity(outcome.opportunity_score) == "underserved":
                 underserved = True
         if not underserved:
+            listed = ", ".join(f"{oid}={score}" for oid, score in details)
             raise ValidationError(
                 "a solution must serve at least one underserved outcome "
-                "(opportunity score > 10); " + ", ".join(f"{oid}={score}" for oid, score in details)
+                f"(opportunity score > {UNDERSERVED_SCORE:g}); {listed}"
             )
         path: StrategyKind | None = None
         if strategy_path is not None:
