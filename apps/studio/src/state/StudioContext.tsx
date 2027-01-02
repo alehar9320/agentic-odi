@@ -394,18 +394,24 @@ function seqOfEventId(id: string): number {
   return Number(id.slice(id.lastIndexOf(":") + 1));
 }
 
+/** The `StudioError` envelope, normalized in one place. A turn-level `error`
+ * frame and a `tool` frame carry the same shape, so both readers below share
+ * this instead of keeping two copies that can drift apart. */
+function toStudioError(raw: Partial<StudioError>): StudioError {
+  return {
+    code: String(raw.code ?? "internal"),
+    message: String(raw.message ?? "The assistant could not finish this turn."),
+    detail: raw.detail ?? null,
+    suggestion: raw.suggestion ?? null,
+    retryable: Boolean(raw.retryable),
+    request_id: raw.request_id ?? null,
+  };
+}
+
 /** Read the failure the sidecar reported on an SSE `error` event. */
 function readStudioError(raw: unknown): StudioError {
   if (raw && typeof raw === "object" && "code" in raw) {
-    const error = raw as Partial<StudioError>;
-    const parsed = {
-      code: String(error.code ?? "internal"),
-      message: String(error.message ?? "The assistant could not finish this turn."),
-      detail: error.detail ?? null,
-      suggestion: error.suggestion ?? null,
-      retryable: Boolean(error.retryable),
-      request_id: error.request_id ?? null,
-    };
+    const parsed = toStudioError(raw as Partial<StudioError>);
     recordStudioError(parsed, "/api/chat");
     return parsed;
   }
@@ -416,6 +422,16 @@ function readStudioError(raw: unknown): StudioError {
   };
   recordStudioError(parsed, "/api/chat");
   return parsed;
+}
+
+/** The tool error a `tool` frame carries, or undefined when it carries none.
+ * A frame without the tool's own words keeps the trace's preview rather than
+ * rendering an empty block. */
+function readToolError(raw: unknown): StudioError | undefined {
+  if (!raw || typeof raw !== "object" || !("code" in raw) || !("message" in raw)) {
+    return undefined;
+  }
+  return toStudioError(raw as Partial<StudioError>);
 }
 
 const CANVAS_KEY = "studio.canvas";
@@ -508,6 +524,8 @@ export interface ToolActivity {
   name: string;
   status: string;
   preview?: string;
+  /** The tool's classified error, when the frame carried one. */
+  error?: StudioError;
 }
 
 export interface ConnectionReport {
@@ -3136,6 +3154,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
         status: ToolStatus,
         preview?: string,
         id?: string,
+        error?: StudioError,
       ) => {
         const open = openTool(name);
         if (status === "running") {
@@ -3150,10 +3169,14 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
           return;
         }
         if (open) {
+          const durationMs =
+            open.startedAt === undefined ? undefined : Date.now() - open.startedAt;
           const next = {
             ...open,
             status,
             ...(preview ? { preview } : {}),
+            ...(error ? { error } : {}),
+            ...(durationMs !== undefined ? { durationMs } : {}),
             // The call settled, so the pending row stops counting: the start is
             // dropped with the status it belonged to.
             startedAt: undefined,
@@ -3172,6 +3195,7 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             name,
             status,
             ...(preview ? { preview } : {}),
+            ...(error ? { error } : {}),
           },
         ];
       };
@@ -3354,14 +3378,22 @@ function StudioProviderInner({ children }: { children: ReactNode }) {
             const status = String(event.data.status ?? "");
             const mapped: ToolStatus =
               status === "ok" || status === "error" || status === "declined" ? status : "running";
+            const toolError = readToolError(event.data.error);
             applyToolEvent(
               name,
               mapped,
               event.data.preview ? String(event.data.preview) : undefined,
+              undefined,
+              toolError,
             );
             setToolActivity((prev) => [
               ...prev,
-              { name, status, ...(event.data.preview ? { preview: String(event.data.preview) } : {}) },
+              {
+                name,
+                status,
+                ...(event.data.preview ? { preview: String(event.data.preview) } : {}),
+                ...(toolError ? { error: toolError } : {}),
+              },
             ]);
             publish();
             break;
