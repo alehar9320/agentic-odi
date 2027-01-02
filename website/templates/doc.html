@@ -4,19 +4,22 @@
 <div class="doc">
   <aside class="doc__nav" aria-label="Documentation">
     <a class="doc__back" href="{{ pages_url }}">← Agentic ODI</a>
-    {% for group in nav.groups %}
-    <div class="doc__group">
-      <p class="doc__group-title">{{ group.title }}</p>
-      <ul class="doc__list">
-        {% for guide in group.guides %}
-        <li>
-          <a class="doc__link{% if guide.slug == page.slug %} is-current{% endif %}"
-             href="{{ pages_url }}docs/{{ guide.slug }}/">{{ guide.title }}</a>
-        </li>
-        {% endfor %}
-      </ul>
-    </div>
-    {% endfor %}
+    <details class="doc__nav-disclosure" open>
+      <summary class="doc__nav-toggle">In this section</summary>
+      {% for group in nav.groups %}
+      <div class="doc__group">
+        <p class="doc__group-title">{{ group.title }}</p>
+        <ul class="doc__list">
+          {% for guide in group.guides %}
+          <li>
+            <a class="doc__link{% if guide.slug == page.slug %} is-current{% endif %}"
+               href="{{ pages_url }}docs/{{ guide.slug }}/">{{ guide.title }}</a>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </details>
   </aside>
 
   <article class="doc__body">

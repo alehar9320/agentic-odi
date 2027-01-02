@@ -51,16 +51,18 @@ uv sync --all-packages</code>
       <button class="copy-btn" type="button" data-copy>Copy</button>
       <code>python scripts/dev.py</code>
     </div>
-    <table class="quickstart__table">
-      <caption>The services that command starts, and the address each one answers on.</caption>
-      <thead>
-        <tr><th scope="col">Service</th><th scope="col">URL</th></tr>
-      </thead>
-      <tbody>
-        <tr><td>MCP server</td><td><code>http://localhost:8000/mcp</code></td></tr>
-        <tr><td>The Living Studio</td><td><code>http://127.0.0.1:8100</code></td></tr>
-      </tbody>
-    </table>
+    <div class="quickstart__table-wrap">
+      <table class="quickstart__table">
+        <caption>The services that command starts, and the address each one answers on.</caption>
+        <thead>
+          <tr><th scope="col">Service</th><th scope="col">URL</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>MCP server</td><td><code>http://localhost:8000/mcp</code></td></tr>
+          <tr><td>The Living Studio</td><td><code>http://127.0.0.1:8100</code></td></tr>
+        </tbody>
+      </table>
+    </div>
     <p class="quickstart__aside">
       For hot reload, <code>npm --prefix apps/studio run dev:full</code> starts the MCP
       server, the sidecar, and Vite together. For the desktop app, use

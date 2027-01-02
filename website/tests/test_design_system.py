@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 import extract
-from site_support import SITE, STUDIO_THEME, _built_root
+from site_support import SITE, STUDIO_THEME, _built_root, read_page
 
 STYLE = SITE / "assets" / "style.css"
 
@@ -111,3 +111,44 @@ def test_surface_and_destructive_aliases_do_not_collide_with_text_or_brand_token
     assert "--surface-hover: var(--accent);" not in tokens_css
     assert "--surface: #1f1f1f;" in tokens_css
     assert "--surface-hover: #262626;" in tokens_css
+
+
+def test_the_mobile_nav_markup_is_present_and_wired():
+    """A keyboard-reachable toggle drives a panel with the same targets."""
+    html = read_page("index.html")
+    assert 'class="site-nav-toggle"' in html
+    assert 'aria-controls="mobile-site-nav"' in html
+    assert 'aria-expanded="false"' in html
+    assert 'id="mobile-site-nav"' in html
+    assert "data-mobile-nav" in html
+    assert 'class="site-nav site-nav--mobile"' in html
+    assert "The&nbsp;Studio" in html
+
+    script = (SITE / "assets" / "main.js").read_text(encoding="utf-8")
+    assert "[data-mobile-nav]" in script
+    assert 'event.key === "Escape"' in script
+    assert 'aria-expanded", open ? "true" : "false"' in script
+
+
+def test_every_grid_floor_respects_the_viewport():
+    """min(320px, 100%) stops a 320px track from overflowing a 360px screen."""
+    css = _css()
+    assert "repeat(auto-fit, minmax(min(280px, 100%), 1fr))" in css
+    assert "repeat(auto-fit, minmax(min(320px, 100%), 1fr))" in css
+    assert "repeat(auto-fit, minmax(min(200px, 100%), 1fr))" in css
+
+
+def test_the_docs_nav_is_a_native_disclosure_below_desktop():
+    html = read_page("docs/cli/index.html")
+    assert '<details class="doc__nav-disclosure" open>' in html
+    assert '<summary class="doc__nav-toggle">In this section</summary>' in html
+
+    css = _css()
+    assert ".doc__nav-toggle" in css
+    assert "min-height: 44px" in css
+
+
+def test_the_quickstart_table_scrolls_inside_its_own_box():
+    html = read_page("docs/quick-start/index.html")
+    assert 'class="quickstart__table-wrap"' in html
+    assert "overflow-x: auto" in _css()
