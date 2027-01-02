@@ -1,4 +1,4 @@
-// vendored: https://ui.shadcn.com/r/styles/new-york-v4/sheet.json — MIT — retrieved 2026-11-15 by `npx shadcn@latest add sheet` (issue #407) — local edits: the class-merger import moves from the "cn" package to "@/lib/utils" (src/vendor/lib/utils.ts), and non-modal sheets (`modal={false}`) omit SheetOverlay, use `z-40` so persistent mobile nav stays above them, and stop Tab bubbling to Radix FocusScope so focus can leave the sheet; this header is ours.
+// vendored: https://ui.shadcn.com/r/styles/new-york-v4/sheet.json — MIT — retrieved 2026-11-15 by `npx shadcn@latest add sheet` (issue #407) — local edits: the class-merger import moves from the "cn" package to "@/lib/utils" (src/vendor/lib/utils.ts); non-modal sheets (modal={false}) omit SheetOverlay, use z-40 so persistent mobile nav stays above them, and stop Tab bubbling to Radix FocusScope so focus can leave the sheet; side sheets default to w-full sm:max-w-sm while callers can override width, gap, border, background, and z-index through cn; the bottom side is capped at 90dvh with a bottom safe-area inset and rounded top corners; close buttons are min-h-11 min-w-11; content carries overscroll-contain; this header is ours.
 // Ledger entry: apps/studio/vendor.lock.json. Refresh with the CLI, then restore
 // that import line; src/vendor/ledger.test.ts fails if the two drift apart.
 
@@ -73,16 +73,16 @@ function SheetContent({
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          "fixed flex flex-col gap-4 bg-background shadow-lg transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500",
+          "fixed flex flex-col gap-4 bg-background shadow-lg overscroll-contain transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500",
           modal ? "z-50" : "z-40",
           side === "right" &&
-            "inset-y-0 right-0 h-full w-3/4 border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm",
+            "inset-y-0 right-0 h-full w-full border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm",
           side === "left" &&
-            "inset-y-0 left-0 h-full w-3/4 border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm",
+            "inset-y-0 left-0 h-full w-full border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm",
           side === "top" &&
             "inset-x-0 top-0 h-auto border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
           side === "bottom" &&
-            "inset-x-0 bottom-0 h-auto border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
+            "inset-x-0 bottom-0 h-auto max-h-[90dvh] rounded-t-[var(--radius-lg)] border-t pb-[env(safe-area-inset-bottom,0px)] data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
           className
         )}
         {...props}
@@ -91,7 +91,7 @@ function SheetContent({
           <>
             {children}
             {showCloseButton && (
-              <SheetPrimitive.Close className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
+              <SheetPrimitive.Close className="inline-flex min-h-11 min-w-11 items-center justify-center absolute top-2 right-2 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
                 <XIcon className="size-4" />
                 <span className="sr-only">Close</span>
               </SheetPrimitive.Close>
@@ -108,7 +108,7 @@ function SheetContent({
           >
             {children}
             {showCloseButton && (
-              <SheetPrimitive.Close className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
+              <SheetPrimitive.Close className="inline-flex min-h-11 min-w-11 items-center justify-center absolute top-2 right-2 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
                 <XIcon className="size-4" />
                 <span className="sr-only">Close</span>
               </SheetPrimitive.Close>

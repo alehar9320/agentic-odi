@@ -2587,6 +2587,8 @@ export interface components {
             /** Note */
             note?: string | null;
             claim_check?: components["schemas"]["ClaimCheck"] | null;
+            /** Step Id */
+            step_id?: string | null;
         };
         /**
          * AddSegmentRequest
