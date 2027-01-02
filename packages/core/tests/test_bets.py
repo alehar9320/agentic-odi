@@ -136,9 +136,24 @@ def test_a_baseline_survives_sqlite_replay(tmp_path) -> None:
     replay.repo.close()
 
 
+def _commit_disproof(service: ODIService, bet_id: str) -> None:
+    """Commit one valid disproof condition, so a bet may move to running."""
+    service.add_disproof(
+        bet_id,
+        {
+            "metric": "opportunity",
+            "operator": "at_or_below",
+            "threshold": 11.0,
+            "by_date": "2026-06-01",
+            "rationale": "no movement would disprove it",
+        },
+    )
+
+
 def test_every_legal_transition_succeeds(service) -> None:
     _, outcome, _, decision = _decision_with_outcome(service)
     bet = service.record_bet(decision.id, outcome.id, "h", target=6.0, measure_by="2026-04-01")
+    _commit_disproof(service, bet.id)
 
     running = service.advance_bet(bet.id, "running")
     assert running.status is BetStatus.RUNNING
@@ -170,6 +185,7 @@ def test_running_cannot_be_abandoned(service) -> None:
     """``running→abandoned`` is deliberately not a transition (ALH-46)."""
     _, outcome, _, decision = _decision_with_outcome(service)
     bet = service.record_bet(decision.id, outcome.id, "h", target=6.0, measure_by="2026-04-01")
+    _commit_disproof(service, bet.id)
     service.advance_bet(bet.id, "running")
     with pytest.raises(ConflictError):
         service.advance_bet(bet.id, "abandoned")

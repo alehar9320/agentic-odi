@@ -219,7 +219,7 @@ def test_a_bet_without_a_decision_is_refused() -> None:
 
 def test_bet_transitions_are_validated() -> None:
     client, repo = _client()
-    _, _, chosen, _, decision = _seed(repo)
+    service, _, chosen, _, decision = _seed(repo)
     bet = client.post(
         "/api/bets",
         json={
@@ -235,6 +235,16 @@ def test_bet_transitions_are_validated() -> None:
     assert illegal.status_code == 409
     assert "running" in illegal.text and "abandoned" in illegal.text
 
+    service.add_disproof(
+        bet["id"],
+        {
+            "metric": "opportunity",
+            "operator": "at_or_below",
+            "threshold": 11.0,
+            "by_date": "2026-04-01",
+            "rationale": "no movement would disprove it",
+        },
+    )
     running = client.post(f"/api/bets/{bet['id']}/advance", json={"status": "running"}).json()
     assert running["status"] == "running"
     measured = client.post(

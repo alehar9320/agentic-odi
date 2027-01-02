@@ -224,6 +224,16 @@ def test_a_bet_starts_from_a_decision_and_advances() -> None:
     assert listed.status_code == 200, listed.text
     assert [item["id"] for item in listed.json()] == [bet["id"]]
 
+    service.add_disproof(
+        bet["id"],
+        {
+            "metric": "opportunity",
+            "operator": "at_or_below",
+            "threshold": 11.0,
+            "by_date": "2026-12-01",
+            "rationale": "no movement would disprove it",
+        },
+    )
     advanced = client.post(f"/api/bets/{bet['id']}/advance", json={"status": "running"})
     assert advanced.status_code == 200, advanced.text
     assert advanced.json()["status"] == "running"
