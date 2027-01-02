@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Tabs } from "radix-ui";
 
 import { blockedReason } from "../../lib/blockedReason";
 import { useStudio } from "../../state/StudioContext";
@@ -45,6 +46,7 @@ export function CustomizePage() {
 
   const [query, setQuery] = useState(customizeTarget?.query ?? "");
   const [area, setArea] = useState<string>("");
+  const [activeType, setActiveType] = useState("mcp");
   const [installing, setInstalling] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // Responses can arrive out of order; only the newest search may write.
@@ -113,7 +115,13 @@ export function CustomizePage() {
   const areas = marketplace?.areas ?? {};
 
   return (
-    <section className="customize" aria-label="Customize connectors">
+    <Tabs.Root
+      className="customize"
+      role="region"
+      aria-label="Customize connectors"
+      value={activeType}
+      onValueChange={setActiveType}
+    >
       <header className="customize__head">
         <button
           type="button"
@@ -129,15 +137,13 @@ export function CustomizePage() {
           agent and to the CLI.
         </p>
 
-        <div className="customize__types" role="tablist" aria-label="Connection types">
+        <Tabs.List className="customize__types" aria-label="Connection types">
           {types.map((type) => (
-            <button
+            <Tabs.Trigger
               key={type.id}
-              type="button"
-              role="tab"
-              aria-selected={type.id === "mcp"}
+              value={type.id}
               disabled={!type.available}
-              className={`customize__type${type.id === "mcp" ? " is-active" : ""}${
+              className={`customize__type${type.id === activeType ? " is-active" : ""}${
                 type.available ? "" : " is-disabled"
               }`}
               title={type.note}
@@ -146,9 +152,9 @@ export function CustomizePage() {
               {!type.available && type.note ? (
                 <span className="customize__type-note">{type.note}</span>
               ) : null}
-            </button>
+            </Tabs.Trigger>
           ))}
-        </div>
+        </Tabs.List>
 
         <div className="customize__search">
           <SearchIcon size={15} />
@@ -183,7 +189,7 @@ export function CustomizePage() {
         </div>
       </header>
 
-      <div className="customize__body">
+      <Tabs.Content value={activeType} className="customize__body">
         <section className="customize__section" aria-label="Installed connectors">
           <h3 className="customize__section-title">
             Installed
@@ -295,8 +301,8 @@ export function CustomizePage() {
             </ul>
           )}
         </section>
-      </div>
-    </section>
+      </Tabs.Content>
+    </Tabs.Root>
   );
 }
 

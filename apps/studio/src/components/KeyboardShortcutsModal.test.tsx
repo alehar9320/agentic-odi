@@ -1,6 +1,8 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import desktopCss from "../styles/desktop.css?raw";
+
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { DESKTOP_SHORTCUTS } from "../lib/shortcuts";
 
@@ -44,5 +46,15 @@ describe("KeyboardShortcutsModal", () => {
     fireEvent.click(doneButton);
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves scrolling to the Dialog instead of nesting a second scroller", () => {
+    const start = desktopCss.indexOf(".shortcuts-modal__content {");
+    expect(start).toBeGreaterThanOrEqual(0);
+
+    const block = desktopCss.slice(start, desktopCss.indexOf("}", start));
+    expect(block).toContain("display: flex");
+    expect(block).not.toContain("max-height");
+    expect(block).not.toContain("overflow-y");
   });
 });
