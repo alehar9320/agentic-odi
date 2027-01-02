@@ -8,6 +8,10 @@ const harness = vi.hoisted(() => ({
   state: {
     canvas: { jobs: [{ id: "JOB-1", name: "Ship a service" }], steps: [], outcomes: [] } as unknown,
     addOutcome: vi.fn<(payload: unknown) => Promise<void>>(),
+    queueCapture: vi.fn<(payload: unknown) => Promise<void>>(),
+    queuedCaptures: 0,
+    failedCaptures: [] as unknown[],
+    discardQueuedCapture: vi.fn<(id: string) => Promise<void>>(),
     createJob: vi.fn<(payload: unknown) => Promise<string | null>>(),
   },
 }));
@@ -43,6 +47,7 @@ function resetCaptureState() {
     outcomes: [],
   } as unknown;
   harness.state.addOutcome = vi.fn(async () => undefined);
+  harness.state.discardQueuedCapture = vi.fn(async () => undefined);
   harness.state.createJob = vi.fn(async () => null);
 }
 
@@ -87,8 +92,8 @@ describe("DirectCapture", () => {
     );
   });
 
-  it("records the typed outcome with the chosen scores unchanged", async () => {
-    harness.state.addOutcome = vi.fn(async () => undefined);
+  it("records the typed outcome with the chosen scores unchanged and an idempotency key", async () => {
+    harness.state.queueCapture = vi.fn(async () => undefined);
 
     render(<DirectCapture />);
     fireEvent.change(screen.getByLabelText(/desired outcome/i), {
@@ -99,17 +104,20 @@ describe("DirectCapture", () => {
     fireEvent.click(screen.getByRole("button", { name: /record outcome/i }));
 
     await waitFor(() => {
-      expect(harness.state.addOutcome).toHaveBeenCalledWith({
-        job_id: "JOB-1",
-        statement: "Minimize the time it takes to rotate deployment secrets",
-        importance: 9.2,
-        satisfaction: 2.4,
-      });
+      expect(harness.state.queueCapture).toHaveBeenCalledWith(
+        expect.objectContaining({
+          job_id: "JOB-1",
+          statement: "Minimize the time it takes to rotate deployment secrets",
+          importance: 9.2,
+          satisfaction: 2.4,
+          idempotency_key: expect.any(String),
+        }),
+      );
     });
   });
 
   it("shows the server's suggestion next to the form and keeps what was typed", async () => {
-    harness.state.addOutcome = vi.fn(async () => {
+    harness.state.queueCapture = vi.fn(async () => {
       throw new StudioApiError({
         code: "out_of_range",
         message: "importance must be between 1 and 10",
@@ -134,7 +142,7 @@ describe("DirectCapture", () => {
   });
 
   it("clears the failure once the outcome is recorded", async () => {
-    harness.state.addOutcome = vi.fn(async () => {
+    harness.state.queueCapture = vi.fn(async () => {
       throw new StudioApiError({
         code: "out_of_range",
         message: "importance must be between 1 and 10",
@@ -149,14 +157,14 @@ describe("DirectCapture", () => {
     fireEvent.click(screen.getByRole("button", { name: /record outcome/i }));
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
 
-    harness.state.addOutcome = vi.fn(async () => undefined);
+    harness.state.queueCapture = vi.fn(async () => undefined);
     fireEvent.click(screen.getByRole("button", { name: /record outcome/i }));
 
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("renders a statement error beside the statement and keeps what was typed", async () => {
-    harness.state.addOutcome = vi.fn(async () => {
+    harness.state.queueCapture = vi.fn(async () => {
       throw new StudioApiError({
         code: "validation",
         message: "That is not an ODI statement.",
@@ -182,7 +190,7 @@ describe("DirectCapture", () => {
   });
 
   it("renders an importance error beside the ratings", async () => {
-    harness.state.addOutcome = vi.fn(async () => {
+    harness.state.queueCapture = vi.fn(async () => {
       throw new StudioApiError({
         code: "out_of_range",
         message: "importance must be between 1 and 10",
@@ -204,7 +212,7 @@ describe("DirectCapture", () => {
   });
 
   it("renders a satisfaction error beside the ratings", async () => {
-    harness.state.addOutcome = vi.fn(async () => {
+    harness.state.queueCapture = vi.fn(async () => {
       throw new StudioApiError({
         code: "out_of_range",
         message: "satisfaction must be between 1 and 10",
@@ -226,7 +234,7 @@ describe("DirectCapture", () => {
   });
 
   it("sends an unattributable validation error to form level instead of a field", async () => {
-    harness.state.addOutcome = vi.fn(async () => {
+    harness.state.queueCapture = vi.fn(async () => {
       throw new StudioApiError({
         code: "validation",
         message: "The request was invalid.",
@@ -348,5 +356,86 @@ describe("DirectCapture focus after adding the first job", () => {
     await waitFor(() => {
       expect(screen.getByLabelText(/desired outcome/i)).toHaveFocus();
     });
+  });
+});
+
+describe("DirectCapture offline capture", () => {
+  it("keeps the typed capture when the network is down and does not fail the form", async () => {
+    // A queued capture is not a failure: the queue-aware path resolves, the
+    // field clears, and no error lands on the form.
+    harness.state.queueCapture = vi.fn(async () => undefined);
+
+    render(<DirectCapture />);
+    fireEvent.change(screen.getByLabelText(/desired outcome/i), {
+      target: { value: "Minimize the time it takes to ship" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /record outcome/i }));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getByLabelText(/desired outcome/i)).toHaveValue("");
+  });
+
+  it("says how many captures are waiting to sync", () => {
+    harness.state.queuedCaptures = 2;
+    render(<DirectCapture />);
+
+    expect(screen.getByRole("status").textContent).toContain("2 captures waiting to sync");
+    harness.state.queuedCaptures = 0;
+  });
+
+  it("surfaces refused capture statements and retains the failed record until replacement saves", async () => {
+    harness.state.queueCapture = vi.fn(async () => undefined);
+    harness.state.discardQueuedCapture = vi.fn(async () => undefined);
+    harness.state.failedCaptures = [
+      {
+        id: "cap-1",
+        job_id: "JOB-1",
+        statement: "Minimize the time it takes to recover a failed deploy",
+        importance: 9.1,
+        satisfaction: 2.2,
+      },
+    ] as unknown[];
+    render(<DirectCapture />);
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("refused by the sidecar");
+    expect(alert.textContent).toContain("Minimize the time it takes to recover a failed deploy");
+
+    fireEvent.click(screen.getByRole("button", { name: /edit & retry/i }));
+    expect(screen.getByLabelText(/desired outcome/i)).toHaveValue(
+      "Minimize the time it takes to recover a failed deploy",
+    );
+    // Original failed record stays queued until the replacement actually saves.
+    expect(harness.state.discardQueuedCapture).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /record outcome/i }));
+    await waitFor(() => expect(harness.state.discardQueuedCapture).toHaveBeenCalledWith("cap-1"));
+    harness.state.failedCaptures = [];
+  });
+
+  it("reuses the same idempotency key when resubmitting an unsent statement", async () => {
+    const keys: string[] = [];
+    harness.state.queueCapture = vi.fn(async (payload: unknown) => {
+      const key = (payload as { idempotency_key?: string }).idempotency_key;
+      if (key) keys.push(key);
+      if (keys.length === 1) {
+        throw new StudioApiError({
+          code: "mcp_unreachable",
+          message: "Lost response",
+          retryable: true,
+        });
+      }
+    });
+
+    render(<DirectCapture />);
+    fireEvent.change(screen.getByLabelText(/desired outcome/i), {
+      target: { value: "Minimize the time it takes to ship" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /record outcome/i }));
+    await waitFor(() => expect(keys).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /record outcome/i }));
+    await waitFor(() => expect(keys).toHaveLength(2));
+    expect(keys[1]).toBe(keys[0]);
   });
 });

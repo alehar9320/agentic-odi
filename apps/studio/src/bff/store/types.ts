@@ -556,7 +556,9 @@ export interface StoreWriteTx {
   getEvidence(id: string): Promise<StoredEvidence | undefined>;
   listEvidence(): Promise<StoredEvidence[]>;
   putEvidence(evidence: StoredEvidence): Promise<void>;
+  getOutbox(id: string): Promise<OutboxRecord | undefined>;
   enqueueOutbox(record: OutboxRecord): Promise<void>;
+  putOutbox(record: OutboxRecord): Promise<void>;
   getReceipt(recordId: string): Promise<StoredReceipt | undefined>;
   listReceipts(): Promise<StoredReceipt[]>;
   putReceipt(receipt: StoredReceipt): Promise<void>;

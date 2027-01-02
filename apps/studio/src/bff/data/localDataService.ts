@@ -1,5 +1,13 @@
 import type { CanvasData, Evidence, Job, Outcome, ScoreSnapshot, Segment, Step, Strategy } from "../../types";
 import { toJobStatement } from "../../lib/jobStatement";
+import {
+  countQueuedCaptures as countCaptures,
+  failCapture,
+  listFailedCaptures as listFailed,
+  listQueuedCaptures as listCaptures,
+  outcomeFromCapture,
+  queueCapture as enqueueCapture,
+} from "../capture";
 import { confidenceWeightedInputs, opportunityScore } from "../../lib/odi";
 import { clusterStrategy } from "../../domain/segmentation";
 import { proposeStrategy as proposeDomainStrategy } from "../../domain/strategy";
@@ -9,6 +17,7 @@ import { newId, nowIso } from "../id";
 import type {
   LocalStore,
   OwnedRecord,
+  OutboxRecord,
   StoreWriteTx,
   StoredEvidence,
   StoredJob,
@@ -486,15 +495,43 @@ export class LocalDataService {
     });
   }
 
+  /**
+   * Mirror a sidecar-owned job into the local store when it is not already
+   * present, without enqueueing a job creation in the outbox. This lets offline
+   * outcome captures for a displayed sidecar job persist locally and survive a
+   * reload until the sidecar returns.
+   */
+  async ensureMirroredJob(job: Job): Promise<void> {
+    if (!job.id || (await this.store.getJob(job.id))) {
+      return;
+    }
+    const now = nowIso();
+    const stored: StoredJob = {
+      ...(await this.owned()),
+      id: job.id,
+      name: job.name ?? job.id,
+      description: job.description ?? "",
+      seq: await this.store.nextSeq(),
+      created_at: now,
+      updated_at: now,
+    };
+    await this.store.putJob(stored);
+  }
+
   async addOutcome(input: {
     job_id: string;
     statement: string;
     importance: number | null;
     satisfaction: number | null;
     step_id?: string | null;
+    jobSnapshot?: Job;
   }): Promise<Outcome> {
     if (!(await this.store.getJob(input.job_id))) {
-      throw notFound("Job", input.job_id);
+      if (input.jobSnapshot && input.jobSnapshot.id === input.job_id) {
+        await this.ensureMirroredJob(input.jobSnapshot);
+      } else {
+        throw notFound("Job", input.job_id);
+      }
     }
     if (input.step_id && !(await this.store.getStep(input.step_id))) {
       throw notFound("Step", input.step_id);
@@ -936,6 +973,95 @@ export class LocalDataService {
       validateScore(importance, "Importance") ?? importance,
       validateScore(satisfaction, "Satisfaction") ?? satisfaction,
     );
+  }
+
+  /**
+   * Queue a capture made while the sidecar is unreachable. The idempotency key
+   * is minted once here, at capture time, so a replay after a lost response
+   * stores exactly one record. The intent is validated against the same rules
+   * an online write uses, so a queued capture cannot become a stored record the
+   * sidecar would have refused.
+   */
+  async queueCapture(input: {
+    job_id: string;
+    statement: string;
+    importance: number | null;
+    satisfaction: number | null;
+    step_id?: string | null;
+    idempotencyKey?: string;
+    jobSnapshot?: Job;
+    /** The MCP server this capture was made against, so replay can address it. */
+    mcp_url?: string;
+  }): Promise<Outcome> {
+    if (!(await this.store.getJob(input.job_id))) {
+      if (input.jobSnapshot && input.jobSnapshot.id === input.job_id) {
+        await this.ensureMirroredJob(input.jobSnapshot);
+      } else {
+        throw notFound("Job", input.job_id);
+      }
+    }
+    if (input.step_id && !(await this.store.getStep(input.step_id))) {
+      throw notFound("Step", input.step_id);
+    }
+    const record = await enqueueCapture(this.store, {
+      id: input.idempotencyKey,
+      mcp_url: input.mcp_url ?? "",
+      job_id: input.job_id,
+      statement: validateName(input.statement, "Outcome statement"),
+      importance: validateScore(input.importance, "Importance"),
+      satisfaction: validateScore(input.satisfaction, "Satisfaction"),
+      step_id: input.step_id ?? null,
+    });
+    return this.captureOutcome(record);
+  }
+
+  /** The captures still waiting to sync, oldest first. */
+  async listQueuedCaptures(): Promise<Outcome[]> {
+    const records = await listCaptures(this.store);
+    return records.map((record) => this.captureOutcome(record));
+  }
+
+  /** How many captures are waiting, which is what the badge shows. */
+  async countQueuedCaptures(): Promise<number> {
+    return countCaptures(this.store);
+  }
+
+  /**
+   * A capture the sidecar refused while online: it is not retried forever, and
+   * it is not dropped. The record is kept as failed so the UI can surface it.
+   */
+  async failQueuedCapture(id: string, message: string): Promise<void> {
+    await failCapture(this.store, id, message);
+  }
+
+  /** The captures the sidecar refused, kept so the UI can surface them. */
+  async listFailedCaptures(): Promise<Outcome[]> {
+    const records = await listFailed(this.store);
+    return records.map((record) => this.captureOutcome(record));
+  }
+
+  /** Drop a queued capture the person no longer wants, so the badge follows. */
+  async discardQueuedCapture(id: string): Promise<void> {
+    const record = await this.store.getOutbox(id);
+    if (!record) {
+      throw notFound("Queued capture", id);
+    }
+    await this.store.deleteOutbox(id);
+    if (record.entity === "outcome" && record.kind === "create" && record.local_id) {
+      if (await this.store.getOutcome(record.local_id)) {
+        await this.store.deleteScoreSnapshots(record.local_id);
+        await this.store.deleteAlternativeLinksForOutcome(record.local_id);
+        await this.store.deleteOutcome(record.local_id);
+        await this.unlinkEvidence((item) => item.outcome_id === record.local_id, {
+          outcome_id: null,
+        });
+      }
+    }
+  }
+
+  private captureOutcome(record: OutboxRecord): Outcome {
+    const outcome = outcomeFromCapture(record);
+    return { ...stripOutcome(outcome), pending: true };
   }
 
   /**

@@ -978,7 +978,7 @@ export function LeftDrawer({
       <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
         <SheetContent
           id="studio-left-drawer"
-          className="drawer drawer--sheet"
+          className="drawer drawer--sheet z-[80] w-[min(300px,86vw)] max-w-[300px] sm:max-w-[300px] gap-0 bg-[var(--card)]"
           side="left"
           showCloseButton={false}
           aria-label="Studio navigation"
