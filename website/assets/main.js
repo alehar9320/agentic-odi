@@ -224,12 +224,13 @@
   var docNav = document.querySelector(".doc__nav-disclosure");
 
   if (docNav) {
-    function syncDocNav() {
-      docNav.open = window.innerWidth >= 900;
+    var docNavMq = window.matchMedia("(min-width: 900px)");
+    function syncDocNav(event) {
+      docNav.open = event.matches;
     }
 
-    syncDocNav();
-    window.addEventListener("resize", syncDocNav);
+    syncDocNav(docNavMq);
+    docNavMq.addEventListener("change", syncDocNav);
   }
 
   /* ---------------------------------------------------------------- */
