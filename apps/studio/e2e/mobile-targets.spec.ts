@@ -82,7 +82,7 @@ for (const viewport of VIEWPORTS) {
     expect(pageOverflow).toBeLessThanOrEqual(1);
 
     // Open the tour through the drawer: Show navigation (if needed) -> Studio menu -> Quick tour.
-    const nav = page.getByRole("button", { name: "Show navigation" });
+    const nav = page.getByRole("button", { name: /^(Open menu|Show navigation)/ });
     if (await nav.isVisible()) await nav.click();
     await page.getByRole("button", { name: /^Studio menu/ }).click();
     await page.getByRole("menuitem", { name: "Quick tour" }).click();

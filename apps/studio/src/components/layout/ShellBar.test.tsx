@@ -1,14 +1,31 @@
 // Responsive ShellBar chrome: the left toggle is mobile-only (desktop uses the
 // drawer rail) and the command palette trigger is desktop-only.
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../state/StudioContext", () => ({
   useStudio: vi.fn(),
 }));
 
+vi.mock("../../lib/swUpdate", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/swUpdate")>();
+  return { ...actual, useAppUpdate: vi.fn(() => ({ ready: false, dismissed: false })) };
+});
+
+vi.mock("../../updater", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../updater")>();
+  return { ...actual, useUpdateSnapshotOptional: vi.fn(() => null) };
+});
+
+import { useAppUpdate } from "../../lib/swUpdate";
 import { useStudio } from "../../state/StudioContext";
+import { useUpdateSnapshotOptional } from "../../updater";
 import { ShellBar } from "./ShellBar";
+
+beforeEach(() => {
+  vi.mocked(useAppUpdate).mockReturnValue({ ready: false, dismissed: false });
+  vi.mocked(useUpdateSnapshotOptional).mockReturnValue(null);
+});
 
 describe("ShellBar", () => {
   it("shows only the right drawer toggle while the desktop left drawer is open", () => {
@@ -40,7 +57,7 @@ describe("ShellBar", () => {
       />,
     );
 
-    const leftClosed = screen.getByRole("button", { name: "Show navigation" });
+    const leftClosed = screen.getByRole("button", { name: /^Open menu$/ });
     expect(leftClosed).toHaveAttribute("aria-expanded", "false");
     expect(leftClosed).not.toHaveAttribute("aria-controls");
 
@@ -54,7 +71,7 @@ describe("ShellBar", () => {
       />,
     );
 
-    const leftOpen = screen.getByRole("button", { name: "Show navigation" });
+    const leftOpen = screen.getByRole("button", { name: /^Open menu$/ });
     expect(leftOpen).toHaveAttribute("aria-expanded", "true");
     expect(leftOpen).toHaveAttribute("aria-controls", "studio-left-drawer");
     expect(screen.queryByRole("button", { name: "Hide details panel" })).not.toBeInTheDocument();
@@ -90,7 +107,7 @@ describe("ShellBar", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Show navigation" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Open menu/ }));
 
     rerender(
       <ShellBar
@@ -136,7 +153,7 @@ describe("ShellBar", () => {
     rerender(
       <ShellBar leftDrawerOpen={false} rightDrawerOpen={false} isMobile onToggleLeftDrawer={vi.fn()} onToggleRightDrawer={vi.fn()} />,
     );
-    expect(screen.getByRole("button", { name: "Show navigation" })).toHaveAttribute("data-tour", "nav-toggle");
+    expect(screen.getByRole("button", { name: /^Open menu$/ })).toHaveAttribute("data-tour", "nav-toggle");
     expect(screen.queryByRole("button", { name: /go to home/i })).toBeNull();
   });
 
@@ -249,8 +266,87 @@ describe("ShellBar", () => {
       />,
     );
 
-    const leftToggle = screen.getByRole("button", { name: "Show navigation" });
+    const leftToggle = screen.getByRole("button", { name: /^Open menu$/ });
     expect(leftToggle.getAttribute("title")).toContain("(");
+  });
+});
+
+describe("ShellBar mobile top bar (#1816)", () => {
+  const mobileContext = (overrides: Record<string, unknown> = {}) => ({
+    unreadSignalCount: 0,
+    activePanel: null,
+    openPanel: vi.fn(),
+    capabilities: [],
+    deviceStatus: { checkedAt: null },
+    ...overrides,
+  });
+
+  function renderMobile(overrides: Record<string, unknown> = {}, onOpenPalette?: () => void) {
+    vi.mocked(useStudio).mockReturnValue(mobileContext(overrides) as never);
+    return render(
+      <ShellBar
+        leftDrawerOpen={false}
+        rightDrawerOpen={false}
+        isMobile
+        onToggleLeftDrawer={vi.fn()}
+        onToggleRightDrawer={vi.fn()}
+        onOpenPalette={onOpenPalette}
+      />,
+    );
+  }
+
+  it("renders a single hamburger control and hides the desktop-only bar controls", () => {
+    const { container } = renderMobile({}, vi.fn());
+
+    const menu = screen.getByRole("button", { name: "Open menu" });
+    expect(menu).toHaveAttribute("data-tour", "nav-toggle");
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+    expect(menu.querySelector("svg")).not.toBeNull();
+    expect(menu.querySelector(".drawer__menu-dot")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Search everything" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open activity centre" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "What works here" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /update/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /open command palette/i })).toBeNull();
+    expect(container.querySelector('[data-tour="views-menu"]')).toBeNull();
+  });
+
+  it("names the menu button with unread notifications and shows the attention dot", () => {
+    renderMobile({ unreadSignalCount: 2 });
+
+    const menu = screen.getByRole("button", { name: "Open menu, 2 new notifications" });
+    expect(menu).toHaveAttribute("aria-label", "Open menu, 2 new notifications");
+    expect(menu.querySelector(".drawer__menu-dot")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("names the menu button when a web update is ready", () => {
+    vi.mocked(useAppUpdate).mockReturnValue({ ready: true, dismissed: false });
+
+    renderMobile();
+
+    const menu = screen.getByRole("button", { name: "Open menu, update ready" });
+    expect(menu.querySelector(".drawer__menu-dot")).not.toBeNull();
+  });
+
+  it("names the menu button when a capability is unavailable", () => {
+    renderMobile({
+      capabilities: [
+        {
+          id: "sidecar-mcp",
+          label: "Sidecar MCP",
+          description: "Runs MCP servers through the sidecar.",
+          status: "unavailable",
+        },
+      ],
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Open menu, capability unavailable" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Open menu, capability unavailable$/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
   });
 });
 
