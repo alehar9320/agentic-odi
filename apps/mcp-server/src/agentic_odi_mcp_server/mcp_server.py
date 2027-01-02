@@ -889,9 +889,11 @@ def add_solution(
             evidence_ids=evidence_ids,
             strategy_path=strategy_path,
         )
+    except OutcomeNotFoundError as exc:
+        return _fail(exc)
     except CoreValidationError as exc:
         return _fail(exc)
-    return json.dumps(solution.model_dump())
+    return json.dumps(solution.model_dump(mode="json"))
 
 
 @mcp.tool

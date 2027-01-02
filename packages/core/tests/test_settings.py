@@ -21,7 +21,12 @@ VARIABLE = "AGENTIC_ODI_TEST_FLAG"
 
 @pytest.fixture(autouse=True)
 def _clear_settings_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in (VARIABLE, settings.NO_UPDATE_ENV, settings.DISABLE_SPA_ENV):
+    for name in (
+        VARIABLE,
+        settings.NO_UPDATE_ENV,
+        settings.DISABLE_SPA_ENV,
+        settings.SIGNAL_BUDGET_ENV,
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -79,6 +84,45 @@ def test_disable_spa_reads_its_own_variable(monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setenv(settings.DISABLE_SPA_ENV, "yes")
     assert settings.disable_spa() is True
+
+
+def test_a_signal_budget_defaults_when_the_variable_is_unset() -> None:
+    assert settings.SignalBudgetSettings.from_env().daily_cap == settings.DEFAULT_SIGNAL_DAILY_CAP
+
+
+def test_a_signal_budget_reads_its_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(settings.SIGNAL_BUDGET_ENV, "5")
+
+    assert settings.SignalBudgetSettings.from_env().daily_cap == 5
+
+
+def test_a_zero_signal_budget_is_a_real_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(settings.SIGNAL_BUDGET_ENV, "0")
+
+    assert settings.SignalBudgetSettings.from_env().daily_cap == 0
+
+
+@pytest.mark.parametrize("value", ["20/day", "1.5", "twenty"])
+def test_a_malformed_signal_budget_names_the_variable(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv(settings.SIGNAL_BUDGET_ENV, value)
+
+    with pytest.raises(ConfigurationError) as exc_info:
+        settings.SignalBudgetSettings.from_env()
+
+    message = str(exc_info.value)
+    assert settings.SIGNAL_BUDGET_ENV in message
+    assert value in message
+
+
+def test_a_negative_signal_budget_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(settings.SIGNAL_BUDGET_ENV, "-1")
+
+    with pytest.raises(ConfigurationError) as exc_info:
+        settings.SignalBudgetSettings.from_env()
+
+    assert "zero or greater" in str(exc_info.value)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")

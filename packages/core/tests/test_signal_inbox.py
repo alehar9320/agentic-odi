@@ -21,6 +21,7 @@ from agentic_odi_core import (
     SignalKind,
     SignalNotFoundError,
 )
+from agentic_odi_core.errors import ConfigurationError
 from agentic_odi_core.repository import Repository
 from agentic_odi_core.services import _opportunity_crossing
 from agentic_odi_core.sqlite_repository import SQLiteRepository
@@ -344,7 +345,43 @@ def test_the_budget_reads_the_environment_when_not_given_one(
     assert second.suppressed is True
 
     monkeypatch.setenv("AGENTIC_ODI_SIGNAL_BUDGET", "not-a-number")
-    assert SignalBudget.from_env().daily_cap == 20
+    with pytest.raises(ConfigurationError) as exc_info:
+        SignalBudget.from_env()
+
+    assert "AGENTIC_ODI_SIGNAL_BUDGET" in str(exc_info.value)
+
+    with pytest.raises(ConfigurationError):
+        _service()
+
+
+def test_malformed_budget_mid_process_rolls_back_evidence_write(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1084: a mid-process bad budget must not commit evidence without its signal."""
+    db_path = tmp_path / "odi.db"
+    service = ODIService(SQLiteRepository(db_path))
+
+    monkeypatch.setenv("AGENTIC_ODI_SIGNAL_BUDGET", "20/day")
+    with pytest.raises(ConfigurationError):
+        service.add_evidence(
+            source_kind="interview",
+            source_name="call-1",
+            name="Quote",
+            content="Config drift bites every deploy.",
+        )
+
+    assert service.list_evidence() == []
+    assert service.list_signals() == []
+
+    monkeypatch.setenv("AGENTIC_ODI_SIGNAL_BUDGET", "5")
+    saved = service.add_evidence(
+        source_kind="interview",
+        source_name="call-1",
+        name="Quote",
+        content="Config drift bites every deploy.",
+    )
+    assert len(service.list_evidence()) == 1
+    assert any(s.subject_id == saved.id for s in service.list_signals())
 
 
 def test_read_and_dismiss_move_the_badge_and_the_feed() -> None:

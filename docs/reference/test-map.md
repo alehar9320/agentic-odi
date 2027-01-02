@@ -204,7 +204,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/assistant/claims.test.ts` | — |
 | `apps/studio/src/assistant/consequence.test.ts` | — |
 | `apps/studio/src/assistant/conversationSearch.test.ts` | — |
-| `apps/studio/src/assistant/convert.test.ts` | — |
+| `apps/studio/src/assistant/convert.test.ts` | The converter, exercised without a runtime: what each Studio part becomes |
 | `apps/studio/src/assistant/dictation.test.ts` | — |
 | `apps/studio/src/assistant/draftPersistence.test.ts` | — |
 | `apps/studio/src/assistant/extract/common.test.ts` | — |
@@ -217,6 +217,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/assistant/mentions.test.ts` | — |
 | `apps/studio/src/assistant/parts.approval.test.tsx` | The approval card, exercised directly. |
 | `apps/studio/src/assistant/parts.test.tsx` | Never a broken chip, never a linked citation. |
+| `apps/studio/src/assistant/parts.tool.test.tsx` | What a tool call leaves behind: the failure itself, the refusal, the success. |
 | `apps/studio/src/assistant/pending.test.ts` | The pending-call selector (issue #390). |
 | `apps/studio/src/assistant/plan.test.ts` | — |
 | `apps/studio/src/assistant/queue.test.ts` | The follow-up queue sequencing rules (issue #410). |
@@ -621,6 +622,7 @@ isolation, and coverage rules stay in
 | `packages/core/tests/test_trust_service.py` | The trust read/write service paths: survey import, ranking and staleness. |
 | `tests/conftest.py` | Shared test configuration for cross-package tests. |
 | `tests/contract/conftest.py` | Name a store for every contract test that drives the live MCP registry. |
+| `tests/contract/test_ci_no_sidecar_gate.py` | The no-sidecar browser suite must be a required check, not an advisory one. |
 | `tests/contract/test_cli_contract.py` | The CLI's local backend must stay aligned with the core contract. |
 | `tests/contract/test_contract_snapshot.py` | ALH-61 / H1 — pin the contract, fail on drift. |
 | `tests/contract/test_contract_snapshot_drift.py` | ALH-61 / H1 — the snapshot gate must actually fail on each kind of drift. |

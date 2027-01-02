@@ -125,7 +125,7 @@ describe("ToolPart approval", () => {
       />,
     );
 
-    expect(screen.getByText("· failed")).toBeTruthy();
+    expect(screen.getByText("· Failed")).toBeTruthy();
   });
 
   it("names a declined call in text", () => {
@@ -135,7 +135,7 @@ describe("ToolPart approval", () => {
       />,
     );
 
-    expect(screen.getByText("· declined")).toBeTruthy();
+    expect(screen.getByText("· Declined")).toBeTruthy();
   });
 
   it("moves focus to the trace after the card is answered", async () => {

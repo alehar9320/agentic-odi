@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
-import os
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -39,6 +38,7 @@ from agentic_odi_core.errors import (
     ValidationError,
 )
 from agentic_odi_core.evaluation import (
+    UNDERSERVED_SCORE,
     OutcomeStatementError,
     classify_opportunity,
     evaluate_outcome_statement,
@@ -145,6 +145,7 @@ from agentic_odi_core.segmentation import (
     suggest_segment_candidates,
     unclustered_outcomes,
 )
+from agentic_odi_core.settings import DEFAULT_SIGNAL_DAILY_CAP, SignalBudgetSettings
 from agentic_odi_core.similarity import DUPLICATE_THRESHOLD, find_duplicate_groups, normalize
 from agentic_odi_core.stats import DEFAULT_SEED, opportunity_interval
 from agentic_odi_core.strategy import propose_strategy as build_strategy
@@ -325,8 +326,6 @@ class NoStrategyEvidenceError(ValidationError):
     """
 
 
-DEFAULT_SIGNAL_DAILY_CAP = 20
-
 _SEVERITY_RANK: dict[str, int] = {"info": 0, "notice": 1, "urgent": 2}
 
 #: Cross-artifact search bounds (#538). A group never returns more than
@@ -407,12 +406,7 @@ class SignalBudget:
 
     @classmethod
     def from_env(cls) -> SignalBudget:
-        raw = os.environ.get("AGENTIC_ODI_SIGNAL_BUDGET", "")
-        try:
-            cap = int(raw) if raw else DEFAULT_SIGNAL_DAILY_CAP
-        except ValueError:
-            cap = DEFAULT_SIGNAL_DAILY_CAP
-        return cls(daily_cap=max(cap, 0))
+        return cls(daily_cap=SignalBudgetSettings.from_env().daily_cap)
 
     def surfaces(self, severity: str, surfaced_today: int) -> bool:
         if severity == "urgent":
@@ -799,7 +793,10 @@ class ODIService:
     ) -> None:
         self.repo = repo
         #: ``None`` re-reads ``AGENTIC_ODI_SIGNAL_BUDGET`` per signal so a
-        #: long-running sidecar picks up a changed cap without a restart.
+        #: long-running sidecar picks up a changed cap without a restart,
+        #: while still validating the initial value eagerly at construction.
+        if budget is None:
+            SignalBudget.from_env()
         self.budget = budget
         #: ``None`` uses the deterministic outcome-cluster strategy, rebuilt per
         #: call so it sees the job map as it stands at that moment.
@@ -2071,22 +2068,20 @@ class ODIService:
         """
         if not outcome_ids:
             raise ValidationError("a solution must serve at least one outcome")
+        details = []
         underserved = False
         for outcome_id in outcome_ids:
-            outcome = self.repo.get_outcome(outcome_id)
+            outcome = self.get_outcome(outcome_id)
             if outcome is None:
-                raise NotFoundError(outcome_id, "Outcome")
-            importance = outcome.importance
-            satisfaction = outcome.satisfaction
-            if importance is None or satisfaction is None:
-                # An outcome with no recorded scores cannot be underserved.
-                continue
-            if compute_opportunity_score(importance, satisfaction) > 10:
+                raise OutcomeNotFoundError(outcome_id)
+            details.append((outcome_id, outcome.opportunity_score))
+            if classify_opportunity(outcome.opportunity_score) == "underserved":
                 underserved = True
         if not underserved:
+            listed = ", ".join(f"{oid}={score}" for oid, score in details)
             raise ValidationError(
-                "no linked outcome is underserved (opportunity score above 10); "
-                "refusing to record a solution for served outcomes"
+                "a solution must serve at least one underserved outcome "
+                f"(opportunity score > {UNDERSERVED_SCORE:g}); {listed}"
             )
         path: StrategyKind | None = None
         if strategy_path is not None:
@@ -2190,14 +2185,15 @@ class ODIService:
         )
         if duplicate is not None:
             return duplicate
-        evidence = self.repo.add_evidence(evidence)
-        self.record_signal(
-            SignalKind.EVIDENCE_INGESTED,
-            f'Evidence from "{evidence.source_name}": {evidence.name[:60]}',
-            subject_kind="evidence",
-            subject_id=evidence.id,
-            discriminator=evidence.id,
-        )
+        with self.repo.transaction():
+            evidence = self.repo.add_evidence(evidence)
+            self.record_signal(
+                SignalKind.EVIDENCE_INGESTED,
+                f'Evidence from "{evidence.source_name}": {evidence.name[:60]}',
+                subject_kind="evidence",
+                subject_id=evidence.id,
+                discriminator=evidence.id,
+            )
         return evidence
 
     def get_evidence(self, evidence_id: str) -> Evidence | None:
