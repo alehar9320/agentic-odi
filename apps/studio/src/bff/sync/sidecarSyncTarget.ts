@@ -44,26 +44,43 @@ export function sidecarSyncTarget(options: SidecarSyncTargetOptions = {}): SyncT
     async send(record): Promise<void | SyncSendResult> {
       const request = requestFor(record, url);
       const signal = timeoutSignal(timeoutMs);
-      const response = await doFetch(request.url, {
-        method: request.method,
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          ...getHeaders(),
-          "Idempotency-Key": record.id,
-        },
-        body: request.body === undefined ? undefined : JSON.stringify(request.body),
-        ...(signal ? { signal } : {}),
-      });
+      let response: Response;
+      try {
+        response = await doFetch(request.url, {
+          method: request.method,
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            ...getHeaders(),
+            "Idempotency-Key": record.id,
+          },
+          body: request.body === undefined ? undefined : JSON.stringify(request.body),
+          ...(signal ? { signal } : {}),
+        });
+      } catch (error) {
+        if (error instanceof Error) {
+          (error as Error & { outboxState?: string }).outboxState = "retryable";
+        }
+        throw error;
+      }
       if (response.status === 409) {
         throw new SyncConflictError(
           `sidecar reported a conflict for ${record.entity} ${record.server_id ?? record.local_id ?? record.id}`,
         );
       }
       if (!response.ok) {
-        throw new Error(
+        const error = new Error(
           `sidecar rejected ${request.method} ${request.url} (${response.status})`,
-        );
+        ) as Error & { outboxState?: string };
+        if (
+          response.status === 429 ||
+          response.status === 502 ||
+          response.status === 503 ||
+          response.status === 504
+        ) {
+          error.outboxState = "retryable";
+        }
+        throw error;
       }
       if (record.kind === "create") {
         const serverId = await extractServerId(response);

@@ -988,7 +988,11 @@ export class IndexedDbLocalStore implements LocalStore {
         putEvidence: async (evidence) => {
           await tx.objectStore("evidence").put(evidence);
         },
+        getOutbox: (id) => tx.objectStore("outbox").get(id),
         enqueueOutbox: async (record) => {
+          await tx.objectStore("outbox").put(record);
+        },
+        putOutbox: async (record) => {
           await tx.objectStore("outbox").put(record);
         },
         getReceipt: (recordId) => tx.objectStore("receipts").get(recordId),
