@@ -360,6 +360,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/settings/ProfileSection.test.tsx` | — |
 | `apps/studio/src/components/settings/SettingsLayout.test.tsx` | The updater's state stays in the Updates row. |
 | `apps/studio/src/components/settings/SettingsPanel.perFieldSave.test.tsx` | Typing is not saving: the request waits for the field to be left. |
+| `apps/studio/src/components/settings/SettingsPanel.test.tsx` | — |
 | `apps/studio/src/components/settings/UpdatesSection.test.tsx` | — |
 | `apps/studio/src/components/settings/saves.test.ts` | — |
 | `apps/studio/src/components/settings/sections/AppearanceSection.test.tsx` | `painted` is the palette the provider resolved, which is what the caption may |
