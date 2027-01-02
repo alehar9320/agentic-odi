@@ -49,6 +49,12 @@ export interface DrainOptions {
    * `DEFAULT_MAX_ATTEMPTS`.
    */
   maxAttempts?: number;
+  /**
+   * Restrict the drain to the records this predicate accepts. Omitted, every
+   * pending record is sent; a caller that owns one kind of record passes its
+   * own test so a drain never sends a record another path queued.
+   */
+  select?: (record: OutboxRecord) => boolean;
 }
 
 export type DrainSkipReason = "locked" | "lease-held";
@@ -63,6 +69,57 @@ export interface DrainOutcome {
   reason?: DrainSkipReason;
 }
 
+type OutboxChangeListener = () => void;
+const outboxChangeListeners = new Set<OutboxChangeListener>();
+const OUTBOX_BROADCAST_CHANNEL = "agentic-odi-outbox";
+
+function notifyLocalOutboxListeners(): void {
+  for (const listener of [...outboxChangeListeners]) {
+    try {
+      listener();
+    } catch {
+      /* listener errors must not break drain completion */
+    }
+  }
+}
+
+/** Subscribe to outbox state transitions in this tab and sibling tabs in the origin. */
+export function subscribeOutboxChanged(listener: OutboxChangeListener): () => void {
+  outboxChangeListeners.add(listener);
+  let channel: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel !== "undefined") {
+    try {
+      channel = new BroadcastChannel(OUTBOX_BROADCAST_CHANNEL);
+      channel.onmessage = () => {
+        try {
+          listener();
+        } catch {
+          /* listener errors must not break channel delivery */
+        }
+      };
+    } catch {
+      channel = null;
+    }
+  }
+  return () => {
+    outboxChangeListeners.delete(listener);
+    channel?.close();
+  };
+}
+
+function notifyOutboxChanged(): void {
+  notifyLocalOutboxListeners();
+  if (typeof BroadcastChannel !== "undefined") {
+    try {
+      const channel = new BroadcastChannel(OUTBOX_BROADCAST_CHANNEL);
+      channel.postMessage({ type: "outbox-changed" });
+      channel.close();
+    } catch {
+      /* ignore BroadcastChannel unavailability */
+    }
+  }
+}
+
 /**
  * Drain the outbox at most once across the tabs that share it. Returns without
  * sending when another tab holds the guard; the records stay `pending` for that
@@ -70,7 +127,11 @@ export interface DrainOutcome {
  */
 export async function drainOutbox(options: DrainOptions): Promise<DrainOutcome> {
   const locks = resolveLocks(options.locks);
-  return locks ? runWithLock(locks, options) : runWithLease(options);
+  const outcome = await (locks ? runWithLock(locks, options) : runWithLease(options));
+  if (outcome.sent > 0 || outcome.failed > 0) {
+    notifyOutboxChanged();
+  }
+  return outcome;
 }
 
 async function runWithLock(
@@ -211,6 +272,7 @@ function resolveRecordForSend(
 async function drainPending(options: DrainOptions): Promise<{ sent: number; failed: number }> {
   const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const records = await options.store.listOutbox();
+  const select = options.select ?? (() => true);
   const byId = new Map(records.map((record) => [record.id, record]));
   const recordIndexById = new Map(records.map((record, index) => [record.id, index]));
   const serverIds = new Map<string, string>();
@@ -228,7 +290,7 @@ async function drainPending(options: DrainOptions): Promise<{ sent: number; fail
   let sent = 0;
   let failed = 0;
   for (const record of records) {
-    if (record.state !== "pending") {
+    if (record.state !== "pending" || !select(record)) {
       continue;
     }
     // A dependent whose dependency is in this drain but not yet acknowledged
@@ -242,49 +304,76 @@ async function drainPending(options: DrainOptions): Promise<{ sent: number; fail
       continue;
     }
     const dispatched = resolveRecordForSend(record, serverIds);
-    let updated: OutboxRecord;
     try {
       const sendResult = await options.send(dispatched);
       const returnedServerId =
         sendResult && typeof sendResult === "object" ? sendResult.serverId : undefined;
       const serverId = returnedServerId ?? dispatched.server_id ?? null;
-      updated = {
-        ...record,
-        server_id: serverId,
-        state: "acknowledged",
-        attempts: record.attempts + 1,
-        last_error: null,
-        acknowledged_at: nowIso(),
-      };
+      const updated = await options.store.writeTransaction(async (tx) => {
+        // `send` may have moved the record on (marked failed on refusal), or
+        // the user may have discarded it while `send` was in flight. Commit
+        // only when the record still exists and is still pending, atomically.
+        const current = await tx.getOutbox(record.id);
+        if (!current || current.state !== "pending") {
+          return null;
+        }
+        const next: OutboxRecord = {
+          ...current,
+          server_id: serverId,
+          state: "acknowledged",
+          attempts: current.attempts + 1,
+          last_error: null,
+          acknowledged_at: nowIso(),
+        };
+        await tx.putOutbox(next);
+        return next;
+      });
+      if (!updated) {
+        continue;
+      }
       if (record.kind === "create" && record.local_id) {
         unackedCreates.delete(entityKey(record.entity, record.local_id));
         if (serverId) {
           serverIds.set(entityKey(record.entity, record.local_id), serverId);
         }
       }
+      byId.set(updated.id, updated);
       sent += 1;
     } catch (error) {
       // Failure is per-record, never terminal for the run: persist the
       // attempt, keep the record pending for a later drain, and move on.
       // At the attempt ceiling it dead-letters to `failed` so the records
       // behind it are no longer wedged behind a poison head. A target that
-      // reports a conflict names that state instead, so the record is kept
-      // and surfaced rather than retried into `failed` or dropped.
-      const attempts = record.attempts + 1;
-      const conflict = (error as { outboxState?: string } | null)?.outboxState === "conflict";
-      const dead = !conflict && attempts >= maxAttempts;
-      updated = {
-        ...record,
-        attempts,
-        last_error: errorText(error),
-        state: conflict ? "conflict" : dead ? "failed" : "pending",
-      };
-      if (dead) {
+      // reports a conflict names that state instead, and a retryable transport
+      // failure stays pending rather than exhausting attempts while offline.
+      const outboxState = (error as { outboxState?: string } | null)?.outboxState;
+      const conflict = outboxState === "conflict";
+      const retryable = outboxState === "retryable";
+      const message = errorText(error);
+      const updated = await options.store.writeTransaction(async (tx) => {
+        const current = await tx.getOutbox(record.id);
+        if (!current || current.state !== "pending") {
+          return null;
+        }
+        const attempts = current.attempts + 1;
+        const dead = !conflict && !retryable && attempts >= maxAttempts;
+        const next: OutboxRecord = {
+          ...current,
+          attempts,
+          last_error: message,
+          state: conflict ? "conflict" : dead ? "failed" : "pending",
+        };
+        await tx.putOutbox(next);
+        return next;
+      });
+      if (!updated) {
+        continue;
+      }
+      if (updated.state === "failed") {
         failed += 1;
       }
+      byId.set(updated.id, updated);
     }
-    byId.set(updated.id, updated);
-    await options.store.putOutbox(updated);
   }
   return { sent, failed };
 }

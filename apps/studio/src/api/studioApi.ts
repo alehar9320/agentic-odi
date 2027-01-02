@@ -1,6 +1,7 @@
 import { apiUrl } from "../bridge/desktopBridge";
 import { LocalAnonymousSession, STUDIO_TOKEN_KEY } from "../bff/auth/session";
 import { getStudioBff } from "../bff/index";
+import type { OutboxRecord } from "../bff/store/types";
 import {
   endpointReachability,
   isEndpointConfigured,
@@ -120,8 +121,18 @@ export function isTransportFailure(error: unknown): boolean {
   if (error instanceof TypeError) {
     return true;
   }
-  if (error && typeof error === "object" && (error as { name?: string }).name === "NetworkError") {
-    return true;
+  if (error && typeof error === "object") {
+    const named = error as { name?: string; message?: string };
+    if (
+      named.name === "NetworkError" ||
+      named.name === "TimeoutError" ||
+      named.name === "AbortError"
+    ) {
+      return true;
+    }
+    if (typeof named.message === "string" && /timed out/i.test(named.message)) {
+      return true;
+    }
   }
   return false;
 }
@@ -302,11 +313,19 @@ async function sendJson<T>(
   method: "POST" | "PATCH" | "PUT",
   path: string,
   body: unknown,
+  headers: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch(apiUrl(path), {
     method,
-    headers: { "Content-Type": "application/json", Accept: "application/json", ...authHeaders() },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...headers,
+      ...authHeaders(),
+    },
     body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   });
   if (!response.ok) {
     const error = await studioError(response);
@@ -317,8 +336,13 @@ async function sendJson<T>(
   return (await response.json()) as T;
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
-  return sendJson<T>("POST", path, body);
+async function postJson<T>(
+  path: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+  signal?: AbortSignal,
+): Promise<T> {
+  return sendJson<T>("POST", path, body, headers, signal);
 }
 
 async function putJson<T>(path: string, body: unknown): Promise<T> {
@@ -662,16 +686,73 @@ export function addStep(payload: AddStepPayload): Promise<Step> {
   );
 }
 
-export function addOutcome(payload: AddOutcomePayload): Promise<Outcome> {
+const CAPTURE_REQUEST_TIMEOUT_MS = 10_000;
+
+function captureTimeoutSignal(): AbortSignal | undefined {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(CAPTURE_REQUEST_TIMEOUT_MS);
+  }
+  return undefined;
+}
+
+export function addOutcome(
+  payload: AddOutcomePayload,
+  options: { idempotencyKey?: string; jobSnapshot?: Job } = {},
+): Promise<Outcome> {
+  const idempotencyKey = options.idempotencyKey ?? payload.idempotency_key;
+  const { idempotency_key: _ignoredKey, ...body } = payload;
+  void _ignoredKey;
+  const headers: Record<string, string> = idempotencyKey
+    ? { "Idempotency-Key": idempotencyKey }
+    : {};
   return queuedWrite<Outcome>(
-    () => postJson<Outcome>("/api/outcomes", payload),
+    () => postJson<Outcome>("/api/outcomes", body, headers),
     (bff) =>
       bff.addOutcome({
         job_id: payload.job_id,
         statement: payload.statement,
         importance: payload.importance,
         satisfaction: payload.satisfaction,
+        // Keep the destination with the queued record: the background drain
+        // sends the payload it stored, and the MCP backend refuses a capture
+        // that names no server.
+        ...(payload.mcp_url ? { mcp_url: payload.mcp_url } : {}),
+        ...(payload.step_id !== undefined ? { step_id: payload.step_id } : {}),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(options.jobSnapshot ? { jobSnapshot: options.jobSnapshot } : {}),
       }),
+  );
+}
+
+/**
+ * Send one queued capture. The record's `id` is its idempotency key, minted at
+ * capture time, so a replay after a lost response carries the same key and the
+ * sidecar stores one record rather than two. The key travels in the standard
+ * `Idempotency-Key` header; a sidecar that does not honour it yet still sees
+ * the same body on a replay. The fetch is bounded so a stalled socket cannot
+ * hold the shared outbox drain lock indefinitely.
+ */
+export function sendQueuedCapture(record: OutboxRecord, mcpUrl: string): Promise<Outcome> {
+  const payload = record.payload as {
+    job_id: string;
+    statement: string;
+    importance: number | null;
+    satisfaction: number | null;
+    step_id?: string | null;
+    mcp_url?: string;
+  };
+  return postJson<Outcome>(
+    "/api/outcomes",
+    {
+      mcp_url: payload.mcp_url ?? mcpUrl,
+      job_id: payload.job_id,
+      statement: payload.statement,
+      importance: payload.importance ?? undefined,
+      satisfaction: payload.satisfaction ?? undefined,
+      step_id: payload.step_id ?? undefined,
+    },
+    { "Idempotency-Key": record.id },
+    captureTimeoutSignal(),
   );
 }
 

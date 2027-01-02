@@ -403,6 +403,14 @@ describe("WorkspacePanel as a mobile sheet", () => {
     tabBar.remove();
   });
 
+  it("gives the lens sheet the full-width mobile width instead of the primitive's 75% default", () => {
+    render(<Stage />);
+
+    const dialog = screen.getByRole("dialog", { name: /where to focus/i });
+    expect(dialog).toHaveClass("w-full", "max-w-none");
+    expect(dialog).toHaveClass("sm:w-[min(460px,56vw)]", "sm:max-w-[460px]");
+  });
+
   it("opens as a non-modal dialog with focus inside it", () => {
     render(<Stage />);
 

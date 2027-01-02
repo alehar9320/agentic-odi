@@ -236,6 +236,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/bff/auth/session.test.ts` | — |
 | `apps/studio/src/bff/capabilities/catalog.test.ts` | — |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | Configuration is not evidence that a model answers: the honest answer is |
+| `apps/studio/src/bff/capture.test.ts` | A sidecar that stores each capture once, keyed by its idempotency key. |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | — |
 | `apps/studio/src/bff/chat/consent.test.ts` | A name that is neither declared nor on the ungated list would be a typo |
 | `apps/studio/src/bff/chat/localRouter.test.ts` | — |
@@ -439,6 +440,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/lib/theme.test.ts` | The provider keeps a subscription open and passes what it holds, so a |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — |
 | `apps/studio/src/lib/toolingManifest.test.ts` | #752: Playwright, Chromatic, and the Tauri CLI are optional tooling. They |
+| `apps/studio/src/lib/useCaptureQueue.test.tsx` | — |
 | `apps/studio/src/lib/useCopyConfirmation.test.ts` | The first timer would have fired at 1600ms; the second copy restarts it. |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | The preference is live, not read once at mount: toggling the OS setting has |
 | `apps/studio/src/lib/version.test.ts` | The build version is the single source of truth: it is baked in from |
@@ -490,6 +492,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/vendor/components/assistant/code-header.test.tsx` | Tests for the vendored CodeHeader component: language label, clipboard copy, copied state, and empty-code guard. |
 | `apps/studio/src/vendor/components/assistant/sources.test.tsx` | Tests for the vendored Sources element: safe links, domain-initial fallback, and document chips. |
 | `apps/studio/src/vendor/components/ui/dialog.test.tsx` | Focus enters the dialog, so Tab and Escape have somewhere to start. |
+| `apps/studio/src/vendor/components/ui/sheet.test.tsx` | The shared Sheet primitive: full-width sides, the 90dvh bottom cap, safe-area |
 | `apps/studio/src/vendor/layering.visual.test.tsx` | The whole cascade, in the order the app loads it. |
 | `apps/studio/src/vendor/ledger.test.ts` | Rule 3 of `docs/architecture/vendor.md`: every vendored file carries a |
 | `apps/studio/src/vendor/utils/href.test.ts` | Tests for the vendored href URL helpers: safe links and host extraction. |
