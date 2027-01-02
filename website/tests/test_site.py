@@ -16,7 +16,6 @@ import extract
 import pytest
 from artifact_a11y import audit_html
 from site_support import (
-    _BUILT,
     CATALOG_PY,
     CATALOG_TS,
     CONTRACT_PY,
@@ -211,7 +210,7 @@ def test_search_index_and_links_resolve_to_site_root(page: str):
     assert index_target == "search-index.json", (
         f"{page}: search index resolves to {index_target!r}, not the site-root index"
     )
-    assert (_BUILT / index_target).is_file(), f"{page}: search index file is missing"
+    assert _built_root(index_target).is_file(), f"{page}: search index file is missing"
 
     link_match = re.search(r'data-site-url="([^"]*)"', html)
     assert link_match is not None, f"{page}: search widget is missing data-site-url"
