@@ -744,6 +744,10 @@ describe("queued writes with no sidecar", () => {
     expect(bff.createJob).toHaveBeenCalledWith({ name: "Job", description: undefined });
     expect(bff.addStep).toHaveBeenCalledWith({ job_id: "j-1", name: "Step", order: 1 });
     expect(bff.addOutcome).toHaveBeenCalledWith({
+      // The destination travels with the queued record: the background drain
+      // replays the stored payload, and the MCP backend refuses a capture
+      // that names no server.
+      mcp_url: "http://mcp",
       job_id: "j-1",
       statement: "Minimize the time",
       importance: 8,

@@ -30,6 +30,13 @@ updates:
       npm-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # TypeScript 6+ cannot install: `openapi-typescript@7` declares
+      # `peer typescript "^5.x"` and `@typescript-eslint@8` declares
+      # `<6.1.0`, so `npm ci` fails with ERESOLVE before any job runs.
+      # Remove this rule once both widen their peer ranges.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
     directory: /apps/studio/src-tauri
