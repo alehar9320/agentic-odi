@@ -572,6 +572,99 @@ def test_bets_disprove_verdict_and_measure(tmp_path) -> None:
     assert "Disproof conditions" in measured_text
 
 
+def test_bets_undisprove_removes_a_condition_until_the_bet_is_measured(tmp_path) -> None:
+    """Removal is reachable from the CLI, and the measured lock still applies."""
+    db = str(tmp_path / "studio.db")
+    job_id, ids = _seed(db)
+    decision_id = _decide(db, job_id, ids[0])
+    bet = _bet_json(db, decision_id, ids[0])
+
+    for metric, op, threshold, rationale in (
+        ("opportunity", "at_or_below", "11", "no movement would disprove it"),
+        ("satisfaction", "above", "9", "a jump would disprove it"),
+    ):
+        added = runner.invoke(
+            app,
+            [
+                "--db",
+                db,
+                "bets",
+                "disprove",
+                "--bet-id",
+                bet["id"],
+                "--metric",
+                metric,
+                "--op",
+                op,
+                "--threshold",
+                threshold,
+                "--by",
+                "2026-04-01",
+                "--rationale",
+                rationale,
+                "--json",
+            ],
+        )
+        assert added.exit_code == 0, added.output
+    assert len(json.loads(added.output)["disproof"]) == 2
+
+    removed = runner.invoke(
+        app, ["--db", db, "bets", "undisprove", "--bet-id", bet["id"], "--index", "0", "--json"]
+    )
+    assert removed.exit_code == 0, removed.output
+    assert [c["metric"] for c in json.loads(removed.output)["disproof"]] == ["satisfaction"]
+
+    text = runner.invoke(
+        app, ["--db", db, "bets", "undisprove", "--bet-id", bet["id"], "--index", "0"]
+    )
+    assert text.exit_code == 0, text.output
+    assert "now has 0 disproof condition(s)" in text.output
+
+    out_of_range = runner.invoke(
+        app, ["--db", db, "bets", "undisprove", "--bet-id", bet["id"], "--index", "4"]
+    )
+    assert out_of_range.exit_code != 0
+    assert "no disproof condition at index 4" in out_of_range.output
+    assert "Traceback" not in out_of_range.output
+
+    readded = runner.invoke(
+        app,
+        [
+            "--db",
+            db,
+            "bets",
+            "disprove",
+            "--bet-id",
+            bet["id"],
+            "--metric",
+            "opportunity",
+            "--op",
+            "at_or_below",
+            "--threshold",
+            "11",
+            "--by",
+            "2026-04-01",
+            "--rationale",
+            "no movement would disprove it",
+            "--json",
+        ],
+    )
+    assert readded.exit_code == 0, readded.output
+    assert len(json.loads(readded.output)["disproof"]) == 1
+
+    for status in ("running", "measured"):
+        moved = runner.invoke(
+            app, ["--db", db, "bets", "advance", "--bet-id", bet["id"], "--status", status]
+        )
+        assert moved.exit_code == 0, moved.output
+    locked = runner.invoke(
+        app, ["--db", db, "bets", "undisprove", "--bet-id", bet["id"], "--index", "0"]
+    )
+    assert locked.exit_code != 0
+    assert "locked" in locked.output
+    assert "Traceback" not in locked.output
+
+
 def test_bets_disprove_rejects_a_bad_date_or_metric(tmp_path) -> None:
     db = str(tmp_path / "studio.db")
     job_id, ids = _seed(db)

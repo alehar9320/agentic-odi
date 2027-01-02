@@ -1047,6 +1047,7 @@ agentic-odi bets list --job-id JOB-1
 agentic-odi bets show --bet-id BET-1
 agentic-odi bets disprove --bet-id BET-1 --metric opportunity --op at_or_below \
   --threshold 11 --by 2026-06-30 --rationale "no movement means the bet is wrong"
+agentic-odi bets undisprove --bet-id BET-1 --index 0
 agentic-odi bets advance --bet-id BET-1 --status running
 agentic-odi bets verdict --bet-id BET-1
 agentic-odi bets measure --bet-id BET-1
@@ -1065,9 +1066,10 @@ committed first: a bet that can run without a falsifier is a wish. A condition
 is typed, not prose — `metric` (`opportunity`, `importance` or `satisfaction`),
 `operator` (`below`, `above`, `at_or_below`, `at_or_above`), `threshold`, the
 `by` date it must be judged by, and a `rationale`. `bets disprove` adds one;
-pass `--index N` to replace an existing condition. Conditions may be edited or
-removed while the bet is `planned` or `running`, but are locked once it is
-`measured` — the goalposts cannot move after the result is in. `bets verdict`
+pass `--index N` to replace an existing condition, and `bets undisprove --index N`
+to remove one. Conditions may be edited or removed while the bet is `planned` or
+`running`, but are locked once it is `measured` — the goalposts cannot move after
+the result is in. `bets verdict`
 judges each condition against the latest accepted score in the bet's window:
 `disproved` when the comparison crosses, `holding` when it does not, and
 `no_data` when there is no observation yet. `no_data` is never reported as

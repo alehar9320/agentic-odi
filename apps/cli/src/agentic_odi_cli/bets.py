@@ -163,6 +163,20 @@ def disprove(
     typer.echo(f"Bet {bet['id']} now has {len(bet.get('disproof') or [])} disproof condition(s)")
 
 
+@bets_app.command("undisprove")
+def undisprove(
+    bet_id: str = typer.Option(..., "--bet-id", help="Bet to remove the condition from."),
+    index: int = typer.Option(..., "--index", help="Position of the condition to remove."),
+    json_output: bool = JSON_OPTION,
+) -> None:
+    """Remove a committed disproof condition before the bet is measured."""
+    bet = run_tool("remove_disproof", {"bet_id": bet_id, "index": index})
+    if json_output:
+        typer.echo(json.dumps(bet, indent=2, ensure_ascii=False))
+        return
+    typer.echo(f"Bet {bet['id']} now has {len(bet.get('disproof') or [])} disproof condition(s)")
+
+
 @bets_app.command("verdict")
 def verdict(
     bet_id: str = typer.Option(..., "--bet-id", help="Bet to judge."),
