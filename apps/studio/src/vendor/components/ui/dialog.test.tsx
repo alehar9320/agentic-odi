@@ -96,4 +96,50 @@ describe("Dialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(trigger).toHaveFocus());
   });
+
+  it("caps the dialog to the dynamic viewport and narrows its padding on small screens", () => {
+    render(
+      <Dialog open onOpenChange={vi.fn()} title="Ship it">
+        <p>Body</p>
+      </Dialog>,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Ship it" });
+    expect(dialog).toHaveClass("max-h-[90dvh]", "sm:max-h-[85dvh]");
+    expect(dialog).toHaveClass("w-[calc(100%-2*var(--space-4))]");
+    expect(dialog).toHaveClass("sm:w-[calc(100%-2*var(--space-5))]");
+  });
+
+  it("gives the close button a 44 by 44 touch target", () => {
+    render(
+      <Dialog open onOpenChange={vi.fn()} title="Ship it">
+        <p>Body</p>
+      </Dialog>,
+    );
+
+    expect(screen.getByRole("button", { name: "Close dialog" })).toHaveClass(
+      "min-h-11",
+      "min-w-11",
+    );
+  });
+
+  it("scrolls its body without chaining overscroll to the page", () => {
+    render(
+      <Dialog open onOpenChange={vi.fn()} title="Ship it">
+        <p>Body</p>
+      </Dialog>,
+    );
+
+    expect(screen.getByText("Body").parentElement).toHaveClass("overscroll-contain");
+  });
+
+  it("wraps its footer so actions stack instead of overflowing a phone", () => {
+    render(
+      <Dialog open onOpenChange={vi.fn()} title="Ship it" footer={<button>Done</button>}>
+        <p>Body</p>
+      </Dialog>,
+    );
+
+    expect(screen.getByRole("button", { name: "Done" }).parentElement).toHaveClass("flex-wrap");
+  });
 });
