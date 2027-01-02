@@ -204,7 +204,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/assistant/claims.test.ts` | — |
 | `apps/studio/src/assistant/consequence.test.ts` | — |
 | `apps/studio/src/assistant/conversationSearch.test.ts` | — |
-| `apps/studio/src/assistant/convert.test.ts` | — |
+| `apps/studio/src/assistant/convert.test.ts` | The converter, exercised without a runtime: what each Studio part becomes |
 | `apps/studio/src/assistant/dictation.test.ts` | — |
 | `apps/studio/src/assistant/draftPersistence.test.ts` | — |
 | `apps/studio/src/assistant/extract/common.test.ts` | — |
@@ -217,6 +217,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/assistant/mentions.test.ts` | — |
 | `apps/studio/src/assistant/parts.approval.test.tsx` | The approval card, exercised directly. |
 | `apps/studio/src/assistant/parts.test.tsx` | Never a broken chip, never a linked citation. |
+| `apps/studio/src/assistant/parts.tool.test.tsx` | What a tool call leaves behind: the failure itself, the refusal, the success. |
 | `apps/studio/src/assistant/pending.test.ts` | The pending-call selector (issue #390). |
 | `apps/studio/src/assistant/plan.test.ts` | — |
 | `apps/studio/src/assistant/queue.test.ts` | The follow-up queue sequencing rules (issue #410). |
