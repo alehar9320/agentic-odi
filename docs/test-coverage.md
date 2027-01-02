@@ -180,6 +180,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/bff/auth/session.test.ts` | `apps/studio/src/bff/auth/session.ts` |
 | `apps/studio/src/bff/capabilities/catalog.test.ts` | `apps/studio/src/bff/capabilities/catalog.ts` |
 | `apps/studio/src/bff/capabilities/registry.test.ts` | `apps/studio/src/bff/capabilities/registry.ts`<br>`apps/studio/src/lib/blockedReason.ts` |
+| `apps/studio/src/bff/capture.test.ts` | `apps/studio/src/bff/capture.ts`<br>`apps/studio/src/bff/data/localDataService.ts`<br>`apps/studio/src/bff/store/indexedDbStore.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/migrations.ts`<br>`apps/studio/src/bff/store/types.ts` |
 | `apps/studio/src/bff/chat/browserModel.test.ts` | `apps/studio/src/bff/chat/browserModel.ts` |
 | `apps/studio/src/bff/chat/consent.test.ts` | `apps/studio/src/bff/chat/consent.ts`<br>`apps/studio/src/bff/chat/toolSpecs.generated.json` |
 | `apps/studio/src/bff/chat/localRouter.test.ts` | `apps/studio/src/bff/chat/localRouter.ts`<br>`apps/studio/src/bff/chat/webLlmAdapter.ts` |
@@ -383,6 +384,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/lib/theme.test.ts` | `apps/studio/src/lib/theme.ts` |
 | `apps/studio/src/lib/themeBootstrap.test.ts` | — no direct source pair |
 | `apps/studio/src/lib/toolingManifest.test.ts` | — no direct source pair |
+| `apps/studio/src/lib/useCaptureQueue.test.tsx` | `apps/studio/src/api/studioApi.ts`<br>`apps/studio/src/bff/index.ts`<br>`apps/studio/src/bff/outbox.ts`<br>`apps/studio/src/bff/store/memoryStore.ts`<br>`apps/studio/src/bff/store/types.ts`<br>`apps/studio/src/lib/useCaptureQueue.ts`<br>`apps/studio/src/types.ts` |
 | `apps/studio/src/lib/useCopyConfirmation.test.ts` | `apps/studio/src/lib/useCopyConfirmation.ts` |
 | `apps/studio/src/lib/useReducedMotion.test.tsx` | `apps/studio/src/lib/useReducedMotion.ts` |
 | `apps/studio/src/lib/version.test.ts` | `apps/studio/src/lib/version.ts` |

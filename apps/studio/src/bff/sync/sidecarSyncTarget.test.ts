@@ -63,6 +63,32 @@ describe("sidecarSyncTarget", () => {
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ name: "A job", mcp_url: "" });
   });
 
+  it("sends a queued capture to the MCP server its record names", async () => {
+    const { target, calls } = makeTarget(200, { id: "srv-outcome-1" });
+
+    await target.send(
+      record({
+        kind: "create",
+        entity: "outcome",
+        local_id: "cap-1",
+        payload: {
+          mcp_url: "http://localhost:8000/mcp",
+          job_id: "job-1",
+          statement: "Minimize the time it takes to ship",
+          importance: 8,
+          satisfaction: 3,
+          step_id: null,
+        },
+      }),
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(String(calls[0].init?.body))).toMatchObject({
+      mcp_url: "http://localhost:8000/mcp",
+      job_id: "job-1",
+    });
+  });
+
   it("updates and deletes using server_id when present, falling back to local_id", async () => {
     const { target, calls } = makeTarget();
 
