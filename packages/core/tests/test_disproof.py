@@ -301,6 +301,47 @@ def test_measure_bet_folds_in_disproof_verdicts(service: ODIService) -> None:
     assert result["disproof"][0]["verdict"] == "disproved"
 
 
+def test_measure_bet_respects_decreasing_and_increasing_targets(service: ODIService) -> None:
+    """A target below baseline is met at or below target; at or above baseline is met at or above."""
+    _, outcome, decision = _job_with_outcome(service)  # baseline = 15.0 (imp=9, sat=3)
+    decreasing = service.record_bet(
+        decision.id, outcome.id, "reduce gap", target=6.0, measure_by="2026-06-01"
+    )
+    increasing = service.record_bet(
+        decision.id, outcome.id, "raise score", target=18.0, measure_by="2026-06-01"
+    )
+    equal_target = service.record_bet(
+        decision.id, outcome.id, "hold baseline", target=15.0, measure_by="2026-06-01"
+    )
+
+    # Observed = 12.0 (imp=8, sat=4): neither target reached yet.
+    service.update_outcome(
+        outcome.id, {"importance": 8.0, "satisfaction": 4.0}, at="2026-06-02T00:00:00Z"
+    )
+    at_jun2 = datetime(2026, 6, 2, 12, tzinfo=timezone.utc)
+    assert service.measure_bet(decreasing.id, looked_at=at_jun2)["result"] == "missed"
+    assert service.measure_bet(increasing.id, looked_at=at_jun2)["result"] == "missed"
+    assert service.measure_bet(equal_target.id, looked_at=at_jun2)["result"] == "missed"
+
+    # Observed = 5.0 (imp=4, sat=3): decreasing target (<= 6.0) is met; others missed.
+    service.update_outcome(
+        outcome.id, {"importance": 4.0, "satisfaction": 3.0}, at="2026-06-03T00:00:00Z"
+    )
+    at_jun3 = datetime(2026, 6, 3, 12, tzinfo=timezone.utc)
+    assert service.measure_bet(decreasing.id, looked_at=at_jun3)["result"] == "met"
+    assert service.measure_bet(increasing.id, looked_at=at_jun3)["result"] == "missed"
+    assert service.measure_bet(equal_target.id, looked_at=at_jun3)["result"] == "missed"
+
+    # Observed = 18.0 (imp=10, sat=2): increasing (>= 18.0) and equal (>= 15.0) met; decreasing missed.
+    service.update_outcome(
+        outcome.id, {"importance": 10.0, "satisfaction": 2.0}, at="2026-06-04T00:00:00Z"
+    )
+    at_jun4 = datetime(2026, 6, 4, 12, tzinfo=timezone.utc)
+    assert service.measure_bet(decreasing.id, looked_at=at_jun4)["result"] == "missed"
+    assert service.measure_bet(increasing.id, looked_at=at_jun4)["result"] == "met"
+    assert service.measure_bet(equal_target.id, looked_at=at_jun4)["result"] == "met"
+
+
 def test_measure_bet_is_no_data_without_an_eligible_snapshot(service: ODIService) -> None:
     _, outcome, decision = _job_with_outcome(service)
     bet = _record_bet(service, decision.id, outcome.id)

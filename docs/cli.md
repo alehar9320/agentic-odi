@@ -1047,7 +1047,9 @@ agentic-odi bets list --job-id JOB-1
 agentic-odi bets show --bet-id BET-1
 agentic-odi bets disprove --bet-id BET-1 --metric opportunity --op at_or_below \
   --threshold 11 --by 2026-06-30 --rationale "no movement means the bet is wrong"
-agentic-odi bets undisprove --bet-id BET-1 --index 0
+agentic-odi bets disprove --bet-id BET-1 --metric satisfaction --op below \
+  --threshold 5 --by 2026-06-30 --rationale "satisfaction dropped"
+agentic-odi bets undisprove --bet-id BET-1 --index 1
 agentic-odi bets advance --bet-id BET-1 --status running
 agentic-odi bets verdict --bet-id BET-1
 agentic-odi bets measure --bet-id BET-1

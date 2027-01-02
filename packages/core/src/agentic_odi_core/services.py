@@ -687,9 +687,9 @@ def _evaluate_condition(
     )
     if base["verdict"] == "holding":
         base["reason"] = (
-            f"the observed {condition.metric} {observed:g} did not cross the "
-            f"{condition.operator.value} {condition.threshold:g} condition by "
-            f"{condition.by_date.isoformat()}"
+            f"the observed {condition.metric} {observed:g} at {snapshot.at} did not cross the "
+            f"{condition.operator.value} {condition.threshold:g} condition "
+            f"(by {condition.by_date.isoformat()})"
         )
     return base
 
@@ -3299,33 +3299,35 @@ class ODIService:
         ``planned`` or ``running`` is allowed, so a condition can be sharpened
         before it is judged.
         """
-        bet = self.get_bet(bet_id)
-        if bet is None:
-            raise BetNotFoundError(bet_id)
-        conditions = self._writable_disproof(bet)
         if not isinstance(condition, DisproofCondition):
             try:
                 condition = DisproofCondition.model_validate(condition)
             except PydanticValidationError as exc:
                 raise ValidationError(_pydantic_message(exc)) from exc
-        if index is None:
-            conditions.append(condition)
-        else:
-            if index < 0 or index >= len(conditions):
-                raise ValidationError(f"no disproof condition at index {index}")
-            conditions[index] = condition
-        return self._store_disproof(bet, conditions)
+        with self.repo.transaction():
+            bet = self.get_bet(bet_id)
+            if bet is None:
+                raise BetNotFoundError(bet_id)
+            conditions = self._writable_disproof(bet)
+            if index is None:
+                conditions.append(condition)
+            else:
+                if index < 0 or index >= len(conditions):
+                    raise ValidationError(f"no disproof condition at index {index}")
+                conditions[index] = condition
+            return self._store_disproof(bet, conditions)
 
     def remove_disproof(self, bet_id: str, index: int) -> Bet:
         """Remove the disproof condition at ``index``; refused once measured."""
-        bet = self.get_bet(bet_id)
-        if bet is None:
-            raise BetNotFoundError(bet_id)
-        conditions = self._writable_disproof(bet)
-        if index < 0 or index >= len(conditions):
-            raise ValidationError(f"no disproof condition at index {index}")
-        del conditions[index]
-        return self._store_disproof(bet, conditions)
+        with self.repo.transaction():
+            bet = self.get_bet(bet_id)
+            if bet is None:
+                raise BetNotFoundError(bet_id)
+            conditions = self._writable_disproof(bet)
+            if index < 0 or index >= len(conditions):
+                raise ValidationError(f"no disproof condition at index {index}")
+            del conditions[index]
+            return self._store_disproof(bet, conditions)
 
     def _writable_disproof(self, bet: Bet) -> list[DisproofCondition]:
         """A mutable copy of the conditions, refused once the bet is measured."""
@@ -3450,9 +3452,11 @@ class ODIService:
                 }
             )
             return base
+        decreasing = bet.baseline is not None and bet.target < bet.baseline
+        target_met = observed <= bet.target if decreasing else observed >= bet.target
         base.update(
             {
-                "result": "met" if observed >= bet.target else "missed",
+                "result": "met" if target_met else "missed",
                 "observed": observed,
                 "snapshot_id": latest.id,
                 "snapshot_at": latest.at,
