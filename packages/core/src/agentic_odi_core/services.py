@@ -3304,6 +3304,14 @@ class ODIService:
                 condition = DisproofCondition.model_validate(condition)
             except PydanticValidationError as exc:
                 raise ValidationError(_pydantic_message(exc)) from exc
+        # Pre-validate before opening the transaction: user-answerable rejections
+        # are not rollback incidents and should not emit a rollback warning.
+        preview = self.get_bet(bet_id)
+        if preview is None:
+            raise BetNotFoundError(bet_id)
+        preview_conditions = self._writable_disproof(preview)
+        if index is not None and (index < 0 or index >= len(preview_conditions)):
+            raise ValidationError(f"no disproof condition at index {index}")
         with self.repo.transaction():
             bet = self.get_bet(bet_id)
             if bet is None:
@@ -3319,6 +3327,13 @@ class ODIService:
 
     def remove_disproof(self, bet_id: str, index: int) -> Bet:
         """Remove the disproof condition at ``index``; refused once measured."""
+        # Pre-validate before opening the transaction (see add_disproof).
+        preview = self.get_bet(bet_id)
+        if preview is None:
+            raise BetNotFoundError(bet_id)
+        preview_conditions = self._writable_disproof(preview)
+        if index < 0 or index >= len(preview_conditions):
+            raise ValidationError(f"no disproof condition at index {index}")
         with self.repo.transaction():
             bet = self.get_bet(bet_id)
             if bet is None:
