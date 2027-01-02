@@ -94,8 +94,8 @@
     </div>
   </footer>
 
-  <div class="search" data-search data-site-url="{{ pages_url }}"
-       data-index-url="{{ pages_url }}assets/search-index.json" hidden>
+  <div class="search" data-search data-site-url="{{ prefix or './' }}"
+       data-index-url="{{ prefix }}search-index.json" hidden>
     <div class="search__scrim" data-search-close></div>
     <div class="search__panel" role="dialog" aria-modal="true" aria-label="Search the docs">
       <div class="search__field">
