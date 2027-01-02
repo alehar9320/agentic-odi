@@ -113,4 +113,16 @@ describe("Settings layout (#533)", () => {
     // The updater's state stays in the Updates row.
     expect(within(about).queryByText(service.statusLine())).not.toBeInTheDocument();
   });
+
+  it("exposes every settings section in the index and marks the open one", () => {
+    vi.mocked(useStudio).mockReturnValue(stubContext());
+    renderPanel();
+
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
+    const buttons = within(nav).getAllByRole("button");
+    expect(buttons).toHaveLength(7);
+    expect(buttons.find((button) => button.getAttribute("aria-current") === "true")).toHaveTextContent(
+      "Model",
+    );
+  });
 });

@@ -537,3 +537,40 @@ describe("component surface and focus invariants", () => {
     expect(readBlock('.quiet-action[data-submitted="true"] {')).toContain("color: var(--primary)");
   });
 });
+
+describe("settings and customize mobile layout (#1803)", () => {
+  const marker = "/* Settings, Customize, and provider-key rows on narrow screens (#1803).";
+  const mobileStart = themeCss.indexOf(marker);
+
+  it("wraps the customize tabs and compacts the page padding on phones", () => {
+    expect(mobileStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileStart);
+    expect(block).toContain("@media (max-width: 640px)");
+
+    const customize = readBlockIn(block, ".customize {");
+    expect(customize).toContain("padding: 14px 16px 28px;");
+
+    const types = readBlockIn(block, ".customize__types {");
+    expect(types).toContain("flex-wrap: wrap;");
+    expect(types).toContain("gap: 8px;");
+  });
+
+  it("gives the settings index and connection rows touch targets and wrapping", () => {
+    expect(mobileStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileStart);
+    expect(block).toContain("@media (max-width: 1023px), (pointer: coarse)");
+
+    const index = readBlockIn(block, ".settings__index-link {");
+    expect(index).toContain("min-height: 44px;");
+    expect(index).toContain("padding: 8px 12px;");
+
+    const list = readBlockIn(block, ".connection-list li {");
+    expect(list).toContain("flex-wrap: wrap;");
+    expect(list).toContain("gap: 8px;");
+  });
+
+  it("breaks long storage paths and connection values instead of overflowing", () => {
+    expect(readBlock(".settings__storage-summary {")).toContain("overflow-wrap: anywhere;");
+    expect(readBlock(".connection-list__value {")).toContain("overflow-wrap: anywhere;");
+  });
+});
