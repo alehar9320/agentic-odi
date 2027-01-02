@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html as html_module
 import json
+import posixpath
 import re
 
 import extract
@@ -184,6 +185,39 @@ def test_in_page_anchors_resolve(page: str):
     ids = set(re.findall(r'id="([^"]+)"', html))
     for anchor in re.findall(r'href="#([^"]+)"', html):
         assert anchor in ids, f"{page}: #{anchor} does not resolve"
+
+
+def _relative_to_site_root(page: str, url: str) -> str:
+    """Resolve a page-relative URL against the page's directory, like a browser."""
+    return posixpath.normpath(posixpath.join(posixpath.dirname(page), url))
+
+
+@pytest.mark.parametrize("page", all_pages())
+def test_search_index_and_links_resolve_to_site_root(page: str):
+    """The shared shell must point at the site-root search index.
+
+    The builder writes ``search-index.json`` next to the root ``index.html``,
+    but the shell used to load ``assets/search-index.json``. On a docs page the
+    ``../../`` prefix also had to stay relative, or previews served under a
+    subpath could not reach either the index or a result link.
+    """
+    html = read_page(page)
+
+    index_match = re.search(r'data-index-url="([^"]*)"', html)
+    assert index_match is not None, f"{page}: search widget is missing data-index-url"
+    index_url = html_module.unescape(index_match.group(1))
+    index_target = _relative_to_site_root(page, index_url)
+    assert index_target == "search-index.json", (
+        f"{page}: search index resolves to {index_target!r}, not the site-root index"
+    )
+    assert _built_root(index_target).is_file(), f"{page}: search index file is missing"
+
+    link_match = re.search(r'data-site-url="([^"]*)"', html)
+    assert link_match is not None, f"{page}: search widget is missing data-site-url"
+    base = html_module.unescape(link_match.group(1))
+    assert _relative_to_site_root(page, base) == ".", (
+        f"{page}: search result base must resolve to the site root"
+    )
 
 
 @pytest.mark.parametrize("page", all_pages())
