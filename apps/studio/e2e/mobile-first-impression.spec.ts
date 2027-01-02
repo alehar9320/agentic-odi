@@ -48,6 +48,16 @@ test.describe("mobile first-impression layout", () => {
         await expect(card.locator(".suggestion__description")).toBeVisible();
       }
 
+      // At the shortest supported phone, the hero and the whole composer fit
+      // above the fold with the last starter card still visible.
+      if (viewport.width === 375 && viewport.height === 667) {
+        expect(shellBox!.y).toBeLessThanOrEqual(240);
+        const lastCardBox = await cards.nth(2).boundingBox();
+        expect(lastCardBox).not.toBeNull();
+        expect(lastCardBox!.y).toBeGreaterThanOrEqual(0);
+        expect(lastCardBox!.y + lastCardBox!.height).toBeLessThanOrEqual(667);
+      }
+
       const innerOverflow = await page.locator(".composer__starters").evaluate(
         (el) => el.scrollWidth - el.clientWidth,
       );
