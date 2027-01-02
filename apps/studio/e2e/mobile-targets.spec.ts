@@ -1,21 +1,5 @@
 import { expect, test } from "./fixtures";
-import { waitForStudioReady } from "./helpers";
-import type { Page } from "@playwright/test";
-
-/**
- * openStudio pins `guidedTour:off`, which hides the Quick tour menu item and
- * would fail this spec at the tour step. Leave the feature enabled and dismiss
- * it through storage instead, so the tour starts only when it is opened.
- */
-async function openStudioForTour(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    window.localStorage.setItem("studio.setupDismissed", "1");
-    window.localStorage.setItem("studio.layout.leftDrawerOpen", "true");
-    window.localStorage.setItem("studio.guidedTour.v1", "dismissed");
-  });
-  await page.goto("/?flags=firstRunWizard:off");
-  await waitForStudioReady(page);
-}
+import { openStudioForTour } from "./helpers";
 
 const VIEWPORTS = [
   { width: 375, height: 667 },

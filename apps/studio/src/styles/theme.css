@@ -13585,6 +13585,12 @@ html.theme-light .landscape__view[aria-pressed="true"] {
     min-width: 44px;
     min-height: 44px;
   }
+
+  /* The bar's 32px pill is a touch target at narrow widths too; the
+     mobile-targets e2e gate requires 44x44 on every visible control. */
+  .pill-works {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 640px) {

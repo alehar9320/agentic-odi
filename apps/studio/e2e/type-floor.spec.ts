@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { openStudio } from "./helpers";
+import { openStudioForTour } from "./helpers";
 
 const THEMES = ["dark", "light"] as const;
 const MIN = 12.48;
@@ -21,7 +21,7 @@ for (const theme of THEMES) {
   test(`functional text floor at 1440px (${theme})`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await setTheme(page, theme);
-    await openStudio(page);
+    await openStudioForTour(page);
 
     const picker = page.locator(".model-picker");
     expect(await fontSize(picker.locator(".model-picker__trigger"))).toBeGreaterThanOrEqual(MIN);
@@ -37,10 +37,13 @@ for (const theme of THEMES) {
     await expect(popover).toBeHidden();
 
     await page.getByRole("button", { name: "Search everything" }).click();
-    const input = page.locator(".command-palette__input").first();
+    const input = page.getByRole("searchbox", { name: "Search everything" });
     await input.fill("help");
-    const description = page.locator(".palette__description").first();
-    await expect(description).toBeVisible();
-    expect(await fontSize(description)).toBeGreaterThanOrEqual(MIN);
+    // A fresh store has nothing to match, so the sentence the results region
+    // shows is what this step measures: a hit snippet when the query finds one,
+    // otherwise the empty-state line.
+    const results = page.locator(".search-box__hit-snippet, .search-box__empty").first();
+    await expect(results).toBeVisible();
+    expect(await fontSize(results)).toBeGreaterThanOrEqual(MIN);
   });
 }

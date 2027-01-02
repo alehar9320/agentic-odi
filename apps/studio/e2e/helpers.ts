@@ -81,6 +81,25 @@ export async function openStudio(
 }
 
 /**
+ * Open a studio whose Quick tour is still on offer.
+ *
+ * `openStudio` switches the `guidedTour` flag off, which is what every spec
+ * that never touches the tour wants: the menu item disappears, so the popover
+ * cannot open over the thing under test. A spec that drives the tour itself has
+ * to ask for the flag instead, and mark the stored tour dismissed so it starts
+ * on the click rather than being treated as already seen.
+ */
+export async function openStudioForTour(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.localStorage.setItem("studio.setupDismissed", "1");
+    window.localStorage.setItem("studio.layout.leftDrawerOpen", "true");
+    window.localStorage.setItem("studio.guidedTour.v1", "dismissed");
+  });
+  await page.goto("/?flags=firstRunWizard:off");
+  await waitForStudioReady(page);
+}
+
+/**
  * Wait until the app — not the document — is on screen.
  *
  * `#boot` is the shell that paints before any module loads, and React removes
