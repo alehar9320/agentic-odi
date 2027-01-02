@@ -353,9 +353,9 @@ caption {
   gap: 20px;
 }
 
-.grid--2 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
-.grid--3 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
-.grid--4 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.grid--2 { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+.grid--3 { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
+.grid--4 { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
 
 .stack {
   display: flex;
@@ -458,6 +458,100 @@ html[data-theme="light"] .theme-toggle__moon {
 
 .site-nav a:hover {
   color: var(--text);
+}
+
+/* The narrow-screen menu: a 44 px toggle and a panel that drops below the
+   header. The panel is static (visible) without JavaScript, so a reader with
+   scripting off still reaches every link; `html.js` flips it to an absolute
+   overlay that the toggle opens and closes. */
+.site-nav-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.site-nav-toggle:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+
+.site-nav-toggle__bars {
+  position: relative;
+  display: block;
+  width: 16px;
+  height: 10px;
+}
+
+.site-nav-toggle__bars span {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 1.5px;
+  background: currentColor;
+  transition: transform 0.15s ease, top 0.15s ease, opacity 0.15s ease;
+}
+
+.site-nav-toggle__bars span:nth-child(1) { top: 0; }
+.site-nav-toggle__bars span:nth-child(2) { top: 4px; }
+.site-nav-toggle__bars span:nth-child(3) { top: 8px; }
+
+.site-nav-toggle[aria-expanded="true"] .site-nav-toggle__bars span:nth-child(1) {
+  top: 4px;
+  transform: rotate(45deg);
+}
+
+.site-nav-toggle[aria-expanded="true"] .site-nav-toggle__bars span:nth-child(2) {
+  opacity: 0;
+}
+
+.site-nav-toggle[aria-expanded="true"] .site-nav-toggle__bars span:nth-child(3) {
+  top: 4px;
+  transform: rotate(-45deg);
+}
+
+.site-nav--mobile {
+  display: none;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 10px var(--gutter) 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 24px 40px rgba(0, 0, 0, 0.35);
+}
+
+.site-nav--mobile.is-open {
+  display: flex;
+}
+
+.site-nav--mobile a {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.site-nav--mobile .btn {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.mobile-nav__cta {
+  display: none;
 }
 
 .site-footer {
@@ -1257,6 +1351,46 @@ html[data-theme="light"] .theme-toggle__moon {
   }
 }
 
+/* The docs sidebar: a native disclosure on narrow screens, always open
+   beside the article from 900px up. The summary is hidden at the breakpoint
+   so desktop readers never see a control they cannot use. */
+.doc__nav-disclosure {
+  /* Groups the tree; it has no box of its own. */
+}
+
+.doc__nav-toggle {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.doc__nav-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.doc__nav-toggle::marker {
+  content: "";
+}
+
+.doc__nav-toggle::after {
+  content: "+";
+  color: var(--faint);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.doc__nav-disclosure[open] > .doc__nav-toggle::after {
+  content: "−";
+}
+
 .doc__back {
   font-size: 0.8125rem;
   color: var(--muted);
@@ -1644,6 +1778,14 @@ html[data-theme="light"] .theme-toggle__moon {
   color: var(--faint);
   font-size: 0.875rem;
   line-height: 1.6;
+}
+
+/* The quick-start table scrolls inside its own box on narrow screens instead
+   of clipping or pushing the page wider. */
+.quickstart__table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .quickstart__table {
@@ -2469,6 +2611,59 @@ pre.mermaid.is-drawn svg {
 @media (max-width: 860px) {
   .site-nav {
     display: none;
+  }
+
+  html.js .site-nav-toggle {
+    display: inline-flex;
+  }
+
+  .theme-toggle,
+  .site-search {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  html:not(.js) .site-nav--mobile {
+    position: static;
+    display: flex;
+    box-shadow: none;
+  }
+
+  .mobile-nav__cta {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 899px) {
+  .doc__nav-toggle {
+    display: flex;
+  }
+
+  .doc__link {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+@media (min-width: 900px) {
+  .doc__nav-toggle {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  /* The header CTA moves into the nav menu here; at 481–860 the inline CTA
+     still fits, and below 640 the two together would crowd 360px. */
+  .site-header__actions .btn {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .site-header__inner {
+    gap: 12px;
+    padding-inline: 12px;
   }
 }
 

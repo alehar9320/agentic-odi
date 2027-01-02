@@ -44,6 +44,15 @@
       </nav>
       <div class="site-header__actions">
       <button
+        class="site-nav-toggle"
+        type="button"
+        aria-expanded="false"
+        aria-controls="mobile-site-nav"
+        aria-label="Toggle navigation"
+      >
+        <span class="site-nav-toggle__bars" aria-hidden="true"><span></span><span></span><span></span></span>
+      </button>
+      <button
         class="theme-toggle"
         type="button"
         aria-label="Switch to the light theme"
@@ -62,6 +71,13 @@
       </button>
       <a class="btn btn--primary btn--sm" href="{{ pages_url }}#run">Run it in 60 seconds</a>
       </div>
+    </div>
+
+    <div id="mobile-site-nav" class="site-nav site-nav--mobile" data-mobile-nav>
+      <a href="{{ pages_url }}#studio">The&nbsp;Studio</a>
+      <a href="{{ pages_url }}#how">How&nbsp;it&nbsp;works</a>
+      <a href="{{ pages_url }}docs/">Docs</a>
+      <a class="btn btn--primary mobile-nav__cta" href="{{ pages_url }}#run">Run it in 60 seconds</a>
     </div>
   </header>
 

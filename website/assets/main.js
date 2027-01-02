@@ -179,6 +179,60 @@
   });
 
   /* ---------------------------------------------------------------- */
+  /* Mobile navigation                                                 */
+  /*                                                                   */
+  /* The toggle is a progressive enhancement: without JavaScript the   */
+  /* panel is shown as a static list below the header (CSS), so every  */
+  /* link stays reachable.                                             */
+  /* ---------------------------------------------------------------- */
+
+  var mobileNav = document.querySelector("[data-mobile-nav]");
+  var navToggle = document.querySelector(".site-nav-toggle");
+
+  if (mobileNav && navToggle) {
+    function setNav(open) {
+      mobileNav.classList.toggle("is-open", open);
+      navToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    navToggle.addEventListener("click", function () {
+      setNav(!mobileNav.classList.contains("is-open"));
+    });
+
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && mobileNav.classList.contains("is-open")) {
+        setNav(false);
+        navToggle.focus();
+      }
+    });
+
+    mobileNav.addEventListener("click", function (event) {
+      if (event.target instanceof Element && event.target.closest("a")) {
+        setNav(false);
+      }
+    });
+
+    window.addEventListener("resize", function () {
+      if (window.innerWidth > 860) setNav(false);
+    });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Docs navigation disclosure                                         */
+  /* ---------------------------------------------------------------- */
+
+  var docNav = document.querySelector(".doc__nav-disclosure");
+
+  if (docNav) {
+    function syncDocNav() {
+      docNav.open = window.innerWidth >= 900;
+    }
+
+    syncDocNav();
+    window.addEventListener("resize", syncDocNav);
+  }
+
+  /* ---------------------------------------------------------------- */
   /* Docs search                                                       */
   /* ---------------------------------------------------------------- */
 
