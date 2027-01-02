@@ -664,6 +664,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `tests/scripts/test_cli_docs.py` | `apps/cli/src/agentic_odi_cli/cli.py` |
 | `tests/scripts/test_coverage_floor.py` | `scripts/coverage_floor.py` |
 | `tests/scripts/test_coverage_map.py` | `scripts/coverage_map.py` |
+| `tests/scripts/test_dependabot_config.py` | — no direct source pair |
 | `tests/scripts/test_desktop_downloads.py` | `scripts/desktop_downloads.py` |
 | `tests/scripts/test_dev.py` | `scripts/dev.py` |
 | `tests/scripts/test_dev_main.py` | — no direct source pair |
