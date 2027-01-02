@@ -1,11 +1,70 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { healthLlm, fetchModelKeyStatus, saveModelKey } from "../../../api/studioApi";
+import {
+  fetchModelCatalog,
+  fetchModelKeyStatus,
+  healthLlm,
+  saveModelKey,
+  updateModelPreferences,
+} from "../../../api/studioApi";
 import { capabilityRegistry } from "../../../bff/capabilities/registry";
 import { hostPolicyBlockedReason } from "../../../lib/blockedReason";
 import { EMPTY_CONFIG } from "../../../state/settings/SettingsContext";
+import type { ModelCatalog } from "../../../types";
 import { ModelSection } from "./ModelSection";
+
+const studioState = vi.hoisted(() => ({
+  settings: {
+    base_url: "",
+    api_key: "",
+    model_name: "",
+    mcp_url: "",
+    model_selection: "auto",
+  },
+  saveSettings: vi.fn(),
+}));
+
+vi.mock("../../../state/StudioContext", () => ({
+  useStudio: () => studioState,
+}));
+
+const testCatalog: ModelCatalog = {
+  selection: "auto",
+  priority_order: ["anthropic"],
+  active: {
+    mode: "auto",
+    tier: "remote",
+    provider_id: "anthropic",
+    provider_label: "Anthropic",
+    model: "claude-sonnet-4-5",
+    base_url: "https://api.anthropic.com/v1/",
+    is_local: false,
+    reason: "Using Claude Sonnet 4.5.",
+    priority_order: ["anthropic"],
+    candidates_considered: ["anthropic"],
+  },
+  providers: [
+    {
+      id: "anthropic",
+      label: "Anthropic",
+      configured: true,
+      set_at: null,
+      is_local: false,
+      is_custom: false,
+      base_url: "https://api.anthropic.com/v1/",
+      models: [
+        {
+          id: "claude-sonnet-4-5",
+          full_id: "anthropic:claude-sonnet-4-5",
+          name: "Claude Sonnet 4.5",
+          description: "Balanced reasoning",
+          is_default: true,
+        },
+      ],
+    },
+  ],
+};
 
 vi.mock("../../../api/studioApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../api/studioApi")>()),
@@ -13,6 +72,8 @@ vi.mock("../../../api/studioApi", async (importOriginal) => ({
   fetchModelKeyStatus: vi.fn(),
   saveModelKey: vi.fn(),
   fetchModels: vi.fn(),
+  fetchModelCatalog: vi.fn(),
+  updateModelPreferences: vi.fn(),
 }));
 
 const props = (overrides: Partial<Parameters<typeof ModelSection>[0]> = {}) => ({
@@ -27,8 +88,21 @@ const props = (overrides: Partial<Parameters<typeof ModelSection>[0]> = {}) => (
 });
 
 const baseInput = () => screen.getByLabelText("Base URL") as HTMLInputElement;
-const modelInput = () => screen.getByLabelText(/^Model/) as HTMLInputElement;
+const modelInput = () =>
+  screen.getByLabelText(/^Model pick from your endpoint/i) as HTMLInputElement;
 const keyInput = () => screen.getByLabelText("API key") as HTMLInputElement;
+
+beforeEach(() => {
+  studioState.settings = {
+    ...EMPTY_CONFIG,
+    model_selection: "auto",
+  };
+  vi.mocked(fetchModelCatalog).mockResolvedValue(testCatalog);
+  vi.mocked(updateModelPreferences).mockResolvedValue({
+    ...testCatalog,
+    selection: "anthropic:claude-sonnet-4-5",
+  });
+});
 
 describe("ModelSection browser mode (#1698)", () => {
   beforeEach(() => {
@@ -128,5 +202,49 @@ describe("ModelSection browser mode (#1698)", () => {
     expect(fetchModelKeyStatus).toHaveBeenCalled();
     expect(saveModelKey).not.toHaveBeenCalled();
     expect(healthLlm).not.toHaveBeenCalled();
+  });
+});
+
+describe("ModelSection active model picker (#1819)", () => {
+  it("renders the active model picker in the Model section", () => {
+    render(
+      <ModelSection
+        {...props({
+          settings: {
+            ...EMPTY_CONFIG,
+            model_selection: "auto",
+          },
+          saveSettings: studioState.saveSettings,
+        })}
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: /Model Auto/ })).toBeInTheDocument();
+  });
+
+  it("updates model_selection from the picker", async () => {
+    render(
+      <ModelSection
+        {...props({
+          settings: {
+            ...EMPTY_CONFIG,
+            model_selection: "auto",
+          },
+          saveSettings: studioState.saveSettings,
+        })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("combobox", { name: /Model Auto/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Claude Sonnet 4\.5/i }));
+
+    await waitFor(() =>
+      expect(updateModelPreferences).toHaveBeenCalledWith({
+        selection: "anthropic:claude-sonnet-4-5",
+      }),
+    );
+    expect(studioState.saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ model_selection: "anthropic:claude-sonnet-4-5" }),
+    );
   });
 });

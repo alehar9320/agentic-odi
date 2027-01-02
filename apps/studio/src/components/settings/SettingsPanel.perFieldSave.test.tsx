@@ -11,6 +11,25 @@ vi.mock("../../api/studioApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/studioApi")>()),
   fetchModelKeyStatus: vi.fn().mockResolvedValue({ configured: false, set_at: null }),
   saveModelKey: vi.fn().mockResolvedValue({ configured: true, set_at: "2026-01-01T00:00:00Z" }),
+  // The model picker reads the catalog on mount, even when closed.
+  fetchModelCatalog: vi.fn().mockResolvedValue({
+    selection: "auto",
+    priority_order: [],
+    active: {
+      mode: "auto",
+      tier: "local",
+      provider_id: "local",
+      provider_label: "Local",
+      model: "local-tools-model",
+      base_url: "http://localhost:8001/v1",
+      is_local: true,
+      reason: "Using the local model.",
+      priority_order: [],
+      candidates_considered: ["local"],
+    },
+    providers: [],
+  }),
+  updateModelPreferences: vi.fn(),
 }));
 
 vi.mock("../../state/StudioContext", () => ({
@@ -97,7 +116,7 @@ describe("Settings saves per field", () => {
 
     renderPanel();
 
-    const model = screen.getByLabelText(/^model/i);
+    const model = screen.getByLabelText(/^Model pick from your endpoint/i);
     fireEvent.change(model, { target: { value: "qwen3-8b" } });
 
     // Typing is not saving: the request waits for the field to be left.
@@ -119,7 +138,7 @@ describe("Settings saves per field", () => {
 
     renderPanel();
 
-    const model = screen.getByLabelText(/^model/i);
+    const model = screen.getByLabelText(/^Model pick from your endpoint/i);
     fireEvent.focus(model);
     fireEvent.blur(model);
 
