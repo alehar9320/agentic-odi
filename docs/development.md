@@ -117,6 +117,18 @@ through `src/lib/version.ts`; `src/lib/version.test.ts` fails if it drifts from
 and the diagnostics bundle records it together with its source (`build` or
 `desktop`).
 
+### TypeScript stays on 5.x
+
+The Studio pins `typescript` to `^5.9.3`, and `.github/dependabot.yml` ignores
+semver-major `typescript` updates for `/apps/studio` so Dependabot stops
+re-proposing them. A major cannot install: `openapi-typescript@7` declares
+`typescript ^5.x` and `@typescript-eslint@8` declares `<6.1.0`, so `npm ci`
+fails with `ERESOLVE` before any job runs.
+`tests/scripts/test_dependabot_config.py` pins both halves of that decision — the
+ignore rule, and the peer ranges the rule rests on. When the peers widen, that
+test fails and names the rule to delete, so the pin is retired on purpose instead
+of lingering as stale policy.
+
 ### Visual tests
 
 `npm test` runs the jsdom suite and deliberately ignores `*.visual.test.tsx`.
