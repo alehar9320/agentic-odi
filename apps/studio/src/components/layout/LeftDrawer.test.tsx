@@ -800,6 +800,13 @@ describe("LeftDrawer new thread control (#319)", () => {
     expect(onNew).not.toHaveBeenCalled();
   });
 
+  it("keeps the mobile drawer at its 300px card width and z-80 instead of the sheet default", () => {
+    renderBar({ messages: transcript }, { isMobile: true });
+
+    const dialog = screen.getByRole("dialog", { name: "Studio navigation" });
+    expect(dialog).toHaveClass("w-[min(300px,86vw)]", "max-w-[300px]", "z-[80]");
+  });
+
   it("keeps New thread labelled inside the mobile drawer sheet", () => {
     renderBar({ messages: transcript }, { isMobile: true });
 

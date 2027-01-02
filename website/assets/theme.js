@@ -23,6 +23,10 @@
 
   root.setAttribute("data-theme", theme);
 
+  // Enables the progressive-enhancement states (the mobile menu, the docs
+  // disclosure) without a flash of the enhanced layout before main.js runs.
+  root.classList.add("js");
+
   var meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
     meta.setAttribute("content", theme === "light" ? "#f7f8fb" : "#0a0b0e");

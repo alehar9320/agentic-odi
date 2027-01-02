@@ -3,6 +3,7 @@ import { axe } from "vitest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ModelCatalog } from "../../types";
+import themeCss from "../../styles/theme.css?raw";
 
 const api = vi.hoisted(() => ({
   saveProviderKey: vi.fn(),
@@ -208,5 +209,37 @@ describe("ProviderKeysDialog", () => {
 
     resolvePriority(CATALOG);
     await waitFor(() => expect(moveDown).not.toBeDisabled());
+  });
+});
+
+describe("ProviderKeysDialog mobile layout (#1803)", () => {
+  const marker = "/* Settings, Customize, and provider-key rows on narrow screens (#1803).";
+
+  function blockFrom(css: string, selector: string): string {
+    const start = css.indexOf(selector);
+    expect(start, `missing ${selector}`).toBeGreaterThanOrEqual(0);
+    const open = css.indexOf("{", start);
+    return css.slice(open + 1, css.indexOf("}", open));
+  }
+
+  it("wraps provider key rows and gives their actions 44px targets on touch", () => {
+    const mobileBlock = themeCss.slice(themeCss.indexOf(marker));
+    expect(mobileBlock).toContain("@media (max-width: 1023px), (pointer: coarse)");
+
+    const row = blockFrom(mobileBlock, ".provider-keys-dialog .field__row {");
+    expect(row).toContain("flex-wrap: wrap;");
+    expect(row).toContain("gap: 8px;");
+
+    const action = blockFrom(mobileBlock, ".provider-keys-dialog .field__row .quiet-action {");
+    expect(action).toContain("min-height: 44px;");
+    expect(action).toContain("min-width: 44px;");
+  });
+
+  it("stacks the key input above its actions on phones", () => {
+    const mobileBlock = themeCss.slice(themeCss.indexOf(marker));
+    expect(mobileBlock).toContain("@media (max-width: 640px)");
+
+    const input = blockFrom(mobileBlock, ".provider-keys-dialog .field__row .input {");
+    expect(input).toContain("flex: 1 1 100%;");
   });
 });

@@ -12,8 +12,7 @@ import { PanelBoundary } from "./PanelBoundary";
 import type { WorkspacePanelId } from "../../types";
 import { stepContextLine } from "./panelContext";
 import { findPanel, SETTINGS_PANEL, WORKSPACE_PANELS, type PanelDefinition } from "./panels";
-
-const MOBILE_QUERY = "(max-width: 1023px)";
+import { SHELL_MOBILE_QUERY } from "../../lib/breakpoints";
 
 /** The lens width the person last chose, so a reload reopens where they left it. */
 const LENS_WIDTH_KEY = "studio.lensWidth";
@@ -323,7 +322,7 @@ export function WorkspacePanel({
     memory = [],
     segments = [],
   } = useStudio();
-  const isMobile = useMediaQuery(MOBILE_QUERY);
+  const isMobile = useMediaQuery(SHELL_MOBILE_QUERY);
   const panel = detail ? findPanel(detail.panel) : null;
   const panelId = panel?.id ?? null;
   const isOpen = Boolean(panel) || open;
@@ -612,7 +611,11 @@ export function WorkspacePanel({
         {isOpen ? (
           <SheetContent
             id="studio-right-drawer"
-            className={panel ? "lens lens--sheet" : "lens lens--sheet lens--empty"}
+            className={
+              panel
+                ? "lens lens--sheet w-full max-w-none sm:w-[min(460px,56vw)] sm:max-w-[460px] gap-0 border-l-0 sm:border-l bg-[var(--background)]"
+                : "lens lens--sheet lens--empty w-full max-w-none sm:w-[min(460px,56vw)] sm:max-w-[460px] gap-0 border-l-0 sm:border-l bg-[var(--background)]"
+            }
             side="right"
             showCloseButton={false}
             aria-label={panel ? panel.title : "Details"}

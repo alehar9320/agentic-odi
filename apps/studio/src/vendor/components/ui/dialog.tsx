@@ -62,7 +62,7 @@ function Dialog({ open, onOpenChange, title, children, footer, returnFocusTo }: 
             (returnFocusTo?.current ?? returnFocusRef.current)?.focus();
           }}
           className={cn(
-            "fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2*var(--space-5))]",
+            "fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2*var(--space-4))] sm:max-h-[85dvh] sm:w-[calc(100%-2*var(--space-5))]",
             "max-w-[680px] -translate-x-1/2 -translate-y-1/2 flex-col",
             "rounded-[var(--radius-lg)] border border-border-strong",
             "bg-card p-[var(--space-5)] text-card-foreground",
@@ -79,7 +79,7 @@ function Dialog({ open, onOpenChange, title, children, footer, returnFocusTo }: 
             <DialogPrimitive.Close
               aria-label="Close dialog"
               className={cn(
-                "rounded-[var(--radius-sm)] p-[var(--space-1)] text-muted-foreground",
+                "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-[var(--radius-sm)] p-[var(--space-1)] text-muted-foreground",
                 "transition-colors hover:bg-accent hover:text-accent-foreground",
                 "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               )}
@@ -87,11 +87,11 @@ function Dialog({ open, onOpenChange, title, children, footer, returnFocusTo }: 
               <XIcon aria-hidden="true" className="size-4" />
             </DialogPrimitive.Close>
           </div>
-          <div className="flex-1 overflow-y-auto text-[var(--text-base)] text-muted-foreground">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain text-[var(--text-base)] text-muted-foreground">
             {children}
           </div>
           {footer ? (
-            <div className="flex items-center justify-end gap-[var(--space-2)] border-t border-border pt-[var(--space-4)]">
+            <div className="flex flex-wrap items-center justify-end gap-[var(--space-2)] border-t border-border pt-[var(--space-4)]">
               {footer}
             </div>
           ) : null}

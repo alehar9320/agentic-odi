@@ -212,6 +212,43 @@ describe("CustomizePage", () => {
     expect(a2a).toHaveTextContent("coming soon");
   });
 
+  it("moves the selected connection type with arrow keys", async () => {
+    vi.mocked(useStudio).mockReturnValue(
+      stubContext({
+        marketplace: {
+          listings: [],
+          areas: {},
+          cached: false,
+          types: [
+            { id: "mcp", label: "MCP servers", available: true },
+            { id: "a2a", label: "A2A agents", available: true },
+            { id: "rest", label: "REST connectors", available: true },
+          ],
+        },
+        capabilities: [
+          {
+            id: "sidecar-mcp",
+            label: "Sidecar MCP",
+            description: "Runs MCP servers through the sidecar.",
+            status: "available",
+          },
+        ],
+      }),
+    );
+
+    render(<CustomizePage />);
+
+    const mcp = screen.getByRole("tab", { name: /MCP servers/i });
+    const a2a = screen.getByRole("tab", { name: /A2A agents/i });
+    expect(mcp).toHaveAttribute("aria-selected", "true");
+
+    mcp.focus();
+    fireEvent.keyDown(mcp, { key: "ArrowRight" });
+
+    await waitFor(() => expect(a2a).toHaveFocus());
+    expect(a2a).toHaveAttribute("aria-selected", "true");
+  });
+
   it("explains an unreachable marketplace instead of showing nothing", () => {
     vi.mocked(useStudio).mockReturnValue(
       stubContext({
