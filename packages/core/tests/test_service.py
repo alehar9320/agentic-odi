@@ -707,6 +707,80 @@ def _add_solution(
     )
 
 
+def test_add_solution_refuses_outcomes_that_are_all_served(service: ODIService) -> None:
+    """#988: the gate names the rule and lists every linked outcome's score."""
+    job = service.add_job("Onboard a customer")
+    served = service.add_outcome(
+        job.id,
+        "Minimize the time it takes to onboard when signing up",
+        importance=4.0,
+        satisfaction=9.0,
+    )
+    at_the_line = service.add_outcome(
+        job.id,
+        "Minimize the number of support calls when onboarding",
+        importance=10.0,
+        satisfaction=10.0,
+    )
+
+    with pytest.raises(ValidationError) as refused:
+        service.add_solution(
+            "Guided setup", "a wizard shortens onboarding", [served.id, at_the_line.id]
+        )
+
+    message = str(refused.value)
+    assert (
+        "a solution must serve at least one underserved outcome (opportunity score > 10)" in message
+    )
+    assert f"{served.id}=4.0" in message
+    # 10.0 is ``appropriate``, not underserved: the gate keeps classify_opportunity's line.
+    assert f"{at_the_line.id}=10.0" in message
+
+
+def test_add_solution_refuses_an_unscored_outcome(service: ODIService) -> None:
+    job = service.add_job("Rotate a leaked secret")
+    unscored = service.add_outcome(
+        job.id, "Minimize the time it takes to rotate the secret when it leaks"
+    )
+
+    with pytest.raises(ValidationError) as refused:
+        service.add_solution("Rotation runbook", "a runbook makes rotation routine", [unscored.id])
+
+    assert f"{unscored.id}=None" in str(refused.value)
+
+
+def test_add_solution_records_one_underserved_outcome_among_served_ones(
+    service: ODIService,
+) -> None:
+    job = service.add_job("Onboard a customer")
+    underserved = service.add_outcome(
+        job.id,
+        "Minimize the time it takes to configure SSO when signing up",
+        importance=9.0,
+        satisfaction=2.0,
+    )
+    served = service.add_outcome(
+        job.id,
+        "Minimize the number of support calls when onboarding",
+        importance=3.0,
+        satisfaction=4.0,
+    )
+
+    solution = service.add_solution(
+        "Guided setup", "a wizard shortens onboarding", [served.id, underserved.id]
+    )
+
+    stored = service.repo.get_candidate(solution.id)
+    assert stored is not None
+    assert stored.outcome_ids == [served.id, underserved.id]
+    assert stored.status == CandidateStatus.PROPOSED
+
+
+def test_add_solution_names_the_missing_outcome(service: ODIService) -> None:
+    with pytest.raises(OutcomeNotFoundError):
+        service.add_solution("Guided setup", "a wizard shortens onboarding", ["missing-outcome"])
+
+
 def test_list_solutions_narrows_by_job_outcomes_not_by_a_stored_column(service: ODIService) -> None:
     served_job = service.add_job("Onboard a customer")
     other_job = service.add_job("Renew a contract")
