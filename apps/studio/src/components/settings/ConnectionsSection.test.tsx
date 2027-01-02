@@ -5,6 +5,48 @@ import type { ConnectorPreset, StudioConfig, StudioError } from "../../types";
 import { ConnectionsSection } from "./sections/ConnectionsSection";
 import { ModelSection } from "./sections/ModelSection";
 
+const studioState = vi.hoisted(() => ({
+  settings: {
+    base_url: "http://localhost:8001/v1",
+    api_key: "local",
+    model_name: "local-tools-model",
+    mcp_url: "http://localhost:8000/mcp",
+    model_selection: "auto",
+  },
+  saveSettings: vi.fn(),
+}));
+
+vi.mock("../../state/StudioContext", () => ({
+  useStudio: () => studioState,
+}));
+
+// ModelSection now mounts the model picker, which reads the catalog on mount
+// even while closed, and the key control asks the sidecar on mount. Stub both
+// so the composed view renders without a provider or a live sidecar.
+vi.mock("../../api/studioApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/studioApi")>()),
+  fetchModelKeyStatus: vi.fn().mockResolvedValue({ configured: false, set_at: null }),
+  saveModelKey: vi.fn().mockResolvedValue({ configured: true, set_at: "2026-01-01T00:00:00Z" }),
+  fetchModelCatalog: vi.fn().mockResolvedValue({
+    selection: "auto",
+    priority_order: [],
+    active: {
+      mode: "auto",
+      tier: "local",
+      provider_id: "local",
+      provider_label: "Local",
+      model: "local-tools-model",
+      base_url: "http://localhost:8001/v1",
+      is_local: true,
+      reason: "Using the local model.",
+      priority_order: [],
+      candidates_considered: ["local"],
+    },
+    providers: [],
+  }),
+  updateModelPreferences: vi.fn(),
+}));
+
 const settings: StudioConfig = {
   base_url: "http://localhost:8001/v1",
   api_key: "local",
@@ -260,7 +302,9 @@ describe("ConnectionsSection", () => {
     );
 
     expect(screen.getByRole("alert").textContent).toContain("The connector list is unreachable.");
-    expect(screen.getByLabelText(/^model/i)).toHaveValue("local-tools-model");
+    expect(screen.getByLabelText(/^Model pick from your endpoint/i)).toHaveValue(
+      "local-tools-model",
+    );
     expect(screen.getByLabelText("Base URL")).toHaveValue("http://localhost:8001/v1");
   });
 });

@@ -38,7 +38,9 @@ import { isSlashCommand, type StudioCommand, STUDIO_COMMANDS } from "../../lib/c
 import { buildPaletteItems } from "../../lib/palette";
 import { addPaletteRecent, readPaletteRecents } from "../../lib/paletteRecents";
 import { registerComposer } from "../../lib/composerFocus";
+import { COMPACT_QUERY } from "../../lib/breakpoints";
 import { buildJourneyState, suggestCompletion } from "../../lib/autocomplete";
+import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useStudio } from "../../state/StudioContext";
 import type { PaletteItem } from "../../lib/palette";
 import { ArrowUpIcon, MicIcon, PaperclipIcon, StopIcon } from "../icons";
@@ -235,6 +237,7 @@ function ComposerBody({
   onClearAttachmentRefusal: () => void;
 }) {
   const aui = useAui();
+  const isCompact = useMediaQuery(COMPACT_QUERY);
   const { llmHealth, canvas, messages, activeTurnId } = useStudio();
   const triggerAria = unstable_useTriggerPopoverAriaProps();
   const mentionOpen = Boolean(triggerAria["aria-controls"]);
@@ -579,7 +582,7 @@ function ComposerBody({
           />
         </div>
         <ComposerActions className="composer__actions">
-          <ModelPicker />
+          {!isCompact ? <ModelPicker /> : null}
           {/* No microphone where recognition is unavailable, and no second
               voice system: this is the documented dictation seam. */}
           {dictationSupported() ? (

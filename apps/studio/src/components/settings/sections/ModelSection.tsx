@@ -5,6 +5,7 @@ import { EMPTY_CONFIG } from "../../../state/settings/SettingsContext";
 import { isEndpointConfiguredForSettings } from "../../../lib/modelEndpoint";
 import { asStudioError, healthLlm } from "../../../api/studioApi";
 import { capabilityRegistry } from "../../../bff/capabilities/registry";
+import { ModelPicker } from "../../chat/ModelPicker";
 import { ModelKeyField } from "./ModelKeyField";
 import { SavedField, SectionSaveLine } from "../SavedField";
 import { useSectionSaves } from "../saves";
@@ -51,6 +52,15 @@ export function ModelSection({
   );
   const [modelDraft, setModelDraft] = useState(() =>
     settings.model_name === EMPTY_CONFIG.model_name ? "" : settings.model_name,
+  );
+
+  // The active model and its provider keys live in the section, so the composer
+  // can stay lean on compact screens (#1819).
+  const activeModelRow = (
+    <div className="field__row">
+      <span className="field__hint">Active model</span>
+      <ModelPicker />
+    </div>
   );
 
   const commit = (key: keyof StudioConfig) => (value: string) =>
@@ -130,6 +140,7 @@ export function ModelSection({
         <h3 className="settings__title" id="settings-model-heading">
           Model
         </h3>
+        {activeModelRow}
         {configured ? null : (
           <p className="field__hint" role="status">
             No model connected - you&apos;re using the built-in assistant on this device.
@@ -210,6 +221,7 @@ export function ModelSection({
       <h3 className="settings__title" id="settings-model-heading">
         Model
       </h3>
+      {activeModelRow}
       <SavedField
         id="base-url"
         label="Base URL"

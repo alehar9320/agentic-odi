@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { COMPACT_QUERY } from "../../lib/breakpoints";
 
 import {
   ATTACHMENT_READ_FAILURE,
@@ -16,6 +18,32 @@ import type { ChatMessage } from "../../types";
 import { ThreadComposer } from "./ThreadComposer";
 
 vi.mock("../../state/StudioContext", () => ({ useStudio: vi.fn() }));
+
+// The model picker fetches its catalog on mount, even when closed, so the
+// composer test stubs that read instead of hitting the sidecar.
+vi.mock("../../api/studioApi", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/studioApi")>();
+  return {
+    ...actual,
+    fetchModelCatalog: vi.fn().mockResolvedValue({
+      selection: "auto",
+      priority_order: [],
+      active: {
+        mode: "auto",
+        tier: "local",
+        provider_id: "local",
+        provider_label: "Local",
+        model: "test-model",
+        base_url: "http://localhost:8001/v1",
+        is_local: true,
+        reason: "Using the local test model.",
+        priority_order: [],
+        candidates_considered: ["local"],
+      },
+      providers: [],
+    }),
+  };
+});
 
 // The canvas slice hooks (#1089) read the same mocked studio, so a component
 // that migrated to `useCanvasState` sees the canvas its test already sets up.
@@ -1119,4 +1147,40 @@ describe("ThreadComposer Element shell", () => {
   });
 });
 
+function setCompact(matches: boolean) {
+  vi.stubGlobal(
+    "matchMedia",
+    (query: string) => ({
+      matches: query === COMPACT_QUERY ? matches : false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }),
+  );
+}
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("ThreadComposer model picker placement (#1819)", () => {
+  it("keeps the model picker in the composer above the compact breakpoint", () => {
+    setCompact(false);
+    renderComposer();
+
+    expect(screen.getByRole("combobox", { name: /Model Auto/ })).toBeInTheDocument();
+  });
+
+  it("removes the model picker from the composer at the compact breakpoint", () => {
+    setCompact(true);
+    renderComposer();
+
+    expect(screen.queryByRole("combobox", { name: /Model/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Attach a file" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeInTheDocument();
+  });
+});

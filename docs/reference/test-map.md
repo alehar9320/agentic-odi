@@ -326,7 +326,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/components/chat/StallNotice.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
 | `apps/studio/src/components/chat/StarterCards.visual.test.tsx` | The empty-state starter cards, pinned above the composer input. |
 | `apps/studio/src/components/chat/SuggestionPills.test.tsx` | Exactly one call: the assistant-ui primitive appends the starter's own |
-| `apps/studio/src/components/chat/ThreadComposer.test.tsx` | The canvas slice hooks (#1089) read the same mocked studio, so a component |
+| `apps/studio/src/components/chat/ThreadComposer.test.tsx` | The model picker fetches its catalog on mount, even when closed, so the |
 | `apps/studio/src/components/chat/WorkBlock.test.tsx` | The run row (issue #392). |
 | `apps/studio/src/components/chat/arrivalCount.test.ts` | The arrival arithmetic behind the scroll control. |
 | `apps/studio/src/components/chat/composerState.test.ts` | — |

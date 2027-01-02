@@ -130,7 +130,7 @@ describe("SettingsPanel sections", () => {
       "aria-current",
       "true",
     );
-    expect(screen.getByLabelText(/^model/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Model pick from your endpoint/i)).toBeInTheDocument();
   });
 
   it("renders one section at a time", () => {
@@ -142,7 +142,7 @@ describe("SettingsPanel sections", () => {
     expect(screen.queryByLabelText("MCP server URL")).toBeNull();
     openSection("Connections");
     expect(screen.getByLabelText("MCP server URL")).toBeInTheDocument();
-    expect(screen.queryByLabelText(/^model/i)).toBeNull();
+    expect(screen.queryByLabelText(/^Model pick from your endpoint/i)).toBeNull();
   });
 
   it("remembers the open section and falls back to Model for an unknown id", () => {
@@ -165,7 +165,7 @@ describe("SettingsPanel sections", () => {
     renderPanel();
 
     expect(screen.getByRole("button", { name: "Model" })).toHaveAttribute("aria-current", "true");
-    expect(screen.getByLabelText(/^model/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Model pick from your endpoint/i)).toBeInTheDocument();
   });
 });
 
@@ -192,7 +192,7 @@ describe("SettingsPanel browser mode (#1698)", () => {
       ),
     ).toBeVisible();
     expect(screen.getByLabelText("Base URL")).toHaveValue("");
-    expect(screen.getByLabelText(/^Model/)).toHaveValue("");
+    expect(screen.getByLabelText(/^Model pick from your endpoint/i)).toHaveValue("");
     expect(screen.getByLabelText("API key")).toHaveValue("");
     expect(screen.getByRole("button", { name: "Test connection" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save key" })).toBeNull();
@@ -207,7 +207,7 @@ describe("SettingsPanel model catalog", () => {
 
     renderPanel();
 
-    const model = screen.getByLabelText(/^model/i);
+    const model = screen.getByLabelText(/^Model pick from your endpoint/i);
     expect(model).toHaveAttribute("list", "studio-model-options");
     expect(document.getElementById("studio-model-options")?.children).toHaveLength(2);
     expect(screen.getByText(/2 models available/i)).toBeInTheDocument();
@@ -221,7 +221,7 @@ describe("SettingsPanel model catalog", () => {
 
     renderPanel();
 
-    expect(screen.getByLabelText(/^model/i)).not.toHaveAttribute("list");
+    expect(screen.getByLabelText(/^Model pick from your endpoint/i)).not.toHaveAttribute("list");
     expect(screen.getByText(/connection refused/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /find models/i }));
@@ -701,7 +701,7 @@ describe("SettingsPanel section modules", () => {
     expect(screen.getByRole("alert").textContent).toContain("The connector list is unreachable.");
 
     openSection("Model");
-    expect(screen.getByLabelText(/^model/i)).toHaveValue("m");
+    expect(screen.getByLabelText(/^Model pick from your endpoint/i)).toHaveValue("m");
     expect(screen.getByLabelText("Base URL")).toHaveValue("http://x");
   });
 });

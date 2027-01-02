@@ -16,3 +16,5 @@ export const BREAKPOINTS = {
 } as const;
 
 export const SHELL_MOBILE_QUERY = `(max-width: ${BREAKPOINTS.shellMobile}px)`;
+/** The composer's compact layout (≤640px): the model picker lives in Settings. */
+export const COMPACT_QUERY = `(max-width: ${BREAKPOINTS.compact}px)`;
