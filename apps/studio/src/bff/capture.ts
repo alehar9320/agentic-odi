@@ -104,15 +104,17 @@ export async function failCapture(
   id: string,
   message: string,
 ): Promise<void> {
-  const record = await store.getOutbox(id);
-  if (!record || record.state !== "pending") {
-    return;
-  }
-  await store.putOutbox({
-    ...record,
-    state: "failed",
-    attempts: record.attempts + 1,
-    last_error: message,
+  await store.writeTransaction(async (tx) => {
+    const record = await tx.getOutbox(id);
+    if (!record || record.state !== "pending") {
+      return;
+    }
+    await tx.putOutbox({
+      ...record,
+      state: "failed",
+      attempts: record.attempts + 1,
+      last_error: message,
+    });
   });
 }
 

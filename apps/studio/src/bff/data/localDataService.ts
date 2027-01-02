@@ -1042,10 +1042,21 @@ export class LocalDataService {
 
   /** Drop a queued capture the person no longer wants, so the badge follows. */
   async discardQueuedCapture(id: string): Promise<void> {
-    if (!(await this.store.getOutbox(id))) {
+    const record = await this.store.getOutbox(id);
+    if (!record) {
       throw notFound("Queued capture", id);
     }
     await this.store.deleteOutbox(id);
+    if (record.entity === "outcome" && record.kind === "create" && record.local_id) {
+      if (await this.store.getOutcome(record.local_id)) {
+        await this.store.deleteScoreSnapshots(record.local_id);
+        await this.store.deleteAlternativeLinksForOutcome(record.local_id);
+        await this.store.deleteOutcome(record.local_id);
+        await this.unlinkEvidence((item) => item.outcome_id === record.local_id, {
+          outcome_id: null,
+        });
+      }
+    }
   }
 
   private captureOutcome(record: OutboxRecord): Outcome {

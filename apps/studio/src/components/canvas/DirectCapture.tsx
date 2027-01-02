@@ -32,6 +32,9 @@ export function DirectCapture() {
   // One idempotency key per unsent capture, created before the first POST and
   // kept across retries/resubmits until the capture succeeds or is edited.
   const captureKeyRef = useRef<string | null>(null);
+  // When editing a refused capture, keep the original failed record in the
+  // outbox until the replacement is durably saved so a reload never loses it.
+  const editingFailedIdRef = useRef<string | null>(null);
 
   const noJobs = jobs.length === 0;
   const activeJobId = jobId ?? jobs[0]?.id ?? "";
@@ -93,8 +96,13 @@ export function DirectCapture() {
         satisfaction,
         idempotency_key: idempotencyKey,
       });
+      const replacedFailedId = editingFailedIdRef.current;
+      editingFailedIdRef.current = null;
       captureKeyRef.current = null;
       setStatement("");
+      if (replacedFailedId && discardQueuedCapture) {
+        await discardQueuedCapture(replacedFailedId).catch(() => undefined);
+      }
     } catch (error) {
       const problem = asStudioError(error);
       // A fielded error lands beside the input it names; an out-of-range score
@@ -114,7 +122,7 @@ export function DirectCapture() {
     }
   }
 
-  async function restoreFailedCapture(item: Outcome) {
+  function restoreFailedCapture(item: Outcome) {
     if (item.job_id) {
       setJobId(item.job_id);
     }
@@ -128,9 +136,7 @@ export function DirectCapture() {
       setTouched(true);
     }
     captureKeyRef.current = null;
-    if (item.id && discardQueuedCapture) {
-      await discardQueuedCapture(item.id);
-    }
+    editingFailedIdRef.current = item.id ?? null;
     statementRef.current?.focus();
   }
 

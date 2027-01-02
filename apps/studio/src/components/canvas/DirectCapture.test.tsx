@@ -383,7 +383,8 @@ describe("DirectCapture offline capture", () => {
     harness.state.queuedCaptures = 0;
   });
 
-  it("surfaces refused capture statements with edit-and-retry and discard actions", async () => {
+  it("surfaces refused capture statements and retains the failed record until replacement saves", async () => {
+    harness.state.queueCapture = vi.fn(async () => undefined);
     harness.state.discardQueuedCapture = vi.fn(async () => undefined);
     harness.state.failedCaptures = [
       {
@@ -401,10 +402,14 @@ describe("DirectCapture offline capture", () => {
     expect(alert.textContent).toContain("Minimize the time it takes to recover a failed deploy");
 
     fireEvent.click(screen.getByRole("button", { name: /edit & retry/i }));
-    await waitFor(() => expect(harness.state.discardQueuedCapture).toHaveBeenCalledWith("cap-1"));
     expect(screen.getByLabelText(/desired outcome/i)).toHaveValue(
       "Minimize the time it takes to recover a failed deploy",
     );
+    // Original failed record stays queued until the replacement actually saves.
+    expect(harness.state.discardQueuedCapture).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /record outcome/i }));
+    await waitFor(() => expect(harness.state.discardQueuedCapture).toHaveBeenCalledWith("cap-1"));
     harness.state.failedCaptures = [];
   });
 

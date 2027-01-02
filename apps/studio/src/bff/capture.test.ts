@@ -182,6 +182,33 @@ describe("replayCaptures", () => {
       state: "pending",
     });
   });
+
+  it("removes the abandoned local outcome and score snapshots when discarding a queued capture", async () => {
+    const store = new MemoryLocalStore();
+    const service = new LocalDataService(store);
+    const job = await service.createJob({ name: "Ship a service" });
+    const localOutcome = await service.addOutcome({ job_id: job.id, ...CAPTURE });
+    await store.enqueueOutbox({
+      id: "cap-local-1",
+      kind: "create",
+      entity: "outcome",
+      local_id: localOutcome.id!,
+      server_id: null,
+      payload: { job_id: job.id, ...CAPTURE },
+      depends_on: [],
+      state: "failed",
+      attempts: 1,
+      last_error: "refused",
+      created_at: "2026-01-01T00:00:00.000Z",
+      acknowledged_at: null,
+    });
+
+    await service.discardQueuedCapture("cap-local-1");
+
+    expect(await store.getOutbox("cap-local-1")).toBeUndefined();
+    expect(await store.getOutcome(localOutcome.id!)).toBeUndefined();
+    expect(await store.listScoreSnapshots(localOutcome.id!)).toEqual([]);
+  });
 });
 
 describe("capture queue count", () => {

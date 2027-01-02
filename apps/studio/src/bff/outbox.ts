@@ -71,21 +71,51 @@ export interface DrainOutcome {
 
 type OutboxChangeListener = () => void;
 const outboxChangeListeners = new Set<OutboxChangeListener>();
+const OUTBOX_BROADCAST_CHANNEL = "agentic-odi-outbox";
 
-/** Subscribe to outbox state transitions (e.g. background sync acknowledging records). */
-export function subscribeOutboxChanged(listener: OutboxChangeListener): () => void {
-  outboxChangeListeners.add(listener);
-  return () => {
-    outboxChangeListeners.delete(listener);
-  };
-}
-
-function notifyOutboxChanged(): void {
+function notifyLocalOutboxListeners(): void {
   for (const listener of [...outboxChangeListeners]) {
     try {
       listener();
     } catch {
       /* listener errors must not break drain completion */
+    }
+  }
+}
+
+/** Subscribe to outbox state transitions in this tab and sibling tabs in the origin. */
+export function subscribeOutboxChanged(listener: OutboxChangeListener): () => void {
+  outboxChangeListeners.add(listener);
+  let channel: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel !== "undefined") {
+    try {
+      channel = new BroadcastChannel(OUTBOX_BROADCAST_CHANNEL);
+      channel.onmessage = () => {
+        try {
+          listener();
+        } catch {
+          /* listener errors must not break channel delivery */
+        }
+      };
+    } catch {
+      channel = null;
+    }
+  }
+  return () => {
+    outboxChangeListeners.delete(listener);
+    channel?.close();
+  };
+}
+
+function notifyOutboxChanged(): void {
+  notifyLocalOutboxListeners();
+  if (typeof BroadcastChannel !== "undefined") {
+    try {
+      const channel = new BroadcastChannel(OUTBOX_BROADCAST_CHANNEL);
+      channel.postMessage({ type: "outbox-changed" });
+      channel.close();
+    } catch {
+      /* ignore BroadcastChannel unavailability */
     }
   }
 }

@@ -739,11 +739,12 @@ export function sendQueuedCapture(record: OutboxRecord, mcpUrl: string): Promise
     importance: number | null;
     satisfaction: number | null;
     step_id?: string | null;
+    mcp_url?: string;
   };
   return postJson<Outcome>(
     "/api/outcomes",
     {
-      mcp_url: mcpUrl,
+      mcp_url: payload.mcp_url ?? mcpUrl,
       job_id: payload.job_id,
       statement: payload.statement,
       importance: payload.importance ?? undefined,
