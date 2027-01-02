@@ -7,7 +7,7 @@
  * decided what each part means.
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useAuiState, type ToolCallMessagePartProps } from "@assistant-ui/react";
 
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
@@ -20,7 +20,7 @@ import {
   mdRemarkPlugins,
 } from "../components/chat/Markdown";
 import { useStudio } from "../state/StudioContext";
-import type { Claim } from "../types";
+import type { Claim, StudioError } from "../types";
 import type { UiNode } from "../ui/protocol";
 import { UiRenderer } from "../ui/UiRenderer";
 import {
@@ -32,6 +32,7 @@ import {
 } from "./claims";
 import { CLAIMS_PART, SURFACE_PART, isArguments } from "./convert";
 import { describeConsequence } from "./consequence";
+import { ToolErrorBlock } from "../components/chat/ToolErrorBlock";
 import { Sources } from "../vendor/components/assistant/sources";
 
 /** Prose. Rendered by the assistant-ui markdown primitive, so the transcript
@@ -433,9 +434,21 @@ export function ToolPart({
   const [reasonOpen, setReasonOpen] = useState(false);
   const [reason, setReason] = useState("");
   // Where the card's place went: after an answer the gate is replaced by the
-  // trace, and focus must follow the decision rather than drop to the body.
-  const traceRef = useRef<HTMLParagraphElement>(null);
-  const payload = result as { status?: string; preview?: string } | undefined;
+  // trace, and focus must follow the decision rather than drop to the body. A
+  // failed call is one of those replacements, so this target is shared with the
+  // error block instead of being a paragraph's ref.
+  const traceRef = useRef<HTMLElement | null>(null);
+  const traceTarget = useCallback((element: HTMLElement | null) => {
+    traceRef.current = element;
+  }, []);
+  const payload = result as
+    | {
+        status?: string;
+        preview?: string;
+        error?: StudioError;
+        durationMs?: number;
+      }
+    | undefined;
   const pending = approval !== undefined && approval.approved === undefined && !result;
   const running = status?.type === "running";
 
@@ -527,14 +540,37 @@ export function ToolPart({
     );
   }
 
-  const tone = isError || payload?.status === "error" ? " is-error" : "";
+  // The tool's own words, when the runtime kept them: the error, not a dot.
+  // No retry control lives here — retry arrives with #82.
+  if (payload?.error) {
+    return (
+      <ToolErrorBlock
+        ref={traceTarget}
+        label={toolLabel(toolName)}
+        message={payload.error.message}
+        durationMs={payload.durationMs}
+      />
+    );
+  }
+
   const declined = payload?.status === "declined";
-  // The state is named as well as coloured: a red dot alone tells a person
+  const failed = isError || payload?.status === "error";
+  const succeeded = payload?.status === "ok";
+  const tone = failed ? " is-error" : "";
+  // The state is named as well as coloured: a dot or a hue alone tells a person
   // nothing about what happened, and nothing at all to a screen reader.
-  const stateLabel = running ? "working" : declined ? "declined" : isError ? "failed" : "";
+  const stateLabel = running
+    ? "Working"
+    : declined
+      ? "Declined"
+      : failed
+        ? "Failed"
+        : succeeded
+          ? "Succeeded"
+          : "";
   return (
     <p
-      ref={traceRef}
+      ref={traceTarget}
       tabIndex={-1}
       className={`tool-trace${tone}${running ? " is-running" : ""}${declined ? " is-declined" : ""}`}
       data-aui-quote-selectable="false"
@@ -542,7 +578,18 @@ export function ToolPart({
       <span className="tool-trace__dot" aria-hidden="true" />
       {toolLabel(toolName)}
       {stateLabel ? <span className="tool-trace__state"> · {stateLabel}</span> : null}
-      {payload?.preview ? <span className="tool-trace__preview">{payload.preview}</span> : null}
+      {payload?.preview ? (
+        <span
+          className={
+            declined ? "tool-trace__preview tool-trace__preview--full" : "tool-trace__preview"
+          }
+        >
+          {payload.preview}
+        </span>
+      ) : null}
+      {declined ? (
+        <span className="tool-trace__next">Retry arrives with #82.</span>
+      ) : null}
     </p>
   );
 }

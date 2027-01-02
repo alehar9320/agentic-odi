@@ -1,3 +1,8 @@
+/**
+ * The converter, exercised without a runtime: what each Studio part becomes
+ * for assistant-ui, and what a runtime message comes back as.
+ */
+
 import { describe, expect, it } from "vitest";
 
 import type { ChatMessage } from "../types";
@@ -132,6 +137,45 @@ describe("toThreadMessageLike", () => {
     )[0];
     expect(part.isError).toBe(true);
     expect(part.result?.status).toBe("error");
+  });
+
+  it("keeps a 500-character tool error verbatim through the conversion", () => {
+    const message = "x".repeat(500);
+    const converted = toThreadMessageLike(
+      assistant({
+        parts: [
+          {
+            kind: "tool",
+            id: "call-1",
+            name: "get_jobs",
+            status: "error",
+            error: {
+              code: "mcp_tool_failed",
+              message,
+              detail: null,
+              suggestion: null,
+              retryable: true,
+              request_id: null,
+            },
+            durationMs: 1234,
+          },
+        ],
+      }),
+    );
+
+    const part = (
+      converted.content as unknown as {
+        isError?: boolean;
+        result?: { error?: { message?: string }; durationMs?: number; preview?: string };
+      }[]
+    )[0];
+
+    expect(part.isError).toBe(true);
+    // The whole message, not the truncated preview, and no truncation of its own.
+    expect(part.result?.error?.message).toBe(message);
+    expect(part.result?.error?.message).toHaveLength(500);
+    expect(part.result?.preview).toBe("");
+    expect(part.result?.durationMs).toBe(1234);
   });
 
   it("turns a pending approval into a question the runtime keeps open", () => {

@@ -34,3 +34,17 @@ The CLI hands the timeout to the FastMCP client for every call, so a frozen
 server fails with a clear error instead of hanging. FastMCP has no
 keepalive-interval setting yet, so the interval is carried for transports that
 support session keepalive.
+
+## Signal budget
+
+Declared by `SignalBudgetSettings` in `settings.py`; read by
+`agentic_odi_core.services.SignalBudget.from_env()`.
+
+| Variable | Default | Accepted form | Consumer |
+|---|---|---|---|
+| `AGENTIC_ODI_SIGNAL_BUDGET` | `20` | A whole number zero or greater: the daily cap on surfaced signals | `ODIService`, the signal inbox and badge |
+
+The cap counts only signals that surface: everything past it is still recorded,
+marked `suppressed`, and left out of the badge. `0` is a real value — only
+`urgent` signals surface. A value that is not a whole number (`20/day`, `1.5`)
+or is negative fails at startup instead of silently restoring the default.
