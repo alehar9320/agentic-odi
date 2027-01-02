@@ -20,6 +20,11 @@
     "needs_consent": true
   },
   {
+    "name": "add_disproof",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
     "name": "add_evidence",
     "effect": "write",
     "needs_consent": true
@@ -158,6 +163,11 @@
     "name": "dismiss_signal",
     "effect": "write",
     "needs_consent": true
+  },
+  {
+    "name": "evaluate_disproof",
+    "effect": "read",
+    "needs_consent": false
   },
   {
     "name": "evaluate_outcome",
@@ -505,6 +515,11 @@
     "needs_consent": true
   },
   {
+    "name": "measure_bet",
+    "effect": "read",
+    "needs_consent": false
+  },
+  {
     "name": "merge_candidate",
     "effect": "write",
     "needs_consent": true
@@ -556,6 +571,11 @@
   },
   {
     "name": "reject_proposal",
+    "effect": "write",
+    "needs_consent": true
+  },
+  {
+    "name": "remove_disproof",
     "effect": "write",
     "needs_consent": true
   },
