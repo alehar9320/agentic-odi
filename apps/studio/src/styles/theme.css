@@ -4377,8 +4377,15 @@ input[type="range"] {
 
 .connection-list__value {
   margin-left: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--muted-foreground);
   font-size: 0.7rem;
+}
+
+.settings__storage-summary {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .settings__actions {
@@ -13656,6 +13663,59 @@ html.theme-light .landscape__view[aria-pressed="true"] {
 .failure__detail pre {
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+/* Settings, Customize, and provider-key rows on narrow screens (#1803).
+ *
+ * The connection-type tabs wrap instead of overflowing, the settings index
+ * keeps 44px targets, long connector reasons and storage paths break instead
+ * of widening the pane, and a provider key row puts the input on its own line
+ * above its actions. The Dialog keeps the single scroll container: it must not
+ * nest a second scroller inside its already-scrolling body. */
+@media (max-width: 1023px), (pointer: coarse) {
+  .settings__index {
+    gap: 8px;
+  }
+
+  .settings__index-link {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .customize__type {
+    min-height: 44px;
+  }
+
+  .connection-list li {
+    flex-wrap: wrap;
+    gap: 8px;
+    row-gap: 6px;
+  }
+
+  .provider-keys-dialog .field__row .quiet-action {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .customize {
+    padding: 14px 16px 28px;
+  }
+
+  .customize__types {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .provider-keys-dialog .field__row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .provider-keys-dialog .field__row .input {
+    flex: 1 1 100%;
+  }
 }
 
 /* Mobile empty-stage touch targets.
