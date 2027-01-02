@@ -114,8 +114,8 @@ service.
 ### Living Studio (Desktop App)
 
 <!-- BEGIN GENERATED: desktop-downloads -->
-Desktop builds for v0.16.0: [Linux (.deb)](https://github.com/alehar9320/agentic-odi/releases/download/v0.16.0/Living.Studio_0.16.0_amd64.deb) · [Linux (.AppImage)](https://github.com/alehar9320/agentic-odi/releases/download/v0.16.0/Living.Studio_0.16.0_amd64.AppImage)
-macOS and Windows desktop builds are not published for v0.16.0 yet. See #89 and #573.
+No desktop builds are published for v0.17.0 yet.
+Desktop builds are not published for v0.17.0 yet. See #89 and #573.
 <!-- END GENERATED: desktop-downloads -->
 
 > The desktop app self-updates in place via the Tauri updater. macOS may quarantine
@@ -131,10 +131,10 @@ Grab a prebuilt CLI archive for your machine — each one clicks straight to
 `releases/latest/download/<asset>`:
 
 <!-- BEGIN GENERATED: cli-downloads -->
-[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.16.0_linux_x86_64.tar.gz)
-[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.16.0_macos_arm64.tar.gz)
-[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.16.0_macos_x86_64.tar.gz)
-[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.16.0_windows_x86_64.zip)
+[![Download Linux](https://img.shields.io/badge/Download-Linux-blue?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.17.0_linux_x86_64.tar.gz)
+[![Download macOS Apple Silicon](https://img.shields.io/badge/Download-macOS%20Apple%20Silicon-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.17.0_macos_arm64.tar.gz)
+[![Download macOS Intel](https://img.shields.io/badge/Download-macOS%20Intel-blue?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.17.0_macos_x86_64.tar.gz)
+[![Download Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/alehar9320/agentic-odi/releases/latest/download/odi_0.17.0_windows_x86_64.zip)
 <!-- END GENERATED: cli-downloads -->
 
 ## Install
