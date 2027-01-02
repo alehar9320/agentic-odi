@@ -61,6 +61,9 @@ export function SuggestionPills() {
                 className="suggestion suggestion--card"
                 prompt={suggestion.prompt}
                 send
+                aria-describedby={
+                  preview ? `suggestion-desc-${index}` : undefined
+                }
               >
                 {PILL_ICONS[index % PILL_ICONS.length]}
                 <span className="suggestion__copy">
@@ -68,7 +71,10 @@ export function SuggestionPills() {
                     {suggestion.title ?? suggestion.prompt}
                   </span>
                   {preview && (
-                    <span className="suggestion__description">
+                    <span
+                      className="suggestion__description"
+                      id={`suggestion-desc-${index}`}
+                    >
                       Example: {preview}
                     </span>
                   )}
