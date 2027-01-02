@@ -3608,6 +3608,34 @@ describe("StudioContext startNewThread (#319)", () => {
     expect(harness.result.current.conversationId).toBe("c-2");
   });
 
+  it("keeps a failed tool call's full error in the transcript", async () => {
+    const message = "Error: the job service did not respond. ".repeat(12) + "x".repeat(20);
+    expect(message).toHaveLength(500);
+    chatStream =
+      'event: tool\ndata: {"name":"get_jobs","status":"error","preview":"truncated","error":{"code":"mcp_tool_failed","message":"' +
+      message +
+      '","retryable":true}}\n\n' +
+      'event: delta\ndata: {"text":"I could not list the jobs."}\n\n' +
+      'event: message\ndata: {"content":"I could not list the jobs."}\n\n';
+
+    const harness = await booted();
+    await act(async () => {
+      await harness.result.current.sendMessage("How many jobs?");
+    });
+
+    // The conversation can carry earlier turns; the streamed reply is the last one.
+    const assistant = [...harness.result.current.messages]
+      .reverse()
+      .find((m) => m.role === "assistant");
+    const toolPart = assistant?.parts?.find((part) => part.kind === "tool");
+    expect(toolPart).toMatchObject({
+      name: "get_jobs",
+      status: "error",
+      preview: "truncated",
+    });
+    expect((toolPart as { error?: { message: string } }).error?.message).toBe(message);
+  });
+
   it("leaves the canvas, brief, memory, and connectors where they were", async () => {
     const harness = await threadWithOneTurn();
     await waitFor(() => expect(harness.result.current.connectors.length).toBeGreaterThanOrEqual(0));

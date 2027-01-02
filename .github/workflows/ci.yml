@@ -1280,11 +1280,36 @@ jobs:
           VISUAL: ${{ needs.visual.result }}
           E2E_BLOCKING: ${{ vars.AGENTIC_ODI_E2E_BLOCKING }}
         run: |
+          # The probe below holds a result, not a job id. Name the job in the
+          # error so a red merge check points at the workflow job to open
+          # rather than at the shell variable that carried its result (#514).
+          job_name() {
+            case "$1" in
+              LINT) echo "lint" ;;
+              TYPECHECK) echo "typecheck" ;;
+              DOCS) echo "docs" ;;
+              SECURITY) echo "security" ;;
+              DEPENDENCIES) echo "dependencies" ;;
+              WORKFLOW_ANALYSIS) echo "workflow-analysis" ;;
+              TEST) echo "test" ;;
+              SMOKE) echo "smoke" ;;
+              WEBSITE) echo "website" ;;
+              STUDIO) echo "studio" ;;
+              CONTRAST) echo "contrast" ;;
+              TAURI_CHECK) echo "tauri-check" ;;
+              TAURI_BUILD) echo "tauri-build" ;;
+              E2E_SMOKE) echo "e2e-smoke" ;;
+              VISUAL) echo "visual" ;;
+              E2E_NO_SIDECAR) echo "e2e-no-sidecar" ;;
+              *) echo "$1" ;;
+            esac
+          }
+
           failed=0
           for job in LINT TYPECHECK DOCS SECURITY DEPENDENCIES WORKFLOW_ANALYSIS TEST SMOKE WEBSITE STUDIO CONTRAST TAURI_CHECK TAURI_BUILD E2E_SMOKE VISUAL E2E_NO_SIDECAR; do
             result="${!job}"
             if [ "$result" != "success" ]; then
-              echo "::error::$job did not succeed ($result)"
+              echo "::error::$(job_name "$job") did not succeed ($result)"
               failed=1
             fi
           done

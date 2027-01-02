@@ -563,6 +563,17 @@ export type ChatPart =
       status: ToolStatus;
       preview?: string;
       /**
+       * The tool's own error, when the sidecar classified it. Kept whole beside
+       * `preview` — the preview is a shortened transport value, so a transcript
+       * restored from history would otherwise lose the tail of the message.
+       */
+      error?: StudioError;
+      /**
+       * Milliseconds the call ran, measured by the store when it settled. Absent
+       * when the call was restored without its start time.
+       */
+      durationMs?: number;
+      /**
        * Epoch milliseconds the store recorded when the running call arrived, so
        * a pending row can show a real elapsed time without inventing one. Absent
        * on a turn restored from history, where the store never saw it start.
