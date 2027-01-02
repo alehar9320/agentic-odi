@@ -718,7 +718,10 @@ class ODIService:
     ) -> None:
         self.repo = repo
         #: ``None`` re-reads ``AGENTIC_ODI_SIGNAL_BUDGET`` per signal so a
-        #: long-running sidecar picks up a changed cap without a restart.
+        #: long-running sidecar picks up a changed cap without a restart,
+        #: while still validating the initial value eagerly at construction.
+        if budget is None:
+            SignalBudget.from_env()
         self.budget = budget
         #: ``None`` uses the deterministic outcome-cluster strategy, rebuilt per
         #: call so it sees the job map as it stands at that moment.
@@ -2107,14 +2110,15 @@ class ODIService:
         )
         if duplicate is not None:
             return duplicate
-        evidence = self.repo.add_evidence(evidence)
-        self.record_signal(
-            SignalKind.EVIDENCE_INGESTED,
-            f'Evidence from "{evidence.source_name}": {evidence.name[:60]}',
-            subject_kind="evidence",
-            subject_id=evidence.id,
-            discriminator=evidence.id,
-        )
+        with self.repo.transaction():
+            evidence = self.repo.add_evidence(evidence)
+            self.record_signal(
+                SignalKind.EVIDENCE_INGESTED,
+                f'Evidence from "{evidence.source_name}": {evidence.name[:60]}',
+                subject_kind="evidence",
+                subject_id=evidence.id,
+                discriminator=evidence.id,
+            )
         return evidence
 
     def get_evidence(self, evidence_id: str) -> Evidence | None:
