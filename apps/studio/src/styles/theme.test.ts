@@ -402,7 +402,7 @@ describe("mobile first-impression layout", () => {
     expect(block).toContain("padding: 0 var(--space-4)");
     expect(block).toContain(".chat--empty .chat__welcome");
     expect(block).toContain("overflow-y: visible");
-    expect(block).toContain("padding: var(--space-4) 0 calc(20px + env(safe-area-inset-bottom, 0px))");
+    expect(block).toContain("padding: var(--space-3) 0 calc(20px + env(safe-area-inset-bottom, 0px))");
   });
 
   it("tightens hero vertical reservation on mobile so the composer sits comfortably above the fold", () => {
@@ -422,6 +422,16 @@ describe("mobile first-impression layout", () => {
     expect(block).toContain("min-height: 48px");
     expect(block).toContain(".composer__actions");
     expect(block).toContain("justify-content: flex-end");
+  });
+
+  it("compacts the mobile hero and returning-session card", () => {
+    expect(mobileBlockStart).toBeGreaterThanOrEqual(0);
+    const block = themeCss.slice(mobileBlockStart, mobileBlockStart + 7000);
+    expect(readBlockIn(block, ".hero__line {")).toContain("max-width: 26ch");
+    expect(readBlockIn(block, ".chat__welcome-inner {")).toContain("gap: 16px");
+    expect(readBlockIn(block, ".resume-card {")).toContain("flex-wrap: nowrap");
+    expect(readBlockIn(block, ".resume-card__action {")).toContain("min-height: 44px");
+    expect(readBlockIn(block, ".resume-card__dismiss {")).toContain("min-width: 44px");
   });
 
   it("stacks starter suggestions as full-width cards on mobile", () => {

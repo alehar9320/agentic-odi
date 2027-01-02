@@ -5213,12 +5213,12 @@ button.message__tag:hover {
   }
 
   .chat--empty .chat__welcome {
-    padding: var(--space-4) 0 calc(20px + env(safe-area-inset-bottom, 0px));
+    padding: var(--space-3) 0 calc(20px + env(safe-area-inset-bottom, 0px));
     overflow-y: visible;
   }
 
   .chat__welcome-inner {
-    gap: 20px;
+    gap: 16px;
   }
 
   .hero {
@@ -5227,15 +5227,70 @@ button.message__tag:hover {
 
   .hero__line {
     min-height: 0;
-    font-size: clamp(1.375rem, 6vw, 1.75rem);
+    font-size: clamp(1.25rem, 5.5vw, 1.6rem);
     line-height: 1.2;
-    max-width: 20ch;
+    max-width: 26ch;
   }
 
   .hero__sub {
     font-size: var(--text-base);
     line-height: 1.45;
     max-width: 34ch;
+  }
+
+  .chat--empty .chat__aura {
+    opacity: 0.75;
+  }
+
+  /* Returning users get one compact row: the eyebrow and next step stay in
+   * the accessibility tree, the title truncates to one line, and the action
+   * plus dismiss keep 44px targets side by side. */
+  .resume-card {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .resume-card__copy {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .resume-card__eyebrow,
+  .resume-card__next {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .resume-card__title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .resume-card__action {
+    order: 2;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 10px;
+  }
+
+  .resume-card__dismiss {
+    position: static;
+    order: 3;
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px;
+    margin-left: auto;
   }
 
   .composer__shell {
