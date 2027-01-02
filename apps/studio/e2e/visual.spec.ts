@@ -84,7 +84,7 @@ async function openView(page: Page, view: string): Promise<void> {
   // race the retry above the call sites cannot prevent, but in practice the
   // offer appears within the first seconds after boot.
   await dismissConnectorOffer(page);
-  const showNav = page.getByRole("button", { name: "Show navigation" });
+  const showNav = page.getByRole("button", { name: /^(Open menu|Show navigation)/ });
   if (await showNav.isVisible()) {
     await showNav.click();
   }
