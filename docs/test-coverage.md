@@ -436,6 +436,7 @@ no resolvable pair stays in the table, named, rather than disappearing.
 | `apps/studio/src/vendor/components/assistant/code-header.test.tsx` | `apps/studio/src/vendor/components/assistant/code-header.tsx` |
 | `apps/studio/src/vendor/components/assistant/sources.test.tsx` | `apps/studio/src/vendor/components/assistant/sources.tsx` |
 | `apps/studio/src/vendor/components/ui/dialog.test.tsx` | `apps/studio/src/vendor/components/ui/dialog.tsx` |
+| `apps/studio/src/vendor/components/ui/sheet.test.tsx` | `apps/studio/src/vendor/components/ui/sheet.tsx` |
 | `apps/studio/src/vendor/layering.visual.test.tsx` | — no direct source pair |
 | `apps/studio/src/vendor/ledger.test.ts` | — no direct source pair |
 | `apps/studio/src/vendor/utils/href.test.ts` | `apps/studio/src/vendor/utils/href.ts` |

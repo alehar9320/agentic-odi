@@ -492,6 +492,7 @@ isolation, and coverage rules stay in
 | `apps/studio/src/vendor/components/assistant/code-header.test.tsx` | Tests for the vendored CodeHeader component: language label, clipboard copy, copied state, and empty-code guard. |
 | `apps/studio/src/vendor/components/assistant/sources.test.tsx` | Tests for the vendored Sources element: safe links, domain-initial fallback, and document chips. |
 | `apps/studio/src/vendor/components/ui/dialog.test.tsx` | Focus enters the dialog, so Tab and Escape have somewhere to start. |
+| `apps/studio/src/vendor/components/ui/sheet.test.tsx` | The shared Sheet primitive: full-width sides, the 90dvh bottom cap, safe-area |
 | `apps/studio/src/vendor/layering.visual.test.tsx` | The whole cascade, in the order the app loads it. |
 | `apps/studio/src/vendor/ledger.test.ts` | Rule 3 of `docs/architecture/vendor.md`: every vendored file carries a |
 | `apps/studio/src/vendor/utils/href.test.ts` | Tests for the vendored href URL helpers: safe links and host extraction. |
