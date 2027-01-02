@@ -38,8 +38,13 @@ _WINDOWS_MIGRATED_CONFIG_FILES = (
 DEFAULT_MCP_TIMEOUT = 30.0
 DEFAULT_MCP_KEEPALIVE = 15.0
 
+#: How many signals may surface in one day before the rest are recorded as
+#: ``suppressed``. ``0`` surfaces only ``urgent`` signals.
+DEFAULT_SIGNAL_DAILY_CAP = 20
+
 TIMEOUT_ENV = "AGENTIC_ODI_MCP_TIMEOUT"
 KEEPALIVE_ENV = "AGENTIC_ODI_MCP_KEEPALIVE"
+SIGNAL_BUDGET_ENV = "AGENTIC_ODI_SIGNAL_BUDGET"
 API_KEY_ENV = "AGENTIC_ODI_API_KEY"
 NO_UPDATE_ENV = "AGENTIC_ODI_NO_UPDATE"
 DISABLE_SPA_ENV = "AGENTIC_ODI_DISABLE_SPA"
@@ -103,6 +108,24 @@ def non_negative_float_or_none(name: str, default: float) -> float | None:
             f"{name}={raw!r} must be zero or greater; use a number of seconds, or 0 to disable it"
         )
     return value or None
+
+
+def non_negative_int(name: str, default: int) -> int:
+    """Read ``name`` as a whole number zero or greater, or fall back to ``default``."""
+    raw = _raw(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigurationError(
+            f"{name}={raw!r} is not a whole number; use a count, for example {name}={default}"
+        ) from None
+    if value < 0:
+        raise ConfigurationError(
+            f"{name}={raw!r} must be zero or greater; use a count, for example {name}={default}"
+        )
+    return value
 
 
 def boolean(name: str, default: bool) -> bool:
@@ -306,3 +329,21 @@ class MCPConnectionSettings(BaseModel):
             timeout=positive_float(TIMEOUT_ENV, DEFAULT_MCP_TIMEOUT),
             keepalive_interval=non_negative_float_or_none(KEEPALIVE_ENV, DEFAULT_MCP_KEEPALIVE),
         )
+
+
+class SignalBudgetSettings(BaseModel):
+    """How many signals may surface in one day before the rest are suppressed.
+
+    ``daily_cap`` is a count, so a malformed value (``20/day``, ``-1``) raises
+    instead of silently restoring the default cap — the previous reader caught
+    the parse error and nobody learned that the setting was ignored.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, frozen=True)
+
+    daily_cap: int = Field(default=DEFAULT_SIGNAL_DAILY_CAP, alias=SIGNAL_BUDGET_ENV, ge=0)
+
+    @classmethod
+    def from_env(cls) -> SignalBudgetSettings:
+        """Build the settings from the environment, or raise on a bad value."""
+        return cls(daily_cap=non_negative_int(SIGNAL_BUDGET_ENV, DEFAULT_SIGNAL_DAILY_CAP))
